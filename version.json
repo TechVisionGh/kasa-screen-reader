@@ -1,6 +1,6 @@
 {
-  "version": "0.19.1",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/107579c601dcb1c8a43545cd63aca3b9f5bb0a1a/releases/KasaSetup-latest.exe",
-  "sha256": "9779c857a10366c112650653394c1a68ffb30380ec086a9948a0ede72d724b4d",
-  "notes": "WhatsApp Ctrl+W really closes the chat. Explore the screen (Kasa+N), mouse tracking, copy, say all, elements list, find and tables."
+  "version": "0.20.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/3f34a2eb0f5b65a19589c0bacdb6a3e3f76a3392/releases/KasaSetup-latest.exe",
+  "sha256": "e4c48792ae2a9106c8791cdb738b82636d9f028c3003d23d4e65e52e578fb70b",
+  "notes": "Kasa stays awake: no slow or cut-off speech after idle. Notification and clipboard history, talking clock, speech rate per app."
 }
