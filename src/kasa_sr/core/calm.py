@@ -24,6 +24,9 @@ TOAST_CLASSES = frozenset({
     "FlexibleToastView", "ToastView", "NormalToastView", "ToastContentHost", "Windows.UI.Core.CoreWindow:toast",
 })
 NOTIFICATION_TITLES = ("new notification", "notification")
+#: Programs that draw Windows notifications. Focus inside one of them, while another program is in front, is a
+#: notification pop-up.
+TOAST_HOSTS = frozenset({"shellexperiencehost", "shellhost", "explorer", "windows.ui.notifications"})
 
 
 def is_notification_popup(class_name: str, role: str = "", app_name: str = "", window_title: str = "") -> bool:

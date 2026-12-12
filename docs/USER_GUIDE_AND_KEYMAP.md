@@ -345,3 +345,10 @@ alternative text is described a moment later, by AI when it is set up, otherwise
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Up or Down, Ctrl+1 to 9 | Reads the new tab. |
 | Ctrl+L, Alt+D, F6, Ctrl+F, Ctrl+K, Ctrl+E, Ctrl+D | Browse mode lets go at once, so the keys you type reach the box. |
 | Kasa+F11 | List of the tabs in this window. Up and Down read them, Enter goes to one, Escape closes. |
+
+## Typing in a text box stays put
+
+Once you press Enter (or Kasa+Space) on a text box, you stay in it, in focus mode, until you press Escape.
+The arrows move inside what you are typing. A notification, a trip to another window, or the page changing
+(as ChatGPT does after you send a message) no longer puts you back in browse mode. Windows notifications that
+pop up over a browser are read without moving you.

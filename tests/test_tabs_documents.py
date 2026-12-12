@@ -39,3 +39,10 @@ class TestDocumentPictures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNotificationHosts(unittest.TestCase):
+    def test_windows_notification_programs(self):
+        from kasa_sr.core.calm import TOAST_HOSTS
+        self.assertIn("shellexperiencehost", TOAST_HOSTS)
+        self.assertNotIn("chrome", TOAST_HOSTS)

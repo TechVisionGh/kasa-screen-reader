@@ -246,6 +246,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "chat:close_chat"       # Ctrl+W: close the chat
         return None
 
+    def _from_notification_host(self, reader, node) -> bool:
+        """Windows draws notifications in its own program (XAML). Focus lands there while the browser or app you
+        are using is still in front, so the app name looks like the browser's: check who owns the element."""
+        if (node.framework_id or "") not in ("XAML", "DirectUI"):
+            return False
+        try:
+            from .uia_adapter import process_name
+            from ..core.calm import TOAST_HOSTS
+            el = getattr(reader, "last_focus_el", None)
+            owner = process_name(el.CurrentProcessId).lower() if el is not None else ""
+        except Exception:
+            return False
+        return owner in TOAST_HOSTS and owner != (node.app_name or "").lower()
+
     def _browser_key(self, vk: int, mods) -> None:
         """In the keyboard hook: a browser tab or address key. Never swallowed; browse mode lets go at once when
         the cursor is going to a typing box, so what you type next reaches the browser."""
@@ -980,6 +994,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if cmd == "escape":
             self.mode = "browse"
+            self._typing_field = False  # you chose to leave the text box
             self._request("sync")
             self.say("Browse mode", SpeechPriority.KEYBOARD_NAV)
             return
@@ -1080,9 +1095,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if cur is not None and cur.kind in FOCUS_MODE_KINDS:
                             reader.activate(cur, focus_only=True)
                         self.mode = "focus"
+                        self._typing_field = True
                         self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
                     elif self.mode == "focus":
                         self.mode = "browse"
+                        self._typing_field = False
                         _, el = reader.web_document_for_focus()
                         if el is not None and self.buffer is not None:
                             self.buffer.sync_to_key(reader.runtime_key(el))
@@ -1098,6 +1115,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if item.kind in FOCUS_MODE_KINDS:
             reader.activate(item, focus_only=True)
             self.mode = "focus"
+            self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
             return
         result = reader.activate(item)
@@ -1157,11 +1175,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 buffer.index = back
         self._buffer_page, self._buffer_focus_key = page, focus_key
         remembered = self.sr.settings.per_app_mode.get(app)
+        typing = getattr(self, "_typing_field", False)
         if remembered in ("browse", "focus"):
             mode = remembered
         else:
-            mode = "focus" if (self.sr.settings.auto_focus_mode and editable) else "browse"
+            # In a text box you were typing in (Enter or Kasa+Space), you stay there until you press Escape: a
+            # notification, another window or the page changing its title never sends you back to browse mode.
+            mode = "focus" if editable and (self.sr.settings.auto_focus_mode or typing) else "browse"
         self.buffer, self.mode = buffer, mode
+        if mode == "focus" and typing and remembered not in ("browse", "focus"):
+            self.say("Focus mode", SpeechPriority.BACKGROUND)
+            return  # the field itself was just read: no page title or browse summary on top
         first = buffer.current.speech() if buffer.current else "empty page"
         where = "Back where you were. " if back else ""
         self.say(f"{title or 'Page'}. {mode.capitalize()} mode. {where}{first}", SpeechPriority.KEYBOARD_NAV)
@@ -1227,6 +1251,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
                 and self.sr.settings.auto_browse_when_leaving_field:
             self.mode = "browse"
+            self._typing_field = False
             self.buffer.sync_to_key(node.runtime_id)
             self._override_text = f"Browse mode. {node.to_summary()}"
 
@@ -1332,8 +1357,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if err and err != st.get("last_error") and self.sr.settings.debug_log:
                 st["last_error"] = err
                 self.log(f"focus note: {err}")
-            if node is not None and node.runtime_id != st["last_id"] and is_notification_popup(
-                    node.class_name, node.role.value, node.app_name, node.window_title) \
+            if node is not None and node.runtime_id != st["last_id"] and (is_notification_popup(
+                    node.class_name, node.role.value, node.app_name, node.window_title)
+                    or self._from_notification_host(reader, node)) \
                     and not self._notifications_in_front():
                 # A notification pop-up took focus for a moment. Read it, but keep your place: focus, browse mode
                 # and the page you were reading stay exactly as they were (it never sends you to the top).
