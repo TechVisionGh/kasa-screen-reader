@@ -1,0 +1,58 @@
+"""Which terminals Kasa can read, and how.
+
+* Windows Terminal and the classic console (PowerShell, Command Prompt, WSL) expose their text: Kasa reads new
+  output, and arrows read the command line, as NVDA does.
+* VS Code, Cursor and other Electron or WebView apps report terminal output from a helper process (the renderer),
+  not the window's own process. Those reports belong to the program in front and must be read.
+* Some terminals expose no text at all (Git Bash's mintty, PuTTY, KiTTY, Alacritty, WezTerm, ConEmu, MobaXterm).
+  Kasa reads them with screen recognition (OCR), switched on by itself while you are in one.
+
+Plain logic, tested on any computer; the Windows side supplies process names.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+# Programs whose terminal window has no readable text for screen readers (process names, lower case, no .exe).
+NO_TEXT_TERMINALS = {
+    "mintty": "Git Bash",
+    "putty": "PuTTY",
+    "kitty": "KiTTY",
+    "alacritty": "Alacritty",
+    "wezterm-gui": "WezTerm",
+    "conemu": "ConEmu",
+    "conemu64": "ConEmu",
+    "mobaxterm": "MobaXterm",
+}
+
+# Engines that draw for another program: their reports belong to the program in front.
+HELPER_ENGINES = {"msedgewebview2", "chrome", "msedge", "firefox", "brave", "opera"}
+
+
+def no_text_terminal(app_name: str) -> Optional[str]:
+    """The friendly name of a terminal with no readable text, or None."""
+    return NO_TEXT_TERMINALS.get((app_name or "").lower())
+
+
+def terminal_tip(app_name: str) -> str:
+    """Said once per session the first time you enter such a terminal."""
+    friendly = no_text_terminal(app_name) or app_name
+    tip = (f"{friendly} shows no readable text, so Kasa reads new text in it with screen recognition. "
+           f"Kasa plus Alt plus Up reviews earlier lines.")
+    if friendly == "Git Bash":
+        tip += " For full support, open Git Bash inside Windows Terminal."
+    return tip
+
+
+def belongs_to_foreground(source_process: str, foreground_process: str) -> bool:
+    """True when a report (live region, notification) from ``source_process`` belongs to the program in front.
+
+    Electron apps such as VS Code and Cursor run their pages, terminals included, in renderer processes with the
+    same program name as the window but a different process id; browsers and WebView apps use helper engines."""
+    src = (source_process or "").lower()
+    fg = (foreground_process or "").lower()
+    if not src or not fg:
+        return False
+    if src == fg:
+        return True  # VS Code, Cursor, Slack, Discord: a renderer of the same program
+    return src in HELPER_ENGINES and fg in HELPER_ENGINES  # a browser's helper while a browser is in front

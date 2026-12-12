@@ -363,6 +363,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _ocr_watch_toggle(self) -> str:
         if getattr(self, "_ocr_watch_hwnd", None):
             self._ocr_watch_hwnd = None
+            self._auto_ocr = False
             return "Automatic screen reading off."
         from ..vision_comm.windows_ocr import foreground_window_rect
         self._ocr_watch_hwnd = foreground_window_rect()[0]
@@ -1102,6 +1103,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
                     try:
+                        self._follow_no_text_terminal(node)
+                    except Exception:
+                        self.log("terminal recognition failed:\n" + traceback.format_exc())
+                    try:
                         self._note_focus_context(reader, node)
                     except Exception:  # extra context must never stop the item itself being read
                         self._context_text = ""
@@ -1148,7 +1153,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str) -> None:
         """Apps asking screen readers to announce something (Windows Terminal output, 'Saved', results)."""
-        if not text.strip() or (pid and pid != self._foreground_pid()):
+        if not text.strip() or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
             return
         last_node = getattr(self, "_loop_state", {}).get("last_node")
         if last_node is not None and last_node.role == Role.TERMINAL:
@@ -1168,12 +1173,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if not text.strip():
             return
-        if pid and pid != self._foreground_pid():
-            from .uia_adapter import foreground_process_id, process_name
-            web = {"chrome", "msedge", "firefox", "msedgewebview2", "brave", "opera"}
-            # Browsers raise these from a helper process: accept them while a browser is in front.
-            if not (process_name(pid).lower() in web and process_name(foreground_process_id()).lower() in web):
-                return
+        if pid and pid != self._foreground_pid() and not self._from_foreground_program(pid):
+            return
         last = getattr(self, "_last_live", ("", 0.0))
         if last[0] == text and time.monotonic() - last[1] < 2.0:
             return
@@ -1182,6 +1183,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(text, SpeechPriority.DIRECT_REQUEST)  # errors must be heard, like NVDA
         else:
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+
+    @staticmethod
+    def _from_foreground_program(pid: int) -> bool:
+        """A report from another process of the program in front (VS Code's and Cursor's terminals run in a
+        renderer process), or from a browser's helper while a browser is in front."""
+        try:
+            from ..core.terminals import belongs_to_foreground
+            from .uia_adapter import foreground_process_id, process_name
+            return belongs_to_foreground(process_name(pid), process_name(foreground_process_id()))
+        except Exception:
+            return False
+
+    def _follow_no_text_terminal(self, node) -> None:
+        """Git Bash (mintty), PuTTY and the like expose no text: read them with screen recognition while you are
+        in one, switched on and off by itself, and explain once."""
+        from ..core.terminals import no_text_terminal, terminal_tip
+        inside = bool(no_text_terminal(node.app_name)) and self.sr.settings.auto_read_no_text_terminals
+        if inside and not getattr(self, "_ocr_watch_hwnd", None):
+            told = self.__dict__.setdefault("_terminal_tips", set())
+            self._ocr_watch_toggle()
+            self._auto_ocr = True
+            if node.app_name.lower() not in told:
+                told.add(node.app_name.lower())
+                self.sr.speech.speak(terminal_tip(node.app_name), priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True)
+        elif not inside and getattr(self, "_auto_ocr", False) and getattr(self, "_ocr_watch_hwnd", None):
+            self._ocr_watch_hwnd = None  # you left the terminal: stop reading it
+            self._auto_ocr = False
 
     def _check_terminal(self, reader) -> None:
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))

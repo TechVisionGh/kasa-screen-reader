@@ -247,3 +247,15 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
 - Like NVDA, an arrow key, Tab, Enter, Backspace, Home, End or a Page key stops what Kasa is reading at once,
   even at the top or bottom of a list or a WhatsApp chat where focus cannot move. The new item you land on is
   never cut off. Turn it off with `interrupt_on_navigation` in settings.json.
+
+## Terminals for coding
+
+- **Windows Terminal and the classic console** (PowerShell, Command Prompt, WSL): new output is read as it
+  appears; Up and Down read the command line, so you hear the command history; Kasa+Alt+Up, Kasa+Alt+Down and
+  Kasa+Alt+End review earlier output lines.
+- **VS Code and Cursor terminals**: output is now read. These apps report it from a helper process of the same
+  program, which Kasa used to ignore as "not the program in front".
+- **Git Bash (mintty), PuTTY, KiTTY, Alacritty, WezTerm, ConEmu and MobaXterm** show no readable text. Kasa now
+  reads new text in them with screen recognition, switched on by itself while you are in one and off when you
+  leave, and explains this the first time. For full support, open Git Bash inside Windows Terminal. Turn it off
+  with `auto_read_no_text_terminals` in settings.json; Kasa+Shift+O still switches it on or off by hand.
