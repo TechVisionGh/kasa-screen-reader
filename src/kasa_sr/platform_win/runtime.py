@@ -10,6 +10,7 @@ Threads (each isolated so a slow part cannot freeze another):
 
 from __future__ import annotations
 
+import os
 import queue
 import re
 import sys
@@ -81,6 +82,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _register_runtime_handlers(self) -> None:
         im = self.sr.input_manager
         im.register_handler("quit", self._quit)
+        im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
         im.register_handler("say_all", self._say_all_request)
@@ -346,11 +348,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 continue
 
+    def _restart_speech_request(self) -> str:
+        threading.Thread(target=self._restart_speech, name="kasa-restart-speech", daemon=True).start()
+        return ""
+
+    def _restart_speech(self, from_shortcut: bool = False) -> None:
+        self.sr.speech.stop()
+        name = self.sr.speech.restart_speech()
+        self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
+        words = "Kasa is already on. Speech restarted." if from_shortcut else "Speech restarted."
+        self.say(words, SpeechPriority.URGENT_ALERT)
+
+    def _listen_for_restart(self) -> None:
+        """Ctrl+Alt+K while Kasa runs: the new copy only signals this one (see packaging/kasa_launcher.py),
+        and this copy restarts its speech."""
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateEventW.restype = wintypes.HANDLE
+        k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        event = k32.CreateEventW(None, False, False, "Local\\KasaScreenReaderRestartSpeech")
+        if not event:
+            return
+        while not self._stop.is_set():
+            if k32.WaitForSingleObject(event, 500) == 0:  # signalled
+                try:
+                    self._restart_speech(from_shortcut=True)
+                except Exception:
+                    self.log("speech restart failed:\n" + traceback.format_exc())
+
     def _read_window_title(self) -> str:
         from .uia_adapter import foreground_window_title
         return foreground_window_title() or "No window title."
 
     def _quit(self) -> str:
+        # Turning the screen reader off leaves you without speech: ask first, like NVDA's exit question.
+        now = time.monotonic()
+        if now - getattr(self, "_quit_asked", 0.0) > 4.0:
+            self._quit_asked = now
+            return "Turn Kasa off? Press Kasa plus Q again to confirm."
+        self._quit_asked = 0.0
         self._stop.set()
         if self.hook is not None:
             self.hook.stop()
@@ -766,16 +804,77 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(f"Screen recognition by {provider.name}: {len(items)} items. Arrows to read, letters to jump, "
                  f"Enter to click. Positions are estimated. {items[0].speech()}", SpeechPriority.DIRECT_REQUEST)
 
-    def _ask_user(self, message: str, title: str = "Kasa") -> str:
-        """An ordinary Windows input box (readable with Kasa). Returns '' if cancelled."""
+    def _ask_user(self, message: str, title: str = "Kasa", secret: bool = False) -> str:
+        """A small Windows box to type in, brought to the front at once and read by Kasa. ``secret`` hides
+        what is typed (Kasa says "star" for each character). Returns '' if cancelled."""
         import subprocess
-        script = ("Add-Type -AssemblyName Microsoft.VisualBasic; "
-                  "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-                  f"[Microsoft.VisualBasic.Interaction]::InputBox('{message.replace(chr(39), '')}', "
-                  f"'{title.replace(chr(39), '')}', '')")
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, timeout=600,
-                             creationflags=0x08000000)
-        return out.stdout.decode("utf-8", "replace").strip()
+        q = lambda t: t.replace("'", "''")  # PowerShell single-quoted text
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "$f=New-Object Windows.Forms.Form; "
+            f"$f.Text='{q(title)}'; $f.TopMost=$true; $f.StartPosition='CenterScreen'; "
+            "$f.FormBorderStyle='FixedDialog'; $f.MinimizeBox=$false; $f.MaximizeBox=$false; "
+            "$f.ClientSize=New-Object Drawing.Size(460,150); "
+            f"$l=New-Object Windows.Forms.Label; $l.Text='{q(message)}'; $l.SetBounds(12,10,436,60); "
+            f"$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,76,436,24); $t.AccessibleName='{q(message)}'; "
+            + ("$t.UseSystemPasswordChar=$true; " if secret else "") +
+            "$ok=New-Object Windows.Forms.Button; $ok.Text='OK'; $ok.SetBounds(276,112,80,28); $ok.DialogResult='OK'; "
+            "$c=New-Object Windows.Forms.Button; $c.Text='Cancel'; $c.SetBounds(368,112,80,28); "
+            "$c.DialogResult='Cancel'; "
+            "$f.Controls.AddRange(@($l,$t,$ok,$c)); $f.AcceptButton=$ok; $f.CancelButton=$c; "
+            "$f.Add_Shown({$f.Activate(); $t.Focus()}); "
+            + ("$t.Add_TextChanged({[Console]::Out.WriteLine('LEN ' + $t.TextLength + ' ' + $t.SelectionStart); "
+               "[Console]::Out.Flush()}); " if secret else "") +
+            "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.WriteLine('TEXT ' + $t.Text) }")
+        proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+        answer, last_len = "", 0
+        deadline = time.monotonic() + 600
+        try:
+            for raw in iter(proc.stdout.readline, b""):
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith("TEXT "):
+                    answer = line[5:]
+                elif line.startswith("LEN "):  # hidden box: how many characters, never which
+                    try:
+                        n, pos = (int(v) for v in line[4:].split())
+                    except ValueError:
+                        continue
+                    self.echo.secret_state(n, pos)
+                    if n - last_len > 1:
+                        self.say(f"Pasted. {n} characters.", SpeechPriority.KEYBOARD_NAV)
+                    elif n == 0 and last_len > 1:
+                        self.say("Blank.", SpeechPriority.KEYBOARD_NAV)
+                    last_len = n
+                if time.monotonic() > deadline:
+                    break
+        finally:
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                proc.kill()
+        return answer.strip()
+
+    def _bring_to_front(self, title: str) -> None:
+        """Windows will not let a program in the background take the screen, so Kasa's boxes opened behind
+        the window you were in. Find the box and bring it forward (the standard Alt key way)."""
+        import ctypes
+        u32 = ctypes.windll.user32
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            hwnd = u32.FindWindowW(None, title)
+            if hwnd:
+                for _ in range(3):
+                    if u32.GetForegroundWindow() == hwnd:
+                        return
+                    u32.keybd_event(0x12, 0, 0, 0)  # Alt down and up: Windows then allows the switch
+                    u32.keybd_event(0x12, 0, 2, 0)
+                    u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    u32.SetForegroundWindow(hwnd)
+                    time.sleep(0.15)
+                return
+            time.sleep(0.1)
 
     def _ai_ask(self) -> None:
         from ..ai.providers import PROMPT_ASK
@@ -914,19 +1013,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _ai_set_key(self) -> None:
         from ..ai.providers import save_key
-        provider = self._ask_user("Which AI service? Type claude or gemini:", "Kasa AI").lower().strip()
+        provider = self._ask_user("Which AI service? Type gemini or claude, then press Enter.", "Kasa AI").lower().strip()
         if provider not in ("claude", "gemini"):
-            self.say("Cancelled. Type claude or gemini.", SpeechPriority.DIRECT_REQUEST)
+            self.say("Cancelled. Type gemini or claude.", SpeechPriority.DIRECT_REQUEST)
             return
-        previous = self.sr.security.private_mode
-        self.sr.security.private_mode = True  # never echo the key aloud while it is typed
-        try:
-            key = self._ask_user(f"Paste your {provider.title()} API key:", "Kasa AI")
-        finally:
-            self.sr.security.private_mode = previous
+        key = self._ask_user(f"Paste your {provider.title()} API key with Control V, then press Enter. "
+                             "It is hidden: Kasa says star for each character.", "Kasa AI key", secret=True).strip()
         if not key:
             self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
             return
+        tail = " ".join(key[-4:])
+        self.say(f"Key received: {len(key)} characters, ending in {tail}.", SpeechPriority.DIRECT_REQUEST)
         save_key(provider, key)
         self.sr.settings.ai_cloud_provider = provider
         self._ai_router = None
@@ -2178,7 +2275,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr.speech.speak_emoji = sr.settings.speak_emoji
         if sr.settings.keep_audio_awake:
             self._audio_awake.start()  # before any speech, so even the first phrase finds the device awake
-        if sr.settings.startup_sound:
+        if sr.settings.startup_sound and os.environ.get("KASA_CHIME_PLAYED") != "1":
             from ..speech.earcons import play
             play("start")  # instant: you know Kasa heard Ctrl+Alt+K before speech is even loaded
         self._startup_done = threading.Event()
@@ -2214,7 +2311,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
             (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
-            (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"))]
+            (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
+            (self._listen_for_restart, "kasa-restart-listener"))]
         for t in threads:
             t.start()
         if sr.settings.mouse_tracking:
@@ -2261,6 +2359,9 @@ def set_clipboard_text(text: str) -> bool:  # pragma: no cover - Windows only
     k32.GlobalAlloc.restype = wintypes.HGLOBAL
     k32.GlobalLock.restype = ctypes.c_void_p
     k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    u32.OpenClipboard.argtypes = [wintypes.HWND]
     u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
     data = (text + "\0").encode("utf-16-le")
     for _ in range(5):
@@ -2298,6 +2399,10 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
     u32.RegisterClipboardFormatW.restype = wintypes.UINT
     k32.GlobalLock.restype = ctypes.c_void_p
     k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]  # 64-bit handles: without types they overflowed every second
+    u32.GetClipboardData.argtypes = [wintypes.UINT]
+    u32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    u32.OpenClipboard.argtypes = [wintypes.HWND]
     private = [u32.RegisterClipboardFormatW(n) for n in (
         "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")]
     can_keep = u32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")

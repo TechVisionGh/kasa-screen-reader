@@ -352,3 +352,19 @@ Once you press Enter (or Kasa+Space) on a text box, you stay in it, in focus mod
 The arrows move inside what you are typing. A notification, a trip to another window, or the page changing
 (as ChatGPT does after you send a message) no longer puts you back in browse mode. Windows notifications that
 pop up over a browser are read without moving you.
+
+## Starting, restarting and turning off
+
+| Keys | What it does |
+| --- | --- |
+| Ctrl+Alt+K | Starts Kasa. The start chime plays straight away. If Kasa is already on, it restarts the speech instead and says "Kasa is already on. Speech restarted." |
+| Kasa+Ctrl+K | Restart speech with your own voice and settings. |
+| Kasa+Q | Turn Kasa off. Kasa asks first: press Kasa+Q again within 4 seconds to confirm. |
+
+## Typing a key or password
+
+Kasa's own boxes (for example the AI key box, Kasa+Shift+K) now come to the front by themselves. In a hidden
+box, or any password field, Kasa says "star" for each character, "star deleted" for Backspace, "Start" and
+"End" at the edges, and Up Arrow tells you how many characters there are. After a paste it says
+"Pasted" and the number of characters. When you press Enter, Kasa tells you the key's length and its last four
+characters, so you can check it was pasted whole.

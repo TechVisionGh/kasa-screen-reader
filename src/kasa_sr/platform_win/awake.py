@@ -34,7 +34,12 @@ def stay_responsive(pid: Optional[int] = None, log=lambda s: None) -> bool:  # p
     from ctypes import wintypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     k32.GetCurrentProcess.restype = wintypes.HANDLE
+    # The handle of Kasa itself is -1: without these types Python could not pass it (it failed in 0.20 to 0.22).
+    k32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
     class PowerThrottling(ctypes.Structure):
         _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]

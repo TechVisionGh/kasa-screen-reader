@@ -312,6 +312,21 @@ class SpeechEngine:
         return self.speak(last.original_text, priority=SpeechPriority.DIRECT_REQUEST, app_name=last.app_name)
 
     # -------------------------------------------------------------- recovery
+    def restart_speech(self) -> str:
+        """Restart the voice you chose (Kasa+Ctrl+K, or Ctrl+Alt+K while Kasa runs). Unlike a reset it keeps
+        your voice, rate and settings, and goes back to your first choice of synthesizer if Kasa had fallen back."""
+        with self._lock:
+            self.current_utterance = None
+            self.paused = False
+            self.synth_healthy = True
+            self.deferred_queue.clear()
+            name = "none"
+            if self._backend_factories:
+                self._backend_index = 0
+                name = self._start_backend()
+            self.recovery_events.append(f"Speech restarted on request ({name}).")
+        return name
+
     def reset_speech(self, preserve_state_cb: Optional[Callable[[], Dict[str, object]]] = None) -> Dict[str, object]:
         """Reset speech engine and audio routing while preserving active task, caret, and draft."""
         preserved = preserve_state_cb() if preserve_state_cb else {}

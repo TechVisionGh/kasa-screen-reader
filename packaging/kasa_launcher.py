@@ -1,5 +1,11 @@
 """PyInstaller entry script. Imports the package absolutely (running __main__.py directly breaks
-its relative imports) and gives windowed builds somewhere to write when there is no console."""
+its relative imports) and gives windowed builds somewhere to write when there is no console.
+
+Before anything heavy is loaded it does the two things you notice when you press Ctrl+Alt+K:
+* If Kasa is already running, it only tells that copy to restart its speech, and closes at once (it used to load
+  all of Kasa first, just to say "already running").
+* Otherwise it plays Kasa's start chime straight away, so you know the key was heard while the rest loads.
+"""
 
 import os
 import sys
@@ -14,9 +20,50 @@ def _ensure_streams() -> None:
         sys.stderr = sys.stderr or stream
 
 
+def _quick_start() -> bool:
+    """True when this copy should go on loading Kasa; False when it handed over to a running copy."""
+    if sys.platform != "win32" or len(sys.argv) > 1:  # Safe Mode and command line options: the full checks
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    handle = k32.CreateMutexW(None, False, "Local\\KasaScreenReaderScreenReader")
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS: Kasa is running
+        k32.OpenEventW.restype = wintypes.HANDLE
+        k32.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.SetEvent.argtypes = [wintypes.HANDLE]
+        event = k32.OpenEventW(0x0002, False, "Local\\KasaScreenReaderRestartSpeech")  # EVENT_MODIFY_STATE
+        if event:
+            k32.SetEvent(event)
+            return False
+        return True  # an older Kasa without the restart signal: let it say "already running"
+    _quick_start.handle = handle  # held for the life of this Kasa
+    os.environ["KASA_INSTANCE_HELD"] = "1"
+    try:
+        import winsound
+        base = os.path.join(os.environ.get("APPDATA", ""), "KasaScreenReader")
+        chime = os.path.join(base, "sounds", "start.wav")
+        wanted = True
+        try:
+            import json
+            with open(os.path.join(base, "settings.json"), encoding="utf-8") as f:
+                wanted = json.load(f).get("startup_sound", True) is not False
+        except Exception:
+            pass
+        if wanted and os.path.exists(chime):
+            winsound.PlaySound(chime, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            os.environ["KASA_CHIME_PLAYED"] = "1"
+    except Exception:
+        pass
+    return True
+
+
 _ensure_streams()
 
-from kasa_sr.__main__ import main  # noqa: E402
-
 if __name__ == "__main__":
+    if not _quick_start():
+        raise SystemExit(0)
+    from kasa_sr.__main__ import main  # noqa: E402
     raise SystemExit(main())

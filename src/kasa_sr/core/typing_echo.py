@@ -61,11 +61,19 @@ class TypingEcho:
     def reset(self) -> None:
         self._word.clear()
         self._typed.clear()
+        self._secret_len = 0  # hidden fields: how many characters, and where the caret is (never what)
+        self._secret_pos = 0
+
+    def _secret(self) -> None:
+        if not hasattr(self, "_secret_len"):
+            self._secret_len = self._secret_pos = 0
 
     def on_char(self, c: str, protected: bool = False) -> EchoResult:
-        if protected:
-            self.reset()
-            return EchoResult()
+        if protected:  # like NVDA: "star" for each character, never the character
+            self._secret()
+            self._secret_len += 1
+            self._secret_pos += 1
+            return EchoResult("star")
         self._typed.append(c)
         if len(self._typed) > 256:
             del self._typed[:128]
@@ -82,9 +90,9 @@ class TypingEcho:
         return EchoResult(speakable_char(c) if self.echo_characters else None)
 
     def on_nav(self, vk: int, ctrl: bool = False, protected: bool = False, editable: bool = True) -> EchoResult:
+        if protected:
+            return self._secret_nav(vk, ctrl)
         if vk == VK_BACK:
-            if protected:
-                return EchoResult()
             if self._typed:
                 gone = self._typed.pop()
                 if self._word:
@@ -92,7 +100,8 @@ class TypingEcho:
                 return EchoResult(speakable_char(gone))
             return EchoResult()  # deleted text that was not typed in this session is unknown
         word = "".join(self._word)
-        self.reset()
+        self._word.clear()
+        self._typed.clear()
         if vk == VK_RETURN:
             return EchoResult(word if (self.echo_words and word and not protected) else None)
         if vk == VK_TAB or protected or not editable:
@@ -105,4 +114,40 @@ class TypingEcho:
             return EchoResult(caret_unit=UNIT_LINE)
         if vk == VK_DELETE:
             return EchoResult(caret_unit=UNIT_CHARACTER)
+        return EchoResult()
+
+    def secret_state(self, length: int, pos: int) -> None:
+        """Kasa's own hidden boxes report their length and caret (after a paste, for example)."""
+        self._secret_len, self._secret_pos = max(0, length), max(0, min(pos, length))
+
+    def _secret_nav(self, vk: int, ctrl: bool = False) -> EchoResult:
+        """Hidden fields: say where you are without saying what is there."""
+        self._secret()
+        n, pos = self._secret_len, self._secret_pos
+        if vk == VK_BACK:
+            if pos == 0:
+                return EchoResult("Start" if n else "Blank")
+            self._secret_len, self._secret_pos = n - 1, pos - 1
+            return EchoResult("star deleted")
+        if vk == VK_DELETE:
+            if pos >= n:
+                return EchoResult("End" if n else "Blank")
+            self._secret_len = n - 1
+            return EchoResult("star deleted")
+        if vk in (VK_LEFT, VK_RIGHT):
+            step = -1 if vk == VK_LEFT else 1
+            new = pos + step if not ctrl else (0 if step < 0 else n)
+            if new < 0 or new > n:
+                return EchoResult("Start" if step < 0 else "End")
+            self._secret_pos = new
+            return EchoResult("star")
+        if vk in (VK_HOME, VK_END):
+            self._secret_pos = 0 if vk == VK_HOME else n
+            return EchoResult("Start" if vk == VK_HOME else "End")
+        if vk in (VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT):
+            if n:
+                return EchoResult(f"Hidden text, {n} characters typed")
+            return EchoResult("Hidden text, blank")
+        if vk == VK_RETURN:
+            self._secret_len = self._secret_pos = 0
         return EchoResult()

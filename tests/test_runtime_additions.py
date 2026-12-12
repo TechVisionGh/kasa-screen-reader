@@ -156,13 +156,14 @@ class TestTypingEchoAndVoices(unittest.TestCase):
         self.assertIsNone(e.on_char("x").speak)
         self.assertEqual(e.on_char(".").speak, "x")
 
-    def test_backspace_speaks_deleted_char_and_password_is_silent(self):
+    def test_backspace_speaks_deleted_char_and_password_never_reveals(self):
         from kasa_sr.core.typing_echo import TypingEcho, VK_BACK
         e = TypingEcho()
         e.on_char("a"); e.on_char("b")
         self.assertEqual(e.on_nav(VK_BACK).speak, "b")
-        self.assertIsNone(e.on_char("s", protected=True).speak)
-        self.assertIsNone(e.on_nav(VK_BACK, protected=True).speak)
+        # Hidden fields say "star" (as NVDA does) so you know a key landed, but never the character itself.
+        self.assertEqual(e.on_char("s", protected=True).speak, "star")
+        self.assertEqual(e.on_nav(VK_BACK, protected=True).speak, "star deleted")
 
     def test_caret_units_for_navigation(self):
         from kasa_sr.core.typing_echo import (TypingEcho, UNIT_CHARACTER, UNIT_LINE, UNIT_WORD,

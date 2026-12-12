@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import traceback
 from typing import Optional
@@ -308,11 +309,33 @@ def _close_log() -> None:
 def _single_instance() -> bool:
     if sys.platform != "win32":
         return True
+    if os.environ.get("KASA_INSTANCE_HELD") == "1":
+        return True  # the launcher already took the lock before loading anything (packaging/kasa_launcher.py)
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
     _single_instance.handle = k32.CreateMutexW(None, False, "Local\\KasaScreenReaderScreenReader")
     return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def _ms_since_launch() -> int:
+    """How long Windows took from starting Kasa's program to this point (for the log: slow starts)."""
+    try:
+        import ctypes
+        import time as _t
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        made, a, b, c = (wintypes.FILETIME() for _ in range(4))
+        if not k32.GetProcessTimes(k32.GetCurrentProcess(), ctypes.byref(made), ctypes.byref(a), ctypes.byref(b),
+                                   ctypes.byref(c)):
+            return -1
+        ticks = (made.dwHighDateTime << 32) | made.dwLowDateTime
+        started = ticks / 1e7 - 11644473600  # Windows FILETIME to Unix seconds
+        return int((_t.time() - started) * 1000)
+    except Exception:
+        return -1
 
 
 def _fallback_say(text: str) -> None:
@@ -422,7 +445,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             from .platform_win.runtime import WindowsRuntime
             from .core import run_marker
             previous = run_marker.begin(default_config_dir(), __version__)
-            _write_log(f"start {__version__} safe_mode={args.safe_mode}"
+            _write_log(f"start {__version__} safe_mode={args.safe_mode} launch_ms={_ms_since_launch()}"
                        + (f" (last run did not close: {previous})" if previous else ""))
             try:
                 runtime = WindowsRuntime(sr, log=_write_log)
