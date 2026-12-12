@@ -1,6 +1,6 @@
 {
-  "version": "0.17.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/63bc7a713dfa85641db97bb1e8cfc64d16694086/releases/KasaSetup-latest.exe",
-  "sha256": "665a1386f4f1f52ceb76302d6728a4b35b2c33cf1baf3bee2d611d52ae872ece",
-  "notes": "Kasa now speaks as soon as it starts and starts where you are, the taskbar included. Like NVDA, it names the dialog, group, list or table focus moves into."
+  "version": "0.17.1",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/9bb6bafd9ab4fe35f5dd207c055c1aa5d9ca2df5/releases/KasaSetup-latest.exe",
+  "sha256": "b64dc02c5cdc2d5ba42f2da70af4791d8863561d898edad4eec23f617717eeac",
+  "notes": "Arrow keys stop speech at once, like NVDA, even at the top or bottom of a list or chat. Kasa speaks as soon as it starts and starts where you are."
 }
