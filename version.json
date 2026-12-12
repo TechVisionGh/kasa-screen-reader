@@ -1,6 +1,6 @@
 {
-  "version": "0.20.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/3f34a2eb0f5b65a19589c0bacdb6a3e3f76a3392/releases/KasaSetup-latest.exe",
-  "sha256": "e4c48792ae2a9106c8791cdb738b82636d9f028c3003d23d4e65e52e578fb70b",
-  "notes": "Kasa stays awake: no slow or cut-off speech after idle. Notification and clipboard history, talking clock, speech rate per app."
+  "version": "0.21.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/500fe5140c726aa3536229bd0350d55420ba52f3/releases/KasaSetup-latest.exe",
+  "sha256": "e8b4ff7aff6b44d2f552141e4a5bed9d3ec87a485308a705e089b09ba715c2e1",
+  "notes": "Emoji read by name, pictures stickers and GIFs described in messages, posts and links, commands answer at once."
 }
