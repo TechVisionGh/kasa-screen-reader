@@ -27,7 +27,7 @@ class LogWriter:
 
     def write(self, msg: str) -> None:
         """Queue one line. Never blocks: if the disk is far behind, the line is counted and dropped."""
-        line = f"{datetime.now().isoformat(timespec='seconds')} {msg}\n"
+        line = f"{datetime.now().isoformat(timespec='milliseconds')} {msg}\n"  # ms: timing problems show
         self._ensure_thread()
         try:
             self._q.put_nowait(line)

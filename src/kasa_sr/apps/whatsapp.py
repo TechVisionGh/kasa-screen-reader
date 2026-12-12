@@ -381,17 +381,43 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             self.speak(self._row_text(message), True)
 
     def _cmd_close_chat(self) -> None:
-        """Ctrl+W. WhatsApp closes a chat with Escape, but from a message the first Escape only leaves the
-        message, so two are sent. No searching afterwards: that is what made closing slow."""
+        """Ctrl+W. WhatsApp closes a chat with Escape; from a message the first Escape only leaves the message,
+        so two are sent. They are sent only once Ctrl is released: Escape while Ctrl is still held is Ctrl+Escape,
+        which Windows takes as the Start menu, so the chat stayed open. Then Kasa checks before saying so."""
         import ctypes
         u32 = ctypes.WinDLL("user32")
-        for _ in range(2):
-            u32.keybd_event(0x1B, 0, 0, 0)
-            u32.keybd_event(0x1B, 0, 2, 0)
-            time.sleep(0.12)
+
+        def ctrl_down() -> bool:
+            return bool(u32.GetAsyncKeyState(0x11) & 0x8000)
+
+        deadline = time.monotonic() + 1.5
+        while ctrl_down() and time.monotonic() < deadline:
+            time.sleep(0.015)
+
+        def escape(times: int) -> None:
+            for _ in range(times):
+                u32.keybd_event(0x1B, 0, 0, 0)
+                u32.keybd_event(0x1B, 0, 2, 0)
+                time.sleep(0.09)
+
+        escape(2)
+        if not self._wait_closed(0.5):
+            escape(1)  # one more for a chat that needed it (a menu or a reply was open)
+            if not self._wait_closed(0.5):
+                self.speak("The chat is still open. Press Escape.", True)
+                return
         self.pane, self.rows, self.hint = None, [], None
         self.tracker.reset()
         self.speak("Chat closed.", True)
+
+    def _wait_closed(self, seconds: float) -> bool:
+        """True once the chat's message box no longer has focus (the chat list does)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if not self.composer_focused():
+                return True
+            time.sleep(0.03)
+        return not self.composer_focused()
 
     def _cmd_latest(self) -> None:
         if not self._ensure_rows():

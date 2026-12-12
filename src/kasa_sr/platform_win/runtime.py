@@ -1734,7 +1734,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if context and not row:
                 text = f"{context}, {text}"
             if sr.settings.debug_log:
-                self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}")
+                after = int((time.monotonic() - getattr(self, "_last_key_time", 0.0)) * 1000)
+                self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}"
+                         + (f" after_key={after}ms" if after < 5000 else ""))
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
                 dialog = getattr(self, "_dialog_text", "")
