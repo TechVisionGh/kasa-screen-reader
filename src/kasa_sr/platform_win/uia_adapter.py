@@ -642,6 +642,45 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         out.reverse()
         return out
 
+    # ------------------------------------------------------------- object navigation (Kasa+N)
+    def explore_move(self, el: Any, where: str) -> Any:
+        """The parent, first child, next or previous object of ``el`` (None when there is none)."""
+        try:
+            w = self._uia.ControlViewWalker
+            target = {"parent": w.GetParentElement, "child": w.GetFirstChildElement,
+                      "next": w.GetNextSiblingElement, "previous": w.GetPreviousSiblingElement}[where](el)
+            if target and where == "parent" and self._uia.CompareElements(target, self._uia.GetRootElement()):
+                return None  # above the desktop there is nothing to explore
+            return target or None
+        except Exception as exc:
+            self.last_error = f"object navigation: {exc}"
+            return None
+
+    def element_at_point(self, x: int, y: int) -> Any:
+        try:
+            from ctypes import wintypes
+            return self._uia.ElementFromPoint(wintypes.POINT(x, y))
+        except Exception:
+            return None
+
+    def describe(self, el: Any) -> str:
+        try:
+            node = self.element_to_node(el)
+            return node.to_summary() or node.role.value
+        except Exception:
+            return "unknown"
+
+    def element_text(self, el: Any) -> str:
+        """The words of an object, for copying: its name and value, or all its text."""
+        try:
+            node = self.element_to_node(el)
+            if node.is_protected:
+                return ""
+            parts = [p for p in (node.name, node.value) if p]
+            return " ".join(dict.fromkeys(parts)) or (self.visible_text(el) or "")
+        except Exception:
+            return ""
+
     def text_from_caret(self, max_chars: int = 60000) -> Optional[str]:
         """The text from the caret to the end of the focused document or edit (say all in Word, Notepad)."""
         try:

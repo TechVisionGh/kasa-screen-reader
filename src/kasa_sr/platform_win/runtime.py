@@ -82,6 +82,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
         im.register_handler("say_all", self._say_all_request)
+        im.register_handler("explore_objects", self._explore_request)
+        im.register_handler("mouse_tracking", self._mouse_toggle)
+        im.register_handler("copy_mark", self._copy_mark)
+        im.register_handler("copy_to_here", self._copy_to_here)
         im.register_handler("read_line", lambda: self._read_unit_request("line"))
         im.register_handler("read_word", lambda: self._read_unit_request("word"))
         im.register_handler("read_char", lambda: self._read_unit_request("char"))
@@ -739,6 +743,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode == "elements":
             self._elements_key(cmd)
             return
+        if self.mode == "explore":
+            self._request("explore", cmd.split("+")[-1])
+            return
         if cmd.startswith("cell_") and self.buffer is not None:
             d = {"cell_up": (-1, 0), "cell_down": (1, 0), "cell_left": (0, -1), "cell_right": (0, 1)}[cmd]
             item, text = self.buffer.move_cell(*d)
@@ -827,6 +834,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     _, el = reader.web_document_for_focus()
                     if el is not None and self.buffer is not None:
                         self.buffer.sync_to_key(reader.runtime_key(el))
+                elif op == "explore_start":
+                    self._explore_start(reader)
+                elif op == "explore":
+                    self._explore_key(reader, req[1])
+                elif op == "mouse_point":
+                    self._mouse_point(reader, req[1], req[2])
+                elif op == "copy_object":
+                    self._copy_text(reader.element_text(req[1]) if req[1] is not None else "")
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
                 elif op == "say_all_document":
@@ -1410,6 +1425,125 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._request("scroll", b.current)
         return ("Wrapped. " if wrapped else "") + b.current.speech()
 
+    # ------------------------------------------------------------- object navigation (batch 2)
+    def _explore_request(self) -> str:
+        if self.mode == "explore":
+            self.mode = getattr(self, "_explore_back_mode", "app")
+            return "Object navigation off."
+        self._request("explore_start")
+        return ""
+
+    def _explore_start(self, reader) -> None:
+        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        if el is None:
+            self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._explore_el = el
+        self._explore_back_mode, self.mode = self.mode, "explore"
+        self.say("Object navigation. " + reader.describe(el) +
+                 ". Up for the parent, Down for the first child, Left and Right for neighbours, Enter to "
+                 "activate, Escape to leave.", SpeechPriority.DIRECT_REQUEST)
+
+    def _explore_key(self, reader, key: str) -> None:
+        el = self._explore_el
+        if key == "escape":
+            self.mode = getattr(self, "_explore_back_mode", "app")
+            self.say("Object navigation off.", SpeechPriority.KEYBOARD_NAV)
+            return
+        if key in ("enter", "space"):
+            from types import SimpleNamespace
+            result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
+            if result == "failed":
+                result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
+            self.say("Activated." if result != "failed" else "This object cannot be activated.",
+                     SpeechPriority.KEYBOARD_NAV)
+            return
+        where = {"up": "parent", "down": "child", "right": "next", "left": "previous"}.get(key)
+        if where is None:
+            return
+        target = reader.explore_move(el, where)
+        if target is None:
+            self.say({"parent": "No parent object.", "child": "No objects inside.", "next": "No next object.",
+                      "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
+            return
+        self._explore_el = target
+        self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
+
+    # ---------------------------------------------------------------- mouse tracking
+    def _mouse_toggle(self) -> str:
+        on = not self.sr.settings.mouse_tracking
+        self.sr.settings.mouse_tracking = on
+        self._save_settings_soon()
+        if on:
+            self._start_mouse_thread()
+        return "Mouse tracking on." if on else "Mouse tracking off."
+
+    def _start_mouse_thread(self) -> None:
+        if getattr(self, "_mouse_thread_on", False):
+            return
+        self._mouse_thread_on = True
+        threading.Thread(target=self._mouse_loop, name="kasa-mouse", daemon=True).start()
+
+    def _mouse_loop(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+        from ..reading.reading_tools import MouseSettle
+        settle = MouseSettle()
+        pt = wintypes.POINT()
+        try:
+            while not self._stop.is_set() and self.sr.settings.mouse_tracking:
+                if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                    rest = settle.update(pt.x, pt.y, time.monotonic())
+                    if rest:
+                        self._request("mouse_point", *rest)
+                time.sleep(0.05)
+        finally:
+            self._mouse_thread_on = False
+
+    def _mouse_point(self, reader, x: int, y: int) -> None:
+        el = reader.element_at_point(x, y)
+        if el is None:
+            return
+        key = reader.runtime_key(el)
+        if key and key == getattr(self, "_mouse_last", ""):
+            return
+        self._mouse_last = key
+        self.sr.speech.speak(reader.describe(el), priority=SpeechPriority.DIRECT_REQUEST)
+
+    # ---------------------------------------------------------------- copy (Kasa+F9, Kasa+F10)
+    def _copy_mark(self) -> str:
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current is not None:
+            self._copy_start = ("buffer", id(self.buffer), self.buffer.index, getattr(self, "_char_pos", -1))
+            return "Start marked."
+        return "Mark works on web pages. In object navigation, Kasa plus F10 copies the object."
+
+    def _copy_to_here(self) -> str:
+        if self.mode == "explore":
+            self._request("copy_object", getattr(self, "_explore_el", None))
+            return ""
+        start = getattr(self, "_copy_start", None)
+        b = self.buffer
+        if self.mode in ("browse", "ocr") and b is not None and b.items:
+            if not start or start[1] != id(b):
+                return "No start marked on this page. Kasa plus F9 marks it."
+            from ..reading.reading_tools import copy_range
+            text = copy_range([it.speech() for it in b.items], (start[2], start[3]),
+                              (b.index, getattr(self, "_char_pos", -1)))
+            return self._copy_text(text)
+        node = self._focus_node()
+        return self._copy_text(node.to_summary() if node and not node.is_protected else "")
+
+    def _copy_text(self, text: str) -> str:
+        if not text:
+            msg = "Nothing to copy."
+        elif set_clipboard_text(text):
+            words = len(text.split())
+            msg = f"Copied, {words} word{'s' if words != 1 else ''}."
+        else:
+            msg = "Could not copy."
+        self.say(msg, SpeechPriority.DIRECT_REQUEST)
+        return ""
+
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
         On the Read more button itself: remember its message, so Enter on it reads the whole message."""
@@ -1724,6 +1858,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"))]
         for t in threads:
             t.start()
+        if sr.settings.mouse_tracking:
+            self._start_mouse_thread()
 
         boundary = sr.platform.check_security_boundary()
         self.say("Kasa ready.", SpeechPriority.DIRECT_REQUEST)
@@ -1753,3 +1889,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if getattr(self, "_ocr", None) is not None:
                 self._ocr.close()
         return 0
+
+
+def set_clipboard_text(text: str) -> bool:  # pragma: no cover - Windows only
+    """Put text on the Windows clipboard (Unicode)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    u32, k32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    data = (text + "\0").encode("utf-16-le")
+    for _ in range(5):
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        return False
+    try:
+        u32.EmptyClipboard()
+        h = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        p = k32.GlobalLock(h)
+        ctypes.memmove(p, data, len(data))
+        k32.GlobalUnlock(h)
+        return bool(u32.SetClipboardData(13, h))  # CF_UNICODETEXT
+    finally:
+        u32.CloseClipboard()

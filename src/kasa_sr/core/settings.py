@@ -80,6 +80,7 @@ class UserSettings:
     battery_alerts: bool = True         # charger in or out, battery low, battery full
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     auto_read_no_text_terminals: bool = True  # Git Bash, PuTTY and the like: read with screen recognition
+    mouse_tracking: bool = False        # read what is under the mouse when it comes to rest (Kasa+Ctrl+M)
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British

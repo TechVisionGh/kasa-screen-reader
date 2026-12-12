@@ -142,3 +142,44 @@ class ElementsList:
     def choose(self) -> Optional[int]:
         """Index on the page to go to (Enter), or None when the list is empty."""
         return self.entries[self.pos] if self.entries else None
+
+
+# ------------------------------------------------------------------------------- copy from the review position
+def copy_range(texts: Sequence[str], start: Tuple[int, int], end: Tuple[int, int]) -> str:
+    """Kasa+F9 marks the start, Kasa+F10 copies to here (NVDA's select then copy). Positions are (item, letter);
+    letter -1 means the whole item. The two marks may be in either order."""
+    (si, sp), (ei, ep) = sorted([start, end])
+    if not texts or si >= len(texts):
+        return ""
+    ei = min(ei, len(texts) - 1)
+    if si == ei:
+        t = texts[si]
+        if sp < 0 or ep < 0:
+            return t
+        return t[min(sp, ep):max(sp, ep) + 1]
+    first = texts[si][sp:] if sp >= 0 else texts[si]
+    last = texts[ei][:ep + 1] if ep >= 0 else texts[ei]
+    return "\n".join([first, *texts[si + 1:ei], last])
+
+
+# ---------------------------------------------------------------------------------------- mouse tracking
+class MouseSettle:
+    """Reports where the mouse came to rest after moving (so Kasa reads what is under it once, not while it
+    passes over everything on the way)."""
+
+    def __init__(self, settle_s: float = 0.15, min_move: int = 3) -> None:
+        self.settle_s, self.min_move = settle_s, min_move
+        self._last: Optional[Tuple[int, int]] = None
+        self._since = 0.0
+        self._reported: Optional[Tuple[int, int]] = None
+
+    def update(self, x: int, y: int, now: float) -> Optional[Tuple[int, int]]:
+        if self._last is None or abs(x - self._last[0]) + abs(y - self._last[1]) >= self.min_move:
+            self._last, self._since = (x, y), now
+            return None
+        if now - self._since < self.settle_s:
+            return None
+        if self._reported is not None and abs(x - self._reported[0]) + abs(y - self._reported[1]) < self.min_move:
+            return None
+        self._reported = (x, y)
+        return (x, y)

@@ -279,3 +279,12 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
 | Kasa+Ctrl+F | Find text on the page. |
 | Kasa+F3 / Kasa+Shift+F3 | Find the next or previous match. |
 | Ctrl+Alt+Arrows | In a table on a web page: move up, down, left or right one cell, hearing the row and column. |
+
+## Exploring the screen
+
+| Keys | What it does |
+| --- | --- |
+| Kasa+N | Object navigation on or off: explore everything on screen without moving focus. Up goes to the parent, Down into the first object inside, Left and Right to the neighbours, Enter activates, Escape leaves. |
+| Kasa+Ctrl+M | Mouse tracking on or off: Kasa reads what is under the mouse when it comes to rest. |
+| Kasa+F9 | Mark the start of text to copy (on a web page, at the item and letter you are on). |
+| Kasa+F10 | Copy from the mark to here. In object navigation it copies the object's words. |
