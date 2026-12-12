@@ -206,6 +206,11 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._base_pitch = 65
         self._last = {"R": None, "P": None, "V": None}
         threading.Thread(target=self._read_loop, args=(self._proc,), name="kasa-eci-reader", daemon=True).start()
+        try:  # the voice must answer at once after idle: keep its helper out of Windows 11's efficiency mode
+            from ..platform_win.awake import stay_responsive
+            stay_responsive(self._proc.pid)
+        except Exception:
+            pass
         if not self._ready.wait(20):
             self._kill()
             raise RuntimeError("Eloquence helper did not start in time")

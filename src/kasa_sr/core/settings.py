@@ -81,6 +81,13 @@ class UserSettings:
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     auto_read_no_text_terminals: bool = True  # Git Bash, PuTTY and the like: read with screen recognition
     mouse_tracking: bool = False        # read what is under the mouse when it comes to rest (Kasa+Ctrl+M)
+    muted_notification_apps: list = field(default_factory=list)  # apps whose notifications are kept, not read
+    notification_pitch: int = 4         # notifications in a higher voice, so they sound apart from your reading
+    clipboard_history: bool = True      # remember the last 30 copies in memory (never on disk)
+    clipboard_favourites: list = field(default_factory=list)  # saved copies (Kasa+Alt+V, F)
+    talking_clock_minutes: int = 0      # 0 off; or say the time every 15, 30 or 60 minutes (Kasa+Ctrl+T)
+    app_profiles: dict = field(default_factory=dict)  # app -> {"rate": multiplier} (Kasa+Ctrl+P)
+    keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British

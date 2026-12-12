@@ -288,3 +288,21 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
 | Kasa+Ctrl+M | Mouse tracking on or off: Kasa reads what is under the mouse when it comes to rest. |
 | Kasa+F9 | Mark the start of text to copy (on a web page, at the item and letter you are on). |
 | Kasa+F10 | Copy from the mark to here. In object navigation it copies the object's words. |
+
+## History, clock and profiles (from the Talkative screen reader)
+
+| Keys | What it does |
+| --- | --- |
+| Kasa+Shift+N | Notification history, newest first. M mutes or unmutes the app of the notification you are on (muted apps are kept in the list, not read). |
+| Kasa+Alt+V | Clipboard history: the last 30 copies, in memory only. Enter copies one again, F keeps it as a favourite. Copies that password managers mark as private are never kept. |
+| Kasa+Ctrl+T | Talking clock: off, or the time every 15, 30 or 60 minutes. |
+| Kasa+Ctrl+P | Keep the current speech rate for this program; Kasa uses it whenever you are in it. Press again to go back to your normal rate there. |
+
+Notifications are read in a higher voice (`notification_pitch` in settings.json), so they sound apart from your reading.
+
+## Awake after idle
+
+Kasa keeps the sound device awake with a silent stream, so the first words after a quiet spell are never late or
+cut off, and Kasa and its Eloquence helper stay out of Windows 11's efficiency mode, so a key is answered at
+once. Turn the silent stream off with `keep_audio_awake` in settings.json (for example to save a Bluetooth
+headset's battery).

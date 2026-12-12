@@ -219,7 +219,7 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
         self.assertEqual(rt.mode, "browse")
         self.assertEqual(rt.buffer.index, 17)  # still on paragraph 17, not the top
         self.assertEqual(len(self.spoken), 1)  # nothing re-read
-        self.assertEqual(rt.notifications, ["Ama: are you coming to the meeting today?"])
+        self.assertEqual([n.text for n in rt.notice_history.items], ["Ama: are you coming to the meeting today?"])
 
     def test_notification_read_once_even_if_focus_lingers(self):
         rt = self.make_runtime()
@@ -235,7 +235,7 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
         toast = node("toast-3", "Update ready", role=Role.WINDOW, cls="FlexibleToastView", fw="XAML")
         rt._focus_iteration(FakeReader([toast]), rt.sr.event_pipeline)
         self.assertEqual(self.spoken, [])
-        self.assertEqual(rt.notifications, ["Update ready"])  # still kept, just not spoken
+        self.assertEqual([n.text for n in rt.notice_history.items], ["Update ready"])  # still kept, just not spoken
 
     def test_page_read_again_opens_where_you_were(self):
         rt = self.make_runtime()

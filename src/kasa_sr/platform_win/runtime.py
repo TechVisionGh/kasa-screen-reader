@@ -56,7 +56,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._battery = BatteryWatcher()
         self._buffer_page = ""       # page key of the browse buffer (app|title), for remembering your place
         self._buffer_focus_key = ""  # real focus on that page when you were last there
-        self.notifications: "list[str]" = []  # notifications heard this session, newest last (at most 50)
+        from ..core.histories import ClipboardHistory, NotificationHistory
+        self.notice_history = NotificationHistory(sr.settings.muted_notification_apps)
+        self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._caret_requests: "queue.Queue[int]" = queue.Queue()
@@ -82,6 +84,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
         im.register_handler("say_all", self._say_all_request)
+        im.register_handler("notification_history", self._notification_history)
+        im.register_handler("clipboard_history", self._clipboard_history)
+        im.register_handler("talking_clock", self._talking_clock_toggle)
+        im.register_handler("app_profile", self._app_profile_toggle)
         im.register_handler("explore_objects", self._explore_request)
         im.register_handler("mouse_tracking", self._mouse_toggle)
         im.register_handler("copy_mark", self._copy_mark)
@@ -671,12 +677,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         text = notification_speech(node.name or node.window_title or "")
         if not text:
             return
-        self.notifications = (self.notifications + [text])[-50:]
+        speak = self.notice_history.add(text, node.app_name)
         if self.sr.settings.debug_log:
             self.log(f"notification read without moving focus: chars={len(text)} app={node.app_name}")
-        if self.sr.settings.read_notifications:
-            # Heard after what Kasa is saying now, never cutting off your reading.
-            self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
+        if self.sr.settings.read_notifications and speak:
+            # Heard after what Kasa is saying now, never cutting off your reading, in a higher voice.
+            self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True,
+                                 pitch_delta=self.sr.settings.notification_pitch)
 
     def _remember_place(self) -> None:
         buf = self.buffer
@@ -742,6 +749,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Runs on the dispatcher thread: movement uses the buffer only (fast, no UI Automation)."""
         if self.mode == "elements":
             self._elements_key(cmd)
+            return
+        if self.mode == "pick":
+            said, closes = self._pick.key(cmd.split("+")[-1])
+            if closes:
+                self.mode = getattr(self, "_pick_back_mode", "app")
+            if said:
+                self.say(said, SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "explore":
             self._request("explore", cmd.split("+")[-1])
@@ -1146,6 +1160,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
                     if self._wa_active:
                         self._watch_read_more(reader, node)
+                    if self.sr.settings.app_profiles:
+                        self._apply_app_profile(node.app_name)
                     try:
                         self._follow_no_text_terminal(node)
                     except Exception:
@@ -1544,6 +1560,103 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(msg, SpeechPriority.DIRECT_REQUEST)
         return ""
 
+    # ------------------------------------------------------------- batch 3: histories, clock, profiles
+    def _open_pick(self, pick) -> str:
+        self._pick = pick
+        if self.mode != "pick":
+            self._pick_back_mode = self.mode
+        self.mode = "pick"
+        return pick.opening()
+
+    def _notification_history(self) -> str:
+        from ..core.histories import PickList
+        hist = self.notice_history
+
+        def letter(key, notice):
+            if key == "m":
+                said = hist.toggle_mute(notice.app)
+                self._save_settings_soon()
+                return said
+            return None
+        return self._open_pick(PickList(
+            "Notifications", hist.newest_first(), lambda n: n.speech(), lambda n: n.text, letter,
+            "Up and Down to read, M mutes or unmutes this app, Escape closes."))
+
+    def _clipboard_history(self) -> str:
+        from ..core.histories import PickList, clip_speech
+        hist = self.clip_history
+        if not self.sr.settings.clipboard_history:
+            return "Clipboard history is off in settings."
+
+        def enter(entry):
+            self._clip_skip = entry[0]  # do not add it again when it lands on the clipboard
+            return "Copied." if set_clipboard_text(entry[0]) else "Could not copy."
+
+        def letter(key, entry):
+            if key == "f":
+                said = hist.toggle_favourite(entry[0])
+                self._save_settings_soon()
+                return said
+            return None
+        return self._open_pick(PickList(
+            "Clipboard history", hist.entries(), lambda e: clip_speech(e[0], e[1]), enter, letter,
+            "Up and Down to read, Enter copies it again, F for favourite, Escape closes."))
+
+    def _watch_clipboard(self) -> None:
+        """Called by the watchdog: keep text you copy (never what password managers mark as private)."""
+        if not self.sr.settings.clipboard_history:
+            return
+        seq = clipboard_sequence()
+        if seq == getattr(self, "_clip_seq", None):
+            return
+        self._clip_seq = seq
+        text = get_clipboard_text()
+        if text and text != getattr(self, "_clip_skip", None):
+            self.clip_history.add(text)
+        self._clip_skip = None
+
+    def _talking_clock_toggle(self) -> str:
+        from ..core.histories import next_clock_step
+        every = next_clock_step(self.sr.settings.talking_clock_minutes)
+        self.sr.settings.talking_clock_minutes = every
+        self._save_settings_soon()
+        return "Talking clock off." if not every else f"Talking clock every {every} minutes."
+
+    def _tick_clock(self) -> None:
+        from datetime import datetime
+        from ..core.histories import clock_due
+        from ..core.status import describe_time
+        now = datetime.now()
+        if clock_due(now, self.sr.settings.talking_clock_minutes, getattr(self, "_clock_said", None)):
+            self._clock_said = (now.hour, now.minute)
+            self.sr.speech.speak(describe_time(now), priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
+
+    def _app_profile_toggle(self) -> str:
+        from ..core.histories import toggle_app_profile
+        node = self._focus_node()
+        app = node.app_name if node else ""
+        _, said = toggle_app_profile(self.sr.settings.app_profiles, app, self.sr.speech.rate_multiplier)
+        self._save_settings_soon()
+        self._profile_app = None  # apply (or drop) at once
+        if node is not None:
+            self._apply_app_profile(node.app_name)
+        return said
+
+    def _apply_app_profile(self, app: str) -> None:
+        """Entering a program with its own speech rate uses it; leaving goes back to your normal rate."""
+        key = (app or "").lower()
+        if key == getattr(self, "_profile_app", None):
+            return
+        eng = self.sr.speech
+        profiles = self.sr.settings.app_profiles
+        if getattr(self, "_profile_app", None) is None or self._profile_app not in profiles:
+            self._normal_rate = eng.rate_multiplier  # what to go back to
+        self._profile_app = key
+        if key in profiles:
+            eng.rate_multiplier = profiles[key].get("rate")
+        else:
+            eng.rate_multiplier = getattr(self, "_normal_rate", eng.rate_multiplier)
+
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
         On the Read more button itself: remember its message, so Enter on it reads the whole message."""
@@ -1812,6 +1925,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if ticks % 30 == 0:
                     self._remember_place()
                     self.places.save()
+                if ticks % 5 == 0:
+                    self._tick_clock()
+                self._watch_clipboard()
             except Exception:
                 self.log("watchdog error:\n" + traceback.format_exc())
 
@@ -1821,6 +1937,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         self._make_dpi_aware()
         sr = self.sr
+        from .awake import KeepAudioAwake, stay_responsive
+        stay_responsive(log=self.log)  # never in Windows 11's efficiency mode: keys answered at once after idle
+        self._audio_awake = KeepAudioAwake(self.log)
+        if sr.settings.keep_audio_awake:
+            self._audio_awake.start()  # before any speech, so even the first phrase finds the device awake
         if sr.settings.startup_sound:
             from ..speech.earcons import play
             play("start")  # instant: you know Kasa heard Ctrl+Alt+K before speech is even loaded
@@ -1878,6 +1999,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._set_screen_reader_flag(previous_flag)
             self._stop.set()
+            self._audio_awake.stop()
             self._remember_place()
             self.places.save()
             if getattr(self, "chat", None) is not None:
@@ -1918,5 +2040,54 @@ def set_clipboard_text(text: str) -> bool:  # pragma: no cover - Windows only
         ctypes.memmove(p, data, len(data))
         k32.GlobalUnlock(h)
         return bool(u32.SetClipboardData(13, h))  # CF_UNICODETEXT
+    finally:
+        u32.CloseClipboard()
+
+
+def clipboard_sequence() -> int:  # pragma: no cover - Windows only
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    return int(ctypes.windll.user32.GetClipboardSequenceNumber())
+
+
+def get_clipboard_text() -> str:  # pragma: no cover - Windows only
+    """The clipboard's text, or '' when it holds none or a password manager marked it private."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+    u32, k32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    u32.GetClipboardData.restype = wintypes.HANDLE
+    u32.RegisterClipboardFormatW.restype = wintypes.UINT
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    private = [u32.RegisterClipboardFormatW(n) for n in (
+        "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")]
+    can_keep = u32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")
+    if not u32.OpenClipboard(None):
+        return ""
+    try:
+        if any(f and u32.IsClipboardFormatAvailable(f) for f in private):
+            return ""  # password managers mark their copies like this: never keep them
+        if can_keep and u32.IsClipboardFormatAvailable(can_keep):
+            hk = u32.GetClipboardData(can_keep)  # a DWORD: 0 means "do not keep this copy"
+            pk = k32.GlobalLock(hk) if hk else None
+            if pk:
+                try:
+                    if ctypes.c_uint32.from_address(pk).value == 0:
+                        return ""
+                finally:
+                    k32.GlobalUnlock(hk)
+        h = u32.GetClipboardData(13)  # CF_UNICODETEXT
+        if not h:
+            return ""
+        p = k32.GlobalLock(h)
+        if not p:
+            return ""
+        try:
+            return ctypes.wstring_at(p)[:100_000]
+        finally:
+            k32.GlobalUnlock(h)
     finally:
         u32.CloseClipboard()
