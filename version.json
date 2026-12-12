@@ -1,6 +1,6 @@
 {
-  "version": "0.24.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/f4d574378aee733ad920faade1f53789ece46ee5/releases/KasaSetup-latest.exe",
-  "sha256": "1f8460e46b7035992b8023ccff4afa9fb2659d12730cc99c7322418247ee9272",
-  "notes": "No more endless repeats. Word reads text, not formatting; Kasa+F for formatting. WhatsApp drops old chat announcements. Long answers read paragraph by paragraph."
+  "version": "0.25.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/bcef4b1f0ad822f16e01d6ff02e6bb4942ba7869/releases/KasaSetup-latest.exe",
+  "sha256": "94202888f50c34143e8486b5463490ed035ed17b3c4f2ff149ec2d61b9d8d04e",
+  "notes": "Kasa+Alt+P reads scanned PDFs, every page, with offline text recognition."
 }
