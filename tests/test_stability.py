@@ -167,13 +167,33 @@ class TestRunMarker(unittest.TestCase):
     def test_unexpected_stop_is_noticed_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            self.assertIsNone(run_marker.begin(folder, "0.15.2"))
+            from datetime import datetime, timedelta
+            long_ago = datetime.now() - timedelta(days=1)
+            self.assertIsNone(run_marker.begin(folder, "0.15.2", boot_time=long_ago))
             run_marker.end(folder)
-            self.assertIsNone(run_marker.begin(folder, "0.15.2"))  # closed normally last time
-            previous = run_marker.begin(folder, "0.15.2")  # never ended: crash or power cut
+            self.assertIsNone(run_marker.begin(folder, "0.15.2", boot_time=long_ago))  # closed normally
+            previous = run_marker.begin(folder, "0.15.2", boot_time=long_ago)  # never ended: a crash
             self.assertIn("0.15.2 started", previous)
             self.assertIn("did not close properly", run_marker.notice(previous))
             self.assertEqual(run_marker.notice(None), "")
+
+
+class TestNoFalseCrashNotice(unittest.TestCase):
+    def test_update_and_restart_are_not_called_crashes(self):
+        from datetime import datetime, timedelta
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            now = datetime.now()
+            run_marker.begin(folder, "0.16.0", boot_time=now - timedelta(days=1))
+            # Kasa+U: the installer ended 0.16.0 and started 0.16.1
+            self.assertIsNone(run_marker.begin(folder, "0.16.1", boot_time=now - timedelta(days=1)))
+            # Windows restarted after that run began: a shutdown, not a crash
+            self.assertIsNone(run_marker.begin(folder, "0.16.1", boot_time=now + timedelta(seconds=5)))
+            # Same version, no restart since: a real unexpected stop, told once
+            self.assertIsNotNone(run_marker.begin(folder, "0.16.1", boot_time=now - timedelta(days=1)))
+
+    def test_odd_marker_still_counts(self):
+        self.assertFalse(run_marker.was_normal_stop("unknown", "0.16.1", None))
 
 
 class TestLogWriter(unittest.TestCase):

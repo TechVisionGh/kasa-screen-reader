@@ -6,15 +6,46 @@ says so once, so the user knows why it went silent and that it is running again.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import re
+import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
 MARKER_NAME = "running.txt"
 
 
-def begin(folder: Path, version: str) -> Optional[str]:
-    """Record that Kasa is running. Returns the previous run's start line if it never closed, else None."""
+def system_boot_time() -> Optional[datetime]:
+    """When Windows last started (None where it cannot be told)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        f = ctypes.windll.kernel32.GetTickCount64
+        f.restype = ctypes.c_ulonglong
+        return datetime.now() - timedelta(milliseconds=f())
+    except Exception:
+        return None
+
+
+def was_normal_stop(previous: str, version: str, boot_time: Optional[datetime]) -> bool:
+    """A marker left behind for an ordinary reason, so there is nothing to tell the user:
+    the computer was shut down or restarted while Kasa ran, or an update replaced Kasa (another version)."""
+    m = re.match(r"(\S+) started (\S+)", previous or "")
+    if not m:
+        return False
+    if m.group(1) != version:
+        return True  # an update closed the old Kasa and started this one
+    try:
+        started = datetime.fromisoformat(m.group(2))
+    except ValueError:
+        return False
+    return boot_time is not None and started < boot_time  # Windows restarted after that run began
+
+
+def begin(folder: Path, version: str, boot_time: Optional[datetime] = None) -> Optional[str]:
+    """Record that Kasa is running. Returns the previous run's start line if it ended unexpectedly, else None.
+    ``boot_time`` defaults to when Windows started, so a shutdown or restart is not reported as a crash."""
     marker = Path(folder) / MARKER_NAME
     previous = None
     try:
@@ -22,6 +53,8 @@ def begin(folder: Path, version: str) -> Optional[str]:
             previous = marker.read_text(encoding="utf-8", errors="replace").strip() or "unknown"
     except OSError:
         previous = "unknown"
+    if previous and was_normal_stop(previous, version, boot_time if boot_time is not None else system_boot_time()):
+        previous = None
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(f"{version} started {datetime.now().isoformat(timespec='seconds')}\n", encoding="utf-8")

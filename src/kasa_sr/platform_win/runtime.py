@@ -149,10 +149,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
                 return
             self.say("Installing the update. Kasa will start again by itself.", SpeechPriority.DIRECT_REQUEST)
+            self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
             time.sleep(2.5)
             updater.install(path)  # the installer closes this Kasa and starts the new one
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
         return ""
+
+    def _prepare_for_close(self) -> None:
+        """Save settings and places and note a normal close, before something outside Kasa ends it."""
+        try:
+            from ..core import run_marker
+            from ..core.settings import default_config_dir, save_settings
+            self._remember_place()
+            self.places.save()
+            save_settings(self.sr.capture_settings())
+            run_marker.end(default_config_dir())
+        except Exception:
+            self.log("saving before close failed:\n" + traceback.format_exc())
 
     # ------------------------------------------------------------------ WhatsApp
     def _chat_request(self, cmd: str) -> str:
