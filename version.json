@@ -1,6 +1,6 @@
 {
-  "version": "0.17.1",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/9bb6bafd9ab4fe35f5dd207c055c1aa5d9ca2df5/releases/KasaSetup-latest.exe",
-  "sha256": "b64dc02c5cdc2d5ba42f2da70af4791d8863561d898edad4eec23f617717eeac",
-  "notes": "Arrow keys stop speech at once, like NVDA, even at the top or bottom of a list or chat. Kasa speaks as soon as it starts and starts where you are."
+  "version": "0.17.2",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/b29d6cad0655f89108de877edd3a1c2900bd6162/releases/KasaSetup-latest.exe",
+  "sha256": "8ac5cb10e13cf7f0f647a43ef9ed87894fc35ef66a44a7b92d3b38a780c0ec0c",
+  "notes": "Terminals: VS Code and Cursor output is read, and Git Bash, PuTTY and similar are read with screen recognition. Arrow keys stop speech at once, like NVDA."
 }
