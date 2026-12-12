@@ -1,6 +1,6 @@
 {
-  "version": "0.16.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/5e3352a1bd26ecea5e2e229bae9d9c2267003448/releases/KasaSetup-latest.exe",
-  "sha256": "5b97eb744d85d6df98f8aa8b95059b7c108cd38f05c0bb6a7a817bec4bff297a",
-  "notes": "Notifications are read without losing your place. Kasa remembers where you were on each page. Progress bars beep. Battery news on laptops. Kasa+Ctrl+L names an unlabelled button."
+  "version": "0.16.1",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/4c8a3e80c3695af68e5d1c43930542d02d0f315c/releases/KasaSetup-latest.exe",
+  "sha256": "95b155508e9620de43c1143b2a03da83e2148f4afef5d57c06c35ad861aa82ee",
+  "notes": "Notifications keep your place, your place is remembered on each page, progress beeps, battery news, Kasa+Ctrl+L names a button. No false close message at start."
 }
