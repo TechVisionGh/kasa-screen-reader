@@ -1,6 +1,6 @@
 {
-  "version": "0.22.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/1d24899d2bd2d709ac110071a979806a7744c613/releases/KasaSetup-latest.exe",
-  "sha256": "10293964ed088e163e47d499f119d4a640e6d2c3b48ce0a94e162311f9c6de43",
-  "notes": "Pictures and text boxes in Word read instead of blank. Browser tab keys work with Kasa; Kasa+F11 lists tabs."
+  "version": "0.22.1",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/3ad1362efa9029051832f791f2f81b487a11e299/releases/KasaSetup-latest.exe",
+  "sha256": "692c17adab742d1adb5bc1707bf9e1097240952a151400e82d0ba90e6498e534",
+  "notes": "Text boxes stay in focus mode until Escape. Notifications over a browser no longer move you."
 }
