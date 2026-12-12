@@ -23,6 +23,8 @@ Kasa updates itself: when a new version is published it tells you, and **Kasa+U*
   chat inbox (built on the Chat Media Access NVDA add-on by Tech Vision GH)
 - PowerShell, Command Prompt and Windows Terminal output
 - Typing echo, speech history, amount verification for money fields, web alerts and live regions
+- Notifications read without losing your place, your place remembered on each page, progress beeps,
+  battery news and your own names for unlabelled buttons (Kasa+Ctrl+L), ideas from the Talkative screen reader
 - OCR (Kasa+O) and optional AI descriptions of images and screens, local (Ollama) or cloud with your own key
 
 Full key list: [docs/USER_GUIDE_AND_KEYMAP.md](docs/USER_GUIDE_AND_KEYMAP.md).

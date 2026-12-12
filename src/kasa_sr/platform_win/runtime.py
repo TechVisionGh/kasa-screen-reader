@@ -36,6 +36,8 @@ _TEXT_ROLES = {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX, Role.TERMINAL} if hasatt
 
 
 # Key actions handled on their own thread so they always work at once.
+from ..core.calm import is_notification_popup
+
 URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech"})
 
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
@@ -46,6 +48,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._commands: "queue.Queue[tuple]" = queue.Queue()
         self._urgent: "queue.Queue[str]" = queue.Queue()
         self._last_window = ""
+        from ..core.calm import BatteryWatcher, PlaceMemory, ProgressBeeper, RepeatGuard
+        from ..core.settings import default_config_dir
+        self.places = PlaceMemory(default_config_dir() / "places.json")
+        self._repeat = RepeatGuard(1.5)
+        self._progress = ProgressBeeper()
+        self._battery = BatteryWatcher()
+        self._buffer_page = ""       # page key of the browse buffer (app|title), for remembering your place
+        self._buffer_focus_key = ""  # real focus on that page when you were last there
+        self.notifications: "list[str]" = []  # notifications heard this session, newest last (at most 50)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._caret_requests: "queue.Queue[int]" = queue.Queue()
@@ -69,6 +80,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("quit", self._quit)
         im.register_handler("read_window_title", self._read_window_title)
+        im.register_handler("name_control", self._name_control_request)
         im.register_handler("toggle_browse_focus", self._toggle_mode_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
@@ -564,7 +576,76 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node, label = pending
         self.sr.settings.custom_labels.setdefault(node.app_name, {})[node.label_key()] = label
         self._pending_label = None
+        self._save_settings_soon()
         return f"Label {label} saved for {node.app_name}."
+
+    def _name_control_request(self) -> str:
+        """Kasa+Ctrl+L: type your own name for the control in focus (an unlabelled button, an icon)."""
+        node = self._focus_node()
+        if node is None:
+            return "Nothing in focus to name."
+        if node.is_protected:
+            return "Password fields cannot be named."
+        threading.Thread(target=self._name_control, args=(node,), name="kasa-name", daemon=True).start()
+        return ""
+
+    def _name_control(self, node) -> None:
+        labels = self.sr.settings.custom_labels.setdefault(node.app_name, {})
+        key = node.label_key()
+        old = labels.get(key, "")
+        hint = f" Now: {old}. To remove your name, type remove." if old else ""
+        name = self._ask_user(f"Name for this {node.role.value} in {node.app_name}.{hint}", "Kasa: name this control")
+        name = " ".join(name.split())[:80]
+        if not name:
+            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if name.lower() == "remove":
+            if labels.pop(key, None) is None:
+                self.say("This control has no name from you.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self._save_settings_soon()
+            self.say("Your name for this control is removed.", SpeechPriority.DIRECT_REQUEST)
+            return
+        labels[key] = name
+        self._save_settings_soon()
+        self.say(f"Named {name}. Kasa will use this name in {node.app_name}.", SpeechPriority.DIRECT_REQUEST)
+
+    def _save_settings_soon(self) -> None:
+        """Write the settings now (in the background), so a crash or power cut never loses what you saved."""
+        def save():
+            try:
+                from ..core.settings import save_settings
+                save_settings(self.sr.capture_settings())
+            except Exception:
+                self.log("saving settings failed:\n" + traceback.format_exc())
+        threading.Thread(target=save, name="kasa-save", daemon=True).start()
+
+    @staticmethod
+    def _notifications_in_front() -> bool:
+        """True when you opened the notification area yourself (Windows+N): then you move around it as normal."""
+        try:
+            from .uia_adapter import foreground_process_id, process_name
+            return process_name(foreground_process_id()).lower() in ("shellexperiencehost", "shellhost")
+        except Exception:
+            return False
+
+    def _read_notification(self, node) -> None:
+        from ..core.calm import notification_speech
+        text = notification_speech(node.name or node.window_title or "")
+        if not text:
+            return
+        self.notifications = (self.notifications + [text])[-50:]
+        if self.sr.settings.debug_log:
+            self.log(f"notification read without moving focus: chars={len(text)} app={node.app_name}")
+        if self.sr.settings.read_notifications:
+            # Heard after what Kasa is saying now, never cutting off your reading.
+            self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
+
+    def _remember_place(self) -> None:
+        buf = self.buffer
+        if buf is None or buf.current is None or not self._buffer_page or self.mode not in ("browse", "focus"):
+            return
+        self.places.remember(self._buffer_page, buf.index, buf.current.name, self._buffer_focus_key)
 
     def _ai_cloud_toggle(self) -> str:
         node = self._focus_node()
@@ -780,10 +861,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return  # the user moved to another page meanwhile
         self._building_key = None
         buffer.doc_key = doc_key
-        if not buffer.sync_to_key(focus_key):
+        synced = buffer.sync_to_key(focus_key)
+        if not synced:
             near = reader.nearest_buffer_index(buffer)
             if near is not None:
                 buffer.index = near
+        page = self.places.page_key(app, title)
+        back = None
+        if self.sr.settings.remember_place:
+            # Back to where you were reading (after a notification, another window, or a later visit), unless
+            # you moved focus to something else on the page since.
+            back = self.places.recall(page, [i.name for i in buffer.items], focus_key if synced else "")
+            if back is not None:
+                buffer.index = back
+        self._buffer_page, self._buffer_focus_key = page, focus_key
         remembered = self.sr.settings.per_app_mode.get(app)
         if remembered in ("browse", "focus"):
             mode = remembered
@@ -791,7 +882,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             mode = "focus" if (self.sr.settings.auto_focus_mode and editable) else "browse"
         self.buffer, self.mode = buffer, mode
         first = buffer.current.speech() if buffer.current else "empty page"
-        self.say(f"{title or 'Page'}. {mode.capitalize()} mode. {first}", SpeechPriority.KEYBOARD_NAV)
+        where = "Back where you were. " if back else ""
+        self.say(f"{title or 'Page'}. {mode.capitalize()} mode. {where}{first}", SpeechPriority.KEYBOARD_NAV)
 
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
@@ -799,6 +891,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Native programs (Explorer, Office, dialogs) have no web page: skip the walk up the tree, which cost
             # up to 800 ms per focus change in File Explorer.
             if self.mode in ("browse", "focus"):
+                self._remember_place()
                 self.mode, self.buffer = "app", None
             self._suppressed_doc = None
             return
@@ -814,6 +907,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 doc = None
         if doc is None:
             if self.mode != "app":
+                self._remember_place()
                 self.mode, self.buffer = "app", None
             return
         title = ""
@@ -827,6 +921,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return  # already being read in the background
             # Read the page in the background: a big page must never stop Kasa from speaking.
             # Until it is ready every key goes to the page, Escape included, so nothing is blocked.
+            self._remember_place()
             self.mode = "app"
             self.buffer = None
             self._building_key = doc_key
@@ -835,6 +930,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                                     app, editable),
                              name="kasa-browse-build", daemon=True).start()
             return
+        self._buffer_focus_key = node.runtime_id
         if self.mode == "browse":
             # Focus moved (e.g. Tab) to something not in the copy yet: re-read the page, at most every 2 s.
             if not self.buffer.sync_to_key(node.runtime_id):
@@ -953,6 +1049,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if err and err != st.get("last_error") and self.sr.settings.debug_log:
                 st["last_error"] = err
                 self.log(f"focus note: {err}")
+            if node is not None and node.runtime_id != st["last_id"] and is_notification_popup(
+                    node.class_name, node.role.value, node.app_name, node.window_title) \
+                    and not self._notifications_in_front():
+                # A notification pop-up took focus for a moment. Read it, but keep your place: focus, browse mode
+                # and the page you were reading stay exactly as they were (it never sends you to the top).
+                if node.runtime_id != getattr(self, "_last_toast_id", None):
+                    self._last_toast_id = node.runtime_id
+                    self._read_notification(node)
+                node = None
             if node is not None:
                 if node.runtime_id != st["last_id"]:
                     st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
@@ -992,7 +1097,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
                 pipe.drain_ready(self._handle_event)
-            elif self.sr.settings.debug_log and not getattr(self, "_logged_no_focus", False):
+            elif self.sr.settings.debug_log and not getattr(self, "_logged_no_focus", False) \
+                    and getattr(self, "_last_toast_id", None) is None:
                 self._logged_no_focus = True
                 self.log("focus: Windows reports no focused element")
             # Terminals (Windows Terminal and the classic console): compare the visible text for new output and
@@ -1068,8 +1174,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if node.window_title != self._last_window:
             self._dialog_text = reader.dialog_text()
         saved = self.sr.settings.custom_labels.get(node.app_name, {}).get(node.label_key())
-        if saved and not node.name:
-            node.name = saved
+        if saved:
+            node.name = saved  # a name you gave this control always wins
         elif (not node.name and self.sr.settings.ai_auto_labels and not node.is_protected
               and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
@@ -1176,6 +1282,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = f"{dialog} {text}"
                 if sr.settings.announce_window_changes and node.window_title != node.name:
                     text = f"{node.window_title}. {text}"
+            if not self._repeat.allow(text, node.runtime_id):
+                return  # the same words for the same item a moment ago (an echo of one focus change)
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
@@ -1184,6 +1292,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say(text, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
         elif event.event_type == EventType.VALUE_CHANGED and node.value:
             sr.place_tracker.set_cursor(CursorKind.FOCUS, node, record_history=False)
+            if node.role == Role.PROGRESS and sr.settings.progress_beeps:
+                step = self._progress.update(node.runtime_id, node.value)
+                if step and step[0] == "beep":
+                    from ..speech.earcons import play
+                    play(f"progress{step[1]}")
+                elif step:
+                    self.say(str(step[1]), SpeechPriority.DIRECT_REQUEST, app=node.app_name)
+                return
             self.say(node.value, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
 
     @staticmethod
@@ -1224,6 +1340,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 reloaded = self.sr.check_dictionaries()
                 if reloaded:
                     self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
+                ticks = getattr(self, "_watch_ticks", 0) + 1
+                self._watch_ticks = ticks
+                if ticks % 10 == 0 and self.sr.settings.battery_alerts:
+                    from ..core.status import read_battery
+                    news = self._battery.update(read_battery())
+                    if news:
+                        self.say(news, SpeechPriority.DIRECT_REQUEST)
+                if ticks % 30 == 0:
+                    self._remember_place()
+                    self.places.save()
             except Exception:
                 self.log("watchdog error:\n" + traceback.format_exc())
 
@@ -1288,6 +1414,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._set_screen_reader_flag(previous_flag)
             self._stop.set()
+            self._remember_place()
+            self.places.save()
             if getattr(self, "chat", None) is not None:
                 self.chat.stop()
             if sr.settings.startup_sound:

@@ -103,6 +103,7 @@ at the screen the way a sighted colleague would.
 | Kasa+Shift+I | Describe the focused item, image or chart (or the window) |
 | Kasa+Shift+A | Ask a question about the screen ("Where is Submit?", "What does this error mean?") |
 | Kasa+Shift+L | Keep the label Kasa suggested for an unlabelled control (remembered for that app) |
+| Kasa+Ctrl+L | Type your own name for the control in focus (type remove to take it away) |
 | Kasa+Shift+C | Allow or stop **cloud** AI for the current app |
 | Kasa+Shift+K | Enter a Claude or Gemini API key (stored in Windows Credential Manager) |
 
@@ -221,3 +222,17 @@ Nothing is saved to disk and nothing is sent anywhere. Set WhatsApp to English f
 In Windows Terminal (the Windows 11 default for PowerShell and Command Prompt) and in the classic console,
 Kasa reads new output by itself as it appears. Up and Down arrows read the command the shell recalls.
 Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End reads the last line.
+
+## Calmer speech and your place (from the Talkative screen reader)
+
+- **Notifications** that pop up are read once, after what Kasa is saying, and never move your place: browse
+  mode, the page and the line you were reading all stay as they were. Open the notification area yourself
+  with Windows+N to move around it. Turn reading them off with `read_notifications` in settings.json.
+- **Your place on each page** is remembered (the last 150 pages). When a page is read again, after another
+  window or a later visit, Kasa says "Back where you were" and starts there, unless you moved focus elsewhere.
+- **Progress bars** give a short beep at most once a second, higher as they fill, and say "Done" at the end.
+- **The same words** for the same item are not said twice in a row by accident.
+- **Battery news** on laptops: charger connected or removed, battery low at 20, 10 and 5 percent, and
+  "unplug the charger" at 100 percent. Kasa+Shift+T says the level at any time.
+- **Names you give**: Kasa+Ctrl+L on an unlabelled button opens a box to type its name. Kasa uses it in that
+  program from then on, saved at once.

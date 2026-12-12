@@ -99,6 +99,7 @@ class InputManager:
             GestureBinding("Kasa+Shift+I", "ai_describe", "AI: describe the focused item, image or window"),
             GestureBinding("Kasa+Shift+A", "ai_ask", "AI: ask a question about the screen"),
             GestureBinding("Kasa+Shift+L", "ai_accept_label", "Keep the suggested label for this control"),
+            GestureBinding("Kasa+Ctrl+L", "name_control", "Type your own name for the control in focus"),
             GestureBinding("Kasa+Shift+C", "ai_cloud_toggle", "Allow or stop cloud AI for this app"),
             GestureBinding("Kasa+Shift+K", "ai_set_key", "Enter a Claude or Gemini API key"),
             GestureBinding("Kasa+Alt+Up", "terminal_review_previous", "Terminal: previous output line"),

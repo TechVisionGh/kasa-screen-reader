@@ -44,7 +44,11 @@ def ensure_sound(folder: Path, name: str) -> Path:
     path = folder / f"{name}.wav"
     if not path.exists():
         folder.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(chime(START_NOTES if name == "start" else EXIT_NOTES))
+        if name.startswith("progress") and name[8:].isdigit():
+            from ..core.calm import progress_notes
+            path.write_bytes(chime(progress_notes(int(name[8:])), length=0.09, volume=0.22))
+        else:
+            path.write_bytes(chime(START_NOTES if name == "start" else EXIT_NOTES))
     return path
 
 

@@ -71,6 +71,11 @@ class UserSettings:
     chat_announce_recording: bool = True
     chat_background: bool = False       # also read the open chat while another app is in front
     custom_labels: dict = field(default_factory=dict)  # app -> {label_key: label} you approved
+    # From the Talkative screen reader:
+    read_notifications: bool = True     # read notification pop-ups without moving your place
+    progress_beeps: bool = True         # progress bars beep (higher as they fill) instead of reading each percent
+    remember_place: bool = True         # open a page again where you were reading
+    battery_alerts: bool = True         # charger in or out, battery low, battery full
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British
