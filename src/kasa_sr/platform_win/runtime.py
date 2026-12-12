@@ -83,6 +83,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
+        im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
@@ -565,7 +566,127 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                  SpeechPriority.DIRECT_REQUEST)
 
     def _leave_ocr(self) -> None:
+        job = getattr(self, "_pdf_job", None)
+        if job is not None and self.buffer is getattr(self, "_pdf_buffer", None):
+            job.stop()  # you left the PDF: stop recognising the rest of it
+            self._pdf_job = None
         self.mode, self.buffer = getattr(self, "_before_ocr", ("app", None))
+
+    # ----------------------------------------------------------- PDFs with text recognition (Kasa+Alt+P)
+    def _read_pdf_request(self) -> str:
+        job = getattr(self, "_pdf_job", None)
+        if job is not None:
+            if self.buffer is not getattr(self, "_pdf_buffer", None) and getattr(self, "_pdf_buffer", None):
+                self._open_pdf_view()  # back to the PDF you were reading
+                return ""
+            return f"Still reading: page {job.done + 1} of {job.pages or 'the PDF'}." if job.pages else "Opening the PDF."
+        threading.Thread(target=self._read_pdf, name="kasa-pdf-start", daemon=True).start()
+        return "Reading the PDF with text recognition. Page 1 comes first."
+
+    def _pdf_path(self) -> Optional[str]:
+        """The PDF in front: from the browser's address bar, the window title, or a file you choose."""
+        from ..vision_comm.pdf_ocr import find_by_name, pdf_name_from_title, pdf_path_from_address, usual_folders
+        from .uia_adapter import foreground_window_title
+        import ctypes
+        try:
+            reader = self.sr_reader()
+            root = reader._uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+            edits = root.FindAll(4, reader._uia.CreatePropertyCondition(30003, 50004))  # Edit controls
+            for i in range(min(edits.Length, 15)):
+                try:
+                    value = edits.GetElement(i).GetCurrentPropertyValue(30045)  # Value
+                except Exception:
+                    continue
+                path = pdf_path_from_address(str(value or ""))
+                if path and os.path.exists(path):
+                    return path
+        except Exception:
+            pass
+        name = pdf_name_from_title(foreground_window_title())
+        if name:
+            found = find_by_name(name, usual_folders())
+            if found:
+                return found
+        chosen = self._choose_pdf()
+        return chosen or None
+
+    def _choose_pdf(self) -> str:
+        """An Open box for PDFs, brought to the front, read by Kasa."""
+        import subprocess
+        title = "Choose a PDF for Kasa to read"
+        script = ("Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                  "$d=New-Object Windows.Forms.OpenFileDialog; $d.Filter='PDF files (*.pdf)|*.pdf'; "
+                  f"$d.Title='{title}'; "
+                  "$d.InitialDirectory=[Environment]::GetFolderPath('MyDocuments'); "
+                  "if ($d.ShowDialog() -eq 'OK') { [Console]::Out.WriteLine($d.FileName) }")
+        proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+        try:
+            out, _ = proc.communicate(timeout=600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return ""
+        return out.decode("utf-8", "replace").strip()
+
+    def _read_pdf(self) -> None:
+        from ..reading.browse_buffer import HEADING, TEXT, BrowseBuffer, BrowseItem
+        from ..vision_comm.pdf_ocr import PdfReader
+        path = self._pdf_path()
+        if not path:
+            self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
+            return
+        name = os.path.basename(path)
+        self.log(f"pdf: reading with text recognition, file name length {len(name)}")
+        buffer = BrowseBuffer([], title=name)
+        self._pdf_buffer = buffer
+        started = time.monotonic()
+
+        def on_page(no: int, total: int, lines) -> None:
+            heading = BrowseItem(HEADING, f"Page {no} of {total}", key=f"pdf-page-{no}")
+            heading.level = 2
+            buffer.items.append(heading)
+            if lines:
+                buffer.items.extend(BrowseItem(TEXT, ln, key=f"pdf-{no}-{i}") for i, ln in enumerate(lines))
+            else:
+                buffer.items.append(BrowseItem(TEXT, "No text found on this page.", key=f"pdf-{no}-0"))
+            if no == 1:
+                self._open_pdf_view(first=True, total=total)
+
+        def on_end(error) -> None:
+            job = self._pdf_job
+            self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
+                     f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
+            if error and not buffer.items:
+                self._pdf_job = None
+                self.say(f"Kasa could not read this PDF: {error}", SpeechPriority.DIRECT_REQUEST)
+                return
+            if job is not None and job.pages > 1:
+                self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True)
+            self._pdf_job = None
+
+        self._pdf_job = PdfReader(path, on_page, on_end)
+        self._pdf_job.start()
+
+    def _open_pdf_view(self, first: bool = False, total: int = 0) -> None:
+        buffer = getattr(self, "_pdf_buffer", None)
+        if buffer is None:
+            return
+        if self.mode != "ocr":
+            self._before_ocr = (self.mode, self.buffer)
+        if first:
+            buffer.index = 0
+        self.buffer, self.mode = buffer, "ocr"
+        cur = buffer.current.speech() if buffer.current else ""
+        nxt = buffer.items[1].name if first and len(buffer.items) > 1 else ""
+        if first:
+            self.say(f"{buffer.title}, {total} pages. Down Arrow reads on, H moves by page, Escape closes. "
+                     f"{cur}. {nxt}", SpeechPriority.DIRECT_REQUEST)
+            if len(buffer.items) > 1:
+                buffer.index = 1
+        else:
+            self.say(f"{buffer.title}. {cur}", SpeechPriority.DIRECT_REQUEST)
 
     def _ocr_watch_toggle(self) -> str:
         if getattr(self, "_ocr_watch_hwnd", None):

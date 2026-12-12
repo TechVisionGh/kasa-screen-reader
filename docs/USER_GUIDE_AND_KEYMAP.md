@@ -380,3 +380,16 @@ characters, so you can check it was pasted whole.
 - WhatsApp: when you open another chat, announcements still waiting from the chat you left are dropped.
 - Browse mode: a long list item (a whole chat answer or post) is read paragraph by paragraph, and text with
   line breaks is read line by line, instead of one long block.
+
+## Scanned PDFs: Kasa+Alt+P
+
+Press **Kasa+Alt+P** with a PDF open (in Chrome, Edge, Acrobat or any viewer). Kasa finds the file (from the
+browser's address bar, the window title, or a box where you choose it) and reads every page with Windows' own
+text recognition, offline. The file never leaves your computer and is never changed.
+
+- Page 1 is ready first: Kasa says the file name and number of pages and starts reading. Later pages are added
+  while you read, and Kasa tells you when all pages are ready.
+- Down and Up Arrow read line by line. **H** and **Shift+H** move to the next or previous page. Kasa+Ctrl+F finds
+  text. Escape closes the view and stops the recognition.
+- Pages in two columns are read left column first. A page with nothing on it says so.
+- Press Kasa+Alt+P again while it works to hear how far it has got, or to go back to the PDF after leaving it.
