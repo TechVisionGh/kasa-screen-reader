@@ -1,6 +1,6 @@
 {
-  "version": "0.17.2",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/b29d6cad0655f89108de877edd3a1c2900bd6162/releases/KasaSetup-latest.exe",
-  "sha256": "8ac5cb10e13cf7f0f647a43ef9ed87894fc35ef66a44a7b92d3b38a780c0ec0c",
-  "notes": "Terminals: VS Code and Cursor output is read, and Git Bash, PuTTY and similar are read with screen recognition. Arrow keys stop speech at once, like NVDA."
+  "version": "0.17.3",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/04000446b0426a9e8c4b850e3dae533722131123/releases/KasaSetup-latest.exe",
+  "sha256": "434c698da9c92d73f67908bce00e46eb1b3452e52c25acecafe1497ea21b4b02",
+  "notes": "WhatsApp: long messages with Read more are opened and read to the end. Terminals in VS Code, Cursor and Git Bash are read."
 }
