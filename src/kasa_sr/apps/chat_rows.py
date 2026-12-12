@@ -215,3 +215,40 @@ def tidy_row_for_speech(label: str) -> str:
     if not text:  # the label was only the hint (rows with a photo or sticker): keep the rest of it
         text = " ".join(re.sub(r"(?i)\bfor more options[^.,]*[.,]?", "", label or "").split()).strip(" ,.;")
     return text
+
+
+# ---------------------------------------------------------------------------------------------- Read more
+# WhatsApp shortens long messages and ends them with a "Read more" button. Pressing it grows the message in place,
+# but nothing tells a screen reader, so the rest was never heard (the Talkative screen reader expands it for you).
+# "… Read more" at the end of the label, possibly followed by the message time ("… Read more 10:42 AM").
+READ_MORE_TAIL = re.compile(r"[\s.…]*\bread more\b[\s.…]*(?=(?:[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)?[\s.…]*$)",
+                            re.IGNORECASE)
+
+
+def is_read_more_button(name: str) -> bool:
+    return bool(re.fullmatch(r"\s*read more\s*", name or "", re.IGNORECASE))
+
+
+def has_read_more(label: str, controls: Iterable[str] = ()) -> bool:
+    """True when a message row is shortened (its label or one of its buttons says Read more)."""
+    if READ_MORE_TAIL.search(USAGE_HINT.sub("", label or "").strip(" ,.;")):
+        return True
+    return any(is_read_more_button(c) for c in controls)
+
+
+def without_read_more(text: str) -> str:
+    return " ".join(READ_MORE_TAIL.sub(" ", text or "").split()).strip(" ,;")
+
+
+def rest_after_expand(short: str, full: str) -> str:
+    """What to say once the message has grown: the part not heard yet, or the whole message if it changed."""
+    short = without_read_more(tidy_row_for_speech(short))
+    full = without_read_more(tidy_row_for_speech(full))
+    if not full or full == short:
+        return ""
+    head = re.sub(r"\s*[0-2]?\d:[0-5]\d(?:\s*[AP]M)?\s*$", "", short, flags=re.IGNORECASE).rstrip(" .…")
+    if head and full.startswith(head):
+        rest = full[len(head):].lstrip(" .…,")
+        if len(rest) >= 3:
+            return rest
+    return full

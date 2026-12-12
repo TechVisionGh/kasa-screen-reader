@@ -244,6 +244,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return protected, editable
 
     def _handle_typing(self, action: str) -> None:
+        if action == "nav:13" and getattr(self, "_read_more_button", None) is not None:
+            self._read_more_pressed()
         protected, editable = self._focus_state()
         if action.startswith("char:"):
             if self.sr.settings.interrupt_on_typing:
@@ -1102,6 +1104,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.log("enrich failed:\n" + traceback.format_exc())
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
+                    if self._wa_active:
+                        self._watch_read_more(reader, node)
                     try:
                         self._follow_no_text_terminal(node)
                     except Exception:
@@ -1212,6 +1216,57 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._ocr_watch_hwnd = None  # you left the terminal: stop reading it
             self._auto_ocr = False
 
+    def _watch_read_more(self, reader, node) -> None:
+        """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
+        On the Read more button itself: remember its message, so Enter on it reads the whole message."""
+        from ..apps.chat_rows import has_read_more, is_marked_row, is_read_more_button
+        self._read_more_button = None
+        el = getattr(reader, "last_focus_el", None)
+        if el is None:
+            return
+        if node.role == Role.BUTTON and is_read_more_button(node.name):
+            self._read_more_button = (reader, el)
+        elif is_marked_row(node.class_name) and has_read_more(node.name) and self.sr.settings.whatsapp_auto_read_more:
+            threading.Thread(target=self._expand_and_read, args=(reader, el, node.name, True, False),
+                             name="kasa-read-more", daemon=True).start()
+
+    def _read_more_pressed(self) -> None:
+        reader, button = self._read_more_button
+        self._read_more_button = None
+
+        def run():
+            row = reader.message_row_of(button)
+            if row is None:
+                return
+            try:
+                short = row.CurrentName or ""
+            except Exception:
+                short = ""
+            time.sleep(0.15)  # let WhatsApp handle the Enter first
+            self._expand_and_read(reader, row, short, False, True)
+        threading.Thread(target=run, name="kasa-read-more", daemon=True).start()
+
+    def _expand_and_read(self, reader, row, short_label: str, press: bool, focus_row: bool) -> None:
+        from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
+        full = reader.expand_read_more(row, press=press)
+        if not full:
+            if focus_row:
+                self.say("The message did not open. Press Enter on Read more again.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if focus_row:  # you pressed Read more yourself: hear the whole message, and keep your place on it
+            text = without_read_more(tidy_row_for_speech(full))
+            self._repeat.allow(text, reader.runtime_key(row))  # the focus move below must not read it twice
+            try:
+                row.SetFocus()
+            except Exception:
+                pass
+        else:  # Kasa pressed it as you arrived: the start was just read, so continue with the rest
+            text = rest_after_expand(short_label, full)
+        if self.sr.settings.debug_log:
+            self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
+        if text:
+            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row)
+
     def _check_terminal(self, reader) -> None:
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))
         if not current:
@@ -1319,6 +1374,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             row = wa and is_marked_row(node.class_name)
             if wa and node.name:
                 tidy = tidy_row_for_speech(node.name)
+                if row and sr.settings.whatsapp_auto_read_more:
+                    from ..apps.chat_rows import has_read_more, without_read_more
+                    if has_read_more(tidy):
+                        tidy = without_read_more(tidy)  # Kasa opens it now and reads on: no "Read more" here
                 if row and tidy:
                     text = tidy  # a message: just the message, no "press Enter" hint
                 elif tidy and tidy != node.name.strip():

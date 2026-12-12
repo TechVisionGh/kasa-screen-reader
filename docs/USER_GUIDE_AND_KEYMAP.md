@@ -259,3 +259,10 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   reads new text in them with screen recognition, switched on by itself while you are in one and off when you
   leave, and explains this the first time. For full support, open Git Bash inside Windows Terminal. Turn it off
   with `auto_read_no_text_terminals` in settings.json; Kasa+Shift+O still switches it on or off by hand.
+
+## WhatsApp: Read more
+
+- When you arrive on a long message that WhatsApp shortened with "Read more", Kasa reads the start, presses
+  Read more for you, and reads on to the end. Turn it off with `whatsapp_auto_read_more` in settings.json.
+- If you press Enter on Read more yourself, Kasa waits for the message to open, reads all of it and puts your
+  place on the message.

@@ -66,6 +66,7 @@ class UserSettings:
     speech_gaps: bool = True            # pause between name, role and state, like NVDA
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
+    whatsapp_auto_read_more: bool = True  # press "Read more" for you and read the whole long message
     chat_announcements: bool = True
     chat_announce_outgoing: bool = True
     chat_announce_typing: bool = True

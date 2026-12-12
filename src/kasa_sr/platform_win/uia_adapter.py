@@ -642,6 +642,65 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         out.reverse()
         return out
 
+    def message_row_of(self, el: Any, max_steps: int = 8) -> Any:
+        """The WhatsApp message row that contains ``el`` (a Read more button), or None."""
+        from ..apps.chat_rows import is_marked_row
+        try:
+            walker = self._uia.ControlViewWalker
+            cur = el
+            for _ in range(max_steps):
+                if not cur:
+                    return None
+                if is_marked_row(cur.CurrentClassName or ""):
+                    return cur
+                cur = walker.GetParentElement(cur)
+        except Exception:
+            return None
+        return None
+
+    def expand_read_more(self, row: Any, press: bool = True, timeout: float = 1.5) -> Optional[str]:
+        """Press the Read more button inside a message row (unless it was already pressed) and wait for the row
+        to grow. Returns the row's new full label, or None if nothing changed in time."""
+        import time as _time
+        from ..apps.chat_rows import has_read_more, is_read_more_button
+        if row is None:
+            return None
+        try:
+            before = row.CurrentName or ""
+            if press:
+                walker = self._uia.ControlViewWalker
+                queue_, seen, button = [row], 0, None
+                while queue_ and seen < 60 and button is None:
+                    cur = queue_.pop(0)
+                    child = walker.GetFirstChildElement(cur)
+                    while child and seen < 60:
+                        seen += 1
+                        if is_read_more_button(child.CurrentName or ""):
+                            button = child
+                            break
+                        queue_.append(child)
+                        child = walker.GetNextSiblingElement(child)
+                if button is None:
+                    return None
+                try:
+                    from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
+                    button.GetCurrentPattern(10000).QueryInterface(IUIAutomationInvokePattern).Invoke()
+                except Exception:
+                    from comtypes.gen.UIAutomationClient import IUIAutomationLegacyIAccessiblePattern  # type: ignore
+                    button.GetCurrentPattern(10018).QueryInterface(
+                        IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+            end = _time.monotonic() + timeout
+            while _time.monotonic() < end:
+                _time.sleep(0.06)
+                now = row.CurrentName or ""
+                if now != before and not has_read_more(now):
+                    return now
+            now = row.CurrentName or ""
+            return now if now != before else None
+        except Exception as exc:
+            self.last_error = f"read more: {exc}"
+            return None
+
     # ------------------------------------------------------------ browse mode
     WEB_FRAMEWORKS = {"Chrome", "Gecko", "MicrosoftEdge"}
     _P_NAME, _P_TYPE, _P_VALUE, _P_HEADING, _P_TOGGLE, _P_EXPAND = 30005, 30003, 30045, 30173, 30086, 30070

@@ -11,7 +11,7 @@
 param(
     [ValidateSet("x64", "ARM64")]
     [string]$Arch = "x64",
-    [string]$Version = "0.17.2",
+    [string]$Version = "0.17.3",
     [switch]$SkipInstaller,
     [string]$Python = "python"
 )
