@@ -294,3 +294,32 @@ class TestNoSilentStart(unittest.TestCase):
         b._send = send
         b.speak("OK", 0, 0)
         self.assertFalse(b.is_speaking())
+
+
+class TestArrowKeysStopSpeech(unittest.TestCase):
+    """Like NVDA: an arrow at the top or bottom of a list or chat silences the long message being read."""
+
+    def test_old_speech_stops_new_speech_stays(self):
+        console = ConsoleBackend(stream=None)
+        e = SpeechEngine()
+        e.attach_backends([lambda: console])
+        e.speak("A very long WhatsApp message that keeps going", priority=SpeechPriority.KEYBOARD_NAV)
+        key_time = time.monotonic()
+        self.assertTrue(e.stop_if_older(key_time))  # at the bottom: nothing new, the old message stops
+        self.assertIsNone(e.current_utterance)
+        e.speak("Next message", priority=SpeechPriority.KEYBOARD_NAV)  # focus moved: the new item
+        self.assertFalse(e.stop_if_older(key_time))  # began after the key: never cut off
+        self.assertIsNotNone(e.current_utterance)
+        e.worker.close()
+
+    def test_nav_key_goes_to_the_fast_lane(self):
+        from kasa_sr.__main__ import KasaScreenReader
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime(KasaScreenReader())
+        rt._on_key_event(None, "nav:40")  # Down arrow
+        kind, at = rt._urgent.get_nowait()
+        self.assertEqual(kind, "nav_stop")
+        self.assertAlmostEqual(at, rt._last_key_time)
+        rt.sr.settings.interrupt_on_navigation = False
+        rt._on_key_event(None, "nav:38")
+        self.assertTrue(rt._urgent.empty())

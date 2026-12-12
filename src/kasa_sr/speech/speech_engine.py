@@ -43,6 +43,7 @@ class UtteranceRecord:
     audio_device: str
     app_name: str = ""
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    started: float = field(default_factory=time.monotonic)  # when it began, for "stop what was said before a key"
 
 
 class SpeechEngine:
@@ -276,6 +277,16 @@ class SpeechEngine:
             self.paused = False
             if self.worker is not None:
                 self.worker.cancel()
+
+    def stop_if_older(self, cutoff: float) -> bool:
+        """Stop speech that began before ``cutoff`` (the moment a key was pressed), like NVDA: an arrow key
+        always silences what was being read, even at the top or bottom where focus cannot move. Speech that
+        began after the key (the new item's announcement) is kept."""
+        cur = self.current_utterance
+        if cur is not None and cur.started >= cutoff:
+            return False
+        self.stop()
+        return True
 
     def pause_or_resume(self) -> str:
         with self._lock:

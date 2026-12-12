@@ -244,3 +244,6 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
 - When focus moves into a dialog, a named group, a list, a table, a tree or a toolbar, Kasa names it first,
   outermost first: "Save As dialog, Files list, report.txt". Moving inside the same group reads only the item,
   and leaving a group says nothing, as in NVDA. Turn it off with `announce_focus_context` in settings.json.
+- Like NVDA, an arrow key, Tab, Enter, Backspace, Home, End or a Page key stops what Kasa is reading at once,
+  even at the top or bottom of a list or a WhatsApp chat where focus cannot move. The new item you land on is
+  never cut off. Turn it off with `interrupt_on_navigation` in settings.json.

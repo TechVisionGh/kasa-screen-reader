@@ -65,6 +65,7 @@ class UserSettings:
     check_updates: bool = True          # look for a newer Kasa on start (Kasa+U installs it)
     speech_gaps: bool = True            # pause between name, role and state, like NVDA
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
+    interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
     chat_announcements: bool = True
     chat_announce_outgoing: bool = True
     chat_announce_typing: bool = True

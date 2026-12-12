@@ -227,6 +227,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._last_nav_vk = int(action.split(":")[1])
             except ValueError:
                 pass
+        if action and action.startswith("nav:") and self.sr.settings.interrupt_on_navigation:
+            # Like NVDA: an arrow, Tab, Enter, Backspace, Home, End or Page key silences what is being read at
+            # once, even when focus cannot move (the top or bottom of a list or a chat).
+            self._urgent.put(("nav_stop", self._last_key_time))
         if action in URGENT_ACTIONS and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
@@ -262,7 +266,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except queue.Empty:
                 continue
             try:
-                if action == "stop_speech":
+                if isinstance(action, tuple) and action[0] == "nav_stop":
+                    self.sr.speech.stop_if_older(action[1])
+                elif action == "stop_speech":
                     self.sr.speech.stop()
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
@@ -278,7 +284,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self.sr.settings.debug_log and (gesture or (action and not action.startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
-                if action == "stop_speech":
+                if isinstance(action, tuple) and action[0] == "nav_stop":
+                    self.sr.speech.stop_if_older(action[1])
+                elif action == "stop_speech":
                     self.sr.speech.stop()
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
