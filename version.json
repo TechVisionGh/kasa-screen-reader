@@ -1,6 +1,6 @@
 {
-  "version": "0.25.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/bcef4b1f0ad822f16e01d6ff02e6bb4942ba7869/releases/KasaSetup-latest.exe",
-  "sha256": "94202888f50c34143e8486b5463490ed035ed17b3c4f2ff149ec2d61b9d8d04e",
-  "notes": "Kasa+Alt+P reads scanned PDFs, every page, with offline text recognition."
+  "version": "0.25.1",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/745eec334fdca896de74d955544e2803dc78dadf/releases/KasaSetup-latest.exe",
+  "sha256": "84278e1b653be68c0144921288b281fe9288f49adf0a3721c5bd116b58cf856c",
+  "notes": "Ctrl and Shift arrows and copy in browse mode. Desktop icons read cleanly. Updates resume on slow connections."
 }
