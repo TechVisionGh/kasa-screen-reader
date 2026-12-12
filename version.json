@@ -1,6 +1,6 @@
 {
-  "version": "0.21.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/500fe5140c726aa3536229bd0350d55420ba52f3/releases/KasaSetup-latest.exe",
-  "sha256": "e8b4ff7aff6b44d2f552141e4a5bed9d3ec87a485308a705e089b09ba715c2e1",
-  "notes": "Emoji read by name, pictures stickers and GIFs described in messages, posts and links, commands answer at once."
+  "version": "0.22.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/1d24899d2bd2d709ac110071a979806a7744c613/releases/KasaSetup-latest.exe",
+  "sha256": "10293964ed088e163e47d499f119d4a640e6d2c3b48ce0a94e162311f9c6de43",
+  "notes": "Pictures and text boxes in Word read instead of blank. Browser tab keys work with Kasa; Kasa+F11 lists tabs."
 }
