@@ -1093,6 +1093,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.log("enrich failed:\n" + traceback.format_exc())
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
+                    try:
+                        self._note_focus_context(reader, node)
+                    except Exception:  # extra context must never stop the item itself being read
+                        self._context_text = ""
+                        self.log("focus context failed:\n" + traceback.format_exc())
                     if self.sr.settings.debug_log:
                         self.log(f"focus app={node.app_name} role={node.role.value} class={node.class_name} "
                                  f"fw={node.framework_id} nameLen={len(node.name or '')} mode={self.mode} "
@@ -1180,6 +1185,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if fresh:
             self.sr.terminal.append_output_lines(fresh)
             self.sr.speech.speak("\n".join(fresh), priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
+
+    def _note_focus_context(self, reader, node: AccessibleNode) -> None:
+        """Like NVDA: say the groups focus has just moved into (a dialog, a named group, a list, a table),
+        outermost first, before the item. Leaving a group says nothing. Web pages use browse mode for this."""
+        if not self.sr.settings.announce_focus_context or (node.framework_id or "") in (
+                "Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
+            self._focus_containers, self._context_text = [], ""
+            return
+        from ..core.focus_context import announce
+        current = reader.focus_containers(getattr(reader, "last_focus_el", None))
+        previous = getattr(self, "_focus_containers", [])
+        if node.window_title != self._last_window:
+            previous = []  # a new window: its groups are all new
+        self._context_text = announce(previous, current, node.window_title, node.name or "")
+        self._focus_containers = current
 
     def _enrich(self, reader, node: AccessibleNode) -> None:
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
@@ -1286,6 +1306,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             override, self._override_text = self._override_text, None
             if override:
                 text = override
+            context, self._context_text = getattr(self, "_context_text", ""), ""
+            if context and not row:
+                text = f"{context}, {text}"
             if sr.settings.debug_log:
                 self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}")
             if node.window_title and node.window_title != self._last_window:

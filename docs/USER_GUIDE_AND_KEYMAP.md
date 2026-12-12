@@ -236,3 +236,11 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   "unplug the charger" at 100 percent. Kasa+Shift+T says the level at any time.
 - **Names you give**: Kasa+Ctrl+L on an unlabelled button opens a box to type its name. Kasa uses it in that
   program from then on, saved at once.
+
+## Starting and focus, like NVDA
+
+- After "Loading Kasa Screen Reader, please wait", Kasa says "Kasa ready" and then where you are. It starts
+  where you are, the taskbar included ("Taskbar"), and no longer moves you to the desktop.
+- When focus moves into a dialog, a named group, a list, a table, a tree or a toolbar, Kasa names it first,
+  outermost first: "Save As dialog, Files list, report.txt". Moving inside the same group reads only the item,
+  and leaving a group says nothing, as in NVDA. Turn it off with `announce_focus_context` in settings.json.

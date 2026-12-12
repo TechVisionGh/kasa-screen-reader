@@ -76,6 +76,7 @@ class UserSettings:
     progress_beeps: bool = True         # progress bars beep (higher as they fill) instead of reading each percent
     remember_place: bool = True         # open a page again where you were reading
     battery_alerts: bool = True         # charger in or out, battery low, battery full
+    announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British

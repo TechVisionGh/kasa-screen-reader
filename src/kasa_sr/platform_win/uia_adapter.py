@@ -610,6 +610,38 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         return None
 
+    def focus_containers(self, el: Any = None, max_steps: int = 10, budget_s: float = 0.06) -> list:
+        """The containers above the focused control, outermost first (for NVDA-style "entering" speech).
+        Stops at the top-level window, after ``max_steps`` parents, or when ``budget_s`` is used up, so a slow
+        program can never hold up the focus announcement."""
+        import time as _time
+        from ..core.focus_context import Container, ROLE_WORDS
+        el = el if el is not None else getattr(self, "last_focus_el", None)
+        if el is None:
+            return []
+        out = []
+        started = _time.monotonic()
+        try:
+            walker = self._uia.ControlViewWalker
+            root = self._uia.GetRootElement()
+            cur = walker.GetParentElement(el)
+            for _ in range(max_steps):
+                if not cur or self._uia.CompareElements(cur, root) or _time.monotonic() - started > budget_s:
+                    break
+                ct = int(cur.CurrentControlType or 0)
+                if ct in ROLE_WORDS:
+                    try:
+                        dialog = bool(cur.GetCurrentPropertyValue(30174))  # IsDialog (Windows 10 1809+)
+                    except Exception:
+                        dialog = False
+                    out.append(Container(self.runtime_key(cur), ct, cur.CurrentName or "",
+                                         cur.CurrentClassName or "", None, dialog))
+                cur = walker.GetParentElement(cur)
+        except Exception as exc:
+            self.last_error = f"focus containers: {exc}"
+        out.reverse()
+        return out
+
     # ------------------------------------------------------------ browse mode
     WEB_FRAMEWORKS = {"Chrome", "Gecko", "MicrosoftEdge"}
     _P_NAME, _P_TYPE, _P_VALUE, _P_HEADING, _P_TOGGLE, _P_EXPAND = 30005, 30003, 30045, 30173, 30086, 30070
