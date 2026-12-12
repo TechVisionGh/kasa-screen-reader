@@ -1,6 +1,6 @@
 {
-  "version": "0.16.1",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/4c8a3e80c3695af68e5d1c43930542d02d0f315c/releases/KasaSetup-latest.exe",
-  "sha256": "95b155508e9620de43c1143b2a03da83e2148f4afef5d57c06c35ad861aa82ee",
-  "notes": "Notifications keep your place, your place is remembered on each page, progress beeps, battery news, Kasa+Ctrl+L names a button. No false close message at start."
+  "version": "0.17.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/63bc7a713dfa85641db97bb1e8cfc64d16694086/releases/KasaSetup-latest.exe",
+  "sha256": "665a1386f4f1f52ceb76302d6728a4b35b2c33cf1baf3bee2d611d52ae872ece",
+  "notes": "Kasa now speaks as soon as it starts and starts where you are, the taskbar included. Like NVDA, it names the dialog, group, list or table focus moves into."
 }
