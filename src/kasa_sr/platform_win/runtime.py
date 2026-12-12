@@ -230,7 +230,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action and action.startswith("nav:") and self.sr.settings.interrupt_on_navigation:
             # Like NVDA: an arrow, Tab, Enter, Backspace, Home, End or Page key silences what is being read at
             # once, even when focus cannot move (the top or bottom of a list or a chat).
-            self._urgent.put(("nav_stop", self._last_key_time))
+            self._urgent.put(("nav_stop", time.perf_counter()))  # precise clock: Windows' monotonic ticks 15 ms
         if action in URGENT_ACTIONS and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:

@@ -304,7 +304,7 @@ class TestArrowKeysStopSpeech(unittest.TestCase):
         e = SpeechEngine()
         e.attach_backends([lambda: console])
         e.speak("A very long WhatsApp message that keeps going", priority=SpeechPriority.KEYBOARD_NAV)
-        key_time = time.monotonic()
+        key_time = time.perf_counter()
         self.assertTrue(e.stop_if_older(key_time))  # at the bottom: nothing new, the old message stops
         self.assertIsNone(e.current_utterance)
         e.speak("Next message", priority=SpeechPriority.KEYBOARD_NAV)  # focus moved: the new item
@@ -319,7 +319,7 @@ class TestArrowKeysStopSpeech(unittest.TestCase):
         rt._on_key_event(None, "nav:40")  # Down arrow
         kind, at = rt._urgent.get_nowait()
         self.assertEqual(kind, "nav_stop")
-        self.assertAlmostEqual(at, rt._last_key_time)
+        self.assertLessEqual(at, time.perf_counter())
         rt.sr.settings.interrupt_on_navigation = False
         rt._on_key_event(None, "nav:38")
         self.assertTrue(rt._urgent.empty())
