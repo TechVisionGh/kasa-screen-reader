@@ -80,18 +80,20 @@ class LogWriter:
                 return
 
     def _append(self, text: str) -> None:
-        if len(text) > self.max_bytes:  # a burst bigger than the whole log: keep its newest lines only
-            cut = text.find("\n", len(text) - self.max_bytes)
-            text = text[cut + 1:] if cut != -1 else text[-self.max_bytes:]
+        # Measure real bytes on disk: Windows line ends are two bytes and letters can be several in UTF-8.
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+        if len(data) > self.max_bytes:  # a burst bigger than the whole log: keep its newest lines only
+            cut = data.find(b"\n", len(data) - self.max_bytes)
+            data = data[cut + 1:] if cut != -1 else data[-self.max_bytes:]
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                if self.path.stat().st_size + len(text) > self.max_bytes:
+                if self.path.stat().st_size + len(data) > self.max_bytes:
                     self.old_path.unlink(missing_ok=True)
                     self.path.replace(self.old_path)
             except FileNotFoundError:
                 pass
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(text)
+            with self.path.open("ab") as fh:
+                fh.write(data)
         except OSError:
             pass  # logging must never stop the screen reader
