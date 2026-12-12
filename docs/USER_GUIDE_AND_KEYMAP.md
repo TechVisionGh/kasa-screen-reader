@@ -306,3 +306,25 @@ Kasa keeps the sound device awake with a silent stream, so the first words after
 cut off, and Kasa and its Eloquence helper stay out of Windows 11's efficiency mode, so a key is answered at
 once. Turn the silent stream off with `keep_audio_awake` in settings.json (for example to save a Bluetooth
 headset's battery).
+
+## Pictures, stickers, GIFs and emoji (everywhere)
+
+- **Emoji** are read by the names people use, the whole sequence at once: "thumbs up, medium dark skin tone",
+  "Ghana flag", "family man woman girl". A row of the same emoji is counted: "3 face with tears of joy".
+  Set `speak_emoji` to false in settings.json to leave emoji out.
+- **Pictures inside messages, posts and links.** When you reach a WhatsApp message with a sticker, photo or GIF,
+  or a link or post with a picture on a website or in any app, Kasa finds the main picture inside and describes
+  it a moment later: "Sticker may contain a cartoon man laughing". Profile pictures and small icons are skipped.
+  Pictures that the page already labels well are not described again.
+- **Without AI**, Kasa reads any words written in the picture ("Sticker with text: Happy Sunday").
+  To hear what pictures without words show, press Kasa+Shift+K once and paste a Gemini or Claude key.
+  A Gemini key from Google AI Studio is free. Kasa then asks whether to describe pictures in every app; only the
+  picture is sent, never your whole screen or a password field. A local model through Ollama works with no key
+  and keeps every picture on your computer.
+- **Kasa+Shift+I** describes the picture inside the focused item first, then the item, then the window.
+
+## Answers at once
+
+Any Kasa command now silences what Kasa is still saying, so its answer comes straight away. Kasa+U says
+"Checking for updates" at once; pressing it again while it works tells you how far it has got, and the download
+is reported at 25, 50 and 75 percent.

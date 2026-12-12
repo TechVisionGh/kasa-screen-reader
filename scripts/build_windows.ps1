@@ -11,7 +11,7 @@
 param(
     [ValidateSet("x64", "ARM64")]
     [string]$Arch = "x64",
-    [string]$Version = "0.20.0",
+    [string]$Version = "0.21.0",
     [switch]$SkipInstaller,
     [string]$Python = "python"
 )
@@ -45,7 +45,8 @@ $common = @(
     "--hidden-import", "win32com.client",
     "--hidden-import", "pythoncom",
     "--add-data", "docs;docs",
-    "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries"
+    "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
+    "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech"
 )
 
 & $py -m PyInstaller @common --windowed --name "KasaScreenReader" "packaging\kasa_launcher.py"

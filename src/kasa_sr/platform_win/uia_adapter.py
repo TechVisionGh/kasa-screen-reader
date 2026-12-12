@@ -663,6 +663,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return None
 
+    def pictures_in(self, el: Any, limit: int = 30) -> list:
+        """(name, (left, top, width, height)) of the images inside an element (stickers, photos, GIFs)."""
+        out = []
+        try:
+            found = el.FindAll(4, self._uia.CreatePropertyCondition(30003, 50006))  # Descendants, ControlType Image
+            for i in range(min(found.Length, limit)):
+                im = found.GetElement(i)
+                r = im.CurrentBoundingRectangle
+                out.append(((im.CurrentName or "").strip(), (r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        except Exception:
+            pass
+        return out
+
     def describe(self, el: Any) -> str:
         try:
             node = self.element_to_node(el)

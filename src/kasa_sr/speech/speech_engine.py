@@ -84,6 +84,7 @@ class SpeechEngine:
         self.user_pitch: int = 0    # -10..10 added to the voice's natural pitch
         self.capital_pitch: int = 4  # raise pitch for single capital letters (0 = off)
         self.long_numbers_as_digits: bool = True
+        self.speak_emoji: bool = True
         self.volume: int = 100      # 0..100
 
         self.primary_audio_device: str = "Default Audio Output"
@@ -236,7 +237,8 @@ class SpeechEngine:
             norm = self.lexicon.normalize(text, app_name=app_name, punctuation=self.punctuation,
                                           cap_cues=self.cap_cues, engine=self.backend_name)
             norm = NormalizedSpeech(norm.original_text,
-                                    clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits),
+                                    clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits,
+                                                     emoji=self.speak_emoji),
                                     norm.substitutions_applied)
             busy = self.current_utterance is not None and not self.paused
             if busy:

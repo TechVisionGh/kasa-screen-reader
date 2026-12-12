@@ -42,9 +42,12 @@ def _name_symbol(ch: str) -> str:
     return f" {name} "
 
 
-def clean_for_speech(text: str, charset: str = "cp1252", long_numbers_as_digits: bool = True) -> str:
+def clean_for_speech(text: str, charset: str = "cp1252", long_numbers_as_digits: bool = True,
+                     emoji: bool = True) -> str:
     if not text:
         return text
+    from .emoji_speech import speak_emoji
+    text = speak_emoji(text, on=emoji)  # first: whole sequences, before joiners and skin tones are stripped
     text = _INVISIBLE.sub("", text)
     text = _SPACES.sub(" ", text)
     text = _SKIN_AND_JOINERS.sub("", text)

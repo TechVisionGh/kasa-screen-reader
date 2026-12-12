@@ -58,19 +58,27 @@ def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     return info if info and is_newer(info.version, current) else None
 
 
-def download(info: UpdateInfo, timeout: float = 60.0) -> str:
+def download(info: UpdateInfo, timeout: float = 60.0, progress=None) -> str:
     """Download the installer to a temporary file and verify it. Returns its path; raises on any mismatch."""
     req = urllib.request.Request(info.url, headers={"User-Agent": "KasaScreenReader-updater"})
     digest = hashlib.sha256()
     fd, path = tempfile.mkstemp(prefix="KasaSetup-", suffix=".exe")
     try:
         with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            total = int(resp.headers.get("Content-Length") or 0)
+            done, quarter = 0, 0
             while True:
                 chunk = resp.read(1 << 16)
                 if not chunk:
                     break
                 digest.update(chunk)
                 out.write(chunk)
+                done += len(chunk)
+                if progress is not None and total:
+                    now = min(3, done * 4 // total)  # 25, 50 and 75 percent: a word at each quarter, not a flood
+                    if now > quarter:
+                        quarter = now
+                        progress(now * 25)
         if digest.hexdigest() != info.sha256:
             raise ValueError("The downloaded update does not match its fingerprint. It was not installed.")
         return path

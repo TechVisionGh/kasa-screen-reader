@@ -148,7 +148,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=run, name="kasa-update-check", daemon=True).start()
 
     def _update_request(self) -> str:
+        if getattr(self, "_updating", ""):
+            return self._updating  # already working on it: say where it is instead of starting again
+        self._updating = "Still checking for updates."
+
+        def progress(percent: int) -> None:
+            self._updating = f"Downloading the update, {percent} percent."
+            if percent in (25, 50, 75):
+                self.sr.speech.speak(f"{percent} percent.", priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+
         def run():
+            try:
+                work()
+            finally:
+                self._updating = ""
+
+        def work():
             from .. import __version__
             from ..core import updater
             try:
@@ -161,7 +176,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             self.say(f"Downloading Kasa {info.version}. Please wait.", SpeechPriority.DIRECT_REQUEST)
             try:
-                path = updater.download(info)
+                self._updating = "Downloading the update."
+                path = updater.download(info, progress=progress)
             except Exception as exc:
                 self.log(f"update download failed: {exc}")
                 self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
@@ -171,7 +187,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             time.sleep(2.5)
             updater.install(path)  # the installer closes this Kasa and starts the new one
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
-        return ""
+        return "Checking for updates."
 
     def _prepare_for_close(self) -> None:
         """Save settings and places and note a normal close, before something outside Kasa ends it."""
@@ -250,6 +266,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Like NVDA: an arrow, Tab, Enter, Backspace, Home, End or Page key silences what is being read at
             # once, even when focus cannot move (the top or bottom of a list or a chat).
             self._urgent.put(("nav_stop", time.perf_counter()))  # precise clock: Windows' monotonic ticks 15 ms
+        elif gesture and self.sr.settings.interrupt_on_navigation and action not in URGENT_ACTIONS:
+            # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
+            # instead of waiting for the last sentence to finish.
+            self._urgent.put(("nav_stop", time.perf_counter()))
         if action in URGENT_ACTIONS and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
@@ -413,11 +433,46 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._stop.wait(1.5)
 
     # ------------------------------------------------------- automatic image descriptions
+    def _pictures_in_focus(self, reader, node) -> None:
+        """A message, post, link or card that holds a sticker, photo or GIF: describe the picture inside it."""
+        from ..ai.media_focus import media_kind, worth_looking
+        if not self.sr.settings.auto_describe_images or node.is_protected or self.sr.security.private_mode:
+            return
+        b = node.bounds
+        rect = (b.left, b.top, b.width, b.height) if b else None
+        if not worth_looking(node.role.value, rect, self._screen_rect()):
+            return
+        el = getattr(reader, "last_focus_el", None)
+        if el is None:
+            return
+        self._describe_image_later(node.runtime_id, "", rect, node.app_name, False, element=el, delay=0.25,
+                                   inside=True, kind=media_kind(node.name))
+
+    def sr_reader(self):
+        """The focus thread's UI Automation reader (free threaded), for picture lookups on other threads."""
+        reader = getattr(self, "_uia_reader", None)
+        if reader is None:
+            raise RuntimeError("UI Automation is not ready")
+        try:
+            import comtypes
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except Exception:
+            pass  # already initialised on this thread
+        return reader
+
+    def _screen_rect(self):
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            return (0, 0, u.GetSystemMetrics(78) or 1920, u.GetSystemMetrics(79) or 1080)  # virtual screen
+        except Exception:
+            return (0, 0, 1920, 1080)
+
     def _describe_image_later(self, key: str, name: str, bounds, app: str, protected: bool,
-                              element=None, delay: float = 0.0) -> None:
+                              element=None, delay: float = 0.0, inside: bool = False, kind: str = "") -> None:
         """Images get described as you reach them: no key to press (see ai/auto_image.py)."""
         from ..ai.auto_image import DescriptionCache, needs_description
-        if not self.sr.settings.auto_describe_images or protected or not needs_description(name):
+        if not self.sr.settings.auto_describe_images or protected or (not inside and not needs_description(name)):
             return
         self._image_target = key
         cache = self.__dict__.setdefault("_img_cache", DescriptionCache())
@@ -428,25 +483,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "_img_busy", False):
             return  # one picture at a time; moving on cancels interest in the old one
         self._img_busy = True
-        threading.Thread(target=self._describe_image, args=(key, bounds, app, element, delay, cache),
+        threading.Thread(target=self._describe_image, args=(key, bounds, app, element, delay, cache, inside, kind),
                          name="kasa-image", daemon=True).start()
 
-    def _describe_image(self, key, bounds, app, element, delay, cache) -> None:
-        from ..ai.auto_image import PROMPT_AUTO_IMAGE, ocr_sentence, tidy_description
+    def _describe_image(self, key, bounds, app, element, delay, cache, inside=False, kind="") -> None:
+        from ..ai.auto_image import PROMPT_AUTO_IMAGE, needs_description, ocr_sentence, tidy_description
+        from ..ai.media_focus import main_picture, with_kind
         try:
             if delay:
                 time.sleep(delay)  # browse mode: let the page scroll the picture into view
             if self._image_target != key:
                 return
-            if element is not None:
+            if inside:
+                pictures = self.sr_reader().pictures_in(element)
+                found = main_picture(pictures, bounds)
+                if self.sr.settings.debug_log:
+                    self.log(f"pictures in focus: {len(pictures)} found, kind={kind or '-'}, "
+                             f"main={found[1][2:] if found else None} labelled={bool(found and found[0])}")
+                if found is None or not needs_description(found[0]) and not kind:
+                    return  # no picture worth describing, or the page already labels it well
+                bounds = found[1]
+            elif element is not None:
                 r = element.CurrentBoundingRectangle
                 bounds = (r.left, r.top, r.right - r.left, r.bottom - r.top)
             x, y, w, h = bounds
             if w < 24 or h < 24:
                 return  # icons and spacers: nothing worth describing
+            if self._image_target != key:
+                return  # you moved on while Kasa looked
             ocr = self._get_ocr()
             png, _ = ocr.capture_png(x, y, w, h)
-            provider = self._router().choose(app, False, self.sr.security.private_mode)
+            provider = self._router().choose(app, False, self.sr.security.private_mode, picture=True)
             text = ""
             if provider is not None:
                 try:
@@ -455,6 +522,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.log(f"image description by {provider.name} failed: {exc}")
             if not text:
                 text = ocr_sentence(" ".join(ln.text for ln in ocr.recognize(x, y, w, h)[:12]))
+                if text and kind:
+                    text = f"{kind} with text: {text[len('Image contains text: '):]}"
+            text = with_kind(text, kind)
+            if not text and provider is None and not getattr(self, "_told_ai_setup", False):
+                self._told_ai_setup = True  # once per run: how to hear what pictures without words show
+                text = ("To hear what pictures show, set up a free AI key with Kasa plus Shift plus K, "
+                        "or install a local AI model.")
+                if self._image_target == key:
+                    self.sr.speech.speak(text, priority=SpeechPriority.BACKGROUND, app_name=app, defer_if_busy=True)
+                return
             if text:
                 cache.put(key, text)
                 if self._image_target == key:
@@ -469,10 +546,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..ai.providers import AIRouter
         st = self.sr.settings
         if getattr(self, "_ai_router", None) is None:
-            self._ai_router = AIRouter(cloud_apps=st.ai_cloud_apps, cloud_provider=st.ai_cloud_provider,
+            self._ai_router = AIRouter(cloud_apps=st.ai_cloud_apps, cloud_for_pictures=st.ai_cloud_for_pictures, cloud_provider=st.ai_cloud_provider,
                                        claude_model=st.ai_claude_model, gemini_model=st.ai_gemini_model,
                                        ollama_model=st.ai_ollama_model)
         self._ai_router.cloud_apps = st.ai_cloud_apps
+        self._ai_router.cloud_for_pictures = st.ai_cloud_for_pictures
         self._ai_router.cloud_provider = st.ai_cloud_provider
         return self._ai_router
 
@@ -528,7 +606,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._show_text_for_review("Text on screen", text or "No text found. Install a local AI model or "
                                        "allow cloud AI for this app to get descriptions.")
             return
-        if node is not None and node.bounds and node.bounds.width > 20 and node.bounds.height > 20:
+        picture = None
+        if node is not None and node.bounds:
+            from ..ai.media_focus import main_picture
+            b = node.bounds
+            el = getattr(self.sr_reader(), "last_focus_el", None)
+            if el is not None and node.role != Role.IMAGE:
+                picture = main_picture(self.sr_reader().pictures_in(el), (b.left, b.top, b.width, b.height))
+        if picture is not None:
+            x, y, w, h = picture[1]
+            png, _ = self._get_ocr().capture_png(x, y, w, h)
+        elif node is not None and node.bounds and node.bounds.width > 20 and node.bounds.height > 20:
             b = node.bounds
             png, _ = self._get_ocr().capture_png(b.left, b.top, b.width, b.height)
         else:
@@ -724,7 +812,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         save_key(provider, key)
         self.sr.settings.ai_cloud_provider = provider
-        self.say(f"{provider.title()} key saved in Windows Credential Manager.", SpeechPriority.DIRECT_REQUEST)
+        self._ai_router = None
+        answer = self._ask_user(f"Describe pictures, stickers and GIFs in every app with {provider.title()}? Only the "
+                                "picture is sent, never your whole screen or a password field. Type yes or no:",
+                                "Kasa AI").strip().lower()
+        self.sr.settings.ai_cloud_for_pictures = answer.startswith("y")
+        self._save_settings_soon()
+        where = "in every app" if self.sr.settings.ai_cloud_for_pictures else "only in apps you allow with Kasa plus Shift plus C"
+        self.say(f"{provider.title()} key saved in Windows Credential Manager. Pictures will be described {where}.",
+                 SpeechPriority.DIRECT_REQUEST)
 
     def _remember_app_mode(self) -> str:
         node = self.sr.place_tracker.get_cursor(CursorKind.FOCUS)
@@ -1045,6 +1141,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             from .uia_adapter import UIAReader
             reader = UIAReader()
+            self._uia_reader = reader
         except Exception as exc:
             self.log("UIA init failed:\n" + traceback.format_exc())
             self.say(f"UI Automation is unavailable: {exc}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
@@ -1183,6 +1280,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             b = node.bounds
                             self._describe_image_later(node.runtime_id, node.name, (b.left, b.top, b.width, b.height),
                                                        node.app_name, node.is_protected)
+                        else:
+                            self._pictures_in_focus(reader, node)
                 elif node.value != st["last_value"] and node.role in _VALUE_ROLES and not node.is_protected:
                     st["last_value"] = node.value
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
@@ -1940,6 +2039,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .awake import KeepAudioAwake, stay_responsive
         stay_responsive(log=self.log)  # never in Windows 11's efficiency mode: keys answered at once after idle
         self._audio_awake = KeepAudioAwake(self.log)
+        sr.speech.speak_emoji = sr.settings.speak_emoji
         if sr.settings.keep_audio_awake:
             self._audio_awake.start()  # before any speech, so even the first phrase finds the device awake
         if sr.settings.startup_sound:

@@ -59,6 +59,8 @@ class UserSettings:
     ai_gemini_model: str = "gemini-2.5-flash"
     ai_ollama_model: str = ""           # empty = first vision model found in Ollama
     ai_auto_labels: bool = True         # suggest a label when focus lands on an unlabelled control
+    ai_cloud_for_pictures: bool = False  # set when a key is entered: describe pictures in every app (picture only)
+    speak_emoji: bool = True            # emoji by name ("face with tears of joy"); False leaves them out
     auto_describe_images: bool = True   # describe pictures as you reach them ("Image may contain ...")
     startup_sound: bool = True          # chime when Kasa starts and stops
     # WhatsApp (from the Chat Media Access add-on): read the open chat as it changes.

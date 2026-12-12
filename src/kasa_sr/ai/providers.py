@@ -196,6 +196,7 @@ def load_key(provider: str) -> Optional[str]:  # pragma: no cover - Windows only
 class AIRouter:
     """Chooses where a request may go. Cloud only for allowed apps and never for protected content."""
     cloud_apps: List[str] = field(default_factory=list)
+    cloud_for_pictures: bool = False         # a single picture (never the screen) may go to cloud AI in any app
     cloud_provider: str = "claude"           # "claude" | "gemini"
     claude_model: str = "claude-haiku-5-5"
     gemini_model: str = "gemini-2.5-flash"
@@ -225,8 +226,10 @@ class AIRouter:
             return GeminiProvider(key, self.gemini_model, http=self.http)
         return ClaudeProvider(key, self.claude_model, http=self.http)
 
-    def choose(self, app: str, protected: bool = False, private_mode: bool = False) -> Optional[Provider]:
-        if self.cloud_allowed(app) and not protected and not private_mode:
+    def choose(self, app: str, protected: bool = False, private_mode: bool = False,
+               picture: bool = False) -> Optional[Provider]:
+        allowed = self.cloud_allowed(app) or (picture and self.cloud_for_pictures)
+        if allowed and not protected and not private_mode:
             c = self.cloud()
             if c is not None:
                 return c
