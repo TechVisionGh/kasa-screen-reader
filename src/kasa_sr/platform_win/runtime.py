@@ -83,6 +83,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
+        im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
         im.register_handler("say_all", self._say_all_request)
@@ -223,6 +224,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp",
                              defer_if_busy=not urgent)
 
+    def _chat_changed(self, old: str, new: str) -> None:
+        dropped = self.sr.speech.drop_from("WhatsApp")  # chat announcements, not focus reading (WhatsApp.Root)
+        if dropped:
+            self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
+
     def _show_lines(self, title: str, lines: list) -> None:
         """A list you arrow through (Escape to finish): chat inbox, recent announcements."""
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
@@ -247,6 +253,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if vk == 0x57 and mods == {"Ctrl"}:
             return "chat:close_chat"       # Ctrl+W: close the chat
         return None
+
+    @staticmethod
+    def _focus_signature(node):
+        b = node.bounds
+        return (node.app_name, node.role.value, node.name, node.class_name, node.framework_id,
+                (b.left, b.top, b.width, b.height) if b else None)
+
+    def _same_focus_again(self, st, node) -> bool:
+        """True when focus "moved" to an item identical to the one just read, and no key was pressed since."""
+        if st.get("last_sig") is None or self._focus_signature(node) != st["last_sig"]:
+            return False
+        return getattr(self, "_last_move_key", 0.0) < st.get("sig_time", 0.0)
 
     def _from_notification_host(self, reader, node) -> bool:
         """Windows draws notifications in its own program (XAML). Focus lands there while the browser or app you
@@ -398,6 +416,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _on_key_event(self, gesture: Optional[str], action: Optional[str]) -> None:
         # Called inside the hook callback: enqueue only.
         self._last_key_time = time.monotonic()
+        if gesture or (action and action not in URGENT_ACTIONS):
+            self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action and action.startswith("nav:"):
             self._last_nav_key = self._last_key_time  # lets the reader look for focus hidden inside a host window
@@ -653,8 +673,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 pictures = self.sr_reader().pictures_in(element)
                 found = main_picture(pictures, bounds)
                 if self.sr.settings.debug_log:
+                    biggest = max((r for _, r in pictures), key=lambda r: r[2] * r[3], default=None)
                     self.log(f"pictures in focus: {len(pictures)} found, kind={kind or '-'}, "
-                             f"main={found[1][2:] if found else None} labelled={bool(found and found[0])}")
+                             f"main={found[1][2:] if found else None} labelled={bool(found and found[0])} "
+                             f"biggest={biggest} item={bounds}")
+                if found is None and kind and bounds and bounds[2] * bounds[3] <= 700 * 700:
+                    found = ("", bounds)  # the message says sticker or photo but hides the picture: look at it
                 if found is None or not needs_description(found[0]) and not kind:
                     return  # no picture worth describing, or the page already labels it well
                 bounds = found[1]
@@ -1201,6 +1225,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     scroll_item = req[1]
                 elif op == "tab_list":
                     self._tab_list(reader)
+                elif op == "formatting":
+                    said = reader.formatting_at_caret()
+                    self.say(said or "No text with formatting here.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "select_tab":
                     self._select_tab(req[1])
                 elif op == "activate":
@@ -1300,7 +1327,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say("This page is too large for browse mode. Using focus mode.", SpeechPriority.BACKGROUND)
             return
         ms = int((time.monotonic() - started) * 1000)
-        self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms")
+        long_items = sum(1 for i in buffer.items if len(i.name or "") > 300)
+        kinds = {}
+        for i in buffer.items:
+            kinds[i.kind] = kinds.get(i.kind, 0) + 1
+        self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms, long={long_items} "
+                 + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
         if self._building_key != doc_key:
             return  # the user moved to another page meanwhile
         self._building_key = None
@@ -1512,9 +1544,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._last_toast_id = node.runtime_id
                     self._read_notification(node)
                 node = None
+            if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
+                # The same item reported again under a new id (WinForms and some list boxes do this on every
+                # look): it was read once already, and with no key pressed it is not read again.
+                st["last_id"] = node.runtime_id
             if node is not None:
                 if node.runtime_id != st["last_id"]:
                     st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
+                    st["last_sig"], st["sig_time"] = self._focus_signature(node), time.monotonic()
                     from ..apps.whatsapp import is_whatsapp
                     self._wa_active = is_whatsapp(node.app_name)
                     chat = getattr(self, "chat", None)
@@ -1589,10 +1626,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), ctypes.byref(pid))
         return pid.value
 
-    def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str) -> None:
+    def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str, activity: str = "") -> None:
         """Apps asking screen readers to announce something (Windows Terminal output, 'Saved', results)."""
         if not text.strip() or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
             return
+        last_node = getattr(self, "_loop_state", {}).get("last_node")
+        if self.sr.settings.debug_log:
+            self.log(f"app notice: app={last_node.app_name if last_node else '?'} activity={activity[:60]} "
+                     f"kind={kind} chars={len(text)}")
+        if last_node is not None and last_node.app_name.upper() == "WINWORD" \
+                and time.monotonic() - getattr(self, "_last_nav_key", 0.0) < 1.5 \
+                and not self.sr.settings.report_formatting:
+            return  # Word describing the formatting where the cursor moved: the text is what you came for
         last_node = getattr(self, "_loop_state", {}).get("last_node")
         if last_node is not None and last_node.role == Role.TERMINAL:
             return  # terminal output is read from the screen text (one source, no repeats)
@@ -2352,7 +2397,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.chat = WhatsAppMonitor(
                 speak=self._chat_speak, log=self.log, settings=lambda: self.sr.settings,
                 foreground_app=lambda: process_name(foreground_process_id()),
-                composer_focused=lambda: getattr(self, "_wa_composer", False), show_lines=self._show_lines)
+                composer_focused=lambda: getattr(self, "_wa_composer", False), show_lines=self._show_lines,
+                on_chat_change=self._chat_changed)
             self.chat.start()
         except Exception:
             self.chat = None

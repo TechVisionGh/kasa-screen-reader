@@ -368,3 +368,15 @@ box, or any password field, Kasa says "star" for each character, "star deleted" 
 "End" at the edges, and Up Arrow tells you how many characters there are. After a paste it says
 "Pasted" and the number of characters. When you press Enter, Kasa tells you the key's length and its last four
 characters, so you can check it was pasted whole.
+
+## Quieter and steadier (from the December reports)
+
+- An item is read once. Some programs report the same list item again and again under a new name tag (the
+  AI key box did this, reading "Gemini" without end). Kasa now reads it again only after you press a key, and
+  Control stops it for good.
+- Word: the formatting notes Word sends while you move (alignment, styles) are left out, so you hear the text.
+  Press **Kasa+F** for the formatting where the cursor is, for example "Heading 1, Calibri, 14 point, bold,
+  centred". Set `report_formatting` to true in settings.json to hear Word's notes while moving.
+- WhatsApp: when you open another chat, announcements still waiting from the chat you left are dropped.
+- Browse mode: a long list item (a whole chat answer or post) is read paragraph by paragraph, and text with
+  line breaks is read line by line, instead of one long block.

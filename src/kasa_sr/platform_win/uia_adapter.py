@@ -871,6 +871,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 # Skip text that repeats its link/button/heading/list item ("Home link" then "Home").
                 if not name or (container_text and name in container_text):
                     continue
+            if kind == LIST_ITEM and len(name) > 150:
+                # A long list item (a whole chat answer, a post) names itself with all its text. Read its own
+                # paragraphs and lines one by one instead of one long block.
+                items.append(BrowseItem(kind, "", key=self.runtime_key(e), handle=e))
+                container_text = ""
+                continue
+            if kind == TEXT and "\n" in name:
+                key = self.runtime_key(e)
+                for n_line, line in enumerate(ln.strip() for ln in name.splitlines()):
+                    if line:
+                        items.append(BrowseItem(TEXT, line, key=f"{key}#{n_line}" if n_line else key, handle=e))
+                container_text = ""
+                continue
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
             if cell is not None and kind not in (TABLE,):
                 item.cell, cell = cell, None  # the first item of each cell carries its position
@@ -974,7 +987,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             def HandleNotificationEvent(self, sender, kind, processing, display, activity):  # noqa: N802
                 try:
                     pid = sender.CurrentProcessId if sender else 0
-                    on_notification(pid, int(kind), int(processing), str(display or ""))
+                    try:
+                        on_notification(pid, int(kind), int(processing), str(display or ""), str(activity or ""))
+                    except TypeError:
+                        on_notification(pid, int(kind), int(processing), str(display or ""))
                 except Exception:
                     pass
 
@@ -1149,6 +1165,35 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         if candidates:
             self.last_error = "caret read: no text pattern on the focused control"
         return None
+
+    def formatting_at_caret(self) -> Optional[str]:
+        """Kasa+F: the formatting where the caret is (font, size, bold, italic, underline, style, alignment)."""
+        from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+        el = getattr(self, "last_focus_el", None) or self.focused_element()
+        if el is None:
+            return None
+        try:
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            pat = pat.QueryInterface(IUIAutomationTextPattern)
+            sel = pat.GetSelection()
+            if not sel or not sel.Length:
+                return None
+            rng = sel.GetElement(0).Clone()
+            rng.ExpandToEnclosingUnit(0)  # the character at the caret
+        except Exception:
+            return None
+
+        def attr(aid):
+            try:
+                v = rng.GetAttributeValue(aid)
+            except Exception:
+                return None
+            return v if isinstance(v, (str, int, float, bool)) else None  # "mixed" and "not supported" skipped
+        from ..reading.formatting import describe
+        return describe(font=attr(40005), size=attr(40006), weight=attr(40007), italic=attr(40014),
+                        underline=attr(40024), style=attr(40034), align=attr(40009), strike=attr(40021))
 
     def _with_objects(self, rng: Any, text: Optional[str], el: Any = None) -> Optional[str]:
         """Pictures and charts inside the text read as words, not as "blank" (see reading/embedded.py).

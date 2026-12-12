@@ -280,6 +280,18 @@ class SpeechEngine:
             if self.worker is not None:
                 self.worker.cancel()
 
+    def drop_from(self, app_name: str) -> int:
+        """Forget everything waiting to be said that came from ``app_name`` (for example the chat you just left),
+        and stop it if it is being said now. Your own reading is never touched."""
+        with self._lock:
+            old = [r for r in self.deferred_queue if r.app_name == app_name]
+            for r in old:
+                self.deferred_queue.remove(r)
+            speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
+        if speaking:
+            self.stop()
+        return len(old) + (1 if speaking else 0)
+
     def stop_if_older(self, cutoff: float) -> bool:
         """Stop speech that began before ``cutoff`` (time.perf_counter() when a key was pressed), like NVDA: an arrow key
         always silences what was being read, even at the top or bottom where focus cannot move. Speech that

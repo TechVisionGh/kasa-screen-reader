@@ -93,6 +93,7 @@ class InputManager:
             GestureBinding("Kasa+F10", "copy_to_here", "Copy from the mark to here"),
             GestureBinding("Kasa+Shift+N", "notification_history", "Notification history (M mutes an app)"),
             GestureBinding("Kasa+Alt+V", "clipboard_history", "Clipboard history (Enter copies again, F favourite)"),
+            GestureBinding("Kasa+F", "report_formatting", "Report the formatting where the cursor is"),
             GestureBinding("Kasa+F11", "tab_list", "List of the tabs in this browser window (Enter goes to one)"),
             GestureBinding("Kasa+Ctrl+T", "talking_clock", "Talking clock: off, every 15, 30 or 60 minutes"),
             GestureBinding("Kasa+Ctrl+P", "app_profile", "Keep the current speech rate for this program (on/off)"),

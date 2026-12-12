@@ -133,8 +133,10 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
 
     def __init__(self, speak: Callable[[str, bool], None], log: Callable[[str], None],
                  settings: Callable[[], Any], foreground_app: Callable[[], str],
-                 composer_focused: Callable[[], bool], show_lines: Callable[[str, List[str]], None]) -> None:
+                 composer_focused: Callable[[], bool], show_lines: Callable[[str, List[str]], None],
+                 on_chat_change: Optional[Callable[[str, str], None]] = None) -> None:
         self.speak, self.log, self.settings = speak, log, settings
+        self.on_chat_change = on_chat_change
         self.foreground_app, self.composer_focused, self.show_lines = foreground_app, composer_focused, show_lines
         self.tracker = Tracker()
         self.inbox: deque = deque(maxlen=50)      # (chat title, key, text, "HH:MM")
@@ -230,6 +232,11 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             self._logged_state = state
             self.log(f"whatsapp: chat pane read, rows={len(rows)} title={'yes' if title else 'no'} "
                      f"composer={'yes' if composer else 'no'} in {int((time.monotonic() - t0) * 1000)} ms")
+        if title and self.title and title != self.title and self.on_chat_change is not None:
+            try:  # you opened another chat: what was waiting to be read from the old one is dropped
+                self.on_chat_change(self.title, title)
+            except Exception:
+                pass
         self.title, self.rows = title or self.title, rows
         self._process(title, activity, [m for m, _ in rows], st, background)
 
