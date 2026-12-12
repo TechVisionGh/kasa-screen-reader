@@ -1,6 +1,6 @@
 {
-  "version": "0.22.1",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/3ad1362efa9029051832f791f2f81b487a11e299/releases/KasaSetup-latest.exe",
-  "sha256": "692c17adab742d1adb5bc1707bf9e1097240952a151400e82d0ba90e6498e534",
-  "notes": "Text boxes stay in focus mode until Escape. Notifications over a browser no longer move you."
+  "version": "0.23.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/65356454167181d31ed0e7b6240a6721e6daf131/releases/KasaSetup-latest.exe",
+  "sha256": "edd0363ff5185a6667f61a577c355cd9d6092dda89d75200e20c4b76b17df3ed",
+  "notes": "Ctrl+Alt+K starts faster and restarts speech when Kasa is on. Kasa+Q asks to confirm. The key box comes to the front and says star as you type."
 }
