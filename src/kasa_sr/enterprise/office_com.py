@@ -110,3 +110,39 @@ class AccessTracker:
         except Exception:
             pass
         return out if (out.replace_name or out.suffix) else None
+
+
+def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Application")) -> list:
+    """Pictures in the paragraph at Word's cursor: inline ones and ones floating over the text, as
+    (alternative text or the words of a text box, "graphic" or "text box")."""
+    try:
+        app = get_app()
+        para = app.Selection.Paragraphs(1).Range
+    except Exception:
+        return []
+    out = []
+    shapes = []
+    try:
+        shapes += [para.InlineShapes(i) for i in range(1, min(para.InlineShapes.Count, 8) + 1)]
+    except Exception:
+        pass
+    try:
+        shapes += [para.ShapeRange(i) for i in range(1, min(para.ShapeRange.Count, 8) + 1)]
+    except Exception:
+        pass
+    for shape in shapes:
+        name = ""
+        try:
+            name = (shape.AlternativeText or "").strip() or (getattr(shape, "Title", "") or "").strip()
+        except Exception:
+            pass
+        kind = "graphic"
+        try:  # text boxes and shapes with words in them: read the words
+            if shape.TextFrame.HasText:
+                words = " ".join(shape.TextFrame.TextRange.Text.split())
+                if words:
+                    name, kind = (f"{name}. {words}" if name else words), "text box"
+        except Exception:
+            pass
+        out.append((name, kind))
+    return out

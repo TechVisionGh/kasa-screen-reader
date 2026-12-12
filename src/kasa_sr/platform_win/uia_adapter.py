@@ -1141,13 +1141,74 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if not rng:
                     continue
                 rng.ExpandToEnclosingUnit(unit)
-                return rng.GetText(-1)
+                text = rng.GetText(-1)
+                return self._with_objects(rng, text, el)
             except Exception as exc:
                 self.last_error = f"caret read failed: {exc}"
                 continue
         if candidates:
             self.last_error = "caret read: no text pattern on the focused control"
         return None
+
+    def _with_objects(self, rng: Any, text: Optional[str], el: Any = None) -> Optional[str]:
+        """Pictures and charts inside the text read as words, not as "blank" (see reading/embedded.py).
+        self.last_caret_pictures keeps (name, (left, top, width, height)) for pictures to describe."""
+        from ..reading.embedded import KINDS, has_objects, merge
+        self.last_caret_pictures = []
+        objects = []
+        try:
+            kids = rng.GetChildren()
+            for i in range(min(kids.Length, 12)):
+                k = kids.GetElement(i)
+                kind = KINDS.get(k.CurrentControlType)
+                if kind is None:
+                    continue
+                name = (k.CurrentName or "").strip()
+                r = k.CurrentBoundingRectangle
+                objects.append((name, kind))
+                if kind == "graphic":
+                    self.last_caret_pictures.append((name, (r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        except Exception:
+            pass
+        blank = not (text or "").strip(" \r\n\t\x0b\x0c")
+        if not objects and (has_objects(text) or blank):
+            objects = self._word_objects(el)  # Word: pictures it does not give to UI Automation
+        if not objects and not has_objects(text):
+            return text
+        if not self.last_caret_pictures or any(r is None for _, r in self.last_caret_pictures):
+            box = self._range_box(rng)  # Word's own pictures: the line on screen is the picture
+            named = [n for n, r in self.last_caret_pictures if r is not None]
+            self.last_caret_pictures = [(n, r) for n, r in self.last_caret_pictures if r is not None]
+            if box is not None and not named:
+                self.last_caret_pictures.append((objects[0][0] if objects else "", box))
+        return merge(text, objects)
+
+    @staticmethod
+    def _range_box(rng: Any):
+        try:
+            v = list(rng.GetBoundingRectangles() or ())
+        except Exception:
+            return None
+        if len(v) < 4:
+            return None
+        rects = [v[i:i + 4] for i in range(0, len(v) - 3, 4)]
+        left = min(r[0] for r in rects)
+        top = min(r[1] for r in rects)
+        right = max(r[0] + r[2] for r in rects)
+        bottom = max(r[1] + r[3] for r in rects)
+        return (int(left), int(top), int(right - left), int(bottom - top))
+
+    def _word_objects(self, el: Any) -> list:
+        """Word only: pictures in the paragraph at the cursor, with their alternative text, through Word itself."""
+        try:
+            if el is None or (el.CurrentClassName or "") != "_WwG":
+                return []
+            from ..enterprise.office_com import word_pictures_here
+            found = word_pictures_here()
+        except Exception:
+            return []
+        self.last_caret_pictures += [(name, None) for name, kind in found if kind == "graphic"]
+        return list(found)
 
     # Everything element_to_node reads, fetched in ONE cross-process call (NVDA/JAWS do the same). Dozens of
     # separate calls into a busy program (Explorer during Windows+D, a chat app) made Kasa and the program slow.

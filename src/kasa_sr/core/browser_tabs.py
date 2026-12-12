@@ -1,0 +1,74 @@
+"""Browser tabs (Chrome, Edge, Firefox, Brave, Opera, Vivaldi), the way NVDA and JAWS users expect.
+
+* Ctrl+T, Ctrl+N, Ctrl+L, Alt+D, F6, Ctrl+F, Ctrl+K, Ctrl+E, Ctrl+D: the cursor goes to a box you type in, so
+  browse mode lets go at once. Before, the first letters you typed could be taken as browse mode quick keys
+  while the page was still in front, so the address bar or new tab seemed not to work.
+* Ctrl+T says "New tab", Ctrl+Shift+T "Tab reopened", Ctrl+W "Tab closed"; then the new place is read.
+  Switching tabs (Ctrl+Tab, Ctrl+Page Up or Down, Ctrl+1 to 9) reads the new tab's title when the page itself
+  says nothing.
+* Kasa+F11 lists the tabs of the window; Enter goes to one.
+"""
+from __future__ import annotations
+
+import re
+from typing import FrozenSet, Optional, Tuple
+
+BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "arc"})
+
+_TITLE_TAIL = re.compile(
+    r"\s+[-–—]\s+(?:(?:Google Chrome|Microsoft​? Edge|Microsoft Edge|Mozilla Firefox|Firefox|Brave|"
+    r"Opera|Vivaldi|Arc)(?:\s+[-–—]\s+.*)?|(?:Personal|Work|Profile \d+)\s+[-–—]\s+.*)$")
+
+#: (vk, modifiers) -> (what happened, the cursor goes to a typing box)
+TAB_KEYS = {
+    (0x54, frozenset({"Ctrl"})): ("new tab", True),
+    (0x4E, frozenset({"Ctrl"})): ("new window", True),
+    (0x4E, frozenset({"Ctrl", "Shift"})): ("new private window", True),
+    (0x54, frozenset({"Ctrl", "Shift"})): ("tab reopened", False),
+    (0x57, frozenset({"Ctrl"})): ("tab closed", False),
+    (0x73, frozenset({"Ctrl"})): ("tab closed", False),  # Ctrl+F4
+    (0x09, frozenset({"Ctrl"})): ("tab", False),
+    (0x09, frozenset({"Ctrl", "Shift"})): ("tab", False),
+    (0x21, frozenset({"Ctrl"})): ("tab", False),
+    (0x22, frozenset({"Ctrl"})): ("tab", False),
+    (0x4C, frozenset({"Ctrl"})): ("address", True),
+    (0x44, frozenset({"Alt"})): ("address", True),
+    (0x75, frozenset()): ("address", True),  # F6
+    (0x46, frozenset({"Ctrl"})): ("find", True),
+    (0x4B, frozenset({"Ctrl"})): ("search", True),
+    (0x45, frozenset({"Ctrl"})): ("search", True),
+    (0x44, frozenset({"Ctrl"})): ("bookmark", True),
+}
+for _d in range(0x31, 0x3A):  # Ctrl+1 to Ctrl+9
+    TAB_KEYS[(_d, frozenset({"Ctrl"}))] = ("tab", False)
+
+SAY_FIRST = {"new tab": "New tab", "new window": "New window", "new private window": "New private window",
+             "tab reopened": "Tab reopened", "tab closed": "Tab closed"}
+
+
+def is_browser(app: Optional[str]) -> bool:
+    return (app or "").lower().removesuffix(".exe") in BROWSERS
+
+
+def classify(vk: int, mods) -> Optional[Tuple[str, bool]]:
+    return TAB_KEYS.get((vk, frozenset(m for m in mods if m in ("Ctrl", "Shift", "Alt"))))
+
+
+def tab_title(window_title: str) -> str:
+    """'Inbox (3) - Gmail - Google Chrome' -> 'Inbox (3) - Gmail'."""
+    title = (window_title or "").strip()
+    return _TITLE_TAIL.sub("", title).strip() or title
+
+
+def tab_names(names) -> list:
+    """Tab strip names, without the extra words some browsers add."""
+    out = []
+    for n in names:
+        n = re.sub(r"\s*[-–]\s*(?:Memory usage|Audio playing|Muted)\b.*$", "", (n or "").strip())
+        if n:
+            out.append(n)
+    return out
+
+
+def ok_keys() -> FrozenSet:
+    return frozenset(TAB_KEYS)

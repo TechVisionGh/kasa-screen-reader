@@ -328,3 +328,20 @@ headset's battery).
 Any Kasa command now silences what Kasa is still saying, so its answer comes straight away. Kasa+U says
 "Checking for updates" at once; pressing it again while it works tells you how far it has got, and the download
 is reported at 25, 50 and 75 percent.
+
+## Pictures in documents (Word and other editors)
+
+A line that holds a picture is no longer read as "blank". Kasa says "graphic" and the picture's alternative
+text, and words inside Word text boxes are read too ("text box, Total sales 2026"). A picture with no
+alternative text is described a moment later, by AI when it is set up, otherwise by reading any words in it.
+
+## Browser tabs (Chrome, Edge, Firefox, Brave, Opera, Vivaldi)
+
+| Keys | What Kasa does |
+| --- | --- |
+| Ctrl+T, Ctrl+N | Says "New tab" or "New window", then the address bar. Browse mode lets go at once, so you can type the address straight away. |
+| Ctrl+Shift+T | Says "Tab reopened", then the page. |
+| Ctrl+W | Says "Tab closed", then where you are now. |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Up or Down, Ctrl+1 to 9 | Reads the new tab. |
+| Ctrl+L, Alt+D, F6, Ctrl+F, Ctrl+K, Ctrl+E, Ctrl+D | Browse mode lets go at once, so the keys you type reach the box. |
+| Kasa+F11 | List of the tabs in this window. Up and Down read them, Enter goes to one, Escape closes. |

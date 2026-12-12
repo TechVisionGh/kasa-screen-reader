@@ -86,6 +86,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("say_all", self._say_all_request)
         im.register_handler("notification_history", self._notification_history)
         im.register_handler("clipboard_history", self._clipboard_history)
+        im.register_handler("tab_list", self._tab_list_request)
         im.register_handler("talking_clock", self._talking_clock_toggle)
         im.register_handler("app_profile", self._app_profile_toggle)
         im.register_handler("explore_objects", self._explore_request)
@@ -232,6 +233,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _intercept_key(self, vk: int, mods) -> Optional[str]:
         """Runs in the keyboard hook: must only read flags. WhatsApp keys that Kasa handles itself."""
+        try:
+            self._browser_key(vk, mods)
+        except Exception:
+            pass
         if not getattr(self, "_wa_active", False) or self.mode == "ocr":
             return None
         chat = getattr(self, "chat", None)
@@ -240,6 +245,92 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if vk == 0x57 and mods == {"Ctrl"}:
             return "chat:close_chat"       # Ctrl+W: close the chat
         return None
+
+    def _browser_key(self, vk: int, mods) -> None:
+        """In the keyboard hook: a browser tab or address key. Never swallowed; browse mode lets go at once when
+        the cursor is going to a typing box, so what you type next reaches the browser."""
+        from ..core.browser_tabs import classify, is_browser
+        node = self._focus_node()
+        if node is None or not is_browser(node.app_name):
+            return
+        hit = classify(vk, mods)
+        if hit is None:
+            return
+        kind, to_field = hit
+        if to_field and self.mode == "browse":
+            self.mode = "app"
+        from .uia_adapter import foreground_window_title
+        self._commands.put((None, ("tabkey", kind, foreground_window_title(), node.runtime_id)))
+        self._wake.set()
+
+    def _after_tab_key(self, kind: str, title_before: str, focus_before: str) -> None:
+        """Say what the tab key did, then let the new focus speak; read the title if the page says nothing."""
+        from ..core.browser_tabs import SAY_FIRST, tab_title
+        from .uia_adapter import foreground_window_title
+        first = SAY_FIRST.get(kind)
+        if first:
+            self.say(first, SpeechPriority.KEYBOARD_NAV)
+        if kind in ("address", "find", "search", "bookmark", "new tab", "new window", "new private window"):
+            return  # the box that gets focus speaks for itself
+        deadline = time.monotonic() + 1.5
+        title = title_before
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            title = foreground_window_title()
+            if title != title_before:
+                break
+        if title == title_before:
+            return
+        time.sleep(0.6)  # give the new tab's own focus a moment to speak
+        node = self._focus_node()
+        if node is None or node.runtime_id == focus_before:
+            self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
+
+    def _tab_list_request(self) -> str:
+        from ..core.browser_tabs import is_browser
+        node = self._focus_node()
+        if node is None or not is_browser(node.app_name):
+            return "Not in a web browser."
+        self._request("tab_list")
+        return ""
+
+    def _tab_list(self, reader) -> None:
+        """Kasa+F11: the tabs of this browser window, read and chosen with arrows and Enter."""
+        from ..core.browser_tabs import tab_names
+        from ..core.histories import PickList
+        import ctypes
+        root = reader._uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+        found = root.FindAll(4, reader._uia.CreatePropertyCondition(30003, 50019))  # TabItem
+        tabs = []
+        for i in range(min(found.Length, 200)):
+            el = found.GetElement(i)
+            names = tab_names([el.CurrentName])
+            if names:
+                tabs.append((names[0], el))
+        if not tabs:
+            self.say("No tabs found in this window.", SpeechPriority.DIRECT_REQUEST)
+            return
+
+        def choose(entry):
+            self._request("select_tab", entry[1])
+            return f"{entry[0]}."
+        self.say(self._open_pick(PickList("Tabs", tabs, lambda t: t[0], choose,
+                                          help_text="Up and Down to read, Enter goes to the tab, Escape closes.")),
+                 SpeechPriority.DIRECT_REQUEST)
+
+    @staticmethod
+    def _select_tab(el) -> None:
+        for pattern, method in ((10010, "Select"), (10000, "Invoke")):  # SelectionItem, Invoke
+            try:
+                pat = el.GetCurrentPattern(pattern)
+                if pat:
+                    from comtypes.gen.UIAutomationClient import (IUIAutomationInvokePattern,  # type: ignore
+                                                                  IUIAutomationSelectionItemPattern)
+                    iface = IUIAutomationSelectionItemPattern if pattern == 10010 else IUIAutomationInvokePattern
+                    getattr(pat.QueryInterface(iface), method)()
+                    return
+            except Exception:
+                continue
 
     def _read_window_title(self) -> str:
         from .uia_adapter import foreground_window_title
@@ -322,11 +413,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 gesture, action = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
-            if self.sr.settings.debug_log and (gesture or (action and not action.startswith("char:"))):
+            if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
                 if isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
+                elif isinstance(action, tuple) and action[0] == "tabkey":
+                    threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
+                                     daemon=True).start()
                 elif action == "stop_speech":
                     self.sr.speech.stop()
                 elif action == "pause_resume_speech":
@@ -459,6 +553,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass  # already initialised on this thread
         return reader
+
+    def _describe_caret_pictures(self, reader) -> None:
+        """A picture on the line you just reached in a document: described when it has no useful label."""
+        pictures = getattr(reader, "last_caret_pictures", None) or []
+        node = self._focus_node()
+        if not pictures or node is None or node.is_protected:
+            return
+        name, rect = max(pictures, key=lambda p: p[1][2] * p[1][3])
+        self._describe_image_later(f"doc:{rect}:{name}", name, rect, node.app_name, False)
 
     def _screen_rect(self):
         try:
@@ -936,6 +1039,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 if op == "scroll":
                     scroll_item = req[1]
+                elif op == "tab_list":
+                    self._tab_list(reader)
+                elif op == "select_tab":
+                    self._select_tab(req[1])
                 elif op == "activate":
                     self._activate(reader, req[1])
                 elif op in ("refresh", "refresh_more"):
@@ -1215,6 +1322,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 text = speakable_text(reader.read_caret(unit))
                 if text:
                     self.say(text, SpeechPriority.KEYBOARD_NAV)
+                    self._describe_caret_pictures(reader)
             self._process_uia_requests(reader)
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
@@ -1404,6 +1512,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             node = self._focus_node()
             words = node.to_summary() if node else ""
             text = words if unit == "line" else word_at(words, -1) if unit == "word" else words[:1]
+        if unit == "line":
+            self._describe_caret_pictures(reader)
         text = (text or "").rstrip("\r\n")
         if not text.strip() and unit != "char":
             self.say("blank", SpeechPriority.DIRECT_REQUEST)
