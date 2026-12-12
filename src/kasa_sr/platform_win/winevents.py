@@ -180,11 +180,10 @@ SHELL_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
 
 
 def restore_focus_after_start(log=lambda s: None) -> str:  # pragma: no cover - Windows only
-    """Give keyboard focus back to the program the user was in when they started Kasa.
+    """Only when no window has focus at all, activate the top normal window, or the desktop when there is none.
 
-    Starting a program from a desktop-shortcut hotkey can leave focus on the taskbar, so the first arrow keys
-    did nothing and the user had to press Ctrl+Alt+K again. If the taskbar (or nothing) has focus, activate the
-    top normal window, or the desktop when there is none. Returns the class name of the window activated.
+    Focus on the taskbar is left alone: Kasa starts there and says "Taskbar", like NVDA, instead of moving you
+    to the desktop. Returns the class name of the window activated ('' when focus was left where it was).
     """
     import ctypes
     from ctypes import wintypes
@@ -204,7 +203,8 @@ def restore_focus_after_start(log=lambda s: None) -> str:  # pragma: no cover - 
         return buf.value
 
     fg = u32.GetForegroundWindow()
-    if fg and cls(fg) not in SHELL_CLASSES:
+    if fg:
+        # Like NVDA: wherever you are (the taskbar included) is where Kasa starts, and it says so ("Taskbar").
         return ""
     dwm = ctypes.WinDLL("dwmapi")
     own_pid = k32.GetCurrentProcessId()

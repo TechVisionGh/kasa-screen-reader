@@ -216,6 +216,9 @@ class BackendWorker:
     ) -> None:
         self.factory = factory
         self.on_idle = on_idle
+        # The longest a phrase may count as "speaking": 6 s plus 1/8 s a letter (slower than any voice reads).
+        self.max_extra_s = 6.0
+        self.max_s_per_char = 0.125
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s
         self._q: "queue.Queue[tuple]" = queue.Queue()
@@ -305,6 +308,8 @@ class BackendWorker:
                     still = self.backend.is_speaking()
                 except Exception:
                     still = False
+                if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
+                    still = False  # stuck "speaking" flag: treat the phrase as finished
                 if still:
                     self._seen_speaking = True
                 # Async engines may report "not speaking" for a moment before audio starts.
@@ -328,6 +333,9 @@ class BackendWorker:
             b.speak(cmd[1], cmd[2], cmd[3])
             self._speaking = True
             self._seen_speaking = False
+            # No phrase can take longer than this, even at the slowest rate: past it, the engine's "still
+            # speaking" is wrong and Kasa moves on, so queued speech is never held up for ever.
+            self._speak_deadline = time.monotonic() + self.max_extra_s + len(cmd[1] or "") * self.max_s_per_char
             self._speak_started = time.monotonic()
         elif name == "cancel":
             b.cancel()

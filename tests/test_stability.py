@@ -243,3 +243,54 @@ class TestKeyboardHookRepair(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StuckFlagVoice(SpeechBackend):
+    """An engine whose "still speaking" never turns off (a lost "done" message)."""
+    name = "stuck"
+
+    def __init__(self):
+        self.spoken = []
+
+    def speak(self, text, rate, pitch):
+        self.spoken.append(text)
+
+    def is_speaking(self):
+        return True
+
+    def cancel(self):
+        pass
+
+
+class TestNoSilentStart(unittest.TestCase):
+    def test_queued_speech_is_never_held_for_ever(self):
+        """'Loading, please wait' then 'Kasa ready' and where focus is: all three are heard."""
+        e = SpeechEngine()
+        e.attach_backends([StuckFlagVoice])
+        e.worker.max_extra_s, e.worker.max_s_per_char = 0.2, 0.0
+        e.speak("Loading Kasa Screen Reader, please wait.", priority=SpeechPriority.URGENT_ALERT)
+        e.speak("Kasa ready.", priority=SpeechPriority.DIRECT_REQUEST)          # waits its turn
+        e.speak("Taskbar", priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+        spoken = e.worker.backend.spoken
+        self.assertTrue(wait_for(lambda: len(spoken) == 3, timeout=5), spoken)
+        self.assertEqual(spoken[0], "Loading Kasa Screen Reader, please wait.")
+        self.assertEqual(set(spoken[1:]), {"Kasa ready.", "Taskbar"})
+        e.worker.close()
+
+    def test_eloquence_done_message_before_speak_returns(self):
+        """The race: the helper answers B and D before speak() returns. Kasa must not stay 'speaking'."""
+        from kasa_sr.speech import eloquence
+        b = eloquence.EloquenceBackend.__new__(eloquence.EloquenceBackend)
+        b._speaking = False
+        b._last = {"R": None, "P": None, "V": None}
+        b._base_pitch = 65
+        b._ensure_alive = lambda: None
+        b._param = lambda op, v: None
+
+        def send(op, arg=""):
+            if op == "S":  # the helper speaks a short word and finishes at once
+                b._speaking = True   # "B"
+                b._speaking = False  # "D"
+        b._send = send
+        b.speak("OK", 0, 0)
+        self.assertFalse(b.is_speaking())

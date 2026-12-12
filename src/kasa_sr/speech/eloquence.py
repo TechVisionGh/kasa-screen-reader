@@ -288,14 +288,18 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._ensure_alive()
         self._param("R", rate_to_eci_speed(rate))
         self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+        # Mark "speaking" BEFORE sending: a short phrase can finish, and its "D" (done) reach the reader thread,
+        # before this line would run after the send. Kasa then believed Eloquence spoke for ever, and everything
+        # queued after it ("Kasa ready", where focus is) waited in silence until a key was pressed.
+        self._speaking = True
         try:
             self._send("S", sanitize_for_eci(text))
         except (OSError, RuntimeError):
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
+            self._speaking = True
             self._send("S", sanitize_for_eci(text))
-        self._speaking = True
 
     def cancel(self) -> None:
         self._speaking = False
