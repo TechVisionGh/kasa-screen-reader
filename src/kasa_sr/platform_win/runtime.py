@@ -804,30 +804,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(f"Screen recognition by {provider.name}: {len(items)} items. Arrows to read, letters to jump, "
                  f"Enter to click. Positions are estimated. {items[0].speech()}", SpeechPriority.DIRECT_REQUEST)
 
-    def _ask_user(self, message: str, title: str = "Kasa", secret: bool = False) -> str:
+    def _ask_user(self, message: str, title: str = "Kasa", secret: bool = False, choices=None,
+                  restore: bool = True) -> str:
         """A small Windows box to type in, brought to the front at once and read by Kasa. ``secret`` hides
-        what is typed (Kasa says "star" for each character). Returns '' if cancelled."""
+        what is typed (Kasa says "star" for each character). ``choices`` shows a list to pick from with the
+        arrows instead of a box to type in. ``restore`` puts you back in the window you were in afterwards.
+        Returns '' if cancelled."""
+        import ctypes
         import subprocess
         q = lambda t: t.replace("'", "''")  # PowerShell single-quoted text
+        before = ctypes.windll.user32.GetForegroundWindow()
+        if choices:
+            items = ",".join(f"'{q(c)}'" for c in choices)
+            field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * len(choices) + 8}); "
+                     f"$t.AccessibleName='{q(message)}'; $t.Items.AddRange(@({items})); $t.SelectedIndex=0; "
+                     "$t.Add_DoubleClick({$f.DialogResult='OK'}); ")
+            result = "$t.SelectedItem"
+            height = 120 + 24 * len(choices)
+        else:
+            field = (f"$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,76,436,24); $t.AccessibleName='{q(message)}'; "
+                     + ("$t.UseSystemPasswordChar=$true; " if secret else ""))
+            result = "$t.Text"
+            height = 150
         script = (
             "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
             "$f=New-Object Windows.Forms.Form; "
             f"$f.Text='{q(title)}'; $f.TopMost=$true; $f.StartPosition='CenterScreen'; "
             "$f.FormBorderStyle='FixedDialog'; $f.MinimizeBox=$false; $f.MaximizeBox=$false; "
-            "$f.ClientSize=New-Object Drawing.Size(460,150); "
+            f"$f.ClientSize=New-Object Drawing.Size(460,{height}); "
             f"$l=New-Object Windows.Forms.Label; $l.Text='{q(message)}'; $l.SetBounds(12,10,436,60); "
-            f"$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,76,436,24); $t.AccessibleName='{q(message)}'; "
-            + ("$t.UseSystemPasswordChar=$true; " if secret else "") +
-            "$ok=New-Object Windows.Forms.Button; $ok.Text='OK'; $ok.SetBounds(276,112,80,28); $ok.DialogResult='OK'; "
-            "$c=New-Object Windows.Forms.Button; $c.Text='Cancel'; $c.SetBounds(368,112,80,28); "
+            + field +
+            f"$ok=New-Object Windows.Forms.Button; $ok.Text='OK'; $ok.SetBounds(276,{height - 38},80,28); "
+            "$ok.DialogResult='OK'; "
+            f"$c=New-Object Windows.Forms.Button; $c.Text='Cancel'; $c.SetBounds(368,{height - 38},80,28); "
             "$c.DialogResult='Cancel'; "
             "$f.Controls.AddRange(@($l,$t,$ok,$c)); $f.AcceptButton=$ok; $f.CancelButton=$c; "
             "$f.Add_Shown({$f.Activate(); $t.Focus()}); "
             + ("$t.Add_TextChanged({[Console]::Out.WriteLine('LEN ' + $t.TextLength + ' ' + $t.SelectionStart); "
                "[Console]::Out.Flush()}); " if secret else "") +
-            "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.WriteLine('TEXT ' + $t.Text) }")
+            f"if ($f.ShowDialog() -eq 'OK') {{ [Console]::Out.WriteLine('TEXT ' + {result}) }}")
         proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, creationflags=0x08000000)
+                                stderr=subprocess.PIPE, creationflags=0x08000000)
         threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
         answer, last_len = "", 0
         deadline = time.monotonic() + 600
@@ -854,7 +871,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 proc.wait(timeout=2)
             except Exception:
                 proc.kill()
+        problem = ""
+        try:
+            problem = proc.stderr.read().decode("utf-8", "replace").strip()[:400]
+        except Exception:
+            pass
+        # Never the answer itself: only whether there was one (keys and passwords stay out of the log).
+        self.log(f"box '{title}' closed: answered={bool(answer.strip())} exit={proc.returncode}"
+                 + (f" error={problem}" if problem else ""))
+        if restore and before:
+            self._front_hwnd(before)  # back to your window, not the taskbar
         return answer.strip()
+
+    def _front_hwnd(self, hwnd) -> None:
+        import ctypes
+        u32 = ctypes.windll.user32
+        for _ in range(3):
+            if u32.GetForegroundWindow() == hwnd or not u32.IsWindow(hwnd):
+                return
+            u32.keybd_event(0x12, 0, 0, 0)
+            u32.keybd_event(0x12, 0, 2, 0)
+            u32.SetForegroundWindow(hwnd)
+            time.sleep(0.15)
 
     def _bring_to_front(self, title: str) -> None:
         """Windows will not let a program in the background take the screen, so Kasa's boxes opened behind
@@ -1013,28 +1051,38 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _ai_set_key(self) -> None:
         from ..ai.providers import save_key
-        provider = self._ask_user("Which AI service? Type gemini or claude, then press Enter.", "Kasa AI").lower().strip()
-        if provider not in ("claude", "gemini"):
-            self.say("Cancelled. Type gemini or claude.", SpeechPriority.DIRECT_REQUEST)
+        picked = self._ask_user("Which AI service? Choose with the Up and Down arrows, then press Enter.", "Kasa AI",
+                                choices=["Gemini, free key from Google AI Studio", "Claude"], restore=False)
+        provider = "gemini" if picked.lower().startswith("gemini") else "claude" if picked.lower().startswith("claude") \
+            else ""
+        if not provider:
+            self._say_after_box("Cancelled. No key was saved.")
             return
         key = self._ask_user(f"Paste your {provider.title()} API key with Control V, then press Enter. "
-                             "It is hidden: Kasa says star for each character.", "Kasa AI key", secret=True).strip()
+                             "It is hidden: Kasa says star for each character.", "Kasa AI key", secret=True,
+                             restore=False).strip()
         if not key:
-            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+            self._say_after_box("Cancelled. No key was saved.")
             return
-        tail = " ".join(key[-4:])
-        self.say(f"Key received: {len(key)} characters, ending in {tail}.", SpeechPriority.DIRECT_REQUEST)
         save_key(provider, key)
         self.sr.settings.ai_cloud_provider = provider
         self._ai_router = None
+        tail = " ".join(key[-4:])
+        self.say(f"Key received: {len(key)} characters, ending in {tail}.", SpeechPriority.DIRECT_REQUEST)
         answer = self._ask_user(f"Describe pictures, stickers and GIFs in every app with {provider.title()}? Only the "
-                                "picture is sent, never your whole screen or a password field. Type yes or no:",
-                                "Kasa AI").strip().lower()
-        self.sr.settings.ai_cloud_for_pictures = answer.startswith("y")
+                                "picture is sent, never your whole screen or a password field.", "Kasa AI pictures",
+                                choices=["Yes, describe pictures in every app",
+                                         "No, only in apps I allow with Kasa plus Shift plus C"])
+        self.sr.settings.ai_cloud_for_pictures = answer.lower().startswith("yes")
         self._save_settings_soon()
         where = "in every app" if self.sr.settings.ai_cloud_for_pictures else "only in apps you allow with Kasa plus Shift plus C"
-        self.say(f"{provider.title()} key saved in Windows Credential Manager. Pictures will be described {where}.",
-                 SpeechPriority.DIRECT_REQUEST)
+        self._say_after_box(f"{provider.title()} key saved in Windows Credential Manager. "
+                            f"Pictures will be described {where}.")
+
+    def _say_after_box(self, words: str) -> None:
+        """Said once you are back in your window, so the window's own announcement does not cut it off."""
+        time.sleep(0.6)
+        self.say(words, SpeechPriority.URGENT_ALERT)
 
     def _remember_app_mode(self) -> str:
         node = self.sr.place_tracker.get_cursor(CursorKind.FOCUS)

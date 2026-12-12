@@ -363,7 +363,7 @@ pop up over a browser are read without moving you.
 
 ## Typing a key or password
 
-Kasa's own boxes (for example the AI key box, Kasa+Shift+K) now come to the front by themselves. In a hidden
+Kasa's own boxes (for example the AI key box, Kasa+Shift+K) now come to the front by themselves, and you go back to your window when they close. Choices (Gemini or Claude, yes or no) are a list: pick with Up and Down and press Enter. In a hidden
 box, or any password field, Kasa says "star" for each character, "star deleted" for Backspace, "Start" and
 "End" at the edges, and Up Arrow tells you how many characters there are. After a paste it says
 "Pasted" and the number of characters. When you press Enter, Kasa tells you the key's length and its last four
