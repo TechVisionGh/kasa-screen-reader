@@ -1,6 +1,6 @@
 {
-  "version": "0.19.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/dfc16cb850f8f55469b6ec750cad1f344ae3bbbf/releases/KasaSetup-latest.exe",
-  "sha256": "c481d3cc4754d4c7f7722ff27a9e4092fe47032c31a2112c58aeeea3200075d2",
-  "notes": "Explore the screen: object navigation (Kasa+N), mouse tracking (Kasa+Ctrl+M), copy from a mark (Kasa+F9, Kasa+F10). Also say all, elements list, find and tables."
+  "version": "0.19.1",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/107579c601dcb1c8a43545cd63aca3b9f5bb0a1a/releases/KasaSetup-latest.exe",
+  "sha256": "9779c857a10366c112650653394c1a68ffb30380ec086a9948a0ede72d724b4d",
+  "notes": "WhatsApp Ctrl+W really closes the chat. Explore the screen (Kasa+N), mouse tracking, copy, say all, elements list, find and tables."
 }
