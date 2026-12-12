@@ -1,6 +1,6 @@
 {
-  "version": "0.18.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/32ce6669d7081e33ca64fe5c329955204b36c91b/releases/KasaSetup-latest.exe",
-  "sha256": "71cc7a02c045e7c9ecf3803baaa00e62265530a5a9c5d7afe10bf5b558e02222",
-  "notes": "Say all (Kasa+Down), line, word and letter reading (Kasa+L, K, .), elements list (Kasa+F7), find (Kasa+Ctrl+F) and table navigation (Ctrl+Alt+arrows), like NVDA."
+  "version": "0.19.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/dfc16cb850f8f55469b6ec750cad1f344ae3bbbf/releases/KasaSetup-latest.exe",
+  "sha256": "c481d3cc4754d4c7f7722ff27a9e4092fe47032c31a2112c58aeeea3200075d2",
+  "notes": "Explore the screen: object navigation (Kasa+N), mouse tracking (Kasa+Ctrl+M), copy from a mark (Kasa+F9, Kasa+F10). Also say all, elements list, find and tables."
 }
