@@ -192,7 +192,8 @@ class AccessibleNode:
             labels.append("selected")
         if self.states & State.CHECKED:
             labels.append("checked")
-        elif self.states & State.MIXED:
+        elif self.states & State.MIXED and self.role not in (Role.LIST_ITEM, Role.TREE_ITEM, Role.MENU_ITEM):
+            # Desktop icons and some lists report "half checked" for items that have no check box at all.
             labels.append("partially checked")
         elif self.role == Role.CHECKBOX:
             labels.append("not checked")
@@ -235,7 +236,9 @@ class AccessibleNode:
             parts.append(f"level {self.tree_level}")
         if self.item_status:
             parts.append(self.item_status)
-        if self.table_cell:
+        if self.table_cell and self.role not in (Role.LIST_ITEM, Role.TREE_ITEM):
+            # Icons on the desktop and in Explorer's icon views are laid out in a grid; their row and column
+            # mean nothing (NVDA does not read them). Real table cells keep them.
             tc = self.table_cell
             cell_pos = f"row {tc.row} column {tc.column}"
             if tc.column_header:

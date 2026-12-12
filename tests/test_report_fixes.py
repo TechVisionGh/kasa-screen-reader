@@ -31,3 +31,18 @@ class TestDropChat(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestListItemWords(unittest.TestCase):
+    def test_desktop_icon_has_no_grid_or_half_check(self):
+        from kasa_sr.core.models import AccessibleNode, Role, State, TableCellInfo
+        node = AccessibleNode(runtime_id="1", name="Kasa Screen Reader", role=Role.LIST_ITEM,
+                              states=State.SELECTED | State.MIXED)
+        try:
+            node.table_cell = TableCellInfo(row=1, column=11)
+        except TypeError:
+            pass
+        said = node.to_summary()
+        self.assertIn("Kasa Screen Reader", said)
+        self.assertNotIn("partially checked", said)
+        self.assertNotIn("column", said)

@@ -181,12 +181,15 @@ class ChordTracker:
     @staticmethod
     def _browse_gesture(vk: int, mods: Set[str]) -> Optional[str]:
         ctrl, shift = "Ctrl" in mods, "Shift" in mods
-        if ctrl:
-            return {0x24: "browse:top", 0x23: "browse:bottom"}.get(vk) if not shift else None
-        if shift and vk in (0x25, 0x26, 0x27, 0x28):
-            return None  # Shift+arrows: leave selection to the page
         simple = {0x26: "up", 0x28: "down", 0x25: "left", 0x27: "right", 0x24: "home", 0x23: "end",
                   0x21: "pageup", 0x22: "pagedown", VK_RETURN: "enter", VK_SPACE: "space"}
+        if ctrl and not shift and vk in (0x24, 0x23):
+            return {0x24: "browse:top", 0x23: "browse:bottom"}[vk]
+        if (ctrl or shift) and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23):
+            # Like NVDA: Ctrl moves by word or paragraph, Shift selects (Kasa copies with Ctrl+C).
+            return "browse:" + ("ctrl+" if ctrl else "") + ("shift+" if shift else "") + simple[vk]
+        if ctrl:
+            return None
         if vk in simple:
             return "browse:" + simple[vk]
         if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:

@@ -39,3 +39,54 @@ class TestFreshCheck(unittest.TestCase):
             urllib.request.urlopen = real
         self.assertEqual(info.version, "9.0.0")
         self.assertIn("version.json?t=", seen["url"])
+
+
+class TestResumableDownload(unittest.TestCase):
+    def test_resumes_after_a_drop_and_tries_a_mirror(self):
+        import hashlib, io, os
+        from kasa_sr.core import updater
+        data = bytes(range(256)) * 2000
+        url = "https://raw.githubusercontent.com/o/r/abcdef1/releases/k.exe"
+        info = updater.UpdateInfo("9.9.9", url, hashlib.sha256(data).hexdigest())
+        calls = []
+
+        class Resp(io.BytesIO):
+            def __init__(self, body, status, length, fail_after=None):
+                super().__init__(body)
+                self.status, self.headers, self.fail_after = status, {"Content-Length": str(length)}, fail_after
+                self.sent = 0
+
+            def read(self, n=-1):
+                if self.fail_after is not None and self.sent >= self.fail_after:
+                    raise TimeoutError("The read operation timed out")
+                chunk = super().read(n)
+                self.sent += len(chunk)
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def opener(req, timeout):
+            calls.append((req.full_url, req.headers.get("Range")))
+            if len(calls) == 1:
+                return Resp(data, 200, len(data), fail_after=100000)
+            start = int(req.headers["Range"].split("=")[1].rstrip("-"))
+            return Resp(data[start:], 206, len(data) - start)
+
+        from unittest import mock
+        with mock.patch.object(updater.time, "sleep", lambda s: None):
+            path = updater.download(info, opener=opener)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), data)
+        os.remove(path)
+        self.assertIsNone(calls[0][1])
+        self.assertTrue(calls[1][0].startswith("https://cdn.jsdelivr.net/gh/o/r@abcdef1/"))
+        self.assertTrue(calls[1][1].startswith("bytes="))
+
+    def test_mirrors(self):
+        from kasa_sr.core.updater import mirror_urls
+        self.assertEqual(len(mirror_urls("https://raw.githubusercontent.com/o/r/abc1234/x.exe")), 3)
+        self.assertEqual(mirror_urls("https://example.com/x.exe"), ["https://example.com/x.exe"])

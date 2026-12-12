@@ -58,27 +58,65 @@ def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     return info if info and is_newer(info.version, current) else None
 
 
-def download(info: UpdateInfo, timeout: float = 60.0, progress=None) -> str:
-    """Download the installer to a temporary file and verify it. Returns its path; raises on any mismatch."""
-    req = urllib.request.Request(info.url, headers={"User-Agent": "KasaScreenReader-updater"})
-    digest = hashlib.sha256()
+def mirror_urls(url: str) -> list:
+    """The same file from other servers. raw.githubusercontent.com can stall on slow connections; jsDelivr
+    serves the same commit's file from servers nearer to you. The fingerprint check is the same for all."""
+    urls = [url]
+    m = re.match(r"^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([0-9a-f]{7,40})/(.+)$", url or "")
+    if m:
+        owner, repo, commit, path = m.groups()
+        urls.append(f"https://cdn.jsdelivr.net/gh/{owner}/{repo}@{commit}/{path}")
+        urls.append(f"https://github.com/{owner}/{repo}/raw/{commit}/{path}")
+    return urls
+
+
+def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: int = 8, opener=None) -> str:
+    """Download the installer and verify it. A dropped or stalled connection carries on where it stopped
+    (HTTP Range), and other servers are tried, so a slow line still gets there. Raises on any mismatch."""
+    opener = opener or urllib.request.urlopen
     fd, path = tempfile.mkstemp(prefix="KasaSetup-", suffix=".exe")
+    os.close(fd)
+    urls = mirror_urls(info.url)
+    done, total, quarter, last_error = 0, 0, 0, None
     try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
-            total = int(resp.headers.get("Content-Length") or 0)
-            done, quarter = 0, 0
-            while True:
-                chunk = resp.read(1 << 16)
-                if not chunk:
-                    break
+        for attempt in range(attempts):
+            url = urls[attempt % len(urls)] if attempt else urls[0]
+            headers = {"User-Agent": "KasaScreenReader-updater"}
+            if done:
+                headers["Range"] = f"bytes={done}-"
+            try:
+                with opener(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:  # noqa: S310
+                    status = getattr(resp, "status", 200)
+                    if done and status != 206:
+                        done = 0  # this server sends the whole file again: start the file over
+                    length = int(resp.headers.get("Content-Length") or 0)
+                    total = total or (done + length)
+                    with open(path, "r+b" if done else "wb") as out:
+                        out.seek(done)
+                        out.truncate()
+                        while True:
+                            chunk = resp.read(1 << 16)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            done += len(chunk)
+                            if progress is not None and total:
+                                now = min(3, done * 4 // total)  # a word at 25, 50 and 75 percent
+                                if now > quarter:
+                                    quarter = now
+                                    progress(now * 25)
+                if total and done < total:
+                    raise IOError("the connection closed early")
+                break
+            except Exception as exc:  # stalled or dropped: try again, from where it stopped
+                last_error = exc
+                time.sleep(min(10, 1 + attempt * 2))
+        else:
+            raise IOError(f"download did not finish after {attempts} tries: {last_error}")
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
                 digest.update(chunk)
-                out.write(chunk)
-                done += len(chunk)
-                if progress is not None and total:
-                    now = min(3, done * 4 // total)  # 25, 50 and 75 percent: a word at each quarter, not a flood
-                    if now > quarter:
-                        quarter = now
-                        progress(now * 25)
         if digest.hexdigest() != info.sha256:
             raise ValueError("The downloaded update does not match its fingerprint. It was not installed.")
         return path

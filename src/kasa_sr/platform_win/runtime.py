@@ -246,6 +246,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._browser_key(vk, mods)
         except Exception:
             pass
+        caret = getattr(self, "_caret", None)
+        if vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None \
+                and caret.selecting:
+            return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode == "ocr":
             return None
         chat = getattr(self, "chat", None)
@@ -564,6 +568,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.mode = "ocr"
         self.say(f"OCR, {len(items)} lines. Arrows to read, Enter to click, Escape to finish. {items[0].name}",
                  SpeechPriority.DIRECT_REQUEST)
+
+    def _browse_caret(self, b):
+        """The letter and word position inside browse mode's lines (for Ctrl+arrows and selecting)."""
+        from ..reading.browse_select import BrowseCaret
+        caret = getattr(self, "_caret", None)
+        if caret is None or getattr(self, "_caret_buffer", None) is not b:
+            caret = BrowseCaret(lambda: [it.speech() for it in b.items])
+            caret.place(b.index, 0)
+            self._caret, self._caret_buffer = caret, b
+        elif caret.pos[0] != b.index:
+            caret.place(b.index, 0)  # the cursor moved another way (quick keys, find, focus)
+        return caret
+
+    def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool) -> None:
+        if key in ("left", "right"):
+            step = 1 if key == "right" else -1
+            said, moved = caret.word(step, shift) if ctrl else caret.char(step, shift)
+            if not ctrl and said:
+                said = speakable_char(said)
+        elif key in ("up", "down"):
+            said, moved = caret.line(1 if key == "down" else -1, shift)
+        else:
+            said, moved = caret.edge(key == "end", whole_page=ctrl, select=shift)
+        if moved and caret.pos[0] != b.index:
+            b.index = caret.pos[0]
+            if self.mode == "browse":
+                self._request("scroll", b.current)
+        self._char_pos = caret.pos[1]
+        if shift:
+            said = caret.selection_words() if caret.selecting else "Nothing selected"
+        self.say(said or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _leave_ocr(self) -> None:
         job = getattr(self, "_pdf_job", None)
@@ -1293,9 +1328,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._request("refresh")
             self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
-        shift = cmd.startswith("shift+")
+        mods = set(cmd.split("+")[:-1])
+        shift = "shift" in mods
         key = cmd.split("+")[-1]
         item, text = None, ""
+        caret = self._browse_caret(b)
+        if key == "copy":
+            words = caret.selected_text()
+            if words and set_clipboard_text(words):
+                lines = words.rstrip("\n").count("\n") + 1
+                self.say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                self.say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
+            return
+        if mods & {"ctrl", "shift"} and key in ("left", "right", "up", "down", "home", "end"):
+            self._caret_move(b, caret, key, "ctrl" in mods, shift)
+            return
+        caret.anchor = None
         if key in ("down", "up", "pagedown", "pageup"):
             item, text = b.move({"down": 1, "up": -1, "pagedown": 10, "pageup": -10}[key])
             if item is None and key in ("down", "pagedown") and self.mode == "browse":
@@ -1305,10 +1354,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key == "bottom":
             item, text = b.bottom()
         elif key in ("left", "right"):
-            words = b.current.speech() if b.current else ""
-            if words:
-                self._char_pos = max(0, min(len(words) - 1, self._char_pos + (1 if key == "right" else -1)))
-                self.say(speakable_char(words[self._char_pos]), SpeechPriority.KEYBOARD_NAV)
+            self._caret_move(b, caret, key, False, False)
             return
         elif key in ("home", "end"):
             item, text = b.current, b.current.speech()
@@ -1319,6 +1365,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             item, text = b.quick_nav(key, backwards=shift)
         if item is not None:
             self._char_pos = -1
+            caret.place(b.index, 0)
             if item.kind == "graphic" and self.mode == "browse" and item.handle is not None:
                 node = self._focus_node()
                 self._describe_image_later(item.key, item.name, None, node.app_name if node else "",

@@ -393,3 +393,21 @@ text recognition, offline. The file never leaves your computer and is never chan
   text. Escape closes the view and stops the recognition.
 - Pages in two columns are read left column first. A page with nothing on it says so.
 - Press Kasa+Alt+P again while it works to hear how far it has got, or to go back to the PDF after leaving it.
+
+## Moving, selecting and copying in browse mode
+
+| Keys | What it does |
+| --- | --- |
+| Left, Right | Letter by letter, going on to the next line at the end |
+| Ctrl+Left, Ctrl+Right | Word by word |
+| Ctrl+Up, Ctrl+Down | Paragraph by paragraph |
+| Shift with any of these | Select as you go ("big world selected") |
+| Shift+Home, Shift+End | Select to the start or end of the line |
+| Ctrl+Shift+Home, Ctrl+Shift+End | Select to the top or bottom of the page |
+| Ctrl+C | Copy what you selected (any other time Ctrl+C goes to the page as usual) |
+
+This works on web pages, in the PDF view (Kasa+Alt+P) and in Kasa's other reading views.
+
+Desktop icons and Explorer icons no longer say "partially checked" or a row and column: just the name.
+
+Updates: a slow or dropped download now carries on from where it stopped, and tries other servers.
