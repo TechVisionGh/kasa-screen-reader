@@ -1,6 +1,6 @@
 {
-  "version": "0.15.2",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/ff8f56e7f7e5744de3892bbaff104acb27c76617/releases/KasaSetup-latest.exe",
-  "sha256": "cfb30a1ba5781457e3360895558834fab2b0c0ed2571c62a5346ac7fe6c1c388",
-  "notes": "Steadier speech: a voice that stops is restarted, and Kasa returns to your chosen voice. Ctrl stops speech at once. Kasa+Shift+T says the time and battery. Repeat interrupted speech is now Kasa+Ctrl+R."
+  "version": "0.16.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/5e3352a1bd26ecea5e2e229bae9d9c2267003448/releases/KasaSetup-latest.exe",
+  "sha256": "5b97eb744d85d6df98f8aa8b95059b7c108cd38f05c0bb6a7a817bec4bff297a",
+  "notes": "Notifications are read without losing your place. Kasa remembers where you were on each page. Progress bars beep. Battery news on laptops. Kasa+Ctrl+L names an unlabelled button."
 }
