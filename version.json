@@ -1,6 +1,6 @@
 {
-  "version": "0.17.3",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/04000446b0426a9e8c4b850e3dae533722131123/releases/KasaSetup-latest.exe",
-  "sha256": "434c698da9c92d73f67908bce00e46eb1b3452e52c25acecafe1497ea21b4b02",
-  "notes": "WhatsApp: long messages with Read more are opened and read to the end. Terminals in VS Code, Cursor and Git Bash are read."
+  "version": "0.18.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/32ce6669d7081e33ca64fe5c329955204b36c91b/releases/KasaSetup-latest.exe",
+  "sha256": "71cc7a02c045e7c9ecf3803baaa00e62265530a5a9c5d7afe10bf5b558e02222",
+  "notes": "Say all (Kasa+Down), line, word and letter reading (Kasa+L, K, .), elements list (Kasa+F7), find (Kasa+Ctrl+F) and table navigation (Ctrl+Alt+arrows), like NVDA."
 }
