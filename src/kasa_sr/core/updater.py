@@ -13,6 +13,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import urllib.request
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -49,7 +50,9 @@ def parse_info(data: dict) -> Optional[UpdateInfo]:
 
 def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     """The newer version, or None if Kasa is up to date (or the check could not be made)."""
-    req = urllib.request.Request(VERSION_URL, headers={"User-Agent": f"KasaScreenReader/{current}"})
+    # A different query each time skips GitHub's 5 minute cache, so a version published a minute ago is seen.
+    url = f"{VERSION_URL}?t={int(time.time())}"
+    req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
         info = parse_info(json.loads(resp.read(65536).decode("utf-8")))
     return info if info and is_newer(info.version, current) else None
