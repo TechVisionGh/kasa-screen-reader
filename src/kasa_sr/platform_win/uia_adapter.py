@@ -642,6 +642,26 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         out.reverse()
         return out
 
+    def text_from_caret(self, max_chars: int = 60000) -> Optional[str]:
+        """The text from the caret to the end of the focused document or edit (say all in Word, Notepad)."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            el = getattr(self, "last_focus_el", None) or self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return None
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            pat = pat.QueryInterface(IUIAutomationTextPattern)
+            sel = pat.GetSelection()
+            doc = pat.DocumentRange
+            rng = sel.GetElement(0).Clone() if sel and sel.Length else doc.Clone()
+            rng.MoveEndpointByRange(1, doc, 1)  # End of the range to the end of the document
+            return rng.GetText(max_chars)
+        except Exception as exc:
+            self.last_error = f"say all text: {exc}"
+            return None
+
     def message_row_of(self, el: Any, max_steps: int = 8) -> Any:
         """The WhatsApp message row that contains ``el`` (a Read more button), or None."""
         from ..apps.chat_rows import is_marked_row
@@ -758,7 +778,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                      50028: TABLE, 50038: SEPARATOR}
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
-                    self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME):
+                    self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME,
+                    30028, 30064, 30065):  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
         items: List[BrowseItem] = []
@@ -772,9 +793,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             except Exception:
                 return None
 
+        table_no, cell = -1, None  # the table cell the following items are in (row, column from 0)
         for i in range(count):
             e = elements.GetElement(i)
             ctype = cached(e, self._P_TYPE, (int,)) or 0
+            if ctype in (50036, 50028):
+                table_no, cell = table_no + 1, None
+            if cached(e, 30028, (bool,)) and table_no >= 0:
+                r, c = cached(e, 30064, (int,)), cached(e, 30065, (int,))
+                if r is not None and c is not None:
+                    cell = (table_no, r, c)
             name = (cached(e, self._P_NAME, (str,)) or "").strip()
             level = cached(e, self._P_HEADING, (int,)) or 0
             landmark = cached(e, self._P_LANDMARK, (int,)) or 0
@@ -792,6 +820,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if not name or (container_text and name in container_text):
                     continue
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
+            if cell is not None and kind not in (TABLE,):
+                item.cell, cell = cell, None  # the first item of each cell carries its position
             if kind == HEADING:
                 item.level = level - 80050
             if kind in (EDIT, COMBO):

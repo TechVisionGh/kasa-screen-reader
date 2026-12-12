@@ -156,10 +156,13 @@ class ChordTracker:
             return True, special, None
         # Browse mode: navigation keys move Kasa's browse cursor and never reach the page.
         current_mode = self.mode()
-        if current_mode == "ocr" and vk == VK_ESCAPE and not mods:
+        if current_mode in ("ocr", "elements") and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
-        if current_mode in ("browse", "ocr") and "Alt" not in mods:
+        if current_mode == "browse" and mods == {"Ctrl", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28):
+            self._swallowed_down.add(vk)  # table navigation, like NVDA
+            return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down"}[vk], None
+        if current_mode in ("browse", "ocr", "elements") and "Alt" not in mods:
             g = self._browse_gesture(vk, mods)
             if g:
                 self._swallowed_down.add(vk)

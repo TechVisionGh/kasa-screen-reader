@@ -266,3 +266,16 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   Read more for you, and reads on to the end. Turn it off with `whatsapp_auto_read_more` in settings.json.
 - If you press Enter on Read more yourself, Kasa waits for the message to open, reads all of it and puts your
   place on the message.
+
+## Reading tools, like NVDA
+
+| Keys | What it does |
+| --- | --- |
+| Kasa+Down Arrow | Say all: read on from here to the end, moving your place with the voice. Any key stops it. Works on web pages (browse mode) and in documents and edit fields (from the cursor). |
+| Kasa+L | Read the current line. Press twice to spell it. |
+| Kasa+K | Read the current word. Press twice to spell it. |
+| Kasa+Period | Read the current letter. Press twice to hear it phonetically ("cap P, papa"). |
+| Kasa+F7 | Elements list on a web page. Up and Down move; H headings, K links, D landmarks, F form fields, B buttons, G graphics; Enter goes there; Escape closes. |
+| Kasa+Ctrl+F | Find text on the page. |
+| Kasa+F3 / Kasa+Shift+F3 | Find the next or previous match. |
+| Ctrl+Alt+Arrows | In a table on a web page: move up, down, left or right one cell, hearing the row and column. |

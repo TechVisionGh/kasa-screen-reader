@@ -81,6 +81,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("quit", self._quit)
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
+        im.register_handler("say_all", self._say_all_request)
+        im.register_handler("read_line", lambda: self._read_unit_request("line"))
+        im.register_handler("read_word", lambda: self._read_unit_request("word"))
+        im.register_handler("read_char", lambda: self._read_unit_request("char"))
+        im.register_handler("elements_list", self._elements_request)
+        im.register_handler("find_text", self._find_request)
+        im.register_handler("find_next", lambda: self._find_again(False))
+        im.register_handler("find_previous", lambda: self._find_again(True))
         im.register_handler("toggle_browse_focus", self._toggle_mode_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
@@ -221,6 +229,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _on_key_event(self, gesture: Optional[str], action: Optional[str]) -> None:
         # Called inside the hook callback: enqueue only.
         self._last_key_time = time.monotonic()
+        self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action and action.startswith("nav:"):
             self._last_nav_key = self._last_key_time  # lets the reader look for focus hidden inside a host window
             try:
@@ -727,6 +736,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _handle_browse(self, cmd: str) -> None:
         """Runs on the dispatcher thread: movement uses the buffer only (fast, no UI Automation)."""
+        if self.mode == "elements":
+            self._elements_key(cmd)
+            return
+        if cmd.startswith("cell_") and self.buffer is not None:
+            d = {"cell_up": (-1, 0), "cell_down": (1, 0), "cell_left": (0, -1), "cell_right": (0, 1)}[cmd]
+            item, text = self.buffer.move_cell(*d)
+            if item is not None:
+                self._request("scroll", item)
+            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            return
         if cmd == "escape" and self.mode == "ocr":
             self._leave_ocr()
             self.say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
@@ -808,6 +827,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     _, el = reader.web_document_for_focus()
                     if el is not None and self.buffer is not None:
                         self.buffer.sync_to_key(reader.runtime_key(el))
+                elif op == "read_unit":
+                    self._read_unit_now(reader, req[1], req[2])
+                elif op == "say_all_document":
+                    text = reader.text_from_caret()
+                    threading.Thread(target=self._say_all_pieces, args=(req[1], text), name="kasa-say-all",
+                                     daemon=True).start()
                 elif op == "force_browse":
                     node = self._focus_node()
                     if node is not None:
@@ -1215,6 +1240,175 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif not inside and getattr(self, "_auto_ocr", False) and getattr(self, "_ocr_watch_hwnd", None):
             self._ocr_watch_hwnd = None  # you left the terminal: stop reading it
             self._auto_ocr = False
+
+    # ------------------------------------------------------------- reading tools (NVDA style)
+    def _twice(self, name: str) -> bool:
+        """True when the same reading key was pressed twice quickly (spell, phonetic)."""
+        now = time.monotonic()
+        last = getattr(self, "_last_reading_key", ("", 0.0))
+        self._last_reading_key = (name, now)
+        return last[0] == name and now - last[1] < 0.5
+
+    def _read_unit_request(self, unit: str) -> str:
+        twice = self._twice(unit)
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current is not None:
+            from ..reading.reading_tools import phonetic, spell, word_at
+            words = self.buffer.current.speech()
+            pos = getattr(self, "_char_pos", -1)
+            if unit == "line":
+                return spell(words) if twice else words
+            if unit == "word":
+                w = word_at(words, pos)
+                return spell(w) if twice else w
+            ch = words[pos] if 0 <= pos < len(words) else (words[:1] or "")
+            return phonetic(ch) if twice else speakable_char(ch)
+        self._request("read_unit", unit, twice)
+        return ""
+
+    def _read_unit_now(self, reader, unit: str, twice: bool) -> None:
+        """App mode (runs on the focus thread): the line, word or letter at the caret, or the focused item."""
+        from ..core.typing_echo import UNIT_CHARACTER, UNIT_LINE, UNIT_WORD
+        from ..reading.reading_tools import phonetic, spell, word_at
+        text = reader.read_caret({"line": UNIT_LINE, "word": UNIT_WORD, "char": UNIT_CHARACTER}[unit])
+        if text is None:  # no caret here: use the focused item's words
+            node = self._focus_node()
+            words = node.to_summary() if node else ""
+            text = words if unit == "line" else word_at(words, -1) if unit == "word" else words[:1]
+        text = (text or "").rstrip("\r\n")
+        if not text.strip() and unit != "char":
+            self.say("blank", SpeechPriority.DIRECT_REQUEST)
+            return
+        if unit == "char":
+            out = phonetic(text[:1]) if twice else speakable_char(text[:1])
+        else:
+            out = spell(text.strip()) if twice else text
+        self.say(out, SpeechPriority.DIRECT_REQUEST)
+
+    def _say_all_request(self) -> str:
+        run = getattr(self, "_say_all_run", 0)
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            threading.Thread(target=self._say_all_browse, args=(run,), name="kasa-say-all", daemon=True).start()
+            return ""
+        node = self._focus_node()
+        if node is not None and node.role in _TEXT_ROLES:
+            self._request("say_all_document", run)
+            return ""
+        return (node.to_summary() + ". " if node else "") + "Say all reads web pages and documents."
+
+    def _wait_spoken(self, run: int, text: str) -> bool:
+        """Wait until the phrase has been spoken, or a key was pressed (False)."""
+        eng = self.sr.speech
+        deadline = time.monotonic() + 6 + len(text) / 8.0
+        time.sleep(0.05)
+        while time.monotonic() < deadline:
+            if getattr(self, "_say_all_run", 0) != run or self._stop.is_set():
+                return False
+            if eng.current_utterance is None:
+                return True
+            time.sleep(0.04)
+        return getattr(self, "_say_all_run", 0) == run
+
+    def _say_all_browse(self, run: int) -> None:
+        """Read on item by item, moving the browse cursor with the voice; any key stops at the item being read."""
+        b = self.buffer
+        while b is self.buffer and getattr(self, "_say_all_run", 0) == run:
+            item = b.current
+            if item is None:
+                return
+            text = item.speech()
+            if text:
+                self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
+                if not self._wait_spoken(run, text):
+                    return
+            if b.index >= len(b.items) - 1:
+                self._request("refresh_more")  # a feed may load more; otherwise this is the end
+                return
+            b.index += 1
+            self._char_pos = -1
+            self._request("scroll", b.current)
+
+    def _say_all_pieces(self, run: int, text: Optional[str]) -> None:
+        from ..reading.reading_tools import sentences
+        pieces = sentences(text or "")
+        if not pieces:
+            self.say("blank", SpeechPriority.DIRECT_REQUEST)
+            return
+        for piece in pieces:
+            if getattr(self, "_say_all_run", 0) != run:
+                return
+            self.sr.speech.speak(piece, priority=SpeechPriority.CONTINUOUS_READING)
+            if not self._wait_spoken(run, piece):
+                return
+
+    def _elements_request(self) -> str:
+        if self.mode not in ("browse", "focus") or self.buffer is None or not self.buffer.items:
+            return "The elements list works on web pages. Open a page in browse mode first."
+        from ..reading.reading_tools import ElementsList
+        self._elements = ElementsList(self.buffer)
+        self._elements_back_mode, self.mode = self.mode, "elements"
+        return (self._elements.switch(self._elements.kind) +
+                ". Up and Down to move, H K D F B G for the kind, Enter to go, Escape to close.")
+
+    def _elements_key(self, cmd: str) -> None:
+        el = self._elements
+        key = cmd.split("+")[-1]
+        if key == "escape":
+            self.mode = self._elements_back_mode
+            self.say("Closed. " + (self.buffer.current.speech() if self.buffer and self.buffer.current else ""),
+                     SpeechPriority.KEYBOARD_NAV)
+            return
+        if key in ("enter", "space"):
+            target = el.choose()
+            self.mode = "browse"
+            if target is None:
+                self.say("Nothing to go to.", SpeechPriority.KEYBOARD_NAV)
+                return
+            self.buffer.index = target
+            self._char_pos = -1
+            self._request("scroll", self.buffer.current)
+            self.say(self.buffer.current.speech(), SpeechPriority.KEYBOARD_NAV)
+            return
+        step = {"down": 1, "up": -1, "pagedown": 10, "pageup": -10, "top": -10 ** 6, "bottom": 10 ** 6}.get(key)
+        if step is not None:
+            self.say(el.move(step), SpeechPriority.KEYBOARD_NAV)
+            return
+        if len(key) == 1:
+            said = el.switch_letter(key)
+            self.say(said or "Letters: H headings, K links, D landmarks, F form fields, B buttons, G graphics.",
+                     SpeechPriority.KEYBOARD_NAV)
+
+    def _find_request(self) -> str:
+        if self.buffer is None or not self.buffer.items or self.mode not in ("browse", "focus", "ocr"):
+            return "Find works on web pages in browse mode."
+
+        def run():
+            query = self._ask_user("Find on this page:", "Kasa: find")
+            if not query:
+                self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self._find_query = query
+            self.say(self._find_again(False), SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=run, name="kasa-find", daemon=True).start()
+        return ""
+
+    def _find_again(self, backwards: bool) -> str:
+        from ..reading.reading_tools import find_index
+        query = getattr(self, "_find_query", "")
+        if not query:
+            return "Nothing to find yet. Kasa plus Control plus F to find text."
+        b = self.buffer
+        if b is None or not b.items:
+            return "Find works on web pages in browse mode."
+        i = find_index([it.speech() for it in b.items], query, b.index, backwards)
+        if i is None:
+            return f"{query} not found."
+        wrapped = (i <= b.index) if not backwards else (i >= b.index)
+        b.index = i
+        self._char_pos = -1
+        if self.mode == "focus":
+            self.mode = "browse"
+        self._request("scroll", b.current)
+        return ("Wrapped. " if wrapped else "") + b.current.speech()
 
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.

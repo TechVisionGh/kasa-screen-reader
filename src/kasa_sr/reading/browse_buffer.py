@@ -50,6 +50,7 @@ class BrowseItem:
     protected: bool = False
     depth: int = 0
     handle: Any = None            # platform element (not used by the logic here)
+    cell: Optional[Tuple[int, int, int]] = None  # (table number, row, column) for text inside a table cell
 
     def is_kind(self, kind: str, level: Optional[int] = None) -> bool:
         if kind == "form field":
@@ -152,6 +153,19 @@ class BrowseBuffer:
         if item.kind in (LINK, BUTTON, CHECKBOX, RADIO, LIST_ITEM, GRAPHIC, TEXT, HEADING):
             return "invoke"
         return "none"
+
+    def move_cell(self, d_row: int, d_col: int) -> Tuple[Optional["BrowseItem"], str]:
+        """Ctrl+Alt+arrows, like NVDA: the same column in the next row, or the next column in the same row."""
+        here = self.current.cell if self.current else None
+        if here is None:
+            return None, "Not in a table."
+        table, row, col = here
+        want = (table, row + d_row, col + d_col)
+        for i, it in enumerate(self.items):
+            if it.cell == want:
+                self.index = i
+                return it, f"row {want[1] + 1}, column {want[2] + 1}. {it.speech()}"
+        return None, "Edge of table."
 
     def say_all_from_here(self, limit: int = 40) -> List[str]:
         return [it.speech() for it in self.items[self.index:self.index + limit]]
