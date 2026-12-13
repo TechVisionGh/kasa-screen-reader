@@ -21,5 +21,33 @@ class TestStaleSpeech(unittest.TestCase):
         self.assertNotIn("old item", left)
 
 
+    def test_manual_stop_clears_deferred_speech_before_backend_idle(self):
+        eng = SpeechEngine()
+        eng.speak("current phrase", priority=SpeechPriority.URGENT_ALERT)
+        queued = eng.speak("queued provider name", priority=SpeechPriority.BACKGROUND)
+        self.assertEqual(list(eng.deferred_queue), [queued])
+        eng.stop(clear_pending=True)
+        eng._on_backend_idle()
+        self.assertIsNone(eng.current_utterance)
+        self.assertFalse(eng.deferred_queue)
+        self.assertEqual(eng.last_spoken.original_text, "current phrase")
+
+    def test_ordinary_stop_preserves_deferred_speech(self):
+        eng = SpeechEngine()
+        eng.speak("current phrase", priority=SpeechPriority.URGENT_ALERT)
+        queued = eng.speak("background alert", priority=SpeechPriority.BACKGROUND)
+        eng.stop()
+        self.assertEqual(list(eng.deferred_queue), [queued])
+
+    def test_leaving_chat_only_cancels_old_chat_speech(self):
+        eng = SpeechEngine()
+        eng.speak("old chat message", priority=SpeechPriority.URGENT_ALERT, app_name="WhatsApp")
+        eng.speak("another old chat message", priority=SpeechPriority.BACKGROUND, app_name="WhatsApp")
+        eng.speak("new chat focus", priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp.Root")
+        self.assertEqual(eng.drop_from("WhatsApp"), 2)
+        eng._on_backend_idle()
+        self.assertEqual(eng.last_spoken.original_text, "new chat focus")
+
+
 if __name__ == "__main__":
     unittest.main()

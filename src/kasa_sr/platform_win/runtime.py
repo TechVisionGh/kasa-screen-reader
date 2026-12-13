@@ -877,7 +877,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif action == "stop_speech":
-                    self.sr.speech.stop()
+                    self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
             except Exception:
@@ -900,7 +900,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
                                      daemon=True).start()
                 elif action == "stop_speech":
-                    self.sr.speech.stop()
+                    self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
                 elif action == "toggle_capslock":
