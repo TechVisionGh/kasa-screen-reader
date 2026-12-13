@@ -1,6 +1,6 @@
 {
-  "version": "0.41.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/a601bf304f9a2469e1af527aa1675748b3c56ac4/releases/KasaSetup-latest.exe",
-  "sha256": "ed128d719a3dd67a313a8caf63f330dbae7506cab340e1d9a82a4fb77760de6e",
-  "notes": "Reactions are now announced in WhatsApp, pictures and stickers say who sent them and their words, chat events like added or deleted are read, and Like or reaction buttons on websites say what changed."
+  "version": "0.42.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/d7689303e1556ec8deae85de411efd121d0e2cd1/releases/KasaSetup-latest.exe",
+  "sha256": "a4eab2a17d17f2a5cd154496950d05ff6f22fe0910de934298787cba4befe1b3",
+  "notes": "Buttons with no name, like some in Access and Office, are now read by their tooltip."
 }
