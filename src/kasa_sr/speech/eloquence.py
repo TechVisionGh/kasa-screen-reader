@@ -96,6 +96,16 @@ public static class KasaEciHost {
     [DllImport("eci.dll")] static extern IntPtr eciNewDict(IntPtr h);
     [DllImport("eci.dll")] static extern int eciLoadDict(IntPtr h, IntPtr d, int volume, byte[] path);
     [DllImport("eci.dll")] static extern int eciSetDict(IntPtr h, IntPtr d);
+    // Eloquence plays sound through Windows, which tells it a sound has finished by a message to this thread.
+    // Without reading those messages eciSpeaking stayed "speaking" for ever, so every phrase held up the next
+    // one until Kasa's safety limit (11 to 14 seconds): late speech, late hints, a slow start.
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam;
+        public IntPtr lParam; public uint time; public int x; public int y; }
+    [DllImport("user32")] static extern bool PeekMessageW(out MSG m, IntPtr h, uint min, uint max, uint remove);
+    [DllImport("user32")] static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32")] static extern IntPtr DispatchMessageW(ref MSG m);
+    static void Pump() { MSG m; int n = 0; while (n++ < 200 && PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) {
+        TranslateMessage(ref m); DispatchMessageW(ref m); } }
     static void Say(string s) { Console.Out.WriteLine(s); Console.Out.Flush(); }
     public static void Run(string dll, int dialect) {
         string dir = System.IO.Path.GetDirectoryName(dll);
@@ -113,7 +123,8 @@ public static class KasaEciHost {
         bool speaking = false;
         while (true) {
             string cmd;
-            if (q.TryTake(out cmd, speaking ? 10 : 100)) {
+            Pump();
+            if (q.TryTake(out cmd, speaking ? 5 : 20)) {
                 int tab = cmd.IndexOf('\t');
                 string op = tab < 0 ? cmd : cmd.Substring(0, tab);
                 string arg = tab < 0 ? "" : cmd.Substring(tab + 1);
@@ -143,13 +154,14 @@ public static class KasaEciHost {
                     Say(res);
                 }
             }
+            Pump();
             if (speaking && eciSpeaking(h) == 0) { speaking = false; Say("D"); }
         }
         eciStop(h); eciDelete(h);
     }
 }
 "@
-$asm = Join-Path $Cache "KasaEciHost32_v2.dll"
+$asm = Join-Path $Cache "KasaEciHost32_v3.dll"
 if (Test-Path $asm) { try { Add-Type -Path $asm } catch {} }
 if (-not ("KasaEciHost" -as [type])) {
     try { Add-Type -TypeDefinition $src -OutputAssembly $asm } catch {}

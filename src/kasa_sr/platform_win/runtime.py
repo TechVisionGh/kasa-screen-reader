@@ -1889,7 +1889,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if near is not None:
                             self.buffer.index = near
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
-                and self.sr.settings.auto_browse_when_leaving_field:
+                and self.sr.settings.auto_browse_when_leaving_field \
+                and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
+            # You chose to type here (Enter or Kasa+Space): arrows, Enter and the page moving focus (chat apps
+            # move it to the last message when you press Up) keep you in focus mode until Escape. Only Tab,
+            # which leaves the field on purpose, goes back to browse mode, as in NVDA.
             self.mode = "browse"
             self._typing_field = False
             self.buffer.sync_to_key(node.runtime_id)

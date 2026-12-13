@@ -227,8 +227,8 @@ class BackendWorker:
     ) -> None:
         self.factory = factory
         self.on_idle = on_idle
-        # The longest a phrase may count as "speaking": 6 s plus 1/8 s a letter (slower than any voice reads).
-        self.max_extra_s = 6.0
+        # The longest a phrase may count as "speaking": 3 s plus 1/8 s a letter (slower than any voice reads).
+        self.max_extra_s = 3.0
         self.max_s_per_char = 0.125
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s

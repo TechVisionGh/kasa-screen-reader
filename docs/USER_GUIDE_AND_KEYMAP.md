@@ -525,3 +525,17 @@ come to the front.
 Kasa+Alt+P stopped at once on every PDF with a hidden Windows error. The PDF's name now reaches the reader
 intact whatever letters it holds (&, brackets, any language), a file Windows refuses to open from its folder
 is read from a private copy, and if anything still fails Kasa writes the real reason in its log.
+
+## Speech no longer runs late (0.34.0)
+
+Kasa's log showed Eloquence saying it was "still speaking" for 11 to 14 seconds after every phrase. Its
+helper never read the message Windows sends when a sound has finished, so each phrase held up the next one
+until Kasa's safety limit. That is why hints and the names of items you had already passed were spoken after
+you stopped, and why "Kasa ready" came late. The helper now reads those messages, as NVDA's Eloquence driver
+does, and the safety limit is shorter.
+
+## Focus mode stays until Escape (0.34.0)
+
+Once you press Enter on a text box (or Kasa+Space), Up and Down arrow, Enter, and the page moving focus (chat
+pages move it to the last message when you press Up) keep you in focus mode. Escape or Kasa+Space returns to
+browse mode; Tab out of the box also does, as in NVDA.
