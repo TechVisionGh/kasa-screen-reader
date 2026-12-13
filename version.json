@@ -1,6 +1,6 @@
 {
-  "version": "0.29.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/5cf08b00204da3decc9489f0b16315b5a1d257ce/releases/KasaSetup-latest.exe",
-  "sha256": "936316f489361e951c7b3f2927f30f3b7ac9f6dab8796eedb461748ef82ebf62",
-  "notes": "Kasa boxes keep speech inside them like NVDA and JAWS. Kasa+Shift+D teaches Kasa how a word sounds. Clearer English computer words. Kasa+Alt+J opens the testers community on WhatsApp."
+  "version": "0.30.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/1f81ef0e3d15dde50e896a28db51a426ef2a63e5/releases/KasaSetup-latest.exe",
+  "sha256": "32699e1912116d2a5381dcea60395200c3d5b37611252983d3a005eee88e6cca",
+  "notes": "Usage hints tell you how to use each item, like Press Enter to open (Kasa+Shift+H). Kasa ready comes about 2 seconds after loading. The first words after a quiet spell are no longer cut off."
 }
