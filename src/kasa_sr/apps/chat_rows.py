@@ -172,6 +172,48 @@ def recent_outgoing_text(message: Message, now: Optional[datetime] = None) -> bo
     return recent_message_time(message, now)
 
 
+# Call rows WhatsApp puts in the chat: "Voice call", "Missed voice call", "Video call 1 min", "Outgoing voice call".
+CALL_ROW = re.compile(r"\b(?:(missed|incoming|outgoing|declined|cancelled|canceled|no answer)\s+)?(voice|video|group)\s+call\b",
+                      re.IGNORECASE)
+CALL_LENGTH = re.compile(r"\b(\d+)\s*(?:(h|hr|hrs|hours?)|(m|min|mins|minutes?)|(s|sec|secs|seconds?))\b", re.IGNORECASE)
+
+
+def call_words(value: str, texts: Iterable[str] = (), controls: Iterable[str] = ()) -> Optional[Tuple[str, Optional[bool]]]:
+    """A WhatsApp call row as words to speak ("Missed voice call at 10:42", "Outgoing voice call, 1 minute") and
+    whether it was incoming (None when WhatsApp does not say). None when the row is not a call."""
+    pieces = [p for p in [value or ""] + list(texts) + list(controls) if p]
+    # A call row starts with the call words and is short; "join the video call at 10:42" is a message.
+    if not any(len(p) <= 60 and CALL_ROW.match(p.strip()) for p in pieces):
+        return None
+    whole = " ".join(pieces)
+    m = CALL_ROW.search(whole)
+    if not m:
+        return None
+    how = (m.group(1) or "").lower()
+    kind = m.group(2).lower()
+    if how == "missed":
+        words, incoming = f"Missed {kind} call", True
+    elif how == "incoming":
+        words, incoming = f"Incoming {kind} call", True
+    elif how == "outgoing":
+        words, incoming = f"Outgoing {kind} call", False
+    elif how in ("declined", "cancelled", "canceled", "no answer"):
+        words, incoming = f"{kind.capitalize()} call, {'no answer' if how == 'no answer' else how}", None
+    else:
+        words, incoming = f"{kind.capitalize()} call", None
+    if re.search(r"\bno answer\b", whole, re.IGNORECASE) and "no answer" not in words:
+        words += ", no answer"
+    length = CALL_LENGTH.search(whole[m.end():] if CALL_LENGTH.search(whole[m.end():]) else whole)
+    if length:
+        n = int(length.group(1))
+        unit = "hour" if length.group(2) else "minute" if length.group(3) else "second"
+        words += f", {n} {unit}{'' if n == 1 else 's'}"
+    when = re.search(r"\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?", whole, re.IGNORECASE)
+    if when:
+        words += f", at {when.group(0)}"
+    return words, incoming
+
+
 def row_message(key: str, label: str, classes: str = "", parent_classes: Iterable[str] = (),
                 controls: Iterable[str] = (), texts: Iterable[str] = (), *, grid: bool = False) -> Optional[Message]:
     """One chat row -> Message, or None when the row is a date divider or notice.
@@ -194,6 +236,11 @@ def row_message(key: str, label: str, classes: str = "", parent_classes: Iterabl
     if sent_label and direction is not True:
         direction = False
         value = "You: " + sent_label["body"]
+    call = call_words(value, texts, controls)
+    if call is not None:  # calls show in the chat as a row with no message text: say what happened
+        words, call_in = call
+        incoming = call_in if call_in is not None else (direction if direction is not None else True)
+        return Message(str(key), words, bool(incoming))
     note = voice.details(value, controls, texts)
     media_kind, sender = exposed_media(value, controls, texts)
     emoji_only = bool(EMOJI_SYMBOL.search(value) and EMOJI_ONLY.fullmatch(value))

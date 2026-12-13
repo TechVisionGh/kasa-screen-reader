@@ -280,6 +280,16 @@ class SpeechEngine:
             if self.worker is not None:
                 self.worker.cancel()
 
+    def drop_stale(self, priority: "SpeechPriority") -> int:
+        """Forget speech still waiting for an item you have already left (Talkative's "cut off stale speech"):
+        when focus moves, older waiting readings of the same kind (``priority``, the focus lane) would otherwise
+        play after the new item. "Kasa ready", answers to your commands, messages and alerts are kept."""
+        with self._lock:
+            old = [r for r in self.deferred_queue if r.priority == priority]
+            for r in old:
+                self.deferred_queue.remove(r)
+            return len(old)
+
     def drop_from(self, app_name: str) -> int:
         """Forget everything waiting to be said that came from ``app_name`` (for example the chat you just left),
         and stop it if it is being said now. Your own reading is never touched."""

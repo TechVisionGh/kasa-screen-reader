@@ -683,6 +683,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return "unknown"
 
+    def inner_names(self, el: Any, limit: int = 12) -> list:
+        """Names of the text, picture and button items inside ``el`` (oldest first, no repeats). WhatsApp call
+        rows and some list items have no name of their own: their words are in these."""
+        out: list = []
+        try:
+            found = el.FindAll(4, self._uia.CreateTrueCondition())  # TreeScope_Descendants
+            for i in range(min(found.Length, 60)):
+                name = (found.GetElement(i).CurrentName or "").strip()
+                if name and name not in out:
+                    out.append(name)
+                if len(out) >= limit:
+                    break
+        except Exception:
+            pass
+        return out
+
     def element_text(self, el: Any) -> str:
         """The words of an object, for copying: its name and value, or all its text."""
         try:

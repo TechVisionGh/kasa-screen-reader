@@ -2599,6 +2599,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
               and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
         app = node.app_name.lower()
+        if not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop"):
+            # A row with no name of its own (WhatsApp call rows: "Missed voice call"): read the words inside.
+            from ..apps.chat_rows import call_words
+            el = getattr(reader, "last_focus_el", None)
+            inner = reader.inner_names(el) if el is not None else []
+            call = call_words("", inner)
+            node.name = call[0] if call else ", ".join(inner)[:400]
         if app == "excel" and node.role in (Role.CELL, Role.ROW, Role.EDIT, Role.UNKNOWN):
             info = self._office("excel")
             if info and info.replace_name:
@@ -2712,6 +2719,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = f"{node.window_title}. {text}"
             if not self._repeat.allow(text, node.runtime_id):
                 return  # the same words for the same item a moment ago (an echo of one focus change)
+            dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
+            if dropped and sr.settings.debug_log:
+                self.log(f"stale speech dropped: {dropped}")
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,

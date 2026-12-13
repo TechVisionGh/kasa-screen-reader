@@ -487,3 +487,17 @@ stops it. Kasa+Shift+H turns hints off and on.
 the voice reports the first phrase as still playing. The stream that keeps your sound device awake now carries
 a whisper of sound far too quiet to hear, because many sound cards and headsets switch off on exact silence and
 fade back in, which cut off the start of the first sentence after Kasa had been idle.
+
+## WhatsApp calls in the chat (0.31.0)
+
+Calls show in a WhatsApp chat as a row with no message text, so Kasa said nothing. Kasa now reads them, both
+when they arrive and when you arrow onto them: "Missed voice call, at 10:42 AM", "Outgoing video call,
+12 minutes, at 3:15 PM", "Voice call, no answer, at 8:12".
+
+## Lessons from Talkative (0.31.0)
+
+The speed report for Talkative on Android was checked against Kasa. Kasa already reads only the focused item
+on each move, builds a web page in the background and only when the page changes, keeps Eloquence running,
+skips repeated announcements, and loads PDF reading, OCR and AI only when you use them. One lesson was new for
+Kasa and is now in: when you move quickly, speech still waiting for an item you have already left is dropped,
+so only the item you stop on is read. "Kasa ready", answers to your keys, messages and alerts are kept.
