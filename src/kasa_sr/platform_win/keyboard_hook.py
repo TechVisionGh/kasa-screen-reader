@@ -76,6 +76,9 @@ class ChordTracker:
         self._swallowed_down: Set[int] = set()
         self._shift_clean = False
         self.win_down = False
+        # Set when Kasa kept a key pressed with Alt: Word and other programs open their menus when Alt is let go
+        # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
+        self.mask_menu = False
 
     def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None
                ) -> Tuple[bool, Optional[str], Optional[str]]:
@@ -145,14 +148,17 @@ class ChordTracker:
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
             self._swallowed_down.add(vk)
+            self.mask_menu = "Alt" in mods
             return True, gesture, None
         if "Kasa" in mods:
             # Unbound Kasa chord: swallow so stray chords never type into the app.
             self._swallowed_down.add(vk)
+            self.mask_menu = "Alt" in mods
             return True, gesture, None
         special = self.intercept(vk, mods)
         if special:
             self._swallowed_down.add(vk)
+            self.mask_menu = "Alt" in mods
             return True, special, None
         # Browse mode: navigation keys move Kasa's browse cursor and never reach the page.
         current_mode = self.mode()
@@ -289,6 +295,9 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                     int(kb.vkCode), down, bool(kb.flags & self.LLKHF_INJECTED))
                 if action and action.startswith("key:"):
                     action = self._translate(int(kb.vkCode), int(kb.scanCode), action)
+                if self.tracker.mask_menu:
+                    self.tracker.mask_menu = False
+                    self.send_key(0xFF)  # an unused key: Alt is no longer "pressed alone", so no menu opens
                 if gesture or action:
                     self.on_event(gesture, action)
                 if swallow:

@@ -1,5 +1,5 @@
 """Kasa Screen Reader — Production-oriented Windows screen reader."""
 
 __app_name__ = "Kasa Screen Reader"
-__version__ = "0.32.0"
+__version__ = "0.33.0"
 __author__ = "Benjamin Ofori Ofankor & Kasa Screen Reader contributors"

@@ -512,3 +512,16 @@ part of the page showing on the screen can be read this way, so for a scanned PD
 
 Kasa+Alt+P now asks Word which file is open, so it finds a scanned PDF opened in Word wherever it is saved,
 OneDrive included, and reads every page offline with "Page N of M" headings (H moves between pages).
+
+## Kasa keys with Alt no longer open program menus (0.33.0)
+
+Kasa keys that use Alt (Kasa+Alt+P, Kasa+Alt+S, Kasa+Alt+J and others) kept the letter but let Word see Alt
+pressed and released alone, so Word opened its ribbon and Kasa read ribbon tabs you never asked for. Kasa now
+sends a harmless unused key between, as NVDA does, so no menu opens. Kasa's own boxes do the same when they
+come to the front.
+
+## Scanned PDFs read again (0.33.0)
+
+Kasa+Alt+P stopped at once on every PDF with a hidden Windows error. The PDF's name now reaches the reader
+intact whatever letters it holds (&, brackets, any language), a file Windows refuses to open from its folder
+is read from a private copy, and if anything still fails Kasa writes the real reason in its log.

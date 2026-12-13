@@ -32,16 +32,38 @@ $asTaskOp = ($methods | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameter
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 $asTaskAction = ($methods | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
-function Await($op, [Type]$t) { $task = $asTaskOp.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
-function AwaitAction($op) { $task = $asTaskAction.Invoke($null, @($op)); $task.Wait(-1) | Out-Null }
+# Windows wraps every failure in "One or more errors occurred": unwrap it so the log says what really went wrong.
+function Inner($e) { while ($e.InnerException -ne $null) { $e = $e.InnerException }; $e.Message + " (0x" + ("{0:X8}" -f $e.HResult) + ")" }
+function Await($op, [Type]$t) {
+    $task = $asTaskOp.MakeGenericMethod($t).Invoke($null, @($op))
+    try { $task.Wait(-1) | Out-Null } catch { throw (Inner $_.Exception) }
+    $task.Result
+}
+function AwaitAction($op) {
+    $task = $asTaskAction.Invoke($null, @($op))
+    try { $task.Wait(-1) | Out-Null } catch { throw (Inner $_.Exception) }
+}
 function Say($s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
 try {
-    $path = [Console]::In.ReadLine()
+    # The file's path arrives as base64 of UTF-16, so names with &, brackets or any language arrive intact.
+    $path = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadLine().Trim()))
+    if (-not [IO.File]::Exists($path)) { Say "ERR The PDF file was not found where Word or the browser said it is"; exit 1 }
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if ($engine -eq $null) { Say "ERR No text recognition language is installed in Windows"; exit 1 }
     $max = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
-    $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    $doc = $null; $copy = $null
+    try {
+        $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+        $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    } catch {
+        # Some folders (OneDrive, synced or protected ones) refuse Windows' file broker: read the bytes ourselves.
+        $first = "$_"
+        $copy = Join-Path ([IO.Path]::GetTempPath()) ("kasa-pdf-" + [Guid]::NewGuid().ToString("N") + ".pdf")
+        [IO.File]::Copy($path, $copy, $true)
+        $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($copy)) ([Windows.Storage.StorageFile])
+        $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+        Say ("NOTE opened from a copy after: " + $first)
+    }
     Say ("PAGES " + $doc.PageCount)
     for ($i = 0; $i -lt $doc.PageCount; $i++) {
         $page = $doc.GetPage($i)
@@ -66,8 +88,9 @@ try {
         $sb.Dispose(); $stream.Dispose(); $page.Dispose()
     }
     Say "FINISHED"
+    if ($copy) { try { $doc = $null; [GC]::Collect(); Remove-Item $copy -ErrorAction SilentlyContinue } catch {} }
 } catch {
-    Say ("ERR " + $_.Exception.Message.Replace("`r", " ").Replace("`n", " "))
+    Say ("ERR " + ("$_").Replace("`r", " ").Replace("`n", " "))
 }
 '''
 
@@ -160,6 +183,7 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
         self.done = 0
         self._proc: Optional[subprocess.Popen] = None
         self._stopped = False
+        self.note = ""
         if cache_dir is None:
             from ..core.settings import default_config_dir
             cache_dir = default_config_dir()
@@ -187,7 +211,8 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
             self._proc = subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script)],
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                           creationflags=0x08000000)
-            self._proc.stdin.write((self.path + "\n").encode("utf-8"))
+            import base64
+            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n")
             self._proc.stdin.flush()
             page_no, width, lines = 0, 0, []
             for raw in self._proc.stdout:
@@ -206,6 +231,8 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
                 elif line.startswith("DONE "):
                     self.done = page_no
                     self.on_page(page_no, self.pages, order_lines(lines, width))
+                elif line.startswith("NOTE "):
+                    self.note = line[5:]
                 elif line.startswith("ERR "):
                     error = line[4:]
                 elif line == "FINISHED":

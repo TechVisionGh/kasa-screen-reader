@@ -1351,7 +1351,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         for _ in range(3):
             if u32.GetForegroundWindow() == hwnd or not u32.IsWindow(hwnd):
                 return
-            u32.keybd_event(0x12, 0, 0, 0)
+            u32.keybd_event(0x12, 0, 0, 0)  # Alt lets Kasa switch windows; the unused key 0xFF between
+            u32.keybd_event(0xFF, 0, 0, 0)  # stops the program in front opening its menus (Word's ribbon)
+            u32.keybd_event(0xFF, 0, 2, 0)
             u32.keybd_event(0x12, 0, 2, 0)
             u32.SetForegroundWindow(hwnd)
             time.sleep(0.15)
@@ -1369,6 +1371,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if u32.GetForegroundWindow() == hwnd:
                         return
                     u32.keybd_event(0x12, 0, 0, 0)  # Alt down and up: Windows then allows the switch
+                    u32.keybd_event(0xFF, 0, 0, 0)  # with an unused key between, so no program opens its menus
+                    u32.keybd_event(0xFF, 0, 2, 0)
                     u32.keybd_event(0x12, 0, 2, 0)
                     front = u32.GetForegroundWindow()
                     other = u32.GetWindowThreadProcessId(front, None) if front else 0
