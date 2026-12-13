@@ -43,7 +43,7 @@ _TEXT_ROLES = {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX, Role.TERMINAL} if hasatt
 # Key actions handled on their own thread so they always work at once.
 from ..core.calm import is_notification_popup
 
-URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech"})
+URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech", "toggle_capslock"})
 
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def __init__(self, sr: "KasaScreenReader", log=None) -> None:
@@ -946,6 +946,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
+                elif action == "toggle_capslock":
+                    if self.hook is not None and self.hook.toggle_capslock():
+                        self.say("Caps Lock changed.", SpeechPriority.KEYBOARD_NAV)
+                    else:
+                        self.say("Windows did not accept the Caps Lock key.", SpeechPriority.KEYBOARD_NAV)
             except Exception:
                 self.log("urgent key error:\n" + traceback.format_exc())
 
@@ -969,10 +974,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
-                elif action == "toggle_capslock":
-                    self.hook.send_key(VK_CAPITAL)
-                    time.sleep(0.05)
-                    self.say(f"Caps lock {'on' if self._capslock_on() else 'off'}", SpeechPriority.KEYBOARD_NAV)
                 elif action == "send_insert":
                     self.hook.send_key(VK_INSERT)
                 elif action and action.startswith(("char:", "nav:")):
@@ -2580,11 +2581,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             name = result.split(":", 1)[1].replace("_", " ")
             result = f"{name} is not available in this build yet."
         self.say(result, SpeechPriority.DIRECT_REQUEST)
-
-    @staticmethod
-    def _capslock_on() -> bool:
-        import ctypes
-        return bool(ctypes.WinDLL("user32").GetKeyState(VK_CAPITAL) & 1)
 
     # ------------------------------------------------------------------- focus
     def _focus_watcher(self) -> None:

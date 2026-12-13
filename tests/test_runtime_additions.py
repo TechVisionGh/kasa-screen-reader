@@ -125,6 +125,42 @@ class TestKeyboardChords(unittest.TestCase):
         t.on_key(VK_INSERT, True, now=3.1)
         self.assertEqual(t.on_key(VK_INSERT, False, now=3.15)[2], "send_insert")
 
+    def test_capslock_accepts_a_slower_second_tap_at_key_down(self):
+        self.t.on_key(VK_CAPITAL, True, now=1.0)
+        self.t.on_key(VK_CAPITAL, False, now=1.1)
+        self.t.on_key(VK_CAPITAL, True, now=1.7)
+        self.assertEqual(self.t.on_key(VK_CAPITAL, False, now=1.95)[2], "toggle_capslock")
+
+    def test_intervening_typing_and_kasa_chords_do_not_toggle_caps(self):
+        self.t.on_key(VK_CAPITAL, True, now=1.0)
+        self.t.on_key(VK_CAPITAL, False, now=1.1)
+        self.t.on_key(0x41, True, now=1.2)
+        self.t.on_key(VK_CAPITAL, True, now=1.3)
+        self.assertIsNone(self.t.on_key(VK_CAPITAL, False, now=1.4)[2])
+        self.t.on_key(VK_CAPITAL, True, now=1.5)
+        self.assertEqual(self.t.on_key(0x54, True, now=1.6)[1], "kasa+t")
+        self.assertIsNone(self.t.on_key(VK_CAPITAL, False, now=1.7)[2])
+
+    def test_caps_lock_sends_a_scan_code_press_and_release(self):
+        import ctypes
+        from ctypes import wintypes
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.keyboard_hook import Win32KeyboardHook
+
+        hook = Win32KeyboardHook.__new__(Win32KeyboardHook)
+        hook.ctypes, hook.wintypes = ctypes, wintypes
+        hook.u32 = Mock()
+        hook.u32.MapVirtualKeyW.return_value = 0x3A
+        hook.u32.SendInput.return_value = 2
+        self.assertTrue(hook.toggle_capslock())
+        count, events, size = hook.u32.SendInput.call_args.args
+        self.assertEqual(count, 2)
+        self.assertEqual(size, ctypes.sizeof(type(events[0])))
+        self.assertEqual([(event.event.keyboard.scan, event.event.keyboard.flags) for event in events],
+                         [(0x3A, 8), (0x3A, 10)])
+        hook.u32.SendInput.return_value = 0
+        self.assertFalse(hook.toggle_capslock())
+
     def test_ordinary_typing_passes_and_ctrl_stops_speech(self):
         self.assertEqual(self.t.on_key(0x41, True, now=0), (False, None, "key:65"))
         self.assertEqual(self.t.on_key(VK_LCONTROL, True, now=0)[2], "stop_speech")

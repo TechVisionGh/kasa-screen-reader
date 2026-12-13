@@ -53,6 +53,7 @@ class ChordTracker:
     """Decides, for each physical key event, whether to swallow it and which gesture/action it forms."""
 
     DOUBLE_TAP_S = 0.4
+    CAPS_DOUBLE_TAP_S = 0.75
 
     def __init__(
         self,
@@ -73,6 +74,7 @@ class ChordTracker:
         self.kasa_down: Optional[int] = None
         self.kasa_used = False
         self._last_tap: Tuple[Optional[int], float] = (None, 0.0)
+        self._kasa_second_tap = False
         self._swallowed_down: Set[int] = set()
         self._shift_clean = False
         self.win_down = False
@@ -92,16 +94,23 @@ class ChordTracker:
             if down:
                 if self.kasa_down is None:
                     self.kasa_down, self.kasa_used = vk, False
+                    last_vk, released_at = self._last_tap
+                    window = self.CAPS_DOUBLE_TAP_S if vk == VK_CAPITAL else self.DOUBLE_TAP_S
+                    self._kasa_second_tap = last_vk == vk and 0 <= now - released_at <= window
+                    self._last_tap = (None, 0.0)
                 return True, None, None
             if self.kasa_down == vk:
                 self.kasa_down = None
                 if not self.kasa_used:
-                    last_vk, last_t = self._last_tap
-                    if last_vk == vk and now - last_t <= self.DOUBLE_TAP_S:
-                        self._last_tap = (None, 0.0)
+                    if self._kasa_second_tap:
                         return True, None, ("toggle_capslock" if vk == VK_CAPITAL else "send_insert")
                     self._last_tap = (vk, now)
             return True, None, None
+
+        if down:
+            self._last_tap = (None, 0.0)
+            if self.kasa_down is not None:
+                self.kasa_used = True
 
         # Windows key: never Kasa's business. Win+D, Win+E... pass straight through with no echo or work.
         if vk in (VK_LWIN, VK_RWIN):
@@ -330,6 +339,33 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
     def send_key(self, vk: int) -> None:
         self.u32.keybd_event(vk, 0, 0, 0)
         self.u32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+
+    def toggle_capslock(self) -> bool:
+        """Send a physical Caps Lock scan-code pair through Windows."""
+        ctypes, wintypes = self.ctypes, self.wintypes
+
+        class KeyboardInput(ctypes.Structure):
+            _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class MouseInput(ctypes.Structure):
+            _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG), ("mouse_data", wintypes.DWORD),
+                        ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class InputEvent(ctypes.Union):
+            _fields_ = [("keyboard", KeyboardInput), ("mouse", MouseInput)]
+
+        class Input(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("event", InputEvent)]
+
+        scan = self.u32.MapVirtualKeyW(VK_CAPITAL, 0)
+        if not scan:
+            return False
+        events = (Input * 2)(
+            Input(1, InputEvent(keyboard=KeyboardInput(0, scan, 0x0008, 0, 0))),
+            Input(1, InputEvent(keyboard=KeyboardInput(0, scan, 0x0008 | 0x0002, 0, 0))),
+        )
+        return self.u32.SendInput(2, events, ctypes.sizeof(Input)) == 2
 
     def _install(self) -> None:
         self._hook = self.u32.SetWindowsHookExW(self.WH_KEYBOARD_LL, self._proc, self.k32.GetModuleHandleW(None), 0)
