@@ -1,6 +1,6 @@
 {
-  "version": "0.28.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/5ece501d416e3c73f13ec3bcc9671cc55f3bd066/releases/KasaSetup-latest.exe",
-  "sha256": "d2ba48b4516d114d13691e61bee56c83ccb83301b7d498aa3f44552e708160bc",
-  "notes": "Problem reports with Kasa+Ctrl+F12, asks you first. Optional daily health summary with Kasa+Alt+F12, off unless you turn it on. Nothing you read or type is sent."
+  "version": "0.29.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/5cf08b00204da3decc9489f0b16315b5a1d257ce/releases/KasaSetup-latest.exe",
+  "sha256": "936316f489361e951c7b3f2927f30f3b7ac9f6dab8796eedb461748ef82ebf62",
+  "notes": "Kasa boxes keep speech inside them like NVDA and JAWS. Kasa+Shift+D teaches Kasa how a word sounds. Clearer English computer words. Kasa+Alt+J opens the testers community on WhatsApp."
 }
