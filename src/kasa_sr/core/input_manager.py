@@ -108,6 +108,7 @@ class InputManager:
             GestureBinding("Kasa+Shift+F12", "log_barrier_sighted_help", "Log a barrier where sighted help was needed"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),
             GestureBinding("Kasa+U", "check_update", "Check for a Kasa update and install it"),
+            GestureBinding("Kasa+Alt+S", "toggle_start_at_sign_in", "Start Kasa by itself when you sign in to Windows (on/off)"),
             GestureBinding("Kasa+2", "toggle_echo_characters", "Typing echo: speak each character on or off"),
             GestureBinding("Kasa+3", "toggle_echo_words", "Typing echo: speak each word on or off"),
             GestureBinding("Kasa+Shift+V", "cycle_system_voice", "Choose any voice of the current synthesizer"),

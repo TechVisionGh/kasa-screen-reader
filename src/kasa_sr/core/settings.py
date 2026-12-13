@@ -67,7 +67,11 @@ class UserSettings:
     auto_describe_images: bool = True   # describe pictures as you reach them ("Image may contain ...")
     startup_sound: bool = True          # chime when Kasa starts and stops
     # WhatsApp (from the Chat Media Access add-on): read the open chat as it changes.
-    check_updates: bool = True          # look for a newer Kasa on start (Kasa+U installs it)
+    check_updates: bool = True          # look for a newer Kasa on start and every few hours; asks before installing
+    skip_update_version: str = ""       # "Skip this version" in the update question
+    start_at_sign_in: bool = True       # Kasa starts by itself when you sign in to Windows
+    setup_applied: dict = field(default_factory=dict)  # installer choices already applied (see setup_choices.py)
+    welcomed: bool = False              # the first-start welcome was said
     speech_gaps: bool = True            # pause between name, role and state, like NVDA
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)

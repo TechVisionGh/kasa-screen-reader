@@ -83,6 +83,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
+        im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
         im.register_handler("read_window_title", self._read_window_title)
@@ -137,20 +138,80 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ updates
     def _update_check_later(self) -> None:
+        """When Kasa starts, and every six hours while it runs: look for a newer Kasa and ask before installing."""
         def run():
-            time.sleep(8)  # after "Kasa ready" and the first announcement
-            try:
-                from .. import __version__
-                from ..core.updater import check
-                info = check(__version__)
-            except Exception as exc:
-                self.log(f"update check skipped: {type(exc).__name__}")
-                return
-            if info:
-                self._update = info
-                self.sr.speech.speak(f"Kasa version {info.version} is available. Press Kasa plus U to update.",
-                                     priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+            time.sleep(10)  # after the first announcement
+            while not self._stop.is_set():
+                self._check_and_ask()
+                if self._stop.wait(6 * 3600):
+                    return
         threading.Thread(target=run, name="kasa-update-check", daemon=True).start()
+
+    def _check_and_ask(self) -> None:
+        try:
+            from .. import __version__
+            from ..core.updater import check
+            info = check(__version__)
+        except Exception as exc:
+            self.log(f"update check skipped: {type(exc).__name__}")
+            return
+        st = self.sr.settings
+        if not info or info.version == st.skip_update_version or getattr(self, "_asked_version", "") == info.version:
+            return
+        if getattr(self, "_updating", ""):
+            return
+        self._update = info
+        self._asked_version = info.version  # asked once per run; "Remind me later" asks again next start
+        while self.mode == "focus" or (time.monotonic() - getattr(self, "_last_key_time", 0.0)) < 20:
+            if self._stop.wait(15):  # never in the middle of typing: wait for a quiet moment
+                return
+        notes = f" What is new: {info.notes}" if info.notes else ""
+        answer = self._ask_user(f"Kasa version {info.version} is available.{notes} Install it now? Kasa restarts by "
+                                "itself after the update.", "Kasa update",
+                                choices=["Install now", "Remind me later", "Skip this version"])
+        if answer.startswith("Install"):
+            self.say(self._update_request(), SpeechPriority.DIRECT_REQUEST)
+        elif answer.startswith("Skip"):
+            st.skip_update_version = info.version
+            self._save_settings_soon()
+            self._say_after_box(f"Kasa will not ask about version {info.version} again. Kasa plus U still installs it.")
+        else:
+            self._say_after_box("Kasa will ask again next time it starts. Kasa plus U installs it any time.")
+
+    def _apply_setup_choices(self) -> None:
+        """Choices from the installer's setup screens, and starting at sign in kept as you chose."""
+        st = self.sr.settings
+        try:
+            from pathlib import Path
+            from ..core.setup_choices import apply_from
+            exe_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else None
+            changed = apply_from(exe_dir, st) if exe_dir else None
+            if changed:
+                self.log("setup choices applied: " + ", ".join(sorted(changed)))
+                self._save_settings_soon()
+            if getattr(sys, "frozen", False):
+                from .autostart import enabled, set_enabled
+                if enabled() != st.start_at_sign_in:
+                    set_enabled(st.start_at_sign_in)
+        except Exception:
+            self.log("setup choices:\n" + traceback.format_exc())
+        if not st.welcomed:
+            st.welcomed = True
+            self._save_settings_soon()
+            self.sr.speech.speak("Welcome to Kasa Screen Reader. Press Kasa plus F1 for help with keys. Kasa will "
+                                 "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off.",
+                                 priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+
+    def _start_at_sign_in_toggle(self) -> str:
+        from .autostart import set_enabled
+        st = self.sr.settings
+        st.start_at_sign_in = not st.start_at_sign_in
+        ok = set_enabled(st.start_at_sign_in)
+        self._save_settings_soon()
+        if not ok:
+            return "Windows did not allow the change."
+        return ("Kasa will start by itself when you sign in to Windows." if st.start_at_sign_in
+                else "Kasa will no longer start by itself. Press Control Alt K to start it.")
 
     def _update_request(self) -> str:
         if getattr(self, "_updating", ""):
@@ -2586,6 +2647,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
+        self._apply_setup_choices()
         if sr.settings.check_updates and not getattr(self, "safe_mode", False):
             self._update_check_later()
         if not boundary.has_ui_access:

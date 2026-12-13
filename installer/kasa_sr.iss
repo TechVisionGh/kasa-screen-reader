@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.26.0"
+  #define MyAppVersion "0.27.0"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -43,8 +43,31 @@ DisableReadyPage=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+; Setup choices, like NVDA's and JAWS's: each is a check box or a choice you move to with the arrows.
+Name: "autostart"; Description: "&Start Kasa by itself when I sign in to Windows"; GroupDescription: "Starting Kasa:"
+Name: "key_both"; Description: "Kasa key: &CapsLock or Insert (both)"; GroupDescription: "Kasa key (hold it with another key for Kasa commands):"; Flags: exclusive
+Name: "key_capslock"; Description: "Kasa key: CapsLock only"; GroupDescription: "Kasa key (hold it with another key for Kasa commands):"; Flags: exclusive unchecked
+Name: "key_insert"; Description: "Kasa key: Insert only"; GroupDescription: "Kasa key (hold it with another key for Kasa commands):"; Flags: exclusive unchecked
+Name: "updates"; Description: "Check for &updates and ask me before installing them"; GroupDescription: "Updates:"
+Name: "pictures"; Description: "Describe &pictures, stickers and GIFs as I reach them"; GroupDescription: "Pictures:"
+Name: "pictureservice"; Description: "Use Kasa's free online picture service (only the picture is sent)"; GroupDescription: "Pictures:"
+Name: "emoji"; Description: "Read &emoji by name"; GroupDescription: "Reading:"
 Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Additional icons:"
 Name: "safemodeicon"; Description: "Create a &Safe Mode recovery shortcut"; GroupDescription: "Recovery:"
+
+[INI]
+; Kasa reads these when it starts (src/kasa_sr/core/setup_choices.py).
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "start_at_sign_in"; String: "{code:Chosen|autostart}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "kasa_keys"; String: "{code:KasaKeys}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "check_updates"; String: "{code:Chosen|updates}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "describe_pictures"; String: "{code:Chosen|pictures}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "community_ai"; String: "{code:Chosen|pictureservice}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "speak_emoji"; String: "{code:Chosen|emoji}"
+
+[Registry]
+; Start at sign in: your own account's Run list, no admin rights needed. Removed on uninstall.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KasaScreenReader"; ValueData: """{app}\KasaScreenReader.exe"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "KasaScreenReader"; ValueType: none; Flags: deletevalue; Check: not WizardIsTaskSelected('autostart')
 
 [InstallDelete]
 ; Remove the previous version's program libraries before copying the new ones, so nothing old piles up.
@@ -67,6 +90,18 @@ Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
 
 [Code]
+function Chosen(Task: String): String;
+begin
+  if WizardIsTaskSelected(Task) then Result := '1' else Result := '0';
+end;
+
+function KasaKeys(Param: String): String;
+begin
+  if WizardIsTaskSelected('key_capslock') then Result := 'capslock'
+  else if WizardIsTaskSelected('key_insert') then Result := 'insert'
+  else Result := 'capslock,insert';
+end;
+
 function LaunchRequested(): Boolean;
 var
   I: Integer;

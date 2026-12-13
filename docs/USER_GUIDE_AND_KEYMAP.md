@@ -419,3 +419,15 @@ set up. Only the single picture is sent (never your whole screen, never a passwo
 Mode), and it is not stored. If you add your own free Gemini key (Kasa+Shift+K), Kasa uses yours instead.
 Turn the shared service off with `"community_ai": false` in settings.json. The service can be paused by the
 Kasa team at any time; Kasa then reads only the words in pictures, as before.
+
+## Setup choices, starting with Windows, and updates
+
+- **Setup choices.** When you install Kasa, the setup asks (as NVDA and JAWS do): start Kasa by itself when you
+  sign in to Windows; which Kasa key (CapsLock, Insert or both); check for updates; describe pictures; use the
+  free picture service; read emoji by name; and the shortcuts. Updates keep your choices.
+- **Kasa starts with Windows.** After you sign in, Kasa starts by itself, no key needed.
+  **Kasa+Alt+S** turns this on or off. (Kasa cannot yet speak on the Windows sign-in screen itself: that needs
+  a signed build.)
+- **Updates ask first.** When Kasa starts, and every six hours, it looks for a newer version. It waits until you
+  stop typing, then asks: Install now, Remind me later, or Skip this version. Nothing is installed without your
+  yes. Kasa+U still checks and installs any time.

@@ -6,7 +6,7 @@ KEYS = [
  ("Basics", [("Control","Stop speech"),("Shift","Pause or resume speech"),
    ("Ctrl+Alt+K","Start Kasa (if Kasa is on, restart the speech)"),("Kasa+Q","Turn Kasa off (press twice to confirm)"),
    ("Kasa+F1","Keyboard help"),("Kasa+1","Keyboard help mode: press keys to hear what they do"),
-   ("Kasa+U","Check for updates"),("Kasa+Ctrl+K","Restart speech")]),
+   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech")]),
  ("Reading", [("Kasa+Up","Read the focused item again"),("Kasa+Down","Say all: read on until you press a key"),
    ("Kasa+L","Current line (twice: spell it)"),("Kasa+K","Current word (twice: spell it)"),
    ("Kasa+Full stop","Current letter (twice: phonetic, as in alpha)"),("Kasa+Tab","Where am I"),
@@ -95,9 +95,12 @@ what is fixed and built next.</p></div>
 <h2>Install</h2>
 <ol><li>Download Kasa and open the file.</li>
 <li>Windows may say it does not recognise the app, because Kasa is not signed yet. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+<li>The setup asks a few questions, as NVDA and JAWS do: start Kasa by itself when you sign in to Windows,
+which Kasa key to use, updates and pictures. Choose with Space and the arrows, then press Enter.</li>
 <li>Close NVDA or JAWS first: they use the same keys.</li>
 <li>Press <strong>Ctrl+Alt+K</strong> to start Kasa. You hear a chime, then Kasa speaks.</li>
-<li>To update later, press <strong>Kasa+U</strong>. The Kasa key is CapsLock or Insert.</li></ol>
+<li>From then on Kasa starts by itself when you sign in. When an update is ready, Kasa asks before installing it.
+Kasa+U checks any time. The Kasa key is CapsLock or Insert.</li></ol>
 <h2>What Kasa does today</h2>
 <ul><li>Speaks with the Eloquence voice, dictionaries included</li>
 <li>Browse mode for websites, with quick keys for headings, links and fields, word and paragraph moves, selecting and copying</li>
