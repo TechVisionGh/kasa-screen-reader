@@ -1,6 +1,6 @@
 {
-  "version": "0.32.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/863c1c866fab4bc35822a1ca48ca757b6f5ee980/releases/KasaSetup-latest.exe",
-  "sha256": "905c15a2e73238fba232a25611719c5f9ceb69671936aaad621cb81ce6776337",
-  "notes": "Scanned pages in Word and pictures full of words are now read as text. Kasa+Alt+P finds a scanned PDF open in Word and reads every page."
+  "version": "0.33.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/d935a29d0a11d6608c76854a0937c0e0cf53241a/releases/KasaSetup-latest.exe",
+  "sha256": "4a5ee0ccddb1de007da39153c38503859e29bc5797578d5948e7ca69d03e2e71",
+  "notes": "Kasa keys with Alt no longer open Word's menus. Kasa+Alt+P reads scanned PDFs again."
 }
