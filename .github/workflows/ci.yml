@@ -48,3 +48,79 @@ jobs:
             dist/KasaScreenReader/
             dist/KasaSetup-*.exe
             dist/KasaScreenReader.sha256
+
+  publish-windows-update:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: build-windows-exe
+    permissions:
+      contents: write
+    concurrency:
+      group: kasa-windows-update
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: KasaScreenReader-windows-x64
+          path: windows-build
+      - name: Publish installer and update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          version=$(python -c 'from kasa_sr import __version__; print(__version__)')
+          published=$(python -c 'import json; print(json.load(open("version.json"))["version"])')
+          if ! python -c 'from kasa_sr.core.updater import is_newer; import sys; sys.exit(not is_newer(*sys.argv[1:]))' "$version" "$published"; then
+            exit 0
+          fi
+          git fetch origin main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit will handle the update."
+            exit 0
+          fi
+          asset="KasaSetup-$version.exe"
+          installer="windows-build/$asset"
+          test -s "$installer"
+          digest=$(sha256sum "$installer" | cut -d' ' -f1)
+          tag="v$version"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+            test "$tag_commit" = "$GITHUB_SHA"
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
+            existing=$(mktemp -d)
+            gh release download "$tag" --pattern "$asset" --dir "$existing"
+            digest=$(sha256sum "$existing/$asset" | cut -d' ' -f1)
+          else
+            gh release create "$tag" "$installer" --target "$GITHUB_SHA" \
+              --title "Kasa Screen Reader $version" --generate-notes
+          fi
+
+          export KASA_RELEASE_VERSION="$version" KASA_RELEASE_TAG="$tag" KASA_RELEASE_ASSET="$asset" KASA_RELEASE_HASH="$digest"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          version = os.environ["KASA_RELEASE_VERSION"]
+          tag = os.environ["KASA_RELEASE_TAG"]
+          asset = os.environ["KASA_RELEASE_ASSET"]
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
+          manifest = {
+              "version": version,
+              "url": f"{base}/download/{tag}/{asset}",
+              "sha256": os.environ["KASA_RELEASE_HASH"],
+              "notes": f"Kasa Screen Reader {version}. Release notes: {base}/tag/{tag}",
+          }
+          Path("version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add version.json
+          git commit -m "Offer Kasa Screen Reader $version in the updater"
+          git push origin HEAD:main

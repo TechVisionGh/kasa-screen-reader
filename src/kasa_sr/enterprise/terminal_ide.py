@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
+from threading import Lock
 from typing import Deque, Dict, List, Optional, Tuple
 
 from ..core.security import SecurityManager
@@ -63,6 +64,7 @@ class TerminalReviewBuffer:
 
     def __init__(self, security: SecurityManager, max_logical_lines: int = 2000, terminal_width: int = 80) -> None:
         self.security = security
+        self._lock = Lock()
         self.max_logical_lines = max_logical_lines
         self.terminal_width = terminal_width
         self.reading_mode = TerminalReadingMode.LIVE
@@ -77,11 +79,13 @@ class TerminalReviewBuffer:
         self._next_block_id: int = 1
 
     def set_input_state(self, text: str, caret_pos: int, is_password_prompt: bool = False) -> str:
-        self.current_input_buffer = text
-        self.current_input_caret = max(0, min(caret_pos, len(text)))
-        if self.security.should_suppress_input_echo(is_password_prompt):
-            return "[Protected input suppressed]"
-        return text
+        with self._lock:
+            if self.security.should_suppress_input_echo(is_password_prompt):
+                self.current_input_buffer, self.current_input_caret = "", 0
+                return "[Protected input suppressed]"
+            self.current_input_buffer = text
+            self.current_input_caret = max(0, min(caret_pos, len(text)))
+            return text
 
     def append_output_lines(
         self,
@@ -89,11 +93,20 @@ class TerminalReviewBuffer:
         verified_exit_code: Optional[int] = None,
         is_progress_redraw: bool = False,
     ) -> List[TerminalBlock]:
+        with self._lock:
+            return self._append_output_lines(raw_lines, verified_exit_code, is_progress_redraw)
+
+    def _append_output_lines(
+        self, raw_lines: List[str], verified_exit_code: Optional[int], is_progress_redraw: bool
+    ) -> List[TerminalBlock]:
         new_blocks: List[TerminalBlock] = []
         if is_progress_redraw and self.logical_lines:
             # Coalesce ANSI progress bar redraws in place rather than flooding buffer
-            cleaned = self._clean_line(raw_lines[-1]) if raw_lines else ""
-            self.logical_lines[-1] = cleaned
+            if raw_lines:
+                cleaned = self._clean_line(raw_lines[-1])
+                self.logical_lines[-1] = cleaned
+                if self.blocks:
+                    self.blocks[-1].logical_lines[-1] = cleaned
             return new_blocks
 
         for raw in raw_lines:
@@ -162,6 +175,19 @@ class TerminalReviewBuffer:
                     self.blocks.append(blk)
                     new_blocks.append(blk)
 
+        # Keep diagnostic blocks for fast error navigation, while retaining ordinary
+        # output blocks only for the lines still in the review buffer.
+        retained = []
+        for block in self.blocks:
+            if block.kind == BlockKind.OUTPUT:
+                expired = self.history_starts_at_line - block.start_logical_line
+                if expired >= len(block.logical_lines):
+                    continue
+                if expired > 0:
+                    block.logical_lines = block.logical_lines[expired:]
+                    block.start_logical_line = self.history_starts_at_line
+            retained.append(block)
+        self.blocks = retained
         if len(self.blocks) > 400:
             self.blocks = self.blocks[-400:]
         return new_blocks
@@ -189,29 +215,33 @@ class TerminalReviewBuffer:
             for i in range(0, len(logical_line), self.terminal_width)
         ]
 
+    def history_snapshot(self) -> Tuple[int, List[str]]:
+        with self._lock:
+            return self.history_starts_at_line, list(self.logical_lines)
+
     def search(self, query: str) -> List[Tuple[int, str]]:
         q = query.lower()
-        results: List[Tuple[int, str]] = []
-        for idx, line in enumerate(self.logical_lines):
-            if q in line.lower():
-                results.append((self.history_starts_at_line + idx, line))
-        return results
+        start, lines = self.history_snapshot()
+        return [(start + idx, line) for idx, line in enumerate(lines) if q in line.lower()]
 
     def navigate_block(self, kind: BlockKind, reverse: bool = True) -> Optional[TerminalBlock]:
-        seq = reversed(self.blocks) if reverse else iter(self.blocks)
-        for blk in seq:
-            if blk.kind == kind:
-                return blk
+        with self._lock:
+            seq = reversed(self.blocks) if reverse else iter(self.blocks)
+            for block in seq:
+                if block.kind == kind:
+                    return block
         return None
 
     def return_to_input(self) -> Tuple[str, int]:
         """Return to the exact input buffer and caret position without disturbing an unfinished command."""
-        return self.current_input_buffer, self.current_input_caret
+        with self._lock:
+            return self.current_input_buffer, self.current_input_caret
 
     def history_coverage_notice(self) -> str:
-        if self.history_starts_at_line > 1:
-            return f"Partial host history: available buffer starts at logical line {self.history_starts_at_line}."
-        return f"Full session history available from line 1 ({len(self.logical_lines)} lines)."
+        start, lines = self.history_snapshot()
+        if start > 1:
+            return f"Partial host history: available buffer starts at logical line {start}."
+        return f"Full session history available from line 1 ({len(lines)} lines)."
 
 
 class VSCodeIDEIntegration:
