@@ -28,6 +28,27 @@ class TestCoreFoundation(unittest.TestCase):
         finally:
             pipe.shutdown()
 
+    def test_duplicate_focus_keeps_pending_announcement(self) -> None:
+        pipe = EventPipeline()
+        self.addCleanup(pipe.shutdown)
+        button = AccessibleNode("a", "Save", Role.BUTTON)
+        self.assertTrue(pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, button, 1.0)))
+        self.assertFalse(pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, button, 1.01)))
+        spoken = []
+        pipe.drain_ready(lambda event: spoken.append(event.node))
+        self.assertEqual(spoken, [button])
+
+    def test_quick_return_to_same_control_is_announced(self) -> None:
+        pipe = EventPipeline()
+        self.addCleanup(pipe.shutdown)
+        first = AccessibleNode("a", "Save", Role.BUTTON)
+        second = AccessibleNode("b", "Cancel", Role.BUTTON)
+        spoken = []
+        for node, timestamp in ((first, 1.0), (second, 1.01), (first, 1.02)):
+            self.assertTrue(pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node, timestamp)))
+            pipe.drain_ready(lambda event: spoken.append(event.node))
+        self.assertEqual(spoken, [first, second, first])
+
     def test_meaningful_repeated_alerts_and_identical_text_distinct_items(self) -> None:
         pipe = EventPipeline(coalesce_window_s=0.5)
         try:

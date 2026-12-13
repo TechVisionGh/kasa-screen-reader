@@ -29,6 +29,74 @@ class TestDropChat(unittest.TestCase):
         self.assertEqual([r.app_name for r in eng.deferred_queue], ["WhatsApp.Root"])
 
 
+class TestFocusAndCaret(unittest.TestCase):
+    def test_cached_event_expires_when_foreground_window_changes(self):
+        from time import monotonic
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+
+        reader = UIAReader.__new__(UIAReader)
+        reader._event_el = object()
+        reader._event_time = monotonic()
+        reader._event_hwnd = 10
+        current = object()
+        reader._uia = SimpleNamespace(GetFocusedElement=lambda: current)
+        reader._is_host = lambda element: False
+
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+            self.assertIs(reader.focused_element(), reader._event_el)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=20):
+            self.assertIs(reader.focused_element(), current)
+            self.assertIsNone(reader._event_el)
+
+    def test_protected_caret_clears_previous_picture_results(self):
+        from types import SimpleNamespace
+        from kasa_sr.core.typing_echo import UNIT_LINE
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+
+        reader = UIAReader.__new__(UIAReader)
+        reader.last_caret_pictures = [("previous picture", (0, 0, 10, 10))]
+        reader.focused_element = lambda: SimpleNamespace(CurrentIsPassword=True)
+        self.assertIsNone(reader.read_caret(UNIT_LINE))
+        self.assertEqual(reader.last_caret_pictures, [])
+
+    def test_browse_buffer_reads_blank_lines_and_distinct_short_text(self):
+        from types import SimpleNamespace
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = SimpleNamespace(
+            CreateCacheRequest=lambda: SimpleNamespace(AddProperty=lambda prop: None),
+            ContentViewCondition=object(),
+        )
+        def element(index, control_type, name):
+            props = {reader._P_TYPE: control_type, reader._P_NAME: name}
+            return SimpleNamespace(GetRuntimeId=lambda: (index,), GetCachedPropertyValue=props.get)
+
+        elements = [element(1, 50005, "View reports"), element(2, 50020, "View reports"),
+                    element(3, 50020, "reports"), element(4, 50020, "First\r\n\r\nSecond")]
+        doc = SimpleNamespace(
+            FindAllBuildCache=lambda *args: SimpleNamespace(Length=len(elements), GetElement=elements.__getitem__),
+            GetRuntimeId=lambda: (10,), CurrentName="Test document",
+        )
+        buffer = reader.build_browse_buffer(doc)
+        self.assertEqual([item.speech() for item in buffer.items],
+                         ["View reports link", "reports", "First", "blank", "Second"])
+
+    def test_kasa_secret_dialog_masks_typing_before_focus_updates(self):
+        from types import SimpleNamespace
+        from kasa_sr.core.models import AccessibleNode, Role
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(security=SimpleNamespace(private_mode=False))
+        runtime._loop_state = {"last_node": AccessibleNode("old", "Previous field", Role.EDIT)}
+        self.assertEqual(runtime._focus_state(), (False, True))
+        runtime._secret_box_open = True
+        self.assertEqual(runtime._focus_state(), (True, True))
+
+
 if __name__ == "__main__":
     unittest.main()
 

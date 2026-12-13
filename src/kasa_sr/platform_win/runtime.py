@@ -17,12 +17,13 @@ import sys
 import threading
 import time
 import traceback
+from collections import deque
 from typing import TYPE_CHECKING, Optional
 
 from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
 from ..core.screen_diff import new_lines, split_lines
-from ..core.typing_echo import TypingEcho, speakable_char, speakable_text
+from ..core.typing_echo import UNIT_LINE, TypingEcho, speakable_char, speakable_text
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
 from ..speech.speech_engine import SpeechPriority
 from .keyboard_hook import KASA_KEY_CHOICES, VK_CAPITAL, VK_INSERT, ChordTracker
@@ -62,7 +63,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
-        self._caret_requests: "queue.Queue[int]" = queue.Queue()
+        self._caret_requests: deque[int] = deque(maxlen=1)
         self.echo = TypingEcho(sr.settings.echo_characters, sr.settings.echo_words)
         # Browse mode state. Written by the focus thread, read by the keyboard hook (simple attributes).
         self.mode = "app"          # "browse" | "focus" (inside a web page) | "app"
@@ -656,7 +657,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     @staticmethod
     def _focus_signature(node):
         b = node.bounds
-        return (node.app_name, node.role.value, node.name, node.class_name, node.framework_id,
+        return (node.app_name, node.window_title, node.role.value, node.name, node.class_name, node.framework_id,
+                node.is_protected, node.states,
                 (b.left, b.top, b.width, b.height) if b else None)
 
     def _same_focus_again(self, st, node) -> bool:
@@ -839,8 +841,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._wake.set()
 
     def _focus_state(self):
-        node = self.sr.place_tracker.get_cursor(CursorKind.FOCUS)
-        protected = bool(node and node.is_protected) or self.sr.security.private_mode
+        state = getattr(self, "_loop_state", None)
+        node = state["last_node"] if state is not None else self._focus_node()
+        protected = (bool(getattr(self, "_secret_box_open", False)) or self.sr.security.private_mode
+                     or bool(node and (node.is_protected or node.role == Role.PASSWORD_EDIT)))
         editable = bool(node and node.role in _TEXT_ROLES)
         return protected, editable
 
@@ -859,7 +863,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
         if res.caret_unit is not None:
-            self._caret_requests.put(res.caret_unit)
+            self._caret_requests.append(res.caret_unit)
             self._wake.set()
 
     def _urgent_worker(self) -> None:
@@ -1472,14 +1476,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             f"if ($f.ShowDialog() -eq 'OK') {{ [Console]::Out.WriteLine('TEXT ' + {result}) }}")
         from ..core.dialog_focus import box_intro
         self._box_title = title
-        self.sr.speech.stop()
-        self.say(intro if intro is not None else box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
-        proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, creationflags=0x08000000)
-        threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+        self._secret_box_open = secret
+        proc = None
         answer, last_len = "", 0
-        deadline = time.monotonic() + 600
         try:
+            self.sr.speech.stop()
+            self.say(intro if intro is not None else box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
+            proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if secret else subprocess.PIPE,
+                                    creationflags=0x08000000)
+            threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+            deadline = time.monotonic() + 600
             for raw in iter(proc.stdout.readline, b""):
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if line.startswith("TEXT "):
@@ -1499,13 +1506,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     break
         finally:
             self._box_title = ""
-            try:
-                proc.wait(timeout=2)
-            except Exception:
-                proc.kill()
+            self._secret_box_open = False
+            if proc is not None:
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
         problem = ""
         try:
-            problem = proc.stderr.read().decode("utf-8", "replace").strip()[:400]
+            if proc.stderr is not None:
+                problem = proc.stderr.read().decode("utf-8", "replace").strip()[:400]
         except Exception:
             pass
         # Never the answer itself: only whether there was one (keys and passwords stay out of the log).
@@ -2209,7 +2220,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # Claude") or the message the page jumped to.
                 line = ""
                 try:
-                    line = speakable_text(reader.read_caret("line")) or ""
+                    line = speakable_text(reader.read_caret(UNIT_LINE)) or ""
                 except Exception:
                     pass
                 self._override_text = line or "blank"
@@ -2343,7 +2354,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         the foreground program "where is focus?" 20 times a second slowed busy programs (Explorer during
         Windows+D), so without events it only checks a few times a second, faster just after a key press.
         """
-        if not (self._caret_requests.empty() and self._uia_requests.empty()):
+        if not (not self._caret_requests and self._uia_requests.empty()):
             return 0
         if time.monotonic() - getattr(self, "_last_key_time", 0.0) < 0.8:
             return 0.07
@@ -2555,7 +2566,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if time.monotonic() - when > 1.0:
             return
         node = self._focus_node()
-        if node is None or self.mode in ("browse", "ocr"):
+        if node is None or self.mode in ("browse", "ocr") or self._focus_state()[0]:
             return
         el = payload if kind == "uia" else reader._element_from_winevent(payload, any_window=True)
         if el is None:
@@ -2589,17 +2600,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if True:  # (indentation kept from the original loop body)
             self._wake.clear()
             try:
-                unit = self._caret_requests.get_nowait()
-            except queue.Empty:
+                unit = self._caret_requests.popleft()
+            except IndexError:
                 unit = None
             if unit is not None:
                 time.sleep(0.03)  # let the application move its caret first
+                # If another arrow arrived during the wait, read the latest caret requested.
+                try:
+                    unit = self._caret_requests.popleft()
+                except IndexError:
+                    pass
                 text = speakable_text(reader.read_caret(unit))
                 if text:
                     self.say(text, SpeechPriority.KEYBOARD_NAV)
                     self._describe_caret_pictures(reader)
-                elif unit == "line" and self.mode in ("focus", "app"):
-                    self.say("blank", SpeechPriority.KEYBOARD_NAV)  # an empty line, as NVDA and JAWS say
             self._process_uia_requests(reader)
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
@@ -2633,7 +2647,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
                 # look): it was read once already, and with no key pressed it is not read again.
-                st["last_id"] = node.runtime_id
+                st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
+                self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
                 if node.runtime_id != st["last_id"]:
                     st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
@@ -3259,7 +3274,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))
         if not current:
             return
-        typed = reader.read_caret(3)  # line containing the caret = the command being typed
+        typed = reader.read_caret(UNIT_LINE)  # line containing the caret = the command being typed
         fresh = new_lines(getattr(self, "_terminal_lines", []), current, typed_line=typed)
         self._terminal_lines = current
         if fresh:
