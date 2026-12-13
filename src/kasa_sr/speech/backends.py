@@ -204,6 +204,17 @@ def default_backend_factories() -> List[Callable[[], SpeechBackend]]:
     return factories
 
 
+TRACE = None  # set by Kasa to its log when debug logging is on: how long each phrase really took
+
+
+def _trace(msg: str) -> None:
+    if TRACE is not None:
+        try:
+            TRACE(msg)
+        except Exception:
+            pass
+
+
 class BackendWorker:
     """Owns one backend on a dedicated thread; detects hangs; discards obsolete commands."""
 
@@ -310,12 +321,19 @@ class BackendWorker:
                     still = False
                 if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
                     still = False  # stuck "speaking" flag: treat the phrase as finished
+                    _trace(f"speech: {self.backend_name} still said speaking after "
+                           f"{time.monotonic() - self._speak_started:.1f}s, moving on")
                 if still:
                     self._seen_speaking = True
                 # Async engines may report "not speaking" for a moment before audio starts.
                 started_long_ago = time.monotonic() - self._speak_started > self.start_grace_s
                 if not still and self._q.empty() and (self._seen_speaking or started_long_ago):
                     self._speaking = False
+                    self._idle_since = time.monotonic()
+                    took = time.monotonic() - self._speak_started
+                    if took > 4 or getattr(self, "_trace_next", False):
+                        _trace(f"speech: phrase of {getattr(self, '_last_len', 0)} letters took {took:.1f}s")
+                    self._trace_next = False
                     if self.on_idle:
                         try:
                             self.on_idle()
@@ -330,6 +348,11 @@ class BackendWorker:
         b = self.backend
         name = cmd[0]
         if name == "speak":
+            idle = time.monotonic() - getattr(self, "_idle_since", time.monotonic())
+            if not self._speaking and idle > 20:
+                _trace(f"speech: first phrase after {idle:.0f}s quiet")
+                self._trace_next = True
+            self._last_len = len(cmd[1] or "")
             b.speak(cmd[1], cmd[2], cmd[3])
             self._speaking = True
             self._seen_speaking = False

@@ -6,7 +6,7 @@ KEYS = [
  ("Basics", [("Control","Stop speech"),("Shift","Pause or resume speech"),
    ("Ctrl+Alt+K","Start Kasa (if Kasa is on, restart the speech)"),("Kasa+Q","Turn Kasa off (press twice to confirm)"),
    ("Kasa+F1","Keyboard help"),("Kasa+1","Keyboard help mode: press keys to hear what they do"),
-   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech"),("Kasa+Alt+J","Join the Kasa testers community on WhatsApp"),("Kasa+Ctrl+F12","Send a problem report to the maker (asks you first, nothing you read is sent)"),("Kasa+Alt+F12","Share a small daily health summary (on or off, off unless you turn it on)")]),
+   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech"),("Kasa+Alt+J","Join the Kasa testers community on WhatsApp"),("Kasa+Shift+H","Usage hints on or off, for example Press Enter to open"),("Kasa+Ctrl+F12","Send a problem report to the maker (asks you first, nothing you read is sent)"),("Kasa+Alt+F12","Share a small daily health summary (on or off, off unless you turn it on)")]),
  ("Reading", [("Kasa+Up","Read the focused item again"),("Kasa+Down","Say all: read on until you press a key"),
    ("Kasa+L","Current line (twice: spell it)"),("Kasa+K","Current word (twice: spell it)"),
    ("Kasa+Full stop","Current letter (twice: phonetic, as in alpha)"),("Kasa+Tab","Where am I"),

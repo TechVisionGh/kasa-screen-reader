@@ -98,6 +98,7 @@ class UserSettings:
     clipboard_favourites: list = field(default_factory=list)  # saved copies (Kasa+Alt+V, F)
     talking_clock_minutes: int = 0      # 0 off; or say the time every 15, 30 or 60 minutes (Kasa+Ctrl+T)
     app_profiles: dict = field(default_factory=dict)  # app -> {"rate": multiplier} (Kasa+Ctrl+P)
+    usage_hints: bool = True            # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True

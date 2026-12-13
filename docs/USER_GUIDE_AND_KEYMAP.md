@@ -471,3 +471,19 @@ Kasa also now says common computer words clearly out of the box: WhatsApp, GitHu
 
 Kasa+Alt+J opens the Kasa testers community on WhatsApp, where you can send issues and ideas:
 https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w. The installer offers it on its last page too.
+
+## Usage hints: Kasa+Shift+H (0.30.0)
+
+After Kasa reads an item and a short quiet moment, it says how to use it with the keys Windows already has, as
+JAWS tutor messages and NVDA usage hints do. For example: a file in File Explorer, "Press Enter to open. Shift
+and F10 for more options"; a picture, "Press Enter to view the picture"; a chat in WhatsApp, "Press Enter to
+open"; a check box, "Press Space to check or uncheck"; a collapsed tree item, "Press Right arrow to expand";
+a picture viewer, "Press F11 for full screen". A hint is never said if you have already moved on, and any key
+stops it. Kasa+Shift+H turns hints off and on.
+
+## Faster start and no lost first word after a quiet spell (0.30.0)
+
+"Kasa ready" now follows "Loading, please wait" within about two seconds, then Kasa says where you are, even if
+the voice reports the first phrase as still playing. The stream that keeps your sound device awake now carries
+a whisper of sound far too quiet to hear, because many sound cards and headsets switch off on exact silence and
+fade back in, which cut off the start of the first sentence after Kasa had been idle.

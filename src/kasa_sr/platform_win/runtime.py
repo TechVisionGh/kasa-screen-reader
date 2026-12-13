@@ -87,6 +87,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("send_problem_report", self._problem_report_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
+        im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
         im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
@@ -2717,6 +2718,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                      defer_if_busy=True)
             else:
                 self.say(text, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
+            if sr.settings.usage_hints:
+                self._usage_hint_later(node)
         elif event.event_type == EventType.VALUE_CHANGED and node.value:
             sr.place_tracker.set_cursor(CursorKind.FOCUS, node, record_history=False)
             if node.role == Role.PROGRESS and sr.settings.progress_beeps:
@@ -2728,6 +2731,52 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say(str(step[1]), SpeechPriority.DIRECT_REQUEST, app=node.app_name)
                 return
             self.say(node.value, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
+
+    def _ready_on_time(self) -> None:
+        """"Kasa ready" follows "Loading, please wait" within about two seconds, as promised. If the voice
+        still says it is busy with the loading phrase after that (some sound devices report it late), Kasa
+        moves on to "Kasa ready" and where you are instead of waiting in silence."""
+        rec = getattr(self, "_loading_rec", None)
+
+        def run():
+            left = 2.8 - (time.monotonic() - getattr(self, "_loading_said", 0.0))
+            if left > 0 and self._stop.wait(left):
+                return
+            sp = self.sr.speech
+            if rec is not None and sp.current_utterance is rec and sp.deferred_queue:
+                self.log("start-up: loading phrase still marked as speaking after 2.8 s, saying Kasa ready now")
+                sp._on_backend_idle()
+        threading.Thread(target=run, name="kasa-ready-on-time", daemon=True).start()
+
+    def _usage_hint_later(self, node) -> None:
+        """After the item is read and a short quiet moment, say how to use it, unless you have moved on."""
+        from ..core.usage_hints import hint
+        words = hint(node.role, node.app_name, node.name, node.states, browse_mode=(self.mode == "browse"))
+        if not words:
+            return
+        self._hint_gen = getattr(self, "_hint_gen", 0) + 1
+        gen, rid = self._hint_gen, node.runtime_id
+
+        def run():
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if self._stop.wait(0.15) or gen != self._hint_gen:
+                    return
+                if self.sr.speech.current_utterance is None:
+                    if self._stop.wait(0.5):  # a short pause, as JAWS and NVDA leave before a hint
+                        return
+                    last = self._loop_state.get("last_node")
+                    if gen == self._hint_gen and self.sr.speech.current_utterance is None and \
+                            last is not None and last.runtime_id == rid:
+                        self.say(words, SpeechPriority.BACKGROUND, app=node.app_name)
+                    return
+        threading.Thread(target=run, name="kasa-hint", daemon=True).start()
+
+    def _usage_hints_toggle(self) -> str:
+        st = self.sr.settings
+        st.usage_hints = not st.usage_hints
+        self._save_settings_soon()
+        return "Usage hints on." if st.usage_hints else "Usage hints off."
 
     @staticmethod
     def _make_dpi_aware() -> None:
@@ -2803,7 +2852,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         _models.SUMMARY_SEPARATOR = ", " if sr.settings.speech_gaps else " "
         backend = sr.start_speech()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
-        self.say("Loading Kasa Screen Reader, please wait.", SpeechPriority.URGENT_ALERT)
+        if sr.settings.debug_log:
+            from ..speech import backends as _backends
+            _backends.TRACE = self.log
+        self._loading_said = time.monotonic()
+        self._loading_rec = sr.speech.speak("Loading Kasa Screen Reader, please wait.",
+                                            priority=SpeechPriority.URGENT_ALERT)
         self._register_runtime_handlers()
 
         keys = {KASA_KEY_CHOICES[k.strip()] for k in sr.settings.kasa_keys.split(",")
@@ -2844,6 +2898,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
+        self._ready_on_time()
         self._apply_setup_choices()
         if sr.settings.share_diagnostics and not getattr(self, "safe_mode", False):
             self._health_report_later()

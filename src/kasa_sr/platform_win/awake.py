@@ -25,6 +25,19 @@ def silence(seconds: float = 0.5, rate: int = RATE) -> bytes:
     return b"\x00\x00" * int(rate * seconds)
 
 
+def whisper(seconds: float = 0.5, rate: int = RATE) -> bytes:
+    """Sound far too quiet to hear (one step either side of zero, about 90 dB below full volume).
+
+    Many sound cards, Bluetooth headsets and "audio enhancements" switch off the speaker when they receive
+    exact digital silence, and fade back in when sound returns: the first word after a quiet spell came out
+    half heard ("boy is going to school"). A whisper of noise keeps them fully on, as some NVDA users do."""
+    seed, out = 12345, bytearray()
+    for _ in range(int(rate * seconds)):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        out += struct.pack("<h", (seed >> 16) % 3 - 1)
+    return bytes(out)
+
+
 def stay_responsive(pid: Optional[int] = None, log=lambda s: None) -> bool:  # pragma: no cover - Windows only
     """Opt a process (Kasa itself when ``pid`` is None) out of efficiency mode and timer throttling, and raise it
     to above-normal priority. Returns True when Windows accepted it."""
@@ -100,7 +113,7 @@ class KeepAudioAwake:  # pragma: no cover - Windows only
                         ("dwBytesRecorded", wintypes.DWORD), ("dwUser", ctypes.c_void_p), ("dwFlags", wintypes.DWORD),
                         ("dwLoops", wintypes.DWORD), ("lpNext", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
 
-        data = silence(0.5)
+        data = whisper(0.5)
         buf = ctypes.create_string_buffer(data, len(data))
         fmt = WaveFormat(1, 1, RATE, RATE * 2, 2, 16, 0)  # PCM, mono, 16 bit
         failures = 0
