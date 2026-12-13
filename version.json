@@ -1,6 +1,6 @@
 {
-  "version": "0.33.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/d935a29d0a11d6608c76854a0937c0e0cf53241a/releases/KasaSetup-latest.exe",
-  "sha256": "4a5ee0ccddb1de007da39153c38503859e29bc5797578d5948e7ca69d03e2e71",
-  "notes": "Kasa keys with Alt no longer open Word's menus. Kasa+Alt+P reads scanned PDFs again."
+  "version": "0.34.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/7f3c6b459c6bcce430eb4a1f13fd4e9612df7ab8/releases/KasaSetup-latest.exe",
+  "sha256": "f54c39f887ce35d6105a018a9c3320e817b2af70a6f602d7aa771d3b2650d3ea",
+  "notes": "Speech no longer runs late: Eloquence now says when it has finished. Focus mode in a text box stays until Escape."
 }
