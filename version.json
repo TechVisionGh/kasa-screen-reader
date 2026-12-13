@@ -1,6 +1,6 @@
 {
-  "version": "0.36.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/83dda542795e1ceeddf5ee22485412907ba69a55/releases/KasaSetup-latest.exe",
-  "sha256": "137be205b4951ee3912e8777f0a5ae624c82f8ced96b70d0785dc0765fbe1175",
-  "notes": "Text boxes: typing starts as soon as the cursor lands in one, and Up or Down never take you out until you press Escape."
+  "version": "0.37.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/6a2912e3b9ac8061b8bd49802d473ff68312e6cd/releases/KasaSetup-latest.exe",
+  "sha256": "0e4de96c65ff3a2b0fc56ce86709abbaa9e0e41a224da5ec84a099909c776b65",
+  "notes": "Hints no longer cut off the item. Empty lines say blank. Up in an empty text box says blank and keeps you there."
 }
