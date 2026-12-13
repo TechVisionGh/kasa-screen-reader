@@ -233,7 +233,7 @@ class SpeechEngine:
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints)."""
         with self._lock:
-            if not self.synth_healthy:
+            if not self.synth_healthy or (self.worker is not None and not self.worker.is_healthy()):
                 self.recover_audio_or_synth("Synthesizer unresponsive before utterance")
 
             norm = self.lexicon.normalize(text, app_name=app_name, punctuation=self.punctuation,
@@ -401,6 +401,11 @@ class SpeechEngine:
         """
         with self._lock:
             self.synth_healthy = True
+            if self.current_utterance is not None:
+                self.current_utterance.status = UtteranceStatus.INTERRUPTED
+                self.last_interrupted = self.current_utterance
+                self.current_utterance = None
+            self.paused = False
             self.active_audio_device = self.fallback_audio_device
             self.studio.select_voice(self.studio.fallback_voice_id)
             if self._backend_factories:

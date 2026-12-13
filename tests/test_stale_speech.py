@@ -51,3 +51,42 @@ class TestStaleSpeech(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBackendPauseRecovery(unittest.TestCase):
+    def test_new_navigation_speech_resumes_paused_windows_voice(self):
+        from unittest.mock import Mock, call
+        from kasa_sr.speech.backends import BackendWorker
+
+        worker = BackendWorker.__new__(BackendWorker)
+        worker.backend = Mock()
+        worker._paused = False
+        worker._speaking = True
+        worker.max_extra_s = 3
+        worker.max_s_per_char = 0.125
+        worker._execute(("pause",))
+        worker._execute(("speak", "Focused control", 0, 0, False))
+        self.assertEqual(worker.backend.method_calls, [call.pause(), call.resume(), call.speak("Focused control", 0, 0)])
+        self.assertFalse(worker._paused)
+
+    def test_cancel_clears_backend_pause_even_without_explicit_resume(self):
+        from unittest.mock import Mock, call
+        from kasa_sr.speech.backends import BackendWorker
+
+        worker = BackendWorker.__new__(BackendWorker)
+        worker.backend = Mock()
+        worker._paused = True
+        worker._speaking = True
+        worker._execute(("cancel",))
+        self.assertEqual(worker.backend.method_calls, [call.cancel(), call.resume()])
+        self.assertFalse(worker._paused)
+        self.assertFalse(worker._speaking)
+
+    def test_shift_with_another_modifier_does_not_pause(self):
+        from kasa_sr.platform_win.keyboard_hook import ChordTracker, VK_SHIFT, VK_LCONTROL
+
+        tracker = ChordTracker(lambda gesture: False)
+        tracker.on_key(VK_SHIFT, True)
+        tracker.on_key(VK_LCONTROL, True)
+        tracker.on_key(VK_LCONTROL, False)
+        self.assertEqual(tracker.on_key(VK_SHIFT, False), (False, None, None))

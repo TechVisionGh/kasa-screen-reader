@@ -115,6 +115,8 @@ class ChordTracker:
         if mod is not None:
             action = None
             if down:
+                if mod != "Shift":
+                    self._shift_clean = False
                 if mod not in self.mods and mod == "Ctrl" and self.kasa_down is None:
                     action = "stop_speech"
                 if mod == "Shift" and "Shift" not in self.mods:

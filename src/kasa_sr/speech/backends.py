@@ -235,6 +235,7 @@ class BackendWorker:
         self._q: "queue.Queue[tuple]" = queue.Queue()
         self._busy_since: Optional[float] = None
         self._speaking = False
+        self._paused = False
         self._seen_speaking = False
         self._speak_started = 0.0
         self.start_grace_s = 0.0 if getattr(factory, "name", "") == "console" else 0.6
@@ -247,7 +248,9 @@ class BackendWorker:
         self.selected_voice: Optional[str] = None
         self._thread = threading.Thread(target=self._run, name="kasa-speech", daemon=True)
         self._thread.start()
-        self._ready.wait(timeout=5.0)
+        if not self._ready.wait(timeout=5.0):
+            self.start_error = "Speech backend did not finish starting."
+            self._stop.set()
 
     # ---------------------------------------------------------------- public API
     def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False) -> None:
@@ -308,13 +311,15 @@ class BackendWorker:
                 self._busy_since = time.monotonic()
                 try:
                     self._execute(cmd)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    if cmd[0] in ("speak", "cancel", "pause", "resume"):
+                        self.start_error = f"{cmd[0]} failed: {type(exc).__name__}"
+                        break
                 finally:
                     self._busy_since = None
                 if cmd[0] == "close":
                     break
-            if self._speaking:
+            if self._speaking and not self._paused:
                 try:
                     still = self.backend.is_speaking()
                 except Exception:
@@ -348,6 +353,11 @@ class BackendWorker:
         b = self.backend
         name = cmd[0]
         if name == "speak":
+            if self._paused:
+                # A new utterance means speech has resumed, even if a queued
+                # resume command was superseded by this newer utterance.
+                b.resume()
+                self._paused = False
             idle = time.monotonic() - getattr(self, "_idle_since", time.monotonic())
             if not self._speaking and idle > 20:
                 _trace(f"speech: first phrase after {idle:.0f}s quiet")
@@ -365,11 +375,18 @@ class BackendWorker:
             self._speak_started = time.monotonic()
         elif name == "cancel":
             b.cancel()
+            if self._paused:
+                b.resume()
+                self._paused = False
             self._speaking = False
         elif name == "pause":
-            b.pause()
+            if not self._paused:
+                b.pause()
+                self._paused = True
         elif name == "resume":
-            b.resume()
+            if self._paused:
+                b.resume()
+                self._paused = False
         elif name == "select_voice":
             self.selected_voice = b.select_voice(cmd[1])
         elif name == "volume":
