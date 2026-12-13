@@ -44,6 +44,7 @@ class TestTerminalAndAccess(unittest.TestCase):
         speech = Mock()
         runtime = WindowsRuntime.__new__(WindowsRuntime)
         runtime.sr = SimpleNamespace(terminal=terminal, speech=speech)
+        runtime._focus_state = lambda: (False, True)
         runtime._terminal_lines = ["previous prompt"]
         output = [f"output {i}" for i in range(25)] + ["next prompt"]
         reader = Mock(visible_text=Mock(return_value="\n".join(output)), read_caret=Mock(return_value="next prompt"))

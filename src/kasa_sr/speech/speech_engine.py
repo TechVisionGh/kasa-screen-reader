@@ -190,8 +190,8 @@ class SpeechEngine:
         with self._lock:
             self.current_utterance = None
             nxt = self._pop_deferred()
-        if nxt is not None:
-            self.speak(nxt.original_text, priority=nxt.priority, app_name=nxt.app_name)
+            if nxt is not None:
+                self.speak(nxt.original_text, priority=nxt.priority, app_name=nxt.app_name)
 
     def _pop_deferred(self) -> Optional[UtteranceRecord]:
         if not self.deferred_queue:
@@ -267,20 +267,25 @@ class SpeechEngine:
         with self._lock:
             self.current_utterance = None
 
-    def stop(self) -> None:
-        # Silence first, without waiting for the lock: another thread may be in the middle of a slow speech
-        # call or a voice restart, and Ctrl must still cut the voice off at once.
-        w = self.worker
-        if w is not None:
-            w.cancel()
+    def stop(self, *, clear_pending: bool = False) -> None:
+        # Signal cancellation before waiting for the speech lock.
+        worker = self.worker
+        if worker is not None:
+            worker.cancel()
         with self._lock:
-            if self.current_utterance is not None:
-                self.current_utterance.status = UtteranceStatus.INTERRUPTED
-                self.last_interrupted = self.current_utterance
-                self.current_utterance = None
-            self.paused = False
-            if self.worker is not None:
-                self.worker.cancel()
+            if clear_pending:
+                self.deferred_queue.clear()
+            self._stop_current()
+
+    def _stop_current(self) -> None:
+        """Stop audio and update the active record while holding the speech lock."""
+        if self.current_utterance is not None:
+            self.current_utterance.status = UtteranceStatus.INTERRUPTED
+            self.last_interrupted = self.current_utterance
+            self.current_utterance = None
+        self.paused = False
+        if self.worker is not None:
+            self.worker.cancel()
 
     def drop_stale(self, priority: "SpeechPriority") -> int:
         """Forget speech still waiting for an item you have already left (Talkative's "cut off stale speech"):
@@ -300,9 +305,9 @@ class SpeechEngine:
             for r in old:
                 self.deferred_queue.remove(r)
             speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
-        if speaking:
-            self.stop()
-        return len(old) + (1 if speaking else 0)
+            if speaking:
+                self._stop_current()
+            return len(old) + (1 if speaking else 0)
 
     def stop_if_older(self, cutoff: float) -> bool:
         """Stop speech that began before ``cutoff`` (time.perf_counter() when a key was pressed), like NVDA: an arrow key

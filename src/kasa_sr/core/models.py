@@ -13,6 +13,7 @@ class SemanticOrigin(str, Enum):
     MSAA = "Microsoft Active Accessibility (MSAA)"
     IA2 = "IAccessible2"
     VENDOR_INTEGRATION = "Employer/Vendor Approved Integration"
+    USER_PROFILE = "Your local accessibility profile"
     OCR = "Local OCR"
     VISUAL_DESCRIPTION = "Generated Visual Description"
     SHELL_INTEGRATION = "Shell/ConPTY Integration"

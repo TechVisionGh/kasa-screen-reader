@@ -68,6 +68,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._caret_requests: deque[tuple] = deque(maxlen=1)
         self._last_edit_selection: str | None = None
+        self._live_events: deque[tuple] = deque(maxlen=32)
         self.echo = TypingEcho(sr.settings.echo_characters, sr.settings.echo_words)
         # Browse mode state. Written by the focus thread, read by the keyboard hook (simple attributes).
         self.mode = "app"          # "browse" | "focus" (inside a web page) | "app"
@@ -125,6 +126,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("find_next", lambda: self._find_again(False))
         im.register_handler("find_previous", lambda: self._find_again(True))
         im.register_handler("toggle_browse_focus", self._toggle_mode_request)
+        im.register_handler("access_recovery", self._access_recovery_request)
+        im.register_handler("terminal_search", self._terminal_search_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
@@ -912,7 +915,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif action == "stop_speech":
-                    self.sr.speech.stop()
+                    self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
             except Exception:
@@ -935,7 +938,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
                                      daemon=True).start()
                 elif action == "stop_speech":
-                    self.sr.speech.stop()
+                    self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
                 elif action == "toggle_capslock":
@@ -1000,6 +1003,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._ocr
 
     def _ocr_review_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input. Screen recognition is unavailable here."
         threading.Thread(target=self._ocr_review, name="kasa-ocr", daemon=True).start()
         return "Reading screen."
 
@@ -1007,8 +1012,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.windows_ocr import foreground_window_rect
         try:
-            hwnd, x, y, w, h = foreground_window_rect()
+            target = foreground_window_rect()
+            hwnd, x, y, w, h = target
             lines = self._get_ocr().recognize(x, y, w, h)
+            if foreground_window_rect() != target or self._focus_state()[0]:
+                return  # the result no longer belongs to the window the user is reading
         except Exception as exc:
             self.log("OCR failed:\n" + traceback.format_exc())
             self.say(f"OCR failed: {exc}", SpeechPriority.DIRECT_REQUEST)
@@ -1020,6 +1028,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode != "ocr":
             self._before_ocr = (self.mode, self.buffer)
         self.buffer = BrowseBuffer(items, title="OCR")
+        self._ocr_capture = (self.buffer, target)
         self.mode = "ocr"
         self.say(f"OCR, {len(items)} lines. Arrows to read, Enter to click, Escape to finish. {items[0].name}",
                  SpeechPriority.DIRECT_REQUEST)
@@ -1060,6 +1069,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if job is not None and self.buffer is getattr(self, "_pdf_buffer", None):
             job.stop()  # you left the PDF: stop recognising the rest of it
             self._pdf_job = None
+        self._ocr_capture = None, None
         self.mode, self.buffer = getattr(self, "_before_ocr", ("app", None))
 
     # ----------------------------------------------------------- PDFs with text recognition (Kasa+Alt+P)
@@ -1071,7 +1081,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return ""
             return f"Still reading: page {job.done + 1} of {job.pages or 'the PDF'}." if job.pages else "Opening the PDF."
         threading.Thread(target=self._read_pdf, name="kasa-pdf-start", daemon=True).start()
-        return "Reading the PDF with text recognition. Page 1 comes first."
+        return "Reading the PDF. Kasa will use embedded text or local recognition. Page 1 comes first."
 
     def _pdf_path(self) -> Optional[str]:
         """The PDF in front: from Word (a scanned PDF Word opened), the browser's address bar, the window
@@ -1136,13 +1146,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
             return
         name = os.path.basename(path)
-        self.log(f"pdf: reading with text recognition, file name length {len(name)}")
+        self.log("pdf: checking text layers and local recognition")
         buffer = BrowseBuffer([], title=name)
         self._pdf_buffer = buffer
         started = time.monotonic()
 
         def on_page(no: int, total: int, lines) -> None:
-            heading = BrowseItem(HEADING, f"Page {no} of {total}", key=f"pdf-page-{no}")
+            if self._pdf_job is not job:
+                return
+            source = "embedded text" if no in job.embedded_pages else "local text recognition"
+            heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
             heading.level = 2
             buffer.items.append(heading)
             if lines:
@@ -1153,7 +1166,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._open_pdf_view(first=True, total=total)
 
         def on_end(error) -> None:
-            job = self._pdf_job
+            if self._pdf_job is not job:
+                return
             self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
                      f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
             if error and not buffer.items:
@@ -1165,8 +1179,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                      defer_if_busy=True)
             self._pdf_job = None
 
-        self._pdf_job = PdfReader(path, on_page, on_end)
-        self._pdf_job.start()
+        job = PdfReader(path, on_page, on_end)
+        self._pdf_job = job
+        job.start()
 
     def _open_pdf_view(self, first: bool = False, total: int = 0) -> None:
         buffer = getattr(self, "_pdf_buffer", None)
@@ -1205,7 +1220,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         while not self._stop.is_set() and self._ocr_watch_hwnd == target:
             try:
                 hwnd, x, y, w, h = foreground_window_rect()
-                if hwnd == target:
+                if self._focus_state()[0]:
+                    previous = []
+                elif hwnd == target:
                     current = [ln.text for ln in self._get_ocr().recognize(x, y, w, h)]
                     if previous:
                         fresh = new_lines(previous, current, limit=None)
@@ -1757,41 +1774,141 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not pending:
             return "No suggested label."
         node, label = pending
-        self.sr.settings.custom_labels.setdefault(node.app_name, {})[node.label_key()] = label
         self._pending_label = None
+        from ..core.access_recovery import ProfileTarget
+        target = ProfileTarget.from_node(node)
+        if self._focus_state()[0] or self._focus_node() is not node or target is None:
+            return "This suggestion no longer matches a control Kasa can safely name."
+        profile = self.sr.settings.accessibility_profiles.setdefault(target.screen, {"labels": {}, "disabled": False})
+        profile["labels"][target.control] = label
         self._save_settings_soon()
         return f"Label {label} saved for {node.app_name}."
 
+    def _access_recovery_request(self) -> str:
+        node = self._focus_node()
+        if self._focus_state()[0]:
+            return "Protected input. Kasa will leave its contents hidden."
+        threading.Thread(target=self._access_recovery, args=(node,), name="kasa-access-recovery",
+                         daemon=True).start()
+        return ""
+
+    def _access_recovery(self, node) -> None:
+        from ..core.access_recovery import ProfileTarget, describe_access
+        target = ProfileTarget.from_node(node) if node else None
+        choices = ["Explain what Kasa can read", "Read visible text with local OCR", "Explore nearby controls"]
+        if target:
+            choices.extend(["Teach Kasa a name for this control", "Manage this screen’s labels and profiles"])
+        answer = self._ask_user(describe_access(node), "Kasa accessibility recovery", choices=choices)
+        if answer == choices[0]:
+            self._say_after_box(describe_access(node))
+        elif answer == choices[1]:
+            self._ocr_review_request()
+        elif answer == choices[2]:
+            self._explore_request()
+        elif target and answer == choices[3]:
+            self._name_control(node)
+        elif target and answer == choices[4]:
+            self._manage_screen_labels(target)
+
+    def _manage_screen_labels(self, target) -> None:
+        from ..core.access_recovery import export_profile, import_profile
+        profiles = self.sr.settings.accessibility_profiles
+        profile = profiles.get(target.screen, {"labels": {}, "disabled": False})
+        entries = list(profile["labels"].items())
+        toggle = "Enable this screen's labels" if profile.get("disabled") else "Disable this screen's labels"
+        copy = "Copy this screen's label profile"
+        paste = "Import a label profile from the clipboard"
+        choices = [paste]
+        removals = {}
+        if entries:
+            choices.extend([toggle, copy])
+            removals = {f"Remove label {index}: {label}": key for index, (key, label) in enumerate(entries, 1)}
+            choices.extend(removals)
+        answer = self._ask_user("Labels for this screen. Copied profiles include the window title.",
+                                "Kasa screen labels", choices=choices)
+        if answer == copy:
+            payload = export_profile(target, profile["labels"])
+            self._clip_skip = payload
+            self._say_after_box("Label profile copied." if set_clipboard_text(payload) else "Could not copy.")
+            return
+        if answer == paste:
+            try:
+                labels = import_profile(get_clipboard_text(), target)
+            except ValueError as exc:
+                self._say_after_box(str(exc))
+                return
+            choice = self._ask_user(f"This profile contains {len(labels)} labels. Add them without replacing yours?",
+                                    "Import Kasa labels", choices=["Cancel", "Import labels"])
+            if choice != "Import labels":
+                return
+            for key, label in labels.items():
+                profile["labels"].setdefault(key, label)
+            profiles[target.screen] = profile
+        elif answer == toggle:
+            profile["disabled"] = not profile.get("disabled", False)
+        elif answer in removals:
+            profile["labels"].pop(removals[answer], None)
+        else:
+            return
+        self._save_settings_soon()
+        self._say_after_box("Screen profile updated.")
+
     def _name_control_request(self) -> str:
-        """Kasa+Ctrl+L: type your own name for the control in focus (an unlabelled button, an icon)."""
         node = self._focus_node()
         if node is None:
             return "Nothing in focus to name."
-        if node.is_protected:
-            return "Password fields cannot be named."
+        if self._focus_state()[0]:
+            return "Protected fields cannot be named."
         threading.Thread(target=self._name_control, args=(node,), name="kasa-name", daemon=True).start()
         return ""
 
     def _name_control(self, node) -> None:
-        labels = self.sr.settings.custom_labels.setdefault(node.app_name, {})
-        key = node.label_key()
-        old = labels.get(key, "")
-        hint = f" Now: {old}. To remove your name, type remove." if old else ""
-        name = self._ask_user(f"Name for this {node.role.value} in {node.app_name}.{hint}", "Kasa: name this control")
+        from ..core.access_recovery import ProfileTarget
+        target = ProfileTarget.from_node(node)
+        if target is None:
+            self._say_after_box("This control has no stable identity. Kasa cannot safely save a label for it.")
+            return
+        profiles = self.sr.settings.accessibility_profiles
+        old = profiles.get(target.screen, {}).get("labels", {}).get(target.control, "")
+        hint = f" Current label: {old}. To remove it, type remove." if old else ""
+        name = self._ask_user(f"Name for this {node.role.value} on this screen.{hint}", "Kasa: teach a control")
         name = " ".join(name.split())[:80]
         if not name:
-            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
             return
-        if name.lower() == "remove":
-            if labels.pop(key, None) is None:
-                self.say("This control has no name from you.", SpeechPriority.DIRECT_REQUEST)
-                return
-            self._save_settings_soon()
-            self.say("Your name for this control is removed.", SpeechPriority.DIRECT_REQUEST)
-            return
-        labels[key] = name
+        profile = profiles.setdefault(target.screen, {"labels": {}, "disabled": False})
+        labels = profile["labels"]
+        if name.casefold() == "remove":
+            labels.pop(target.control, None)
+            self._say_after_box("Label removed.")
+        else:
+            labels[target.control] = name
+            self._say_after_box(f"Saved {name} for this screen.")
         self._save_settings_soon()
-        self.say(f"Named {name}. Kasa will use this name in {node.app_name}.", SpeechPriority.DIRECT_REQUEST)
+
+    def _terminal_search_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input. Terminal review is unavailable here."
+        threading.Thread(target=self._terminal_search, name="kasa-terminal-search", daemon=True).start()
+        return ""
+
+    def _terminal_search(self) -> None:
+        from ..enterprise.terminal_ide import BlockKind
+        actions = ["Find text in terminal output", "Review errors", "Review prompts"]
+        answer = self._ask_user("Choose what to review.", "Kasa terminal review", choices=actions)
+        if answer == actions[0]:
+            query = self._ask_user("Text to find in terminal output.", "Kasa terminal search")
+            if not query:
+                return
+            matches = self.sr.terminal.search(query)
+        elif answer in actions[1:]:
+            kind = BlockKind.ERROR if answer == actions[1] else BlockKind.PROMPT
+            matches = self.sr.terminal.review_blocks(kind)
+        else:
+            return
+        if not matches:
+            self._say_after_box("No matching terminal output.")
+            return
+        self._show_lines("Terminal review", [f"Line {number}. {line}" for number, line in reversed(matches)])
 
     def _save_settings_soon(self) -> None:
         """Write the settings now (in the background), so a crash or power cut never loses what you saved."""
@@ -1930,7 +2047,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if cmd in ("enter", "space") and self.mode == "ocr":
             item = self.buffer.current if self.buffer else None
             if item is not None and item.handle:
-                from ..vision_comm.windows_ocr import click_at
+                from ..vision_comm.windows_ocr import click_at, foreground_window_rect
+                captured_buffer, target = getattr(self, "_ocr_capture", (None, None))
+                if captured_buffer is not self.buffer or foreground_window_rect() != target or self._focus_state()[0]:
+                    self.say("The window changed. Run screen recognition again before activating anything.",
+                             SpeechPriority.KEYBOARD_NAV)
+                    return
                 self._leave_ocr()
                 click_at(*item.handle)
                 self.say(f"Clicked {item.name}", SpeechPriority.KEYBOARD_NAV)
@@ -2182,6 +2304,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         mode_text = "" if sounded else f"{mode.capitalize()} mode. "
         self.say(f"{title or 'Page'}. {mode_text}{where}{first}", SpeechPriority.KEYBOARD_NAV)
 
+    def _set_live_document(self, key: str) -> None:
+        previous = getattr(self, "_live_document", "")
+        if key == previous:
+            return
+        self._live_document = key
+        if previous:
+            self.sr.speech.drop_from(f"Browser live region: {previous}")
+
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
         if (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
@@ -2191,8 +2321,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._remember_place()
                 self.mode, self.buffer = "app", None
             self._suppressed_doc = None
+            self._set_live_document("")
             return
         doc, el = reader.web_document_for_focus()
+        self._set_live_document(reader.runtime_key(doc) if doc is not None else "")
         app = node.app_name
         self._suppressed_doc = None
         off = any(a.lower() in app.lower() for a in self.sr.settings.browse_mode_off_apps if a)
@@ -2378,7 +2510,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         the foreground program "where is focus?" 20 times a second slowed busy programs (Explorer during
         Windows+D), so without events it only checks a few times a second, faster just after a key press.
         """
-        if not (not self._caret_requests and self._uia_requests.empty()):
+        if self._caret_requests or not self._uia_requests.empty() or getattr(self, "_live_events", None):
             return 0
         if time.monotonic() - getattr(self, "_last_key_time", 0.0) < 0.8:
             return 0.07
@@ -2703,7 +2835,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if self._wa_active:
                         self._watch_read_more(reader, node)
                     _steps.append(("readmore", time.monotonic()))
-                    if self.sr.settings.app_profiles:
+                    if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
                         self._apply_app_profile(node.app_name)
                     try:
                         self._follow_no_text_terminal(node)
@@ -2745,6 +2877,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("focus: Windows reports no focused element")
             # Terminals (Windows Terminal and the classic console): compare the visible text for new output and
             # read it, like NVDA. Windows Terminal's own announcements are then skipped to avoid hearing it twice.
+            self._drain_live_regions(reader)
             now = time.monotonic()
             last_node = st["last_node"]
             if last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]:
@@ -2784,26 +2917,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_note = (text, time.monotonic())
         important = processing in (0, 1)  # ImportantAll / ImportantMostRecent
         self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=not important)
-        self.sr.terminal.append_output_lines(split_lines(text))
+        if "terminal" in activity.casefold() and not self._focus_state()[0]:
+            self.sr.terminal.append_output_lines(split_lines(text))
 
-    def _on_live_region(self, pid: int, text: str, alert: bool = False) -> None:
-        """Live regions and alerts: new chat messages, form errors ("Wrong PIN"), status updates in web apps."""
-        self._page_changed = time.monotonic()  # browse mode reads the page again on your next key
-        if getattr(self, "_wa_active", False) and getattr(self, "chat", None) is not None:
-            self.chat.wake()  # WhatsApp's own reader handles chats: check now, speak once, no duplicates
+    def _on_live_region(self, pid: int, text: str, alert: bool, sender) -> None:
+        if text.strip():
+            self._live_events.append((pid, text, alert, sender, time.monotonic()))
+            self._wake.set()
+
+    def _drain_live_regions(self, reader) -> None:
+        events = getattr(self, "_live_events", None)
+        if events is None:
             return
-        if not text.strip():
-            return
-        if pid and pid != self._foreground_pid() and not self._from_foreground_program(pid):
-            return
-        last = getattr(self, "_last_live", ("", 0.0))
-        if last[0] == text and time.monotonic() - last[1] < 2.0:
-            return
-        self._last_live = (text, time.monotonic())
-        if alert:
-            self.say(text, SpeechPriority.DIRECT_REQUEST)  # errors must be heard, like NVDA
-        else:
-            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+        for _ in range(8):
+            try:
+                pid, text, alert, sender, created = events.popleft()
+            except IndexError:
+                break
+            if time.monotonic() - created > 2 or self._focus_state()[0]:
+                continue
+            if pid and pid != self._foreground_pid() and not self._from_foreground_program(pid):
+                continue
+            document = reader.live_document_key(sender)
+            if document is not None and (not document or document != getattr(self, "_live_document", "")):
+                continue
+            if getattr(self, "_wa_active", False) and getattr(self, "chat", None) is not None:
+                self.chat.wake()  # WhatsApp has an independent current-chat reader
+                continue
+            self._page_changed = time.monotonic()
+            identity = (document, reader.runtime_key(sender), text)
+            last = getattr(self, "_last_live", (None, 0.0))
+            if last[0] == identity and created - last[1] < 2:
+                continue
+            self._last_live = identity, created
+            source = f"Browser live region: {document}" if document else ""
+            priority = SpeechPriority.DIRECT_REQUEST if alert else SpeechPriority.KEYBOARD_NAV
+            self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert)
 
     @staticmethod
     def _from_foreground_program(pid: int) -> bool:
@@ -3216,30 +3365,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak(describe_time(now), priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
 
     def _app_profile_toggle(self) -> str:
-        from ..core.histories import toggle_app_profile
         node = self._focus_node()
-        app = node.app_name if node else ""
-        _, said = toggle_app_profile(self.sr.settings.app_profiles, app, self.sr.speech.rate_multiplier)
-        self._save_settings_soon()
-        self._profile_app = None  # apply (or drop) at once
-        if node is not None:
-            self._apply_app_profile(node.app_name)
-        return said
-
-    def _apply_app_profile(self, app: str) -> None:
-        """Entering a program with its own speech rate uses it; leaving goes back to your normal rate."""
-        key = (app or "").lower()
-        if key == getattr(self, "_profile_app", None):
-            return
-        eng = self.sr.speech
+        if node is None or not node.app_name:
+            return "No application in focus."
+        app = node.app_name.casefold()
         profiles = self.sr.settings.app_profiles
-        if getattr(self, "_profile_app", None) is None or self._profile_app not in profiles:
-            self._normal_rate = eng.rate_multiplier  # what to go back to
-        self._profile_app = key
-        if key in profiles:
-            eng.rate_multiplier = profiles[key].get("rate")
+        if app in profiles:
+            profiles.pop(app)
+            result = f"Speech profile removed for {node.app_name}."
         else:
-            eng.rate_multiplier = getattr(self, "_normal_rate", eng.rate_multiplier)
+            speech = self.sr.speech
+            profiles[app] = {"rate": speech.rate_multiplier, "punctuation": speech.punctuation.value}
+            result = f"Speech rate and punctuation saved for {node.app_name}."
+        self._apply_app_profile(node.app_name, force=True)
+        self._save_settings_soon()
+        return result
+
+    def _apply_app_profile(self, app: str, *, force: bool = False) -> None:
+        """Use application speech preferences without overwriting the global settings."""
+        from ..speech.ghana_lexicon import PunctuationLevel
+        key = (app or "").casefold()
+        if not force and key == getattr(self, "_profile_app", None):
+            return
+        self._profile_app = key
+        speech = self.sr.speech
+        profile = self.sr.settings.app_profiles.get(key)
+        base = getattr(self.sr, "_speech_profile_base", None)
+        if profile is None:
+            if base is not None:
+                speech.rate_multiplier, speech.punctuation = base
+                self.sr._speech_profile_base = None
+            return
+        if base is None:
+            base = speech.rate_multiplier, speech.punctuation
+            self.sr._speech_profile_base = base
+        speech.rate_multiplier = profile.get("rate", base[0])
+        try:
+            speech.punctuation = PunctuationLevel(profile.get("punctuation", base[1]))
+        except ValueError:
+            speech.punctuation = base[1]
 
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
@@ -3293,9 +3457,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row)
 
     def _check_terminal(self, reader) -> None:
+        if self._focus_state()[0]:
+            self._terminal_lines = None
+            return
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))
         previous = getattr(self, "_terminal_lines", [])
         if not current or current == previous:
+            return
+        if previous is None:
+            self._terminal_lines = current
             return
         typed = reader.read_caret(UNIT_LINE)  # line containing the caret = the command being typed
         fresh = new_lines(previous, current, typed_line=typed, limit=None)
@@ -3330,11 +3500,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if node.window_title != self._last_window and not is_whatsapp(node.app_name) \
                 and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"):
             self._dialog_text = reader.dialog_text()  # Windows message boxes; web apps have none
-        saved = self.sr.settings.custom_labels.get(node.app_name, {}).get(node.label_key())
-        if saved:
-            node.name = saved  # a name you gave this control always wins
-        elif (not node.name and self.sr.settings.ai_auto_labels and not node.is_protected
-              and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
+        from ..core.access_recovery import apply_label
+        settings = self.sr.settings
+        labeled = False
+        if not self.sr.security.private_mode:
+            labeled = apply_label(node, settings.accessibility_profiles, settings.custom_labels)
+        if (not labeled and not node.name and settings.ai_auto_labels and not node.is_protected
+                and not self.sr.security.private_mode
+                and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
         app = node.app_name.lower()
         if not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop"):

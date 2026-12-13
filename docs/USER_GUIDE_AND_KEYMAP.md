@@ -248,6 +248,12 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   even at the top or bottom of a list or a WhatsApp chat where focus cannot move. The new item you land on is
   never cut off. Turn it off with `interrupt_on_navigation` in settings.json.
 
+## Accessibility recovery
+
+Press **Kasa+Control+F7** when a control is hard to identify. Kasa reports what the application exposed and offers nearby controls or local screen recognition. The menu also lets you teach a label to a control with a stable identity, then review, disable, remove, copy or import that screen’s labels. A copied profile includes the app name and window title. Profiles carry labels only and are applied to the matching screen. Kasa can decline to save names when an application supplies no stable control identity.
+
+Press **Kasa+Alt+F7** to search terminal output or review detected errors and prompts. Arrow through the results and Escape to return to the application. Use **Kasa+Control+P** to save or remove the current app’s speech rate and punctuation settings.
+
 ## Terminals for coding
 
 - **Windows Terminal and the classic console** (PowerShell, Command Prompt, WSL): new output is read as it

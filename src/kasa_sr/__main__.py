@@ -86,8 +86,11 @@ class KasaScreenReader:
     def capture_settings(self) -> UserSettings:
         s = self.settings
         s.voice_preset = self.speech.studio.active_voice_id
-        s.rate_multiplier = self.speech.rate_multiplier
-        s.punctuation = self.speech.punctuation.value
+        base = getattr(self, "_speech_profile_base", None)
+        s.rate_multiplier, punctuation = base if base is not None else (
+            self.speech.rate_multiplier, self.speech.punctuation
+        )
+        s.punctuation = punctuation.value
         s.system_voice = self.speech.system_voice_override
         s.pitch = self.speech.user_pitch
         s.volume = self.speech.volume

@@ -85,6 +85,7 @@ class UserSettings:
     chat_announce_typing: bool = True
     chat_announce_recording: bool = True
     chat_background: bool = False       # also read the open chat while another app is in front
+    accessibility_profiles: dict = field(default_factory=dict)
     custom_labels: dict = field(default_factory=dict)  # app -> {label_key: label} you approved
     # From the Talkative screen reader:
     read_notifications: bool = True     # read notification pop-ups without moving your place

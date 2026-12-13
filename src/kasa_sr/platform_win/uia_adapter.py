@@ -850,6 +850,24 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             depth += 1
         return doc, el
 
+    def live_document_key(self, sender: Any) -> Optional[str]:
+        """Resolve a live event's browser document without changing the focus cache."""
+        try:
+            if sender.CurrentFrameworkId not in self.WEB_FRAMEWORKS:
+                return None
+            walker = self._uia.ControlViewWalker
+            key = ""
+            element = sender
+            for _ in range(40):
+                if not element:
+                    break
+                if element.CurrentControlType == 50030 and element.CurrentFrameworkId in self.WEB_FRAMEWORKS:
+                    key = self.runtime_key(element)
+                element = walker.GetParentElement(element)
+            return key
+        except Exception:
+            return ""
+
     @staticmethod
     def runtime_key(el: Any) -> str:
         try:
@@ -994,7 +1012,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
         on_focus()                                   -> focus moved (Kasa re-reads focus at once)
         on_notification(pid, kind, processing, text) -> an app asked screen readers to announce text
-        on_live_region(pid, text)                    -> a live region changed (chat messages, alerts)
+        on_live_region(pid, text, alert, sender)     -> a live region changed
         Returns the list of event types registered (some need newer Windows versions).
         """
         import comtypes  # type: ignore
@@ -1065,7 +1083,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                                 text = " ".join(parts)[:400]
                             except Exception:
                                 text = ""
-                        on_live_region(sender.CurrentProcessId, str(text), event_id == 20023)
+                        on_live_region(sender.CurrentProcessId, str(text), event_id == 20023, sender)
                 except Exception:
                     pass
 

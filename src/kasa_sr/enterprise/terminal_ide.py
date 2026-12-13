@@ -224,6 +224,12 @@ class TerminalReviewBuffer:
         start, lines = self.history_snapshot()
         return [(start + idx, line) for idx, line in enumerate(lines) if q in line.lower()]
 
+    def review_blocks(self, kind: BlockKind) -> List[Tuple[int, str]]:
+        with self._lock:
+            return [(block.start_logical_line + index, line)
+                    for block in self.blocks if block.kind == kind
+                    for index, line in enumerate(block.logical_lines)]
+
     def navigate_block(self, kind: BlockKind, reverse: bool = True) -> Optional[TerminalBlock]:
         with self._lock:
             seq = reversed(self.blocks) if reverse else iter(self.blocks)

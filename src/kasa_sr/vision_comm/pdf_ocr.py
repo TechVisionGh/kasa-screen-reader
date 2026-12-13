@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,9 +48,12 @@ function Say($s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
 try {
     # The file's path arrives as base64 of UTF-16, so names with &, brackets or any language arrive intact.
     $path = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadLine().Trim()))
+    $textPages = @{}
+    foreach ($n in ([Console]::In.ReadLine() -split ',')) {
+        if ($n -match '^\d+$') { $textPages[[int]$n] = $true }
+    }
     if (-not [IO.File]::Exists($path)) { Say "ERR The PDF file was not found where Word or the browser said it is"; exit 1 }
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-    if ($engine -eq $null) { Say "ERR No text recognition language is installed in Windows"; exit 1 }
+    $engine = $null
     $max = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
     $doc = $null; $copy = $null
     try {
@@ -66,6 +70,20 @@ try {
     }
     Say ("PAGES " + $doc.PageCount)
     for ($i = 0; $i -lt $doc.PageCount; $i++) {
+        if ($textPages.ContainsKey($i + 1)) {
+            Say ("PAGE " + ($i + 1) + " 0")
+            Say ("DONE " + ($i + 1))
+            continue
+        }
+        if ($null -eq $engine) {
+            $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+            if ($null -eq $engine) {
+                Say ("PAGE " + ($i + 1) + " 0")
+                Say ("L`t0`t0`tNo Windows text recognition language is installed for this page.")
+                Say ("DONE " + ($i + 1))
+                continue
+            }
+        }
         $page = $doc.GetPage($i)
         $w = $page.Size.Width; $h = $page.Size.Height
         $scale = [Math]::Min(2.5, [Math]::Min($max / [Math]::Max($w, 1), $max / [Math]::Max($h, 1)))
@@ -173,6 +191,39 @@ def usual_folders() -> List[Path]:
     return [home / n for n in names]
 
 
+def embedded_page_lines(page) -> List[str]:
+    """Use the text layer on text-only pages. Let OCR handle scanned or hybrid pages once."""
+    try:
+        if len(page.images):
+            return []
+        text = page.extract_text() or ""
+    except Exception:
+        return []
+    if "\ufffd" in text or not any(char.isalnum() for char in text):
+        return []
+    return text.splitlines()
+
+
+def read_embedded_pages(path: str, stopped: Callable[[], bool]) -> dict[int, List[str]]:
+    try:
+        from pypdf import PdfReader as TextReader
+        with open(path, "rb") as source:
+            pdf = TextReader(source)
+            if pdf.is_encrypted:
+                return {}
+            pages = {}
+            deadline = time.monotonic() + 1.0
+            for number, page in enumerate(pdf.pages, 1):
+                if stopped() or time.monotonic() >= deadline:
+                    break
+                lines = embedded_page_lines(page)
+                if lines:
+                    pages[number] = lines
+            return pages
+    except Exception:
+        return {}
+
+
 class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit tested)
     """Runs one PDF through Windows' PDF renderer and text recognition, page by page."""
 
@@ -184,6 +235,7 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
         self._proc: Optional[subprocess.Popen] = None
         self._stopped = False
         self.note = ""
+        self.embedded_pages: set[int] = set()
         if cache_dir is None:
             from ..core.settings import default_config_dir
             cache_dir = default_config_dir()
@@ -208,12 +260,17 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
                           "powershell.exe")
         error = None
         try:
+            embedded = read_embedded_pages(self.path, lambda: self._stopped)
+            if self._stopped:
+                return
+            self.embedded_pages = set(embedded)
             self._proc = subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script)],
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                           creationflags=0x08000000)
             import base64
-            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n")
-            self._proc.stdin.flush()
+            pages_with_text = ",".join(str(number) for number in embedded).encode("ascii")
+            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n" + pages_with_text + b"\n")
+            self._proc.stdin.close()
             page_no, width, lines = 0, 0, []
             for raw in self._proc.stdout:
                 if self._stopped:
@@ -230,7 +287,8 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
                         lines.append(PageLine(int(bits[1]), int(bits[2]), bits[3]))
                 elif line.startswith("DONE "):
                     self.done = page_no
-                    self.on_page(page_no, self.pages, order_lines(lines, width))
+                    page_text = embedded[page_no] if page_no in embedded else order_lines(lines, width)
+                    self.on_page(page_no, self.pages, page_text)
                 elif line.startswith("NOTE "):
                     self.note = line[5:]
                 elif line.startswith("ERR "):
