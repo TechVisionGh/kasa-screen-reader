@@ -1,6 +1,6 @@
 {
-  "version": "0.43.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/6424c2b46f9df91672d9422debd08649c4eced0a/releases/KasaSetup-latest.exe",
-  "sha256": "a547709e242744f9fa3f4d0a59b64fbb40ffb4347154fc10eabba797b094c9e4",
-  "notes": "New: Kasa settings with Kasa+Ctrl+S, first-run setup for desktop or laptop keyboards, Kasa speaks after you unlock, and Kasa+Alt+D describes the scene of a video. Excel and PowerPoint are quieter and clearer."
+  "version": "0.44.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/90b761023a226fc87fb18ba5a602c1d9ce23d9ee/releases/KasaSetup-latest.exe",
+  "sha256": "fd069a7086f532c4c466b940061dd5e22d418bd01896777be014dbad43ea3818",
+  "notes": "Search and address bar suggestions are read, like NVDA. VirtualDJ support through the Network Control plugin, and an accessible keyboard mapper (Kasa+Alt+K)."
 }
