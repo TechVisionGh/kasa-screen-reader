@@ -92,6 +92,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             im.register_handler(cmd, lambda op=op: (threading.Thread(
                 target=self._wa_action, args=(op,), name="kasa-wa", daemon=True).start(), "")[1])
         im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
+        im.register_handler("open_settings", lambda: (threading.Thread(
+            target=self._settings_menu, name="kasa-settings", daemon=True).start(), "")[1])
+        im.register_handler("describe_scene", lambda: self._ai_start(self._describe_scene, "Looking at the video."))
         im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
@@ -207,6 +210,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not st.welcomed:
             st.welcomed = True
             self._save_settings_soon()
+            threading.Thread(target=self._first_run_questions, name="kasa-first-run", daemon=True).start()
             self.sr.speech.speak("Welcome to Kasa Screen Reader. Press Kasa plus F1 for help with keys. Kasa will "
                                  "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off. Please join the "
                                  "Kasa community on WhatsApp and send us your issues: press Kasa plus Alt plus J.",
@@ -372,6 +376,119 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             self.log(f"whatsapp {op} failed:\n" + traceback.format_exc())
             self.say("That did not work in WhatsApp.", SpeechPriority.DIRECT_REQUEST)
+
+    # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
+    def _settings_menu(self) -> None:
+        from ..core import settings_menu as m
+        st = self.sr.settings
+        place, first = 0, True
+        while True:
+            ls = m.lines(st)
+            answer = self._ask_user("Kasa settings. Enter changes the one you are on, Escape closes.",
+                                    "Kasa settings", choices=ls, selected=place,
+                                    intro=None if first else "", restore=False)
+            first = False
+            changed = m.choose(st, answer)
+            if changed is None:
+                break
+            self._apply_setting(changed)
+            self._save_settings_soon()
+            ls = m.lines(st)
+            place = m.index_of(ls, changed)
+            self.say(ls[place], SpeechPriority.DIRECT_REQUEST)  # the new value
+        self.say("Settings closed.", SpeechPriority.DIRECT_REQUEST)
+
+    def _apply_setting(self, changed: str) -> None:
+        st = self.sr.settings
+        try:
+            if changed == "start_at_sign_in":
+                from .autostart import set_enabled
+                set_enabled(st.start_at_sign_in)
+            elif changed == "layout":
+                keys = {KASA_KEY_CHOICES[k.strip()] for k in st.kasa_keys.split(",") if k.strip() in KASA_KEY_CHOICES}
+                if keys and getattr(self, "hook", None) is not None:
+                    self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
+            elif changed == "mouse_reading" and self._mouse_on():
+                self._start_mouse_thread()
+        except Exception:
+            self.log(f"setting {changed} not applied:\n" + traceback.format_exc())
+
+    def _first_run_questions(self) -> None:
+        """Like NVDA's welcome: which keyboard you have, and whether Kasa starts when you sign in."""
+        from ..core import settings_menu as m
+        st = self.sr.settings
+        if self._stop.wait(4):
+            return
+        layout = self._ask_user("Welcome to Kasa. Which keyboard do you use?", "Kasa setup",
+                                choices=[m.LAYOUTS["desktop"][0], m.LAYOUTS["laptop"][0]],
+                                selected=0 if m.layout_of(st.kasa_keys) == "desktop" else 1)
+        if layout:
+            st.kasa_keys = m.LAYOUTS["laptop" if layout.startswith("Laptop") else "desktop"][1]
+            self._apply_setting("layout")
+        start = self._ask_user("Start Kasa by itself every time you sign in to Windows?", "Kasa setup",
+                               choices=["Yes, start Kasa when I sign in", "No, I will press Control Alt K"],
+                               selected=0 if st.start_at_sign_in else 1)
+        if start:
+            st.start_at_sign_in = start.startswith("Yes")
+            self._apply_setting("start_at_sign_in")
+        self._save_settings_soon()
+        self.say("Setup done. Kasa plus Control plus S opens settings any time. Kasa plus F1 lists the keys. "
+                 "Please join the Kasa community with Kasa plus Alt plus J.", SpeechPriority.DIRECT_REQUEST)
+
+    # ------------------------------------------------------------------ after unlocking the computer
+    def _unlock_watch(self) -> None:
+        """Windows shows the lock screen on its own desktop. When you come back to yours, Kasa restarts its speech
+        (the sound device may have changed while locked) and says it is ready."""
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        u32.OpenInputDesktop.restype = wintypes.HANDLE
+        u32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        u32.CloseDesktop.argtypes = [wintypes.HANDLE]
+        u32.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                                  ctypes.POINTER(wintypes.DWORD)]
+
+        def on_own_desktop() -> bool:
+            h = u32.OpenInputDesktop(0, False, 0x0001)  # DESKTOP_READOBJECTS
+            if not h:
+                return False  # the secure desktop (lock screen, sign in, UAC) refuses us
+            try:
+                buf = ctypes.create_unicode_buffer(64)
+                need = wintypes.DWORD()
+                u32.GetUserObjectInformationW(h, 2, buf, ctypes.sizeof(buf), ctypes.byref(need))  # UOI_NAME
+                return buf.value.lower() == "default"
+            finally:
+                u32.CloseDesktop(h)
+
+        was_away = False
+        while not self._stop.wait(1.0):
+            try:
+                home = on_own_desktop()
+            except Exception:
+                continue
+            if not home:
+                was_away = True
+            elif was_away:
+                was_away = False
+                self.log("back on your desktop after the lock screen")
+                if self.sr.settings.speak_on_unlock:
+                    try:
+                        self.sr.speech.restart_speech()
+                    except Exception:
+                        pass
+                    self.say("Kasa ready.", SpeechPriority.DIRECT_REQUEST)
+
+    # ------------------------------------------------------------------ video scenes (Kasa+Alt+D)
+    def _describe_scene(self) -> None:
+        from ..ai.providers import PROMPT_SCENE
+        provider, _ = self._ai_provider(picture=True)
+        if provider is None:
+            self.say("Scene descriptions need the picture service or an AI key. Kasa plus Shift plus K adds a key.",
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        png = self._window_shot()[0]  # the player's window as it is now: the frame you are watching
+        answer = provider.ask(PROMPT_SCENE, png)
+        self.say(answer or "The scene could not be described.", SpeechPriority.DIRECT_REQUEST)
 
     def _share_diagnostics_toggle(self) -> str:
         st = self.sr.settings
@@ -722,6 +839,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._read_more_pressed()
         protected, editable = self._focus_state()
         if action.startswith("char:"):
+            self._last_char_time = time.monotonic()
             if self.sr.settings.interrupt_on_typing:
                 self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
             res = self.echo.on_char(action[5:], protected=protected)
@@ -1299,7 +1417,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                  f"Enter to click. Positions are estimated. {items[0].speech()}", SpeechPriority.DIRECT_REQUEST)
 
     def _ask_user(self, message: str, title: str = "Kasa", secret: bool = False, choices=None,
-                  restore: bool = True) -> str:
+                  restore: bool = True, selected: int = 0, intro: Optional[str] = None) -> str:
         """A small Windows box to type in, brought to the front at once and read by Kasa. ``secret`` hides
         what is typed (Kasa says "star" for each character). ``choices`` shows a list to pick from with the
         arrows instead of a box to type in. ``restore`` puts you back in the window you were in afterwards.
@@ -1311,7 +1429,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if choices:
             items = ",".join(f"'{q(c)}'" for c in choices)
             field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * len(choices) + 8}); "
-                     f"$t.AccessibleName='{q(message)}'; $t.Items.AddRange(@({items})); $t.SelectedIndex=0; "
+                     f"$t.AccessibleName='{q(message)}'; $t.Items.AddRange(@({items})); "
+                     f"$t.SelectedIndex={max(0, min(selected, len(choices) - 1))}; "
                      "$t.Add_DoubleClick({$f.DialogResult='OK'}); ")
             result = "$t.SelectedItem"
             height = 120 + 24 * len(choices)
@@ -1340,7 +1459,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.dialog_focus import box_intro
         self._box_title = title
         self.sr.speech.stop()
-        self.say(box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
+        self.say(intro if intro is not None else box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
         proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, creationflags=0x08000000)
         threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
@@ -3034,6 +3153,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = f"{dialog} {text}"
                 if sr.settings.announce_window_changes and node.window_title != node.name:
                     text = f"{node.window_title}. {text}"
+            from ..core.office_roles import is_noise
+            if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
+                return  # an empty Office pane, or Excel's typing box: nothing worth saying
             skip = getattr(self, "_skip_announce", None)
             if skip and skip[0] == node.runtime_id and time.monotonic() - skip[1] < 2.0:
                 self._skip_announce = None
@@ -3219,7 +3341,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
             (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
             (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
-            (self._listen_for_restart, "kasa-restart-listener"))]
+            (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"))]
         for t in threads:
             t.start()
         if self._mouse_on():

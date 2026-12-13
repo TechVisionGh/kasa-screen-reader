@@ -101,6 +101,7 @@ class UserSettings:
     talking_clock_minutes: int = 0      # 0 off; or say the time every 15, 30 or 60 minutes (Kasa+Ctrl+T)
     app_profiles: dict = field(default_factory=dict)  # app -> {"rate": multiplier} (Kasa+Ctrl+P)
     whatsapp_enter_replies: bool = True  # Enter on a WhatsApp message replies; Shift+Enter opens its options
+    speak_on_unlock: bool = True        # after you unlock the computer: speech restarted, "Kasa ready"
     usage_hints: bool = True            # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).

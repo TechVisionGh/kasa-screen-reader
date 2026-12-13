@@ -1397,6 +1397,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             node.role = Role.HEADING
         if raw.get("class_name") in TERMINAL_CLASSES:
             node.role = Role.TERMINAL  # PowerShell, Command Prompt, WSL: in Windows Terminal or the classic console
+        from ..core.office_roles import fix_role
+        fix_role(node, raw.get("class_name") or "")
         return node
 
 

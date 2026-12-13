@@ -108,6 +108,8 @@ class InputManager:
             GestureBinding("Kasa+Shift+F12", "log_barrier_sighted_help", "Log a barrier where sighted help was needed"),
             GestureBinding("Kasa+Ctrl+F12", "send_problem_report", "Send a problem report to the Kasa team (asks first)"),
             GestureBinding("Kasa+Shift+H", "toggle_usage_hints", "Usage hints on or off (Press Enter to open, and so on)"),
+            GestureBinding("Kasa+Ctrl+S", "open_settings", "Kasa settings: start at sign in, keyboard layout, mouse, hints and more"),
+            GestureBinding("Kasa+Alt+D", "describe_scene", "Describe the scene in the video you are watching (VLC, YouTube, any player)"),
             GestureBinding("Kasa+Alt+A", "wa_answer_call", "WhatsApp: answer the incoming call"),
             GestureBinding("Kasa+Alt+E", "wa_end_call", "WhatsApp: end the call, or decline an incoming one"),
             GestureBinding("Kasa+Alt+Space", "wa_play_voice", "WhatsApp: play or pause the voice message you are on"),

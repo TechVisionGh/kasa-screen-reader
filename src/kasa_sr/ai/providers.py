@@ -24,6 +24,9 @@ MAX_IMAGE_EDGE = 1568  # works on every Claude model; larger images are shrunk b
 PROMPT_DESCRIBE = ("You are the eyes of a blind computer user. Describe this screen or image in 2 to 5 short "
                    "sentences: what it is, the important text read exactly, and what can be done here. For icons "
                    "without text, say what they most likely mean. No preamble.")
+PROMPT_SCENE = ("This is a frame from a video a blind person is watching. In 2 or 3 short sentences say what the "
+                "scene shows: who or what is there, where it is, and what is happening. Then read any words on "
+                "screen, such as subtitles or titles. Do not mention the player's buttons, menus or progress bar.")
 PROMPT_LABEL = ("This image shows one control from an application, in the centre. Reply with a label of 1 to 4 "
                 "words saying what the control does, for a screen reader. Reply with the label only.")
 PROMPT_ASK = ("You are the eyes of a blind computer user looking at their screen. Answer their question briefly "

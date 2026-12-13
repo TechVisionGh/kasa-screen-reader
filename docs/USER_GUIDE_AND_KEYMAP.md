@@ -613,3 +613,20 @@ typing, Kasa reads the page again on your next key and keeps your place.
 Some buttons, such as some in the Access and Office ribbons, have no name, and Kasa said only "button". Kasa
 now uses the button's tooltip, its older accessibility name, or a readable form of its internal id, as NVDA and
 JAWS do. All of this is fetched in the same single request, so moving stays as quick as before.
+
+## Settings, first run, unlocking and video scenes (0.43.0)
+
+* **Kasa+Ctrl+S** opens Kasa settings: a list you move through with the arrows. Each line says a setting and
+  its value; Enter changes it and you stay on that line; Escape closes. It holds: keyboard layout (desktop or
+  laptop), start Kasa when you sign in, mouse reading, usage hints, picture descriptions, emoji, typing echo,
+  notifications, WhatsApp Enter replies, typing when the cursor lands in a text box, speech after unlocking,
+  updates and health summaries.
+* **First run**, as in NVDA: Kasa asks which keyboard you use (desktop: Insert or CapsLock is the Kasa key;
+  laptop: CapsLock) and whether to start by itself when you sign in.
+* **After you unlock the computer**, Kasa restarts its speech and says "Kasa ready". Kasa starts by itself when
+  you sign in. It cannot speak on the lock screen or the sign in screen itself yet: Windows only allows that for a
+  signed screen reader installed in Program Files.
+* **Kasa+Alt+D** describes the scene of the video you are watching (VLC, Media Player, YouTube or any player):
+  who or what is there, what is happening, and any words on screen such as subtitles.
+* **Office**: Excel cells are called cells (not rows), PowerPoint placeholders are called placeholders (not
+  images), and the empty panes and Excel's hidden typing box are no longer read on every Tab, Enter or Escape.

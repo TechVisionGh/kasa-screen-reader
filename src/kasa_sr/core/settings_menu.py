@@ -1,0 +1,73 @@
+"""Kasa settings (Kasa+Ctrl+S), and the first-run questions, as lists you move through with the arrows.
+
+Each line says a setting and its value ("Start Kasa when I sign in: on"); Enter changes it and the list comes
+back with your place kept; Escape closes. Pure logic here, tested without Windows; the boxes are the runtime's."""
+from __future__ import annotations
+
+from typing import List, Optional, Tuple
+
+# (setting name, label). Booleans are switched on and off; "layout" and "rate" have their own choices.
+SWITCHES: List[Tuple[str, str]] = [
+    ("start_at_sign_in", "Start Kasa when I sign in to Windows"),
+    ("mouse_reading", "Read what is under the mouse"),
+    ("usage_hints", "Usage hints, like Press Enter to open"),
+    ("auto_describe_images", "Describe pictures automatically"),
+    ("speak_emoji", "Read emoji by name"),
+    ("echo_characters", "Speak each typed character"),
+    ("echo_words", "Speak each typed word"),
+    ("read_notifications", "Read notifications"),
+    ("whatsapp_enter_replies", "WhatsApp: Enter on a message replies"),
+    ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
+    ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
+    ("check_updates", "Look for updates (always asks before installing)"),
+    ("share_diagnostics", "Share a health summary with the Kasa team"),
+]
+
+LAYOUTS = {
+    "desktop": ("Desktop keyboard: Insert or CapsLock is the Kasa key", "capslock,insert"),
+    "laptop": ("Laptop keyboard: CapsLock is the Kasa key", "capslock"),
+}
+LAYOUT_LINE = "Keyboard layout"
+CLOSE = "Close settings"
+
+
+def layout_of(kasa_keys: str) -> str:
+    keys = {k.strip() for k in (kasa_keys or "").split(",") if k.strip()}
+    return "laptop" if keys == {"capslock"} else "desktop"
+
+
+def lines(settings) -> List[str]:
+    out = [f"{LAYOUT_LINE}: {layout_of(getattr(settings, 'kasa_keys', ''))}"]
+    for key, label in SWITCHES:
+        if hasattr(settings, key):
+            out.append(f"{label}: {'on' if getattr(settings, key) else 'off'}")
+    out.append(CLOSE)
+    return out
+
+
+def choose(settings, line: str) -> Optional[str]:
+    """Apply the change for the chosen line. Returns the setting changed, "layout", or None (close)."""
+    if not line or line == CLOSE:
+        return None
+    if line.startswith(LAYOUT_LINE):
+        settings.kasa_keys = LAYOUTS["laptop" if layout_of(settings.kasa_keys) == "desktop" else "desktop"][1]
+        return "layout"
+    for key, label in SWITCHES:
+        if line.startswith(label + ":") and hasattr(settings, key):
+            setattr(settings, key, not getattr(settings, key))
+            if key == "mouse_reading" and hasattr(settings, "mouse_tracking"):
+                settings.mouse_tracking = settings.mouse_reading
+            return key
+    return None
+
+
+def index_of(all_lines: List[str], changed: Optional[str]) -> int:
+    """Where your place is after a change (the list is rebuilt with new values)."""
+    if changed == "layout":
+        return 0
+    for i, (key, label) in enumerate(SWITCHES):
+        if key == changed:
+            for j, ln in enumerate(all_lines):
+                if ln.startswith(label + ":"):
+                    return j
+    return 0

@@ -69,6 +69,9 @@ def hint(role: Role, app_name: str = "", name: str = "", states: State = State.N
         if app in OPENABLE_LIST_APPS:
             return "Press Enter to open."
         return None
+    if app in ("vlc", "wmplayer", "video.ui", "microsoft.media.player") and role in (Role.WINDOW, Role.REGION,
+                                                                                  Role.UNKNOWN):
+        return "Space plays or pauses. Kasa plus Alt plus D describes the scene."
     if role in (Role.IMAGE, Role.DOCUMENT, Role.REGION) and app in VIEWERS:
         return "Press F11 for full screen, Escape to leave it."
     return None

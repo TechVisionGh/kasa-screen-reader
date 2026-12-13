@@ -21,6 +21,9 @@ class TestUsageHints(unittest.TestCase):
         self.assertIsNone(hint(Role.EDIT))  # already typing: nothing to explain
         self.assertIsNone(hint(Role.LIST_ITEM, "notepad", "x"))  # ordinary lists say nothing extra
 
+    def test_video_player(self):
+        self.assertIn("describes the scene", hint(Role.WINDOW, "vlc", "VLC media player"))
+
     def test_viewer(self):
         self.assertEqual(hint(Role.IMAGE, "Microsoft.Photos.exe"), "Press F11 for full screen, Escape to leave it.")
 
