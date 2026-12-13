@@ -45,6 +45,17 @@ class TestDocumentReader(unittest.TestCase):
         mask[55:69, 30:150] = 255
         self.assertEqual(list(handwriting_rows(mask)), [(20, 30), (55, 69)])
 
+    def test_wide_handwritten_line_is_not_discarded_as_a_page_block(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("NumPy is supplied by the document runtime")
+        from kasa_sr.vision_comm.handwriting import line_images
+        crop = np.full((120, 1800, 3), 255, dtype=np.uint8)
+        crop[28:90, 65:-65:12] = 0
+        self.assertEqual(len(list(line_images(crop))), 1)
+        self.assertEqual(list(line_images(np.full_like(crop, 255))), [])
+
     def test_document_powershell_helpers_parse_on_windows(self):
         import base64
         import subprocess

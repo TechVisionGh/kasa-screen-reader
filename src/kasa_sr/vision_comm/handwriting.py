@@ -38,6 +38,12 @@ def line_images(image):
     grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     if grey.shape[0] < 12 or grey.shape[1] < 12:
         return
+    if grey.shape[1] >= grey.shape[0] * 6:
+        # A saved line crop can be much wider than a page. Preserve descenders
+        # and the full writing band instead of applying the page margin rules.
+        if float(grey.std()) >= 7:
+            yield image
+        return
     # Ignore the outer border, where a desk or the edge of the paper often appears.
     margin = max(1, int(min(grey.shape) * 0.012))
     block = min(51, max(11, (min(grey.shape) // 2) * 2 - 1))
