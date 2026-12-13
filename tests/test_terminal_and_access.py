@@ -33,6 +33,52 @@ class TestTerminalAndAccess(unittest.TestCase):
 
         # Password prompt suppressed
         self.assertEqual(term.set_input_state("MySecret123!", 12, is_password_prompt=True), "[Protected input suppressed]")
+        self.assertEqual(term.return_to_input(), ("", 0))
+
+    def test_terminal_retains_all_review_lines_while_limiting_live_speech(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        terminal = TerminalReviewBuffer(SecurityManager())
+        speech = Mock()
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(terminal=terminal, speech=speech)
+        runtime._terminal_lines = ["previous prompt"]
+        output = [f"output {i}" for i in range(25)] + ["next prompt"]
+        reader = Mock(visible_text=Mock(return_value="\n".join(output)), read_caret=Mock(return_value="next prompt"))
+        runtime._check_terminal(reader)
+        self.assertEqual(terminal.history_snapshot(), (1, output[:-1]))
+        self.assertEqual(speech.speak.call_args.args[0].splitlines(),
+                         ["25 new lines. Last lines:"] + output[10:-1])
+
+    def test_terminal_keeps_output_matching_prompt_above_the_caret(self) -> None:
+        from kasa_sr.core.screen_diff import new_lines
+
+        self.assertEqual(new_lines([], ["prompt>", "result", "prompt>", ""], typed_line="prompt>"),
+                         ["prompt>", "result"])
+
+    def test_terminal_bounds_output_blocks_and_updates_progress_in_place(self) -> None:
+        terminal = TerminalReviewBuffer(SecurityManager(), max_logical_lines=3)
+        terminal.append_output_lines(["one", "two", "three", "four"])
+        block = terminal.navigate_block(BlockKind.OUTPUT)
+        self.assertEqual((block.start_logical_line, block.logical_lines), (2, ["two", "three", "four"]))
+        terminal.append_output_lines(["updated"], is_progress_redraw=True)
+        self.assertEqual(terminal.history_snapshot(), (2, ["two", "three", "updated"]))
+        self.assertEqual(block.logical_lines[-1], "updated")
+        terminal.append_output_lines([], is_progress_redraw=True)
+        self.assertEqual(block.logical_lines[-1], "updated")
+
+    def test_review_cursor_stays_on_same_line_when_older_output_expires(self) -> None:
+        from kasa_sr.__main__ import KasaScreenReader
+
+        sr = KasaScreenReader.__new__(KasaScreenReader)
+        sr.terminal = TerminalReviewBuffer(SecurityManager(), max_logical_lines=3)
+        sr.terminal.append_output_lines(["one", "two", "three"])
+        self.assertEqual(sr._terminal_review(0), "three.")
+        self.assertEqual(sr._terminal_review(-1), "two.")
+        sr.terminal.append_output_lines(["four"])
+        self.assertEqual(sr._terminal_review(1), "three.")
 
     def test_vscode_diagnostic_jump_and_return(self) -> None:
         ide = VSCodeIDEIntegration()

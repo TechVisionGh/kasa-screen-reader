@@ -11,13 +11,21 @@
 param(
     [ValidateSet("x64", "ARM64")]
     [string]$Arch = "x64",
-    [string]$Version = "0.44.0",
+    [string]$Version = "",
     [switch]$SkipInstaller,
     [string]$Python = "python"
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
+$SourceVersion = (& $Python -c "import sys; sys.path.insert(0, 'src'); from kasa_sr import __version__; print(__version__)")
+if ($LASTEXITCODE -ne 0 -or $SourceVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Could not determine Kasa's version from the source."
+}
+if ($Version -and $Version -ne $SourceVersion) {
+    throw "Installer version $Version does not match the app version $SourceVersion."
+}
+$Version = $SourceVersion
 Write-Host "Building Kasa Screen Reader v$Version ($Arch) in $(Get-Location)"
 
 if (-not (Test-Path ".venv\Scripts\python.exe")) {

@@ -226,17 +226,25 @@ class KasaScreenReader:
         return "Dictionary reloaded."
 
     def _terminal_review(self, step: int) -> str:
-        lines = [ln for ln in self.terminal.logical_lines if ln.strip()]
-        if not lines:
+        from bisect import bisect_left
+
+        start, history = self.terminal.history_snapshot()
+        positions = [start + offset for offset, line in enumerate(history) if line.strip()]
+        if not positions:
             return "No terminal output yet."
-        idx = getattr(self, "_term_idx", None)
-        if step == 0 or idx is None or idx >= len(lines):
-            idx = len(lines) - 1
+        anchor = getattr(self, "_term_line", None)
+        if step == 0 or anchor is None:
+            idx = len(positions) - 1
         else:
-            idx = max(0, min(len(lines) - 1, idx + step))
-        self._term_idx = idx
+            idx = bisect_left(positions, anchor)
+            if idx < len(positions) and positions[idx] == anchor:
+                idx += step
+            elif step < 0:
+                idx -= 1
+            idx = max(0, min(len(positions) - 1, idx))
+        self._term_line = positions[idx]
         edge = " Top." if idx == 0 and step < 0 else ""
-        return f"{lines[idx]}.{edge}"
+        return f"{history[self._term_line - start]}.{edge}"
 
     def _toggle_echo(self, attr: str, label: str) -> str:
         value = not getattr(self.settings, attr)

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Optional
 
 from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
-from ..core.screen_diff import new_lines, split_lines
+from ..core.screen_diff import new_lines, preview_lines, split_lines
 from ..core.typing_echo import UNIT_LINE, TypingEcho, speakable_char, speakable_text
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
 from ..speech.speech_engine import SpeechPriority
@@ -1160,10 +1160,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if hwnd == target:
                     current = [ln.text for ln in self._get_ocr().recognize(x, y, w, h)]
                     if previous:
-                        fresh = new_lines(previous, current, limit=8)
+                        fresh = new_lines(previous, current, limit=None)
                         if fresh:
                             self.sr.terminal.append_output_lines(fresh)
-                            self.sr.speech.speak("\n".join(fresh), priority=SpeechPriority.BACKGROUND)
+                            self.sr.speech.speak("\n".join(preview_lines(fresh, 8)), priority=SpeechPriority.BACKGROUND)
                     previous = current
             except Exception:
                 self.log("OCR watch error:\n" + traceback.format_exc())
@@ -3272,14 +3272,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _check_terminal(self, reader) -> None:
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))
-        if not current:
+        previous = getattr(self, "_terminal_lines", [])
+        if not current or current == previous:
             return
         typed = reader.read_caret(UNIT_LINE)  # line containing the caret = the command being typed
-        fresh = new_lines(getattr(self, "_terminal_lines", []), current, typed_line=typed)
+        fresh = new_lines(previous, current, typed_line=typed, limit=None)
         self._terminal_lines = current
         if fresh:
             self.sr.terminal.append_output_lines(fresh)
-            self.sr.speech.speak("\n".join(fresh), priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
+            self.sr.speech.speak("\n".join(preview_lines(fresh, 15)), priority=SpeechPriority.DIRECT_REQUEST,
+                                 defer_if_busy=True)
 
     def _note_focus_context(self, reader, node: AccessibleNode) -> None:
         """Like NVDA: say the groups focus has just moved into (a dialog, a named group, a list, a table),
