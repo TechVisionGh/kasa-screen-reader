@@ -1,6 +1,6 @@
 {
-  "version": "0.30.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/1f81ef0e3d15dde50e896a28db51a426ef2a63e5/releases/KasaSetup-latest.exe",
-  "sha256": "32699e1912116d2a5381dcea60395200c3d5b37611252983d3a005eee88e6cca",
-  "notes": "Usage hints tell you how to use each item, like Press Enter to open (Kasa+Shift+H). Kasa ready comes about 2 seconds after loading. The first words after a quiet spell are no longer cut off."
+  "version": "0.31.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/141495eda3c8da138519e7dd44947b634da08763/releases/KasaSetup-latest.exe",
+  "sha256": "4d2a65cac7a38b24db51b85075f6331beaeceedb4f5913911ec3b0bf9e164b99",
+  "notes": "WhatsApp calls in the chat are now read, like Missed voice call at 10:42 AM. When you move quickly, only the item you stop on is read."
 }
