@@ -378,7 +378,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def focused_element(self, poll: bool = False) -> Any:
         """The focused UIA element, looking inside hosts that hide the real focus. Raises like GetFocusedElement."""
         import time as _time
+        from .winevents import foreground_window
+
         now = _time.monotonic()
+        hwnd = foreground_window()
         if poll:
             self.deep_source = ""
             # NVDA's way: the focus event names the element that took focus. Use it straight away; asking
@@ -386,12 +389,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             # web pages), which made Kasa late or silent until a key was released.
             ev = self._take_focus_event(max_age=1.0)
             if ev and not self._is_host(ev) and self._accept_event(ev):
-                self._event_el, self._event_time = ev, now
+                self._event_el, self._event_time, self._event_hwnd = ev, now, hwnd
                 self._deep_el, self.deep_source = ev, "event"
                 return ev
         last = getattr(self, "_event_el", None)
-        if last and now - getattr(self, "_event_time", 0.0) < 1.5:
+        if (last and hwnd and hwnd == getattr(self, "_event_hwnd", None)
+                and now - getattr(self, "_event_time", 0.0) < 1.5):
             return last  # no newer event: keep it rather than flip back to a stale answer
+        self._event_el = None
         el = self._uia.GetFocusedElement()
         if el and self._is_host(el):
             deep = self._deep_focus(el, poll)
@@ -901,7 +906,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 continue
             if kind == TEXT:
                 # Skip text that repeats its link/button/heading/list item ("Home link" then "Home").
-                if not name or (container_text and name in container_text):
+                if not name or name == container_text:
                     continue
             if kind == LIST_ITEM and len(name) > 150:
                 # A long list item (a whole chat answer, a post) names itself with all its text. Read its own
@@ -909,11 +914,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 items.append(BrowseItem(kind, "", key=self.runtime_key(e), handle=e))
                 container_text = ""
                 continue
-            if kind == TEXT and "\n" in name:
+            if kind == TEXT and ("\n" in name or "\r" in name):
                 key = self.runtime_key(e)
-                for n_line, line in enumerate(ln.strip() for ln in name.splitlines()):
-                    if line:
-                        items.append(BrowseItem(TEXT, line, key=f"{key}#{n_line}" if n_line else key, handle=e))
+                for index, line in enumerate(name.splitlines()):
+                    item = BrowseItem(TEXT, line.strip(), key=f"{key}#{index}" if index else key, handle=e)
+                    if index == 0 and cell is not None:
+                        item.cell, cell = cell, None
+                    items.append(item)
                 container_text = ""
                 continue
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
@@ -922,8 +929,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if kind == HEADING:
                 item.level = level - 80050
             if kind in (EDIT, COMBO):
-                item.value = cached(e, self._P_VALUE, (str,))
                 item.protected = bool(cached(e, self._P_PASSWORD, (bool,)))
+                if not item.protected:
+                    item.value = cached(e, self._P_VALUE, (str,))
                 if cached(e, self._P_REQUIRED, (bool,)):
                     item.states.append("required")
             if kind in (CHECKBOX, RADIO):
@@ -1167,48 +1175,38 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
         Returns None for password fields: their contents are never read.
         """
-        from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
-        # The element Kasa last announced comes first: in WhatsApp and other WebView2 apps Windows can name the
-        # empty host window as "focused" while the message box really has the caret.
-        candidates = []
-        last = getattr(self, "last_focus_el", None)
-        if last:
-            candidates.append(last)
+        self.last_caret_pictures = []
         try:
             el = self.focused_element()
-            if el:
-                candidates.append(el)
+            if el is None or el.CurrentIsPassword:
+                return None
+            rng = self._active_caret_range(el)
+            if not rng:
+                from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+                pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+                if pat:
+                    selection = pat.QueryInterface(IUIAutomationTextPattern).GetSelection()
+                    if selection and selection.Length:
+                        rng = selection.GetElement(0).Clone()
+            if not rng:
+                return None
+            rng.ExpandToEnclosingUnit(unit)
+            return self._with_objects(rng, rng.GetText(-1), el)
+        except Exception as exc:
+            self.last_error = f"caret read failed: {exc}"
+            return None
+
+    @staticmethod
+    def _active_caret_range(el: Any) -> Any:
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern2  # type: ignore
+            pattern = el.GetCurrentPattern(10024)
+            if pattern:
+                caret, active = pattern.QueryInterface(IUIAutomationTextPattern2).GetCaretRange()
+                if active and caret:
+                    return caret.Clone()
         except Exception:
             pass
-        for el in candidates:
-            try:
-                if el.CurrentIsPassword:
-                    return None
-                pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
-                if not pat:
-                    continue
-                pat = pat.QueryInterface(IUIAutomationTextPattern)
-                rng = None
-                sel = pat.GetSelection()
-                if sel and sel.Length:
-                    rng = sel.GetElement(0).Clone()
-                if not rng:
-                    try:  # TextPattern2.GetCaretRange: Chromium editors report the caret even with no selection
-                        from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern2  # type: ignore
-                        p2 = el.GetCurrentPattern(10024).QueryInterface(IUIAutomationTextPattern2)
-                        rng, _active = p2.GetCaretRange()
-                    except Exception:
-                        rng = None
-                if not rng:
-                    continue
-                rng.ExpandToEnclosingUnit(unit)
-                text = rng.GetText(-1)
-                return self._with_objects(rng, text, el)
-            except Exception as exc:
-                self.last_error = f"caret read failed: {exc}"
-                continue
-        if candidates:
-            self.last_error = "caret read: no text pattern on the focused control"
         return None
 
     def formatting_at_caret(self) -> Optional[str]:

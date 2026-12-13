@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import concurrent.futures
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable, Deque, Dict, List, Optional
+from typing import Callable, Deque, Optional
 
 from .models import AccessibleNode
 
@@ -52,7 +52,8 @@ class EventPipeline:
         self.coalesce_window_s = coalesce_window_s
         self.provider_timeout_s = provider_timeout_s
         self._queue: Deque[AccessibilityEvent] = deque()
-        self._last_seen: Dict[str, float] = {}
+        self._last_seen: OrderedDict[object, float] = OrderedDict()
+        self._last_focus: Optional[tuple[object, float]] = None
         self._latest_focus_seq: int = 0
         self._next_seq: int = 1
         self._executor = concurrent.futures.ThreadPoolExecutor(
@@ -67,20 +68,31 @@ class EventPipeline:
         event.sequence_id = self._next_seq
         self._next_seq += 1
 
-        if event.event_type == EventType.FOCUS_CHANGED:
-            self._latest_focus_seq = event.sequence_id
-
-        # Coalesce identical rapid events unless explicitly marked as meaningful repeat
-        key = event.dedup_key or f"{event.event_type.value}:{event.node.runtime_id}:{event.node.name}:{event.node.value}"
-        if not event.is_meaningful_repeat:
+        node = event.node
+        key = event.dedup_key or (
+            event.event_type, node.runtime_id, node.app_name, node.window_title,
+            node.role, node.states, node.name, None if node.is_protected else node.value,
+        )
+        focus = event.event_type == EventType.FOCUS_CHANGED
+        if focus:
+            previous = self._last_focus
+            last_ts = previous[1] if previous and previous[0] == key else None
+        else:
             last_ts = self._last_seen.get(key)
-            if last_ts is not None and (event.timestamp - last_ts) < self.coalesce_window_s:
-                self.coalesced_count += 1
-                return False
-        self._last_seen[key] = event.timestamp
-        if len(self._last_seen) > 4096:  # bound memory on long sessions
-            horizon = event.timestamp - max(self.coalesce_window_s * 20, 1.0)
-            self._last_seen = {k: t for k, t in self._last_seen.items() if t >= horizon}
+        if (not event.is_meaningful_repeat and last_ts is not None
+                and 0 <= event.timestamp - last_ts < self.coalesce_window_s):
+            self.coalesced_count += 1
+            return False
+
+        if focus:
+            # A duplicate must not invalidate the focus event already waiting to speak.
+            self._latest_focus_seq = event.sequence_id
+            self._last_focus = key, event.timestamp
+        else:
+            self._last_seen[key] = event.timestamp
+            self._last_seen.move_to_end(key)
+            if len(self._last_seen) > 4096:
+                self._last_seen.popitem(last=False)
 
         # Bounded queue: drop oldest non-alert event if full
         if len(self._queue) >= self.max_queue_size:
