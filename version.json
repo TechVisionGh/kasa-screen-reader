@@ -1,6 +1,6 @@
 {
-  "version": "0.37.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/6a2912e3b9ac8061b8bd49802d473ff68312e6cd/releases/KasaSetup-latest.exe",
-  "sha256": "0e4de96c65ff3a2b0fc56ce86709abbaa9e0e41a224da5ec84a099909c776b65",
-  "notes": "Hints no longer cut off the item. Empty lines say blank. Up in an empty text box says blank and keeps you there."
+  "version": "0.38.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/b28154035593301f1e95d45686e56ba84e019d22/releases/KasaSetup-latest.exe",
+  "sha256": "43bf5cd08bd7490ec5630fc8299b393160e1bfa8e2e3900b3c8d9700386c1a54",
+  "notes": "WhatsApp: Ctrl+C copies a whole message, Enter replies, Kasa+Alt+A answers and Kasa+Alt+E ends calls, Kasa+Alt+Space plays voice messages, Kasa+Alt+M records and Kasa+Alt+Enter sends."
 }
