@@ -2686,6 +2686,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             protected = False
         text = "protected" if protected else (line or reader.describe(el))
+        if self.sr.settings.debug_log:
+            self.log(f"mouse: {'line' if line else 'item'} chars={len(text or '')}")
         if text and text != "unknown":
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV)  # moving on cuts the old one off
 

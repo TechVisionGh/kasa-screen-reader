@@ -607,3 +607,9 @@ typing, Kasa reads the page again on your next key and keeps your place.
   pinned messages, group changes, people leaving or joining.
 * Web pages and social media: after you press Like, a reaction or Follow, Kasa says what changed: "Like,
   pressed", or the button's new name ("Unlike").
+
+## Buttons with no name get one (0.42.0)
+
+Some buttons, such as some in the Access and Office ribbons, have no name, and Kasa said only "button". Kasa
+now uses the button's tooltip, its older accessibility name, or a readable form of its internal id, as NVDA and
+JAWS do. All of this is fetched in the same single request, so moving stays as quick as before.

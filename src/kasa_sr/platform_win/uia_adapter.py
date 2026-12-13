@@ -1290,7 +1290,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     NODE_PROPS = (30005, 30003, 30013, 30010, 30019, 30008, 30001, 30006, 30007, 30026, 30004, 30012, 30024,
                   30011, 30002, UIA_VALUE_VALUE, UIA_VALUE_IS_READONLY, UIA_TOGGLE_STATE, UIA_EXPAND_COLLAPSE_STATE,
                   UIA_SELECTION_ITEM_IS_SELECTED, UIA_IS_REQUIRED_FOR_FORM, UIA_IS_DIALOG, UIA_HEADING_LEVEL,
-                  UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL)
+                  UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
+                  30159)  # LegacyIAccessible name: a fallback for controls with no name
 
     def _node_cache_request(self):
         cr = getattr(self, "_node_cr", None)
@@ -1332,6 +1333,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         raw["name"] = text(30005)
         raw["control_type_id"] = prop(30003, (int,)) or 0
         raw["description"] = text(30013)
+        if not raw["name"].strip():
+            # A control with no name (Office ribbon buttons, some apps' icons): its tooltip, the older
+            # accessibility name, or a readable automation id, as NVDA and JAWS fall back to them.
+            from ..core.names import fallback_name
+            raw["name"] = fallback_name(raw["description"], text(30159), text(30011))
         enabled = prop(30010, (bool,))
         raw["disabled"] = enabled is False
         raw["is_password"] = bool(prop(30019, (bool,)))

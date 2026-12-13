@@ -1,0 +1,25 @@
+"""A name for a control that has none, from what else it carries (tooltip, older name, automation id)."""
+from __future__ import annotations
+
+import re
+
+
+def humanize_id(aid: str) -> str:
+    """'FileSaveAs' -> 'File save as', 'btn_send_message' -> 'Send message'. '' for ids that are not words."""
+    aid = (aid or "").strip()
+    if not aid or len(aid) > 40 or re.search(r"\d{3,}|[{}]|^[0-9a-f-]{16,}$", aid, re.IGNORECASE):
+        return ""
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", aid)
+    words = re.sub(r"[_\-.]+", " ", words).strip().lower()
+    words = re.sub(r"^(btn|button|cmd|ctl|lbl|txt|img|icon|id)\s+", "", words)
+    if not re.fullmatch(r"[a-z ]{3,}", words) or len(words.split()) > 6:
+        return ""
+    return words[:1].upper() + words[1:]
+
+
+def fallback_name(help_text: str = "", legacy_name: str = "", automation_id: str = "") -> str:
+    for candidate in (help_text, legacy_name):
+        c = " ".join((candidate or "").split())
+        if c:
+            return c[:120]
+    return humanize_id(automation_id)
