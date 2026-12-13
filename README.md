@@ -4,7 +4,7 @@ A free, open-source screen reader for Windows 10 and 11, made in Ghana by **Tech
 low-vision people at home and at work. *Kasa* means "speak" in Twi.
 
 ## Download
-**[Download the latest Kasa installer (Windows 64-bit)](https://github.com/TechVisionGh/kasa-screen-reader/raw/main/releases/KasaSetup-latest.exe)**
+**[Download the latest Kasa installer (Windows 64-bit)](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)**
 
 Run it, then press **Ctrl+Alt+K** to start Kasa. Windows may say "Windows protected your PC" because the
 installer is not signed yet: choose **More info**, then **Run anyway**.
