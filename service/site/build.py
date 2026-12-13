@@ -59,6 +59,7 @@ h1{font-size:2.2rem;line-height:1.2;margin:.5rem 0 1rem}h2{color:var(--accent);m
 code,.mono{font-family:Consolas,monospace;word-break:break-all;color:var(--muted)}
 table{width:100%;border-collapse:collapse;margin:.5rem 0 1.5rem}th,td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid #2c3d5c;vertical-align:top}
 th[scope=row]{white-space:nowrap;font-weight:600}caption{text-align:left;font-weight:700;color:var(--accent);font-size:1.15rem;padding:.4rem 0}
+figure{margin:1rem 0}figcaption{color:var(--text);margin-top:.4rem}
 footer{color:var(--muted);border-top:1px solid #2c3d5c;margin-top:2rem}
 @media (prefers-reduced-motion:no-preference){.button{transition:background .15s}}
 """
@@ -80,6 +81,7 @@ home = page("/", "Kasa Screen Reader: free screen reader for Windows", """
 <h1>Kasa Screen Reader</h1>
 <p>A free screen reader for Windows 10 and 11, built in Ghana for our community. Kasa speaks what is on the screen
 with the Eloquence voice, reads websites, WhatsApp, Word and scanned PDFs, and describes pictures.</p>
+{{NOTICE}}
 <div class="card"><h2 id="get">Get Kasa</h2>
 <p>Version <strong>{{VERSION}}</strong>. About 13 MB. Windows 10 or 11.</p>
 <p><a class="button" href="/download">Download Kasa {{VERSION}}</a></p>
@@ -133,10 +135,13 @@ about = page("/about", "About Kasa and its maker", """
 <h1>About Kasa</h1>
 <p>Kasa means "speak" in Twi. Kasa Screen Reader is a free screen reader for Windows, made so that people in our
 community can use computers fully, in the apps they really use: WhatsApp, the web, Word, PDFs and coding tools.</p>
-<h2>The maker</h2>
-<p>Kasa is made by <strong>Benjamin Ofori</strong>, known as TechVision, in Accra, Ghana. Benjamin is a developer,
-ICT educator and community builder. He also makes <strong>Talkative</strong>, a screen reader for Android, and
-lessons learned there shape Kasa.</p>
+<h2>The maker of Kasa</h2>
+<p>Kasa Screen Reader is made by <strong>Benjamin Ofori</strong>, known as TechVision, in Accra, Ghana. Benjamin is a
+developer, ICT educator and community builder.</p>
+<h2>A brother from a different mother</h2>
+<p><strong>Elikem Yaw Attipoe</strong> is the visionary behind <strong>Talkative</strong>, a screen reader for
+Android, under Super High Enterprise. Elikem's work on Talkative, its focus, its speed and its everyday features,
+has shaped much of what Kasa does on Windows. Kasa stands on the ideas of a brother from a different mother.</p>
 <h2>Thanks</h2>
 <p>The Eloquence pronunciation dictionaries in Kasa are the work of Mohamed00 (AltIBMTTSDictionaries), made
 together with Benjamin. Emoji names come from the Unicode CLDR.</p>
@@ -150,6 +155,8 @@ screen or passwords. This site uses no cookies and no tracking.</p>
 """)
 
 PAGES = {"/": home, "/keys": keys, "/about": about}
-worker = "const PAGES = " + json.dumps(PAGES) + ";\n" + pathlib.Path(__file__).with_name("router.js").read_text()
+admin_js = pathlib.Path(__file__).with_name("admin.js").read_text().replace("export async function", "async function")
+worker = ("const PAGES = " + json.dumps(PAGES) + ";\n" + admin_js + "\n"
+          + pathlib.Path(__file__).with_name("router.js").read_text())
 pathlib.Path(__file__).with_name("worker.js").write_text(worker)
 print(len(worker), "bytes")

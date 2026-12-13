@@ -1,0 +1,249 @@
+// Kasa hub admin (kasa.netwavesolution.net/admin): only the owner signs in.
+// Sign in: a password the owner chooses on first visit with a one-time setup code (valid 24 hours, used once).
+// Passwords: PBKDF2-SHA256 with a random salt. Sessions: random 32-byte token in a Secure, HttpOnly, SameSite=Strict
+// cookie, kept in KV only as a SHA-256 hash, 12 hours. Every form carries the session's own form token.
+// Five wrong passwords from one address lock sign-in for 15 minutes.
+// The Gemini key is kept in KV encrypted with AES-GCM (ENC_KEY secret, shared with the kasa-ai Worker) and is never
+// shown again, only its last four characters.
+
+const enc = new TextEncoder();
+const hex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, "0")).join("");
+const sha256 = async s => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const escA = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+async function pbkdf2(password, saltHex) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256));
+}
+
+async function aesKey(env) {
+  const raw = new Uint8Array(env.ENC_KEY.match(/../g).map(h => parseInt(h, 16)));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+export async function encryptSecret(env, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(env), enc.encode(text));
+  return hex(iv) + ":" + hex(ct);
+}
+
+function adminPage(title, body, status = 200, extra = {}) {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>${escA(title)}</title><style>${ADMIN_CSS}</style></head><body>
+<a class="skip" href="#main">Skip to main content</a><header><a class="brand" href="/">Kasa Screen Reader</a> <span>Admin</span></header>
+<main id="main" tabindex="-1">${body}</main></body></html>`;
+  return new Response(html, { status, headers: { ...ADMIN_HEADERS, ...extra } });
+}
+
+const ADMIN_CSS = `body{margin:0;background:#0e1726;color:#f4f6fb;font:18px/1.6 "Segoe UI",system-ui,Arial,sans-serif}
+a{color:#9fd0ff}:focus-visible{outline:3px solid #ffcc4d;outline-offset:3px}
+.skip{position:absolute;left:-999px}.skip:focus{left:1rem;top:1rem;background:#ffcc4d;color:#000;padding:.5rem}
+header,main{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}.brand{font-weight:700;color:#fff;font-size:1.3rem}
+h1{font-size:1.9rem}h2{color:#ffcc4d;margin-top:2rem}
+form{background:#16233a;border-radius:12px;padding:1.1rem 1.3rem;margin:1rem 0}
+label{display:block;font-weight:600;margin:.6rem 0 .25rem}
+input[type=text],input[type=password],textarea{width:100%;box-sizing:border-box;font:inherit;padding:.6rem;border-radius:8px;border:2px solid #6b7fa6;background:#0b1220;color:#fff}
+textarea{min-height:6rem}.hint{color:#c9d2e3;font-size:.95rem;margin:.2rem 0}
+button{font:inherit;font-weight:700;background:#ffcc4d;color:#111;border:0;border-radius:8px;padding:.6rem 1.2rem;margin-top:.8rem;cursor:pointer}
+button.secondary{background:#c9d2e3}.status{border-left:5px solid #ffcc4d;padding:.4rem 1rem;background:#16233a}
+.ok{color:#9be59b}.bad{color:#ffb4b4}`;
+
+const ADMIN_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+};
+
+function cookie(request, name) {
+  const m = (request.headers.get("cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([0-9a-f]{64})`));
+  return m ? m[1] : null;
+}
+
+async function session(request, env) {
+  const token = cookie(request, "__Host-kasa_admin");
+  if (!token) return null;
+  const rec = await env.HUB.get("session:" + await sha256(token), "json");
+  if (!rec || rec.expires < Date.now()) return null;
+  return rec;  // { expires, form }
+}
+
+async function tooManyTries(env, ip) {
+  const n = Number(await env.HUB.get("fail:" + ip) || 0);
+  return n >= 5;
+}
+
+async function failed(env, ip) {
+  const n = Number(await env.HUB.get("fail:" + ip) || 0) + 1;
+  await env.HUB.put("fail:" + ip, String(n), { expirationTtl: 900 });
+}
+
+async function startSession(env) {
+  const token = randomHex(32), form = randomHex(16);
+  await env.HUB.put("session:" + await sha256(token), JSON.stringify({ expires: Date.now() + 12 * 3600e3, form }),
+    { expirationTtl: 12 * 3600 });
+  return new Response(null, { status: 303, headers: {
+    location: "/admin", "set-cookie": `__Host-kasa_admin=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200`,
+    "cache-control": "no-store" } });
+}
+
+const passwordRules = p => typeof p === "string" && p.length >= 10 && p.length <= 200;
+
+async function geminiTest(env) {
+  const stored = await env.HUB.get("gemini_key_enc");
+  if (!stored) return "No key saved yet.";
+  try {
+    const [ivh, cth] = stored.split(":");
+    const iv = new Uint8Array(ivh.match(/../g).map(h => parseInt(h, 16)));
+    const ct = new Uint8Array(cth.match(/../g).map(h => parseInt(h, 16)));
+    const key = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await aesKey(env), ct));
+    for (const model of ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"]) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with the single word: ready" }] }] }),
+      });
+      if (r.status === 404) continue;
+      if (r.ok) return `The key works (model ${model}). Pictures can be described.`;
+      if (r.status === 400 || r.status === 403) return "Google refused this key. Check you copied all of it, or make a new key.";
+      if (r.status === 429) return "The key works but its free limit is used up for now.";
+      return `Google answered ${r.status}. Try again in a minute.`;
+    }
+    return "No Gemini model was found for this key.";
+  } catch (e) {
+    return "Kasa could not read the saved key. Save it again.";
+  }
+}
+
+export async function admin(request, env, url) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const path = url.pathname.replace(/\/+$/, "");
+  const hasPassword = !!(await env.HUB.get("admin_password"));
+  const form = request.method === "POST" ? await request.formData() : null;
+
+  // First visit: choose the admin password with the one-time setup code.
+  if (!hasPassword) {
+    if (path === "/admin/setup" && form) {
+      if (await tooManyTries(env, ip)) return adminPage("Wait", "<h1>Too many tries</h1><p>Wait 15 minutes, then try again.</p>", 429);
+      const setup = await env.HUB.get("setup_code_hash", "json");
+      const code = String(form.get("code") || "").trim().toLowerCase();
+      const p1 = String(form.get("password") || ""), p2 = String(form.get("password2") || "");
+      if (!setup || setup.expires < Date.now() || !sameBytes(await sha256(code), setup.hash)) {
+        await failed(env, ip);
+        return adminPage("Setup", setupForm("That setup code is not right, or it has expired."), 401);
+      }
+      if (!passwordRules(p1) || p1 !== p2) return adminPage("Setup", setupForm("The two passwords must match and be at least 10 characters."), 400);
+      const salt = randomHex(16);
+      await env.HUB.put("admin_password", JSON.stringify({ salt, hash: await pbkdf2(p1, salt) }));
+      await env.HUB.delete("setup_code_hash");  // used once
+      return startSession(env);
+    }
+    return adminPage("Set up the Kasa admin", setupForm(""));
+  }
+
+  if (path === "/admin/login" && form) {
+    if (await tooManyTries(env, ip)) return adminPage("Wait", "<h1>Too many tries</h1><p>Wait 15 minutes, then try again.</p>", 429);
+    const rec = await env.HUB.get("admin_password", "json");
+    const ok = sameBytes(await pbkdf2(String(form.get("password") || ""), rec.salt), rec.hash);
+    if (!ok) { await failed(env, ip); return adminPage("Sign in", loginForm("That password is not right."), 401); }
+    return startSession(env);
+  }
+
+  const s = await session(request, env);
+  if (!s) return adminPage("Sign in", loginForm(""));
+
+  if (form) {
+    if (!sameBytes(String(form.get("form") || ""), s.form)) return adminPage("Expired", "<h1>Please try again</h1><p>The page was out of date. <a href=\"/admin\">Open the admin page</a>.</p>", 403);
+    let said = "";
+    if (path === "/admin/logout") {
+      await env.HUB.delete("session:" + await sha256(cookie(request, "__Host-kasa_admin")));
+      return new Response(null, { status: 303, headers: { location: "/", "set-cookie": "__Host-kasa_admin=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" } });
+    } else if (path === "/admin/key") {
+      const key = String(form.get("gemini_key") || "").trim();
+      if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) said = "That does not look like a Gemini key. Nothing was saved.";
+      else {
+        await env.HUB.put("gemini_key_enc", await encryptSecret(env, key));
+        await env.HUB.put("gemini_key_tail", key.slice(-4));
+        said = "Key saved. " + await geminiTest(env);
+      }
+    } else if (path === "/admin/key-remove") {
+      await env.HUB.delete("gemini_key_enc"); await env.HUB.delete("gemini_key_tail");
+      said = "Key removed. Pictures are no longer described for people without their own key.";
+    } else if (path === "/admin/service") {
+      const on = form.get("on") === "yes";
+      await env.HUB.put("ai_enabled", on ? "true" : "false");
+      said = on ? "Picture service turned on." : "Picture service turned off.";
+    } else if (path === "/admin/test") {
+      said = await geminiTest(env);
+    } else if (path === "/admin/notice") {
+      const text = String(form.get("notice") || "").slice(0, 600).trim();
+      if (text) await env.HUB.put("notice", text); else await env.HUB.delete("notice");
+      said = text ? "Notice saved. It shows on the home page." : "Notice removed from the home page.";
+    } else if (path === "/admin/password") {
+      const rec = await env.HUB.get("admin_password", "json");
+      const now = String(form.get("current") || ""), p1 = String(form.get("password") || ""), p2 = String(form.get("password2") || "");
+      if (!sameBytes(await pbkdf2(now, rec.salt), rec.hash)) said = "Your current password is not right. Nothing changed.";
+      else if (!passwordRules(p1) || p1 !== p2) said = "The new passwords must match and be at least 10 characters.";
+      else { const salt = randomHex(16); await env.HUB.put("admin_password", JSON.stringify({ salt, hash: await pbkdf2(p1, salt) })); said = "Password changed."; }
+    }
+    return adminPage("Kasa admin", await dashboard(env, s, said));
+  }
+  return adminPage("Kasa admin", await dashboard(env, s, ""));
+}
+
+function setupForm(problem) {
+  return `<h1>Set up the Kasa admin</h1>
+<p>Type the one-time setup code you were given, then choose your admin password. You will use this password to sign in from now on.</p>
+${problem ? `<p class="status bad" role="alert">${escA(problem)}</p>` : ""}
+<form method="post" action="/admin/setup">
+<label for="code">Setup code</label><input id="code" name="code" type="text" autocomplete="one-time-code" required>
+<label for="password">New admin password (at least 10 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" required minlength="10">
+<label for="password2">Type the password again</label><input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="10">
+<button type="submit">Save and sign in</button></form>`;
+}
+
+function loginForm(problem) {
+  return `<h1>Sign in</h1>${problem ? `<p class="status bad" role="alert">${escA(problem)}</p>` : ""}
+<form method="post" action="/admin/login"><label for="password">Admin password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Sign in</button></form>`;
+}
+
+async function dashboard(env, s, said) {
+  const tail = await env.HUB.get("gemini_key_tail");
+  const enabled = (await env.HUB.get("ai_enabled")) !== "false";
+  const notice = await env.HUB.get("notice") || "";
+  const f = `<input type="hidden" name="form" value="${s.form}">`;
+  return `<h1>Kasa admin</h1>
+${said ? `<p class="status" role="status">${escA(said)}</p>` : ""}
+<h2>Picture service</h2>
+<p>Key: ${tail ? `saved, ending in <strong>${escA(tail.split("").join(" "))}</strong>` : "<strong>no key saved</strong>"}.
+Service: <strong>${enabled ? "on" : "off"}</strong>.</p>
+<form method="post" action="/admin/key">${f}
+<label for="gemini_key">Gemini API key</label>
+<p class="hint" id="keyhint">Paste the key from Google AI Studio. Use a project with no billing, so it can never cost money. The key is stored encrypted and never shown again.</p>
+<input id="gemini_key" name="gemini_key" type="password" autocomplete="off" aria-describedby="keyhint" required>
+<button type="submit">Save key and test it</button></form>
+<form method="post" action="/admin/test">${f}<button type="submit" class="secondary">Test the saved key</button></form>
+<form method="post" action="/admin/service">${f}<input type="hidden" name="on" value="${enabled ? "no" : "yes"}">
+<button type="submit">${enabled ? "Turn the picture service off" : "Turn the picture service on"}</button></form>
+<form method="post" action="/admin/key-remove">${f}<button type="submit" class="secondary">Remove the saved key</button></form>
+<h2>Home page notice</h2>
+<form method="post" action="/admin/notice">${f}<label for="notice">Notice for testers (empty removes it)</label>
+<textarea id="notice" name="notice" maxlength="600">${escA(notice)}</textarea><button type="submit">Save notice</button></form>
+<h2>Your password</h2>
+<form method="post" action="/admin/password">${f}
+<label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>
+<label for="np">New password (at least 10 characters)</label><input id="np" name="password" type="password" autocomplete="new-password" required minlength="10">
+<label for="np2">Type the new password again</label><input id="np2" name="password2" type="password" autocomplete="new-password" required minlength="10">
+<button type="submit">Change password</button></form>
+<form method="post" action="/admin/logout">${f}<button type="submit" class="secondary">Sign out</button></form>`;
+}

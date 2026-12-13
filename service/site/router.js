@@ -19,8 +19,9 @@ async function latest() {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return admin(request, env, url);
     let path = url.pathname.replace(/\/+$/, "") || "/";
     if (path.endsWith(".html")) path = path.slice(0, -5) || "/";
     if (path === "/version.json") {
@@ -44,13 +45,16 @@ export default {
       out.set("x-kasa-sha256", v.sha256);
       return new Response(request.method === "HEAD" ? null : r.body, { status: r.status, headers: out });
     }
-    const found = PAGES[path];
+    const override = env.HUB ? await env.HUB.get("page:" + path) : null;  // page text updated without a new release
+    const found = override || PAGES[path];
     const body = found || "<h1>Page not found</h1><p><a href=\"/\">Go to the Kasa home page</a>.</p>";
     let v = { version: "latest", notes: "", sha256: "" };
     try { v = await latest(); } catch (e) {}
     const page = body.replaceAll("{{VERSION}}", esc(v.version)).replaceAll("{{NOTES}}", esc(v.notes || ""))
       .replaceAll("{{SHA}}", esc(v.sha256 || "shown after the next release"));
-    return new Response(found ? page : PAGES["/"].replace(/<main id="main" tabindex="-1">[\s\S]*<\/main>/, `<main id="main" tabindex="-1">${page}</main>`),
+    const notice = env.HUB ? await env.HUB.get("notice") : null;
+    const withNotice = page.replace("{{NOTICE}}", notice ? `<div class="card note" role="note"><h2>Notice</h2><p>${esc(notice)}</p></div>` : "");
+    return new Response(found ? withNotice : PAGES["/"].replace(/<main id="main" tabindex="-1">[\s\S]*<\/main>/, `<main id="main" tabindex="-1">${page}</main>`),
       { status: found ? 200 : 404, headers: HEADERS });
   },
 };

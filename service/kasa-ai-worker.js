@@ -1,6 +1,7 @@
 // Kasa picture service: describes one picture for Kasa Screen Reader users who have no AI key of their own.
-// The Gemini key lives only here, as the GEMINI_KEY secret (set by the owner in the Cloudflare dashboard).
-// Turn the service off any time by setting ENABLED to "false". Pictures are passed to Gemini and never stored.
+// The Gemini key is set by the owner in the Kasa admin page (kasa.netwavesolution.net/admin) and kept in KV,
+// encrypted with ENC_KEY. The admin page also turns the service on and off. Pictures are passed to Gemini and
+// never stored.
 const MAX_IMAGE_B64 = 2_800_000;   // about 2 MB of picture
 const MAX_PROMPT = 1500;
 const PER_MINUTE = 20;              // per address, per server (a soft limit; Google's own quota is the hard one)
@@ -23,10 +24,29 @@ function allowed(ip) {
   return s.m <= PER_MINUTE && s.d <= PER_DAY;
 }
 
+let cached = { key: null, at: 0, on: false };
+async function settings(env) {
+  if (Date.now() - cached.at < 60000) return cached;
+  let key = env.GEMINI_KEY || null, on = true;
+  try {
+    on = (await env.HUB.get("ai_enabled")) !== "false";
+    const stored = await env.HUB.get("gemini_key_enc");
+    if (stored && env.ENC_KEY) {
+      const toBytes = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+      const [ivh, cth] = stored.split(":");
+      const aes = await crypto.subtle.importKey("raw", toBytes(env.ENC_KEY), "AES-GCM", false, ["decrypt"]);
+      key = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: toBytes(ivh) }, aes, toBytes(cth)));
+    }
+  } catch (e) { /* fall back to the secret, if any */ }
+  cached = { key, on: on && !!key, at: Date.now() };
+  return cached;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const on = env.ENABLED !== "false" && !!env.GEMINI_KEY;
+    const cfg = await settings(env);
+    const on = env.ENABLED !== "false" && cfg.on;
     if (url.pathname === "/health") return json({ on });
     if (request.method !== "POST" || url.pathname !== "/v1/describe") return json({ error: "Not found" }, 404);
     if (!on) return json({ error: "The shared picture service is off. Add your own free key with Kasa+Shift+K." }, 503);
@@ -49,7 +69,7 @@ export default {
     let last = "";
     for (const model of (env.MODEL ? [env.MODEL, ...MODELS] : MODELS)) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_KEY }, body: payload,
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.key }, body: payload,
       });
       if (r.status === 404) { last = "model not found"; continue; }
       if (r.status === 429) return json({ error: "The shared picture service is busy today. Try later, or add your own free key with Kasa+Shift+K." }, 429);
