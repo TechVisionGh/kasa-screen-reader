@@ -174,6 +174,7 @@ export async function admin(request, env, url) {
 
   const s = await session(request, env);
   if (!s) return adminPage("Sign in", loginForm(""));
+  if (path === "/admin/reports" && !form) return adminPage("Kasa reports", await reportsPage(env, url));
 
   if (form) {
     if (!sameBytes(String(form.get("form") || ""), s.form)) return adminPage("Expired", "<h1>Please try again</h1><p>The page was out of date. <a href=\"/admin\">Open the admin page</a>.</p>", 403);
@@ -257,6 +258,8 @@ Service: <strong>${enabled ? "on" : "off"}</strong>.</p>
 <form method="post" action="/admin/service">${f}<input type="hidden" name="on" value="${enabled ? "no" : "yes"}">
 <button type="submit">${enabled ? "Turn the picture service off" : "Turn the picture service on"}</button></form>
 <form method="post" action="/admin/key-remove">${f}<button type="submit" class="secondary">Remove the saved key</button></form>
+<h2>Reports from testers</h2>
+<p><a href="/admin/reports">Read problem reports and health summaries</a></p>
 <h2>Home page notice</h2>
 <form method="post" action="/admin/notice">${f}<label for="notice">Notice for testers (empty removes it)</label>
 <textarea id="notice" name="notice" maxlength="600">${escA(notice)}</textarea><button type="submit">Save notice</button></form>
@@ -267,4 +270,37 @@ Service: <strong>${enabled ? "on" : "off"}</strong>.</p>
 <label for="np2">Type the new password again</label><input id="np2" name="password2" type="password" autocomplete="new-password" required minlength="10">
 <button type="submit">Change password</button></form>
 <form method="post" action="/admin/logout">${f}<button type="submit" class="secondary">Sign out</button></form>`;
+}
+
+
+async function reportsPage(env, url) {
+  if (!env.DB) return "<h1>Reports</h1><p>The reports store is not connected.</p>";
+  const id = Number(url.searchParams.get("id") || 0);
+  if (id) {
+    const r = await env.DB.prepare("SELECT * FROM reports WHERE id = ?").bind(id).first();
+    if (!r) return '<h1>Report not found</h1><p><a href="/admin/reports">Back to reports</a></p>';
+    let body = {};
+    try { body = JSON.parse(r.body); } catch (e) {}
+    const sys = body.system || {};
+    const errors = Object.entries(body.errors || {});
+    return `<h1>${r.kind === "problem" ? "Problem report" : "Health summary"} ${r.id}</h1>
+<p><a href="/admin/reports">Back to reports</a></p>
+<h2>Summary</h2><ul><li>When: ${escA(r.at)}</li><li>Kasa ${escA(r.version)}, ${escA(r.windows)}</li>
+<li>Computer number: ${escA(r.install)}</li><li>Last run ended in a crash: ${r.crashed ? "yes" : "no"}</li>
+<li>Voice: ${escA(sys.speech || "")}</li></ul>
+${r.description ? `<h2>What the tester said</h2><p>${escA(r.description)}</p>` : ""}
+<h2>Settings</h2><ul>${Object.entries(sys).filter(([k]) => !["kasa", "windows", "speech"].includes(k)).map(([k, v]) => `<li>${escA(k)}: ${escA(v)}</li>`).join("")}</ul>
+<h2>Errors (${errors.length})</h2>${errors.length ? `<ul>${errors.map(([k, v]) => `<li>${escA(k)}, ${escA(v)} times</li>`).join("")}</ul>` : "<p>None.</p>"}
+${body.log ? `<h2>Log (${body.log.length} lines)</h2><pre style="white-space:pre-wrap">${escA(body.log.join("\n"))}</pre>` : ""}`;
+  }
+  const rows = (await env.DB.prepare("SELECT id, at, kind, version, crashed, description, substr(body, 1, 2000) AS b FROM reports ORDER BY id DESC LIMIT 60").all()).results || [];
+  const counts = (await env.DB.prepare("SELECT kind, COUNT(*) AS n, COUNT(DISTINCT install) AS c FROM reports GROUP BY kind").all()).results || [];
+  const items = rows.map(r => {
+    const what = r.kind === "problem" ? "Problem report" : (r.crashed ? "Health summary, last run crashed" : "Health summary");
+    const said = r.description ? `: ${escA(r.description.slice(0, 90))}` : "";
+    return `<li><a href="/admin/reports?id=${r.id}">${what}, Kasa ${escA(r.version)}, ${escA(r.at.slice(0, 16).replace("T", " "))}${said}</a></li>`;
+  }).join("");
+  return `<h1>Reports from testers</h1><p><a href="/admin">Back to the dashboard</a></p>
+<p>${counts.map(c => `${c.kind === "problem" ? "Problem reports" : "Health summaries"}: ${c.n} from ${c.c} computers`).join(". ") || "No reports yet."}</p>
+<h2>Newest first</h2>${items ? `<ul>${items}</ul>` : "<p>No reports yet.</p>"}`;
 }

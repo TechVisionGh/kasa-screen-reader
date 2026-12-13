@@ -18,6 +18,7 @@ FIELDS = {
     "describe_pictures": ("auto_describe_images", lambda v: v == "1"),
     "start_at_sign_in": ("start_at_sign_in", lambda v: v == "1"),
     "speak_emoji": ("speak_emoji", lambda v: v == "1"),
+    "share_diagnostics": ("share_diagnostics", lambda v: v == "1"),
 }
 KEY_CHOICES = {"capslock", "insert", "capslock,insert"}
 

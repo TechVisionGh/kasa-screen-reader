@@ -18,6 +18,31 @@ async function latest() {
   return v;
 }
 
+// Problem reports and health summaries from Kasa (already cleaned on the computer: see core/diagnostics.py).
+const reportSeen = new Map();
+async function receiveReport(request, env) {
+  const j = (b, st = 200) => new Response(JSON.stringify(b), { status: st, headers: { "content-type": "application/json" } });
+  if (request.method !== "POST") return j({ error: "POST only" }, 405);
+  if (!(request.headers.get("user-agent") || "").startsWith("KasaScreenReader/")) return j({ error: "Kasa only" }, 403);
+  if (Number(request.headers.get("content-length") || 0) > 300000) return j({ error: "Too large" }, 413);
+  const ip = request.headers.get("cf-connecting-ip") || "?";
+  const hour = Math.floor(Date.now() / 3600e3);
+  const seen = reportSeen.get(ip);
+  const n = seen && seen.hour === hour ? seen.n + 1 : 1;
+  reportSeen.set(ip, { hour, n });
+  if (reportSeen.size > 5000) reportSeen.clear();
+  if (n > 12) return j({ error: "Too many reports this hour" }, 429);
+  let r;
+  try { r = await request.json(); } catch (e) { return j({ error: "Bad report" }, 400); }
+  const kind = r.kind === "problem" ? "problem" : "health";
+  const sys = r.system || {};
+  await env.DB.prepare("INSERT INTO reports (at, kind, install, version, windows, crashed, description, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(new Date().toISOString(), kind, String(r.install || "").slice(0, 32), String(sys.kasa || "").slice(0, 20),
+          String(sys.windows || "").slice(0, 120), r.last_run_crashed ? 1 : 0, String(r.description || "").slice(0, 1000),
+          JSON.stringify(r).slice(0, 300000)).run();
+  return j({ ok: true });
+}
+
 let pageCache = { at: 0, pages: null };
 async function pages(env) {
   if (pageCache.pages && Date.now() - pageCache.at < 60000) return pageCache.pages;
@@ -29,6 +54,7 @@ async function pages(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/v1/report") return receiveReport(request, env);
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return admin(request, env, url);
     let path = url.pathname.replace(/\/+$/, "") || "/";
     if (path.endsWith(".html")) path = path.slice(0, -5) || "/";

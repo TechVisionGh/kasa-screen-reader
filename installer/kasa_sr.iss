@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.27.0"
+  #define MyAppVersion "0.28.0"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -52,6 +52,7 @@ Name: "updates"; Description: "Check for &updates and ask me before installing t
 Name: "pictures"; Description: "Describe &pictures, stickers and GIFs as I reach them"; GroupDescription: "Pictures:"
 Name: "pictureservice"; Description: "Use Kasa's free online picture service (only the picture is sent)"; GroupDescription: "Pictures:"
 Name: "emoji"; Description: "Read &emoji by name"; GroupDescription: "Reading:"
+Name: "diagnostics"; Description: "Share an anonymous &health summary with the Kasa team when Kasa starts (no screen content)"; GroupDescription: "Helping fix problems:"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Additional icons:"
 Name: "safemodeicon"; Description: "Create a &Safe Mode recovery shortcut"; GroupDescription: "Recovery:"
 
@@ -63,6 +64,7 @@ Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "check_updates"; S
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "describe_pictures"; String: "{code:Chosen|pictures}"
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "community_ai"; String: "{code:Chosen|pictureservice}"
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "speak_emoji"; String: "{code:Chosen|emoji}"
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "share_diagnostics"; String: "{code:Chosen|diagnostics}"
 
 [Registry]
 ; Start at sign in: your own account's Run list, no admin rights needed. Removed on uninstall.

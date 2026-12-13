@@ -84,6 +84,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
+        im.register_handler("send_problem_report", self._problem_report_request)
+        im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
         im.register_handler("read_window_title", self._read_window_title)
@@ -201,6 +203,66 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak("Welcome to Kasa Screen Reader. Press Kasa plus F1 for help with keys. Kasa will "
                                  "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off.",
                                  priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+
+    # ----------------------------------------------------------- diagnostics for the Kasa team (by consent)
+    def _diag_report(self, kind: str, description: str = "") -> dict:
+        from .. import __version__
+        from ..core import diagnostics
+        from ..core.settings import default_config_dir
+        lines = diagnostics.read_log_tail(default_config_dir() / "kasa.log")
+        speech = ""
+        try:
+            speech = self.sr.speech.backend_name
+            speech = speech() if callable(speech) else speech
+        except Exception:
+            pass
+        crashed = bool(getattr(self, "startup_notice", "")) if kind == "health" else None
+        report = diagnostics.build_report(kind, __version__, self.sr.settings, lines, str(speech), description, crashed)
+        self._save_settings_soon()  # keeps the installation's random number
+        return report
+
+    def _problem_report_request(self) -> str:
+        threading.Thread(target=self._problem_report, name="kasa-report", daemon=True).start()
+        return ""
+
+    def _problem_report(self) -> None:
+        from .. import __version__
+        from ..core import diagnostics
+        answer = self._ask_user("Send a problem report to the Kasa team? It holds a summary of your computer and "
+                                "Kasa's recent log. Screen content, titles, names and anything you typed are removed.",
+                                "Kasa problem report", choices=["Send a report", "Cancel"], restore=False)
+        if not answer.startswith("Send"):
+            self._say_after_box("No report was sent.")
+            return
+        words = self._ask_user("In a few words, what went wrong? Where were you and what did you press? "
+                               "You can leave this empty.", "Kasa problem report")
+        try:
+            ok = diagnostics.send(self._diag_report("problem", words), __version__)
+        except Exception as exc:
+            self.log(f"problem report not sent: {type(exc).__name__}")
+            ok = False
+        self._say_after_box("Thank you. Your report was sent to the Kasa team." if ok else
+                            "The report could not be sent. Check your internet and press Kasa plus Control plus F12 again.")
+
+    def _share_diagnostics_toggle(self) -> str:
+        st = self.sr.settings
+        st.share_diagnostics = not st.share_diagnostics
+        self._save_settings_soon()
+        return ("Kasa will send a short health summary to the Kasa team when it starts. No screen content is sent."
+                if st.share_diagnostics else "Kasa will not send health summaries.")
+
+    def _health_report_later(self) -> None:
+        def run():
+            if self._stop.wait(90):  # after start-up settles
+                return
+            from .. import __version__
+            from ..core import diagnostics
+            try:
+                diagnostics.send(self._diag_report("health"), __version__)
+                self.log("health summary sent")
+            except Exception as exc:
+                self.log(f"health summary not sent: {type(exc).__name__}")
+        threading.Thread(target=run, name="kasa-health", daemon=True).start()
 
     def _start_at_sign_in_toggle(self) -> str:
         from .autostart import set_enabled
@@ -2648,6 +2710,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
         self._apply_setup_choices()
+        if sr.settings.share_diagnostics and not getattr(self, "safe_mode", False):
+            self._health_report_later()
         if sr.settings.check_updates and not getattr(self, "safe_mode", False):
             self._update_check_later()
         if not boundary.has_ui_access:

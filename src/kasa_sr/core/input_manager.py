@@ -106,6 +106,8 @@ class InputManager:
             GestureBinding("Kasa+4", "verify_amount", "Verify the amount in the focused field: words and digits"),
             GestureBinding("Kasa+F12", "log_barrier", "Log an accessibility barrier at this exact place"),
             GestureBinding("Kasa+Shift+F12", "log_barrier_sighted_help", "Log a barrier where sighted help was needed"),
+            GestureBinding("Kasa+Ctrl+F12", "send_problem_report", "Send a problem report to the Kasa team (asks first)"),
+            GestureBinding("Kasa+Alt+F12", "toggle_share_diagnostics", "Share a small health summary when Kasa starts (on/off)"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),
             GestureBinding("Kasa+U", "check_update", "Check for a Kasa update and install it"),
             GestureBinding("Kasa+Alt+S", "toggle_start_at_sign_in", "Start Kasa by itself when you sign in to Windows (on/off)"),

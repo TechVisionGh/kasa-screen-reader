@@ -431,3 +431,19 @@ Kasa team at any time; Kasa then reads only the words in pictures, as before.
 - **Updates ask first.** When Kasa starts, and every six hours, it looks for a newer version. It waits until you
   stop typing, then asks: Install now, Remind me later, or Skip this version. Nothing is installed without your
   yes. Kasa+U still checks and installs any time.
+
+## Problem reports and health summaries (0.28.0)
+
+To help the maker find and fix problems on real computers, Kasa can send two kinds of report to
+kasa.netwavesolution.net. Both are your choice.
+
+- **Kasa+Ctrl+F12** sends a problem report. Kasa asks first, then lets you type a short note about what went wrong
+  (you can leave it empty). The report holds your Kasa version, your Windows version, your voice and main settings,
+  the places in Kasa's own code where errors happened, and the last part of Kasa's log with names removed.
+- **Kasa+Alt+F12** turns on or off a small health summary sent once each time Kasa starts. It is off unless you turn
+  it on (or tick it in the installer). It holds only the version, Windows version, settings and error places, and
+  whether Kasa closed by itself last time. It never holds the log.
+
+What is never sent: what you read or type, window and page titles, names, email addresses, web addresses, phone and
+account numbers, keys and passwords, or your Windows user name. Kasa removes these before anything leaves your
+computer. Each computer is known only by a random number, not by your name.
