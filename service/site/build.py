@@ -156,7 +156,7 @@ screen or passwords. This site uses no cookies and no tracking.</p>
 
 PAGES = {"/": home, "/keys": keys, "/about": about}
 admin_js = pathlib.Path(__file__).with_name("admin.js").read_text().replace("export async function", "async function")
-worker = ("const PAGES = " + json.dumps(PAGES) + ";\n" + admin_js + "\n"
-          + pathlib.Path(__file__).with_name("router.js").read_text())
+worker = admin_js + "\n" + pathlib.Path(__file__).with_name("router.js").read_text()  # pages live in KV ("pages")
+pathlib.Path(__file__).with_name("pages.json").write_text(json.dumps(PAGES))
 pathlib.Path(__file__).with_name("worker.js").write_text(worker)
 print(len(worker), "bytes")

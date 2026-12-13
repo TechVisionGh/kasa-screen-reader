@@ -98,29 +98,38 @@ async function startSession(env) {
 
 const passwordRules = p => typeof p === "string" && p.length >= 10 && p.length <= 200;
 
+async function keyVerdict(key) {
+  for (const model of ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"]) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with the single word: ready" }] }] }),
+    });
+    if (r.status === 404) continue;
+    if (r.ok) return { text: `The key works (model ${model}). Pictures can be described.` };
+    let why = "";
+    try { why = ((await r.json()).error || {}).message || ""; } catch (e) {}
+    why = why.replace(/[A-Za-z0-9_\-]{30,}/g, "").slice(0, 160);  // never echo anything key-like
+    if (r.status === 429) return { text: "The key works, but its free limit is used up for now." };
+    if (r.status === 400 || r.status === 401 || r.status === 403)
+      return { refused: true, text: `Google did not accept this key (${r.status}${why ? ": " + why : ""}).` };
+    return { text: `Google answered ${r.status}${why ? ": " + why : ""}. The key was kept; test it again in a minute.` };
+  }
+  return { text: "No Gemini model answered for this key." };
+}
+
 async function geminiTest(env) {
   const stored = await env.HUB.get("gemini_key_enc");
   if (!stored) return "No key saved yet.";
+  let key;
   try {
     const [ivh, cth] = stored.split(":");
     const iv = new Uint8Array(ivh.match(/../g).map(h => parseInt(h, 16)));
     const ct = new Uint8Array(cth.match(/../g).map(h => parseInt(h, 16)));
-    const key = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await aesKey(env), ct));
-    for (const model of ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"]) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with the single word: ready" }] }] }),
-      });
-      if (r.status === 404) continue;
-      if (r.ok) return `The key works (model ${model}). Pictures can be described.`;
-      if (r.status === 400 || r.status === 403) return "Google refused this key. Check you copied all of it, or make a new key.";
-      if (r.status === 429) return "The key works but its free limit is used up for now.";
-      return `Google answered ${r.status}. Try again in a minute.`;
-    }
-    return "No Gemini model was found for this key.";
+    key = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, await aesKey(env), ct));
   } catch (e) {
     return "Kasa could not read the saved key. Save it again.";
   }
+  return (await keyVerdict(key)).text;
 }
 
 export async function admin(request, env, url) {
@@ -167,12 +176,18 @@ export async function admin(request, env, url) {
       await env.HUB.delete("session:" + await sha256(cookie(request, "__Host-kasa_admin")));
       return new Response(null, { status: 303, headers: { location: "/", "set-cookie": "__Host-kasa_admin=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0" } });
     } else if (path === "/admin/key") {
-      const key = String(form.get("gemini_key") || "").trim();
-      if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) said = "That does not look like a Gemini key. Nothing was saved.";
-      else {
-        await env.HUB.put("gemini_key_enc", await encryptSecret(env, key));
-        await env.HUB.put("gemini_key_tail", key.slice(-4));
-        said = "Key saved. " + await geminiTest(env);
+      // Pasting can bring spaces, line breaks or quotes along: keep only the key itself.
+      const key = String(form.get("gemini_key") || "").replace(/\s+/g, "").replace(/^["'`]+|["'`]+$/g, "");
+      if (key.length < 20 || key.length > 300 || !/^[\x21-\x7E]+$/.test(key)) {
+        said = `That paste has ${key.length} characters, which is not a whole key. Copy the key again from Google AI Studio and paste it. Nothing was saved.`;
+      } else {
+        const verdict = await keyVerdict(key);
+        if (verdict.refused) said = verdict.text + " Nothing was saved.";
+        else {
+          await env.HUB.put("gemini_key_enc", await encryptSecret(env, key));
+          await env.HUB.put("gemini_key_tail", key.slice(-4));
+          said = "Key saved. " + verdict.text;
+        }
       }
     } else if (path === "/admin/key-remove") {
       await env.HUB.delete("gemini_key_enc"); await env.HUB.delete("gemini_key_tail");

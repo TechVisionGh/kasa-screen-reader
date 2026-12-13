@@ -18,6 +18,14 @@ async function latest() {
   return v;
 }
 
+let pageCache = { at: 0, pages: null };
+async function pages(env) {
+  if (pageCache.pages && Date.now() - pageCache.at < 60000) return pageCache.pages;
+  const stored = env.HUB ? await env.HUB.get("pages", "json") : null;
+  pageCache = { at: Date.now(), pages: stored || (typeof PAGES !== "undefined" ? PAGES : {}) };
+  return pageCache.pages;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -46,7 +54,8 @@ export default {
       return new Response(request.method === "HEAD" ? null : r.body, { status: r.status, headers: out });
     }
     const override = env.HUB ? await env.HUB.get("page:" + path) : null;  // page text updated without a new release
-    const found = override || PAGES[path];
+    const PAGESET = await pages(env);
+    const found = override || PAGESET[path];
     const body = found || "<h1>Page not found</h1><p><a href=\"/\">Go to the Kasa home page</a>.</p>";
     let v = { version: "latest", notes: "", sha256: "" };
     try { v = await latest(); } catch (e) {}
@@ -54,7 +63,7 @@ export default {
       .replaceAll("{{SHA}}", esc(v.sha256 || "shown after the next release"));
     const notice = env.HUB ? await env.HUB.get("notice") : null;
     const withNotice = page.replace("{{NOTICE}}", notice ? `<div class="card note" role="note"><h2>Notice</h2><p>${esc(notice)}</p></div>` : "");
-    return new Response(found ? withNotice : PAGES["/"].replace(/<main id="main" tabindex="-1">[\s\S]*<\/main>/, `<main id="main" tabindex="-1">${page}</main>`),
+    return new Response(found ? withNotice : PAGESET["/"].replace(/<main id="main" tabindex="-1">[\s\S]*<\/main>/, `<main id="main" tabindex="-1">${page}</main>`),
       { status: found ? 200 : 404, headers: HEADERS });
   },
 };
