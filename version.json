@@ -1,6 +1,6 @@
 {
-  "version": "0.42.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/d7689303e1556ec8deae85de411efd121d0e2cd1/releases/KasaSetup-latest.exe",
-  "sha256": "a4eab2a17d17f2a5cd154496950d05ff6f22fe0910de934298787cba4befe1b3",
-  "notes": "Buttons with no name, like some in Access and Office, are now read by their tooltip."
+  "version": "0.43.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/6424c2b46f9df91672d9422debd08649c4eced0a/releases/KasaSetup-latest.exe",
+  "sha256": "a547709e242744f9fa3f4d0a59b64fbb40ffb4347154fc10eabba797b094c9e4",
+  "notes": "New: Kasa settings with Kasa+Ctrl+S, first-run setup for desktop or laptop keyboards, Kasa speaks after you unlock, and Kasa+Alt+D describes the scene of a video. Excel and PowerPoint are quieter and clearer."
 }
