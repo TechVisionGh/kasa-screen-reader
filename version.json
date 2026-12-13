@@ -1,6 +1,6 @@
 {
-  "version": "0.39.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/0b01081ad2e45f55ce42c0eccec9e4ed2ca14eb8/releases/KasaSetup-latest.exe",
-  "sha256": "eead5a371df0e3eb60032d9230e518f6b996b11c34869c64b3379427feb22459",
-  "notes": "Mouse reading is on: Kasa reads what is under the pointer as you move it, like touch on a phone. Navigation in WhatsApp no longer freezes."
+  "version": "0.40.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/2156e56739b97b40250764deba03177144a53525/releases/KasaSetup-latest.exe",
+  "sha256": "3f1f3d2ccab4c09dd7c02109dca98a32ae124b3eb3d8e277c558853c9c719f0e",
+  "notes": "Web pages that change by themselves (chats after you send) are read fresh, keeping your place."
 }
