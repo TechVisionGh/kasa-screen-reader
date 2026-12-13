@@ -112,9 +112,12 @@ class TestRuntimeExplore(unittest.TestCase):
         rt = self.make()
         rt._start_mouse_thread = lambda: None
         rt._save_settings_soon = lambda: None
-        self.assertEqual(rt._mouse_toggle(), "Mouse tracking on.")
-        self.assertTrue(rt.sr.settings.mouse_tracking)
-        self.assertEqual(rt._mouse_toggle(), "Mouse tracking off.")
+        self.assertTrue(rt._mouse_on())  # on from the start, like touch on a phone
+        self.assertEqual(rt._mouse_toggle(), "Mouse reading off.")
+        self.assertFalse(rt.sr.settings.mouse_reading)
+        self.assertFalse(rt._mouse_on())
+        self.assertEqual(rt._mouse_toggle(), "Mouse reading on.")
+        self.assertTrue(rt.sr.settings.mouse_reading)
 
 
 class TestKeys(unittest.TestCase):

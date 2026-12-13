@@ -2211,18 +2211,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         chat.hint = getattr(reader, "last_focus_el", None)
                         chat.wake()
                     self.echo.reset()
+                    _steps = [("start", time.monotonic())]
                     try:
                         self._update_document(reader, node)
                     except Exception:
                         self.log("browse mode update failed:\n" + traceback.format_exc())
+                    _steps.append(("doc", time.monotonic()))
                     try:
                         self._enrich(reader, node)
                     except Exception:
                         self.log("enrich failed:\n" + traceback.format_exc())
+                    _steps.append(("enrich", time.monotonic()))
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
                     if self._wa_active:
                         self._watch_read_more(reader, node)
+                    _steps.append(("readmore", time.monotonic()))
                     if self.sr.settings.app_profiles:
                         self._apply_app_profile(node.app_name)
                     try:
@@ -2234,6 +2238,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     except Exception:  # extra context must never stop the item itself being read
                         self._context_text = ""
                         self.log("focus context failed:\n" + traceback.format_exc())
+                    _steps.append(("context", time.monotonic()))
+                    slow = [(n, int((t - _steps[i][1]) * 1000)) for i, (n, t) in enumerate(_steps[1:])]
+                    if any(ms > 300 for _, ms in slow):
+                        self.log("slow focus steps: " + ", ".join(f"{n}={ms}ms" for n, ms in slow))
                     if self.sr.settings.debug_log:
                         self.log(f"focus app={node.app_name} role={node.role.value} class={node.class_name} "
                                  f"fw={node.framework_id} nameLen={len(node.name or '')} mode={self.mode} "
@@ -2562,12 +2570,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ---------------------------------------------------------------- mouse tracking
     def _mouse_toggle(self) -> str:
-        on = not self.sr.settings.mouse_tracking
+        on = not self._mouse_on()
+        self.sr.settings.mouse_reading = on
         self.sr.settings.mouse_tracking = on
         self._save_settings_soon()
         if on:
             self._start_mouse_thread()
-        return "Mouse tracking on." if on else "Mouse tracking off."
+        return "Mouse reading on." if on else "Mouse reading off."
+
+    def _mouse_on(self) -> bool:
+        st = self.sr.settings
+        return bool(getattr(st, "mouse_reading", False) or st.mouse_tracking)
 
     def _start_mouse_thread(self) -> None:
         if getattr(self, "_mouse_thread_on", False):
@@ -2579,15 +2592,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         import ctypes
         from ctypes import wintypes
         from ..reading.reading_tools import MouseSettle
-        settle = MouseSettle()
+        # Like touch on a phone: what is under the pointer is read as soon as it pauses for a moment (60 ms), and
+        # moving on cuts the old reading off. Where Kasa started the pointer is not read (you did not move it).
+        settle = MouseSettle(settle_s=0.06, min_move=4)
         pt = wintypes.POINT()
+        first = True
         try:
-            while not self._stop.is_set() and self.sr.settings.mouse_tracking:
+            while not self._stop.is_set() and self._mouse_on():
                 if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
                     rest = settle.update(pt.x, pt.y, time.monotonic())
                     if rest:
-                        self._request("mouse_point", *rest)
-                time.sleep(0.05)
+                        if first:
+                            first = False
+                        else:
+                            self._request("mouse_point", *rest)
+                time.sleep(0.025)
         finally:
             self._mouse_thread_on = False
 
@@ -2596,10 +2615,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if el is None:
             return
         key = reader.runtime_key(el)
-        if key and key == getattr(self, "_mouse_last", ""):
-            return
-        self._mouse_last = key
-        self.sr.speech.speak(reader.describe(el), priority=SpeechPriority.DIRECT_REQUEST)
+        line = reader.line_at_point(el, x, y)  # in documents and pages: the line under the pointer
+        mark = f"{key}|{line}"
+        if mark == getattr(self, "_mouse_last", ""):
+            return  # same thing as before: said once
+        self._mouse_last = mark
+        try:
+            protected = bool(el.CurrentIsPassword)
+        except Exception:
+            protected = False
+        text = "protected" if protected else (line or reader.describe(el))
+        if text and text != "unknown":
+            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV)  # moving on cuts the old one off
 
     # ---------------------------------------------------------------- copy (Kasa+F9, Kasa+F10)
     def _copy_mark(self) -> str:
@@ -2797,8 +2824,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _note_focus_context(self, reader, node: AccessibleNode) -> None:
         """Like NVDA: say the groups focus has just moved into (a dialog, a named group, a list, a table),
         outermost first, before the item. Leaving a group says nothing. Web pages use browse mode for this."""
+        from ..apps.whatsapp import is_whatsapp
         if not self.sr.settings.announce_focus_context or (node.framework_id or "") in (
-                "Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
+                "Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML") or is_whatsapp(node.app_name) \
+                or "DesktopChildSiteBridge" in (node.class_name or ""):
+            # Web apps (WhatsApp is one) have no Windows groups worth naming, and walking their tree took seconds.
             self._focus_containers, self._context_text = [], ""
             return
         from ..core.focus_context import announce
@@ -2812,8 +2842,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _enrich(self, reader, node: AccessibleNode) -> None:
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
-        if node.window_title != self._last_window:
-            self._dialog_text = reader.dialog_text()
+        from ..apps.whatsapp import is_whatsapp
+        if node.window_title != self._last_window and not is_whatsapp(node.app_name) \
+                and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"):
+            self._dialog_text = reader.dialog_text()  # Windows message boxes; web apps have none
         saved = self.sr.settings.custom_labels.get(node.app_name, {}).get(node.label_key())
         if saved:
             node.name = saved  # a name you gave this control always wins
@@ -3127,7 +3159,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             (self._listen_for_restart, "kasa-restart-listener"))]
         for t in threads:
             t.start()
-        if sr.settings.mouse_tracking:
+        if self._mouse_on():
             self._start_mouse_thread()
 
         boundary = sr.platform.check_security_boundary()

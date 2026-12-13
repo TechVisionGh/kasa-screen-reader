@@ -676,6 +676,20 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def line_at_point(self, el: Any, x: int, y: int) -> str:
+        """The line of text under the mouse, as NVDA reads it, when the element holds text (documents, pages)."""
+        try:
+            from ctypes import wintypes
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return ""
+            rng = pat.QueryInterface(IUIAutomationTextPattern).RangeFromPoint(wintypes.POINT(x, y))
+            rng.ExpandToEnclosingUnit(3)  # TextUnit_Line
+            return " ".join((rng.GetText(400) or "").split())
+        except Exception:
+            return ""
+
     def describe(self, el: Any) -> str:
         try:
             node = self.element_to_node(el)

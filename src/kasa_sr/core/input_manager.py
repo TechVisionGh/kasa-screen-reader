@@ -89,7 +89,7 @@ class InputManager:
             GestureBinding("Kasa+F3", "find_next", "Find the next match"),
             GestureBinding("Kasa+Shift+F3", "find_previous", "Find the previous match"),
             GestureBinding("Kasa+N", "explore_objects", "Object navigation: explore the screen without moving focus"),
-            GestureBinding("Kasa+Ctrl+M", "mouse_tracking", "Read what is under the mouse (on/off)"),
+            GestureBinding("Kasa+Ctrl+M", "mouse_tracking", "Mouse reading: what is under the pointer is read as it moves (on/off)"),
             GestureBinding("Kasa+F9", "copy_mark", "Mark the start of text to copy"),
             GestureBinding("Kasa+F10", "copy_to_here", "Copy from the mark to here"),
             GestureBinding("Kasa+Shift+N", "notification_history", "Notification history (M mutes an app)"),

@@ -575,3 +575,16 @@ Anywhere in WhatsApp (three keys at most):
 
 For safety the call keys only press call buttons, in call windows and call notifications: never "Leave
 group", "Join group" or an invitation's "Accept".
+
+## Mouse reading, like touch on a phone (0.39.0)
+
+Kasa now reads what is under the mouse pointer as you move it, on by default. It speaks as soon as the pointer
+pauses for a moment, and moving on cuts the old reading off, so you can sweep across the screen to explore it.
+In documents and web pages it reads the line under the pointer. Password boxes say "protected". Kasa+Ctrl+M
+turns mouse reading off and on.
+
+## Steadier navigation in WhatsApp (0.39.0)
+
+Moving into WhatsApp sometimes froze speech for about 5 seconds while Kasa looked for Windows groups and
+dialog text in WhatsApp's web window, which has none. Kasa no longer looks there, and if any step of reading
+an item takes longer than 0.3 seconds, the log now names the step.
