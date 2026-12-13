@@ -34,7 +34,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip --quiet
-& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7"
+& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7" "opencv-python-headless>=4.8,<5" "onnxruntime>=1.20,<2" "tokenizers>=0.21,<1"
 if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
 
 # Unit tests before packaging
@@ -46,12 +46,17 @@ if ($LASTEXITCODE -ne 0) { throw "Unit tests failed; aborting Windows build." }
 & $py -c "import comtypes.client as c; c.GetModule('UIAutomationCore.dll'); print('UIA typelib wrapper ready')"
 if ($LASTEXITCODE -ne 0) { throw "Could not generate UI Automation wrapper." }
 
+& $py scripts/prepare_handwriting.py build/handwriting-model
+if ($LASTEXITCODE -ne 0) { throw "Could not stage the verified handwriting model." }
+
 $common = @(
     "--noconfirm", "--clean",
     "--paths", "src",
     "--collect-submodules", "comtypes.gen",
     "--hidden-import", "win32com.client",
     "--hidden-import", "pythoncom",
+    "--collect-binaries", "onnxruntime",
+    "--add-data", "build\handwriting-model;handwriting_model",
     "--add-data", "docs;docs",
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
     "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech"
@@ -71,6 +76,8 @@ Write-Host "Built $ExePath (SHA256: $Hash)"
 # Smoke test the frozen build
 & "dist\KasaScreenReader\KasaConsole.exe" --diag
 if ($LASTEXITCODE -ne 0) { throw "Frozen build failed its --diag smoke test." }
+& "dist\KasaScreenReader\KasaConsole.exe" --document-self-test
+if ($LASTEXITCODE -ne 0) { throw "Frozen build failed offline handwriting recognition." }
 
 if (-not $SkipInstaller) {
     $Iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |

@@ -66,6 +66,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
+        self._document_lock = threading.Lock()
+        self._ocr_init_lock = threading.Lock()
         self._caret_requests: deque[tuple] = deque(maxlen=1)
         self._last_edit_selection: str | None = None
         self._live_events: deque[tuple] = deque(maxlen=32)
@@ -129,6 +131,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("access_recovery", self._access_recovery_request)
         im.register_handler("terminal_search", self._terminal_search_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
+        im.register_handler("kasa_modifier_settings", self._kasa_modifier_request)
+        im.register_handler("read_paper", self._document_reader_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
         im.register_handler("excel_formula", self._excel_formula)
@@ -152,7 +156,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("describe_chat_media", lambda: self._ai_start(self._ai_describe, "Describing."))
         not_yet = {
             "toggle_screen_curtain": "Screen curtain is not available in this build yet. The screen is still visible.",
-            "read_paper": "Read Paper camera capture is not available in this build yet.",
             "sync_view_braille_speech": "Braille and magnifier are not connected in this build yet.",
         }
         for cmd, msg in not_yet.items():
@@ -408,12 +411,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             changed = m.choose(st, answer)
             if changed is None:
                 break
-            self._apply_setting(changed)
-            self._save_settings_soon()
+            if changed == "layout":
+                self._choose_kasa_modifier()
+            else:
+                self._apply_setting(changed)
+                self._save_settings_soon()
             ls = m.lines(st)
             place = m.index_of(ls, changed)
             self.say(ls[place], SpeechPriority.DIRECT_REQUEST)  # the new value
         self.say("Settings closed.", SpeechPriority.DIRECT_REQUEST)
+
+    def _kasa_modifier_request(self) -> str:
+        threading.Thread(target=self._choose_kasa_modifier, name="kasa-modifier", daemon=True).start()
+        return ""
+
+    def _choose_kasa_modifier(self) -> None:
+        from ..core.settings_menu import layout_of
+
+        choices = {"Use Caps Lock and Insert": "capslock,insert", "Use Caps Lock only": "capslock",
+                   "Use Insert only": "insert"}
+        current = {"desktop": 0, "laptop": 1, "insert": 2}[layout_of(self.sr.settings.kasa_keys)]
+        answer = self._ask_user("Which keys should work as the Kasa modifier?", "Kasa modifier keys",
+                                choices=list(choices), selected=current)
+        if answer in choices:
+            self.sr.settings.kasa_keys = choices[answer]
+            self._apply_setting("layout")
+            self._save_settings_soon()
+            self._say_after_box(answer + ". The change is active now.")
 
     def _apply_setting(self, changed: str) -> None:
         st = self.sr.settings
@@ -620,14 +644,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
 
-    def _show_lines(self, title: str, lines: list) -> None:
+    def _show_lines(self, title: str, lines: list, *, newest_first: bool = True) -> None:
         """A list you arrow through (Escape to finish): chat inbox, recent announcements."""
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         if self.mode != "ocr":
             self._before_ocr = (self.mode, self.buffer)
         self.buffer = BrowseBuffer([BrowseItem(TEXT, ln, key=str(i)) for i, ln in enumerate(lines)], title=title)
         self.mode = "ocr"
-        self.say(f"{title}, {len(lines)} items, newest first. Arrows to read, Escape to finish. {lines[0]}",
+        order = ", newest first" if newest_first else ""
+        self.say(f"{title}, {len(lines)} items{order}. Arrows to read, Escape to finish. {lines[0]}",
                  SpeechPriority.DIRECT_REQUEST)
 
     def _intercept_key(self, vk: int, mods) -> Optional[str]:
@@ -999,11 +1024,116 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     # ------------------------------------------------------------------ OCR
+    def _document_reader_request(self) -> str:
+        if self._focus_state()[0] or self.sr.security.safe_mode:
+            return "Document reading is unavailable in this session or protected field."
+        if not self._document_lock.acquire(blocking=False):
+            return "The document reader is already open."
+        threading.Thread(target=self._document_reader, name="kasa-document-reader", daemon=True).start()
+        return ""
+
+    def _document_reader(self) -> None:
+        from pathlib import Path
+        from ..vision_comm.document_files import read_typed_file
+        from ..vision_comm.read_paper import capture_page_png
+        from .winevents import foreground_window
+
+        actions = ["Capture a printed page", "Capture a handwritten page", "Open a Word or text file",
+                   "Open a printed image or PDF", "Open a handwritten image or PDF", "Choose camera"]
+        try:
+            choice = self._ask_user("Choose what Kasa should read. Documents are processed on this computer.",
+                                    "Kasa Document Reader", choices=actions)
+            if choice not in actions:
+                return
+            if choice == actions[5]:
+                camera = self._ask_user("Type the camera number, from 1 to 8. Camera 1 is the default.",
+                                        "Kasa camera")
+                if camera in {str(i) for i in range(1, 9)}:
+                    self.sr.settings.document_camera_index = int(camera) - 1
+                    self._save_settings_soon()
+                    self._say_after_box(f"Kasa will use camera {camera}.")
+                return
+            handwritten = choice in (actions[1], actions[4])
+            camera = choice in actions[:2]
+            if camera and not self.sr.security.policy.allow_camera_read_paper:
+                self.say("Camera access is disabled.")
+                return
+            path = None
+            if not camera:
+                typed = choice == actions[2]
+                types = "Word and text files|*.docx;*.txt;*.md;*.csv" if typed else (
+                    "Images and PDF files|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.pdf"
+                )
+                chosen = self._choose_document_file("Choose a document for Kasa", types)
+                if not chosen:
+                    return
+                path = Path(chosen)
+                if path.suffix.casefold() == ".pdf":
+                    if self._focus_state()[0] or getattr(self, "_pdf_job", None) is not None:
+                        self.say("Close the current PDF review before opening another PDF.")
+                        return
+                    self._read_pdf(path_override=str(path), handwritten=handwritten)
+                    return
+            run = getattr(self, "_say_all_run", 0)
+            window = foreground_window()
+
+            def canceled():
+                return (self._stop.is_set() or getattr(self, "_say_all_run", 0) != run
+                        or foreground_window() != window or self.sr.security.private_mode)
+
+            if self._focus_state()[0]:
+                return
+            if choice == actions[2]:
+                lines = read_typed_file(path)
+                title = "Typed document"
+            else:
+                if camera:
+                    self.say("Capturing the page. Hold it steady in the camera frame.")
+                    pixels = capture_page_png(1600, self.sr.settings.document_camera_index)
+                else:
+                    with path.open("rb") as image:
+                        pixels = image.read(20 * 1024 * 1024 + 1)
+                    if len(pixels) > 20 * 1024 * 1024:
+                        raise ValueError("The picture is too large. Try a smaller image.")
+                    from ..vision_comm.read_paper import resize_document_image
+                    pixels = resize_document_image(pixels, 1600)
+                if canceled():
+                    return
+                if handwritten:
+                    self.say("Reading handwriting locally.")
+                    lines = self._local_handwriting_reader().read_page(pixels, canceled)
+                    title = "Handwritten document"
+                else:
+                    lines = [line.text for line in self._get_ocr().recognize_image(pixels) if line.text.strip()]
+                    title = "Printed document"
+            if canceled():
+                return
+            if not lines or not any(line.strip() for line in lines):
+                self.say("No text was recognized. If using a camera, adjust the light and align the page.")
+                return
+            self._show_lines(title, lines, newest_first=False)
+            buffer = self.buffer
+            if len(lines) > 1 and self._wait_spoken(run, lines[0]) and not canceled() and self.buffer is buffer:
+                buffer.index = 1
+                self._say_all_browse(run)
+        except Exception as exc:
+            self.log(f"Document reader could not complete recognition: {type(exc).__name__}")
+            self.say("Kasa could not read the document. Check that the file is readable or the camera is ready.")
+        finally:
+            self._document_lock.release()
+
+    def _local_handwriting_reader(self):
+        if getattr(self, "_handwriting_reader", None) is None:
+            from ..vision_comm.handwriting import HandwritingReader
+            self._handwriting_reader = HandwritingReader()
+        return self._handwriting_reader
+
     def _get_ocr(self):
-        if getattr(self, "_ocr", None) is None:
-            from ..vision_comm.windows_ocr import WindowsOcr
-            self._ocr = WindowsOcr()
-        return self._ocr
+        with self._ocr_init_lock:
+            if getattr(self, "_ocr", None) is None:
+                from ..vision_comm.windows_ocr import WindowsOcr
+                self._ocr = WindowsOcr()
+            return self._ocr
 
     def _ocr_review_request(self) -> str:
         if self._focus_state()[0]:
@@ -1119,32 +1249,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             found = find_by_name(name, usual_folders())
             if found:
                 return found
-        chosen = self._choose_pdf()
+        chosen = self._choose_document_file("Choose a PDF for Kasa to read", "PDF files (*.pdf)|*.pdf")
         return chosen or None
 
-    def _choose_pdf(self) -> str:
-        """An Open box for PDFs, brought to the front, read by Kasa."""
+    def _choose_document_file(self, title: str, types: str) -> str:
+        """A native Open dialog for local files."""
         import subprocess
-        title = "Choose a PDF for Kasa to read"
         script = ("Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-                  "$d=New-Object Windows.Forms.OpenFileDialog; $d.Filter='PDF files (*.pdf)|*.pdf'; "
-                  f"$d.Title='{title}'; "
+                  " $d=New-Object Windows.Forms.OpenFileDialog; "
+                  f"$d.Title='{title}'; $d.Filter='{types}'; "
                   "$d.InitialDirectory=[Environment]::GetFolderPath('MyDocuments'); "
                   "if ($d.ShowDialog() -eq 'OK') { [Console]::Out.WriteLine($d.FileName) }")
-        proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, creationflags=0x08000000)
-        threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+        from .winevents import foreground_window
+        before = foreground_window()
+        self._box_title = title
         try:
-            out, _ = proc.communicate(timeout=600)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            return ""
-        return out.decode("utf-8", "replace").strip()
+            proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+            threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
+            try:
+                out, _ = proc.communicate(timeout=600)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                return ""
+            return out.decode("utf-8", "replace").strip()
+        finally:
+            self._box_title = ""
+            if before:
+                self._front_hwnd(before)
 
-    def _read_pdf(self) -> None:
+    def _read_pdf(self, path_override: str | None = None, handwritten: bool = False) -> None:
         from ..reading.browse_buffer import HEADING, TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.pdf_ocr import PdfReader
-        path = self._pdf_path()
+        path = path_override or self._pdf_path()
         if not path:
             self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
             return
@@ -1157,7 +1295,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def on_page(no: int, total: int, lines) -> None:
             if self._pdf_job is not job:
                 return
-            source = "embedded text" if no in job.embedded_pages else "local text recognition"
+            source = ("handwriting recognition" if handwritten else
+                      "embedded text" if no in job.embedded_pages else "local text recognition")
             heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
             heading.level = 2
             buffer.items.append(heading)
@@ -1173,16 +1312,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
                      f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
-            if error and not buffer.items:
+            if error:
                 self._pdf_job = None
-                self.say(f"Kasa could not read this PDF: {error}", SpeechPriority.DIRECT_REQUEST)
+                said = (f"PDF reading stopped after {job.done} pages. You can review those pages."
+                        if buffer.items else "Kasa could not read this PDF.")
+                self.say(said, SpeechPriority.DIRECT_REQUEST)
                 return
-            if job is not None and job.pages > 1:
+            if job.pages > 1:
                 self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
                                      defer_if_busy=True)
             self._pdf_job = None
 
-        job = PdfReader(path, on_page, on_end)
+        recognizer = self._local_handwriting_reader().read_page if handwritten else None
+        job = PdfReader(path, on_page, on_end, image_reader=recognizer)
         self._pdf_job = job
         job.start()
 

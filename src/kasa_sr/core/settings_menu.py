@@ -27,6 +27,7 @@ SWITCHES: List[Tuple[str, str]] = [
 LAYOUTS = {
     "desktop": ("Desktop keyboard: Insert or CapsLock is the Kasa key", "capslock,insert"),
     "laptop": ("Laptop keyboard: CapsLock is the Kasa key", "capslock"),
+    "insert": ("Insert is the only Kasa key", "insert"),
 }
 LAYOUT_LINE = "Keyboard layout"
 VDJ_LINE = "VirtualDJ connection"
@@ -35,11 +36,17 @@ CLOSE = "Close settings"
 
 def layout_of(kasa_keys: str) -> str:
     keys = {k.strip() for k in (kasa_keys or "").split(",") if k.strip()}
-    return "laptop" if keys == {"capslock"} else "desktop"
+    if keys == {"capslock"}:
+        return "laptop"
+    if keys == {"insert"}:
+        return "insert"
+    return "desktop"
 
 
 def lines(settings) -> List[str]:
-    out = [f"{LAYOUT_LINE}: {layout_of(getattr(settings, 'kasa_keys', ''))}"]
+    choice = layout_of(getattr(settings, "kasa_keys", ""))
+    labels = {"desktop": "Caps Lock and Insert", "laptop": "Caps Lock only", "insert": "Insert only"}
+    out = [f"{LAYOUT_LINE}: {labels[choice]}"]
     for key, label in SWITCHES:
         if hasattr(settings, key):
             out.append(f"{label}: {'on' if getattr(settings, key) else 'off'}")
@@ -54,7 +61,6 @@ def choose(settings, line: str) -> Optional[str]:
     if not line or line == CLOSE:
         return None
     if line.startswith(LAYOUT_LINE):
-        settings.kasa_keys = LAYOUTS["laptop" if layout_of(settings.kasa_keys) == "desktop" else "desktop"][1]
         return "layout"
     if line.startswith(VDJ_LINE):
         return "virtualdj"  # the runtime asks for the port and password in their own boxes

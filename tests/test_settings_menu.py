@@ -20,9 +20,27 @@ class TestSettingsMenu(unittest.TestCase):
         st = UserSettings()
         st.kasa_keys = "capslock,insert"
         self.assertEqual(m.layout_of(st.kasa_keys), "desktop")
-        m.choose(st, "Keyboard layout: desktop")
-        self.assertEqual(st.kasa_keys, "capslock")
-        self.assertEqual(m.layout_of(st.kasa_keys), "laptop")
+        self.assertEqual(m.choose(st, "Keyboard layout: Caps Lock and Insert"), "layout")
+        self.assertEqual(st.kasa_keys, "capslock,insert")
+        st.kasa_keys = "insert"
+        self.assertEqual(m.layout_of(st.kasa_keys), "insert")
+        self.assertEqual(m.lines(st)[0], "Keyboard layout: Insert only")
+
+    def test_insert_user_can_enable_both_keys_without_restart(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from kasa_sr.platform_win.keyboard_hook import VK_CAPITAL, VK_INSERT
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(settings=UserSettings(kasa_keys="insert"))
+        runtime.hook = SimpleNamespace(tracker=SimpleNamespace(kasa_vks={VK_INSERT}))
+        runtime._ask_user = Mock(return_value="Use Caps Lock and Insert")
+        runtime._say_after_box = Mock()
+        runtime._save_settings_soon = Mock()
+        runtime._choose_kasa_modifier()
+        self.assertEqual(runtime.hook.tracker.kasa_vks, {VK_CAPITAL, VK_INSERT})
+        self.assertEqual(runtime._ask_user.call_args.kwargs["selected"], 2)
 
     def test_close(self):
         self.assertIsNone(m.choose(UserSettings(), m.CLOSE))

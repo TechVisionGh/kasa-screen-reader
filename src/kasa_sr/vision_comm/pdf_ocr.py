@@ -8,6 +8,7 @@ recognised. Lines come back in reading order, and a page in two columns is read 
 from __future__ import annotations
 
 import os
+import base64
 import re
 import subprocess
 import sys
@@ -26,6 +27,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
 $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
 $methods = [System.WindowsRuntimeSystemExtensions].GetMethods()
@@ -48,8 +50,9 @@ function Say($s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
 try {
     # The file's path arrives as base64 of UTF-16, so names with &, brackets or any language arrive intact.
     $path = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadLine().Trim()))
+    $pageMode = [Console]::In.ReadLine()
     $textPages = @{}
-    foreach ($n in ([Console]::In.ReadLine() -split ',')) {
+    foreach ($n in ($pageMode -split ',')) {
         if ($n -match '^\d+$') { $textPages[[int]$n] = $true }
     }
     if (-not [IO.File]::Exists($path)) { Say "ERR The PDF file was not found where Word or the browser said it is"; exit 1 }
@@ -75,7 +78,7 @@ try {
             Say ("DONE " + ($i + 1))
             continue
         }
-        if ($null -eq $engine) {
+        if ($pageMode -ne 'images' -and $null -eq $engine) {
             $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
             if ($null -eq $engine) {
                 Say ("PAGE " + ($i + 1) + " 0")
@@ -86,6 +89,7 @@ try {
         }
         $page = $doc.GetPage($i)
         $w = $page.Size.Width; $h = $page.Size.Height
+        if ($pageMode -eq 'images') { $max = [Math]::Min($max, 1800) }
         $scale = [Math]::Min(2.5, [Math]::Min($max / [Math]::Max($w, 1), $max / [Math]::Max($h, 1)))
         $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
         $opt.DestinationWidth = [uint32]([Math]::Max(1, $w * $scale))
@@ -93,6 +97,22 @@ try {
         $stream = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
         AwaitAction ($page.RenderToStreamAsync($stream, $opt))
         $stream.Seek(0)
+        if ($pageMode -eq 'images') {
+            $size = [uint32]$stream.Size
+            $data = [Windows.Storage.Streams.DataReader]::new($stream.GetInputStreamAt(0))
+            try {
+                $read = Await ($data.LoadAsync($size)) ([uint32])
+                if ($read -ne $size) { throw 'A PDF page image could not be read.' }
+                $bytes = New-Object byte[] $size
+                $data.ReadBytes($bytes)
+                Say ("PAGE " + ($i + 1) + " " + $opt.DestinationWidth)
+                Say ("IMAGE " + [Convert]::ToBase64String($bytes))
+                Say ("DONE " + ($i + 1))
+            } finally {
+                $data.Dispose(); $stream.Dispose(); $page.Dispose()
+            }
+            continue
+        }
         $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $sb = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
         $res = Await ($engine.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
@@ -228,8 +248,10 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
     """Runs one PDF through Windows' PDF renderer and text recognition, page by page."""
 
     def __init__(self, path: str, on_page: Callable[[int, int, List[str]], None],
-                 on_end: Callable[[Optional[str]], None], cache_dir: Optional[Path] = None) -> None:
+                 on_end: Callable[[Optional[str]], None], cache_dir: Optional[Path] = None,
+                 image_reader: Callable[[bytes, Callable[[], bool]], List[str]] | None = None) -> None:
         self.path, self.on_page, self.on_end = path, on_page, on_end
+        self.image_reader = image_reader
         self.pages = 0
         self.done = 0
         self._proc: Optional[subprocess.Popen] = None
@@ -260,16 +282,15 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
                           "powershell.exe")
         error = None
         try:
-            embedded = read_embedded_pages(self.path, lambda: self._stopped)
+            embedded = {} if self.image_reader else read_embedded_pages(self.path, lambda: self._stopped)
             if self._stopped:
                 return
             self.embedded_pages = set(embedded)
             self._proc = subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script)],
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                           creationflags=0x08000000)
-            import base64
-            pages_with_text = ",".join(str(number) for number in embedded).encode("ascii")
-            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n" + pages_with_text + b"\n")
+            mode = b"images" if self.image_reader else ",".join(str(number) for number in embedded).encode("ascii")
+            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n" + mode + b"\n")
             self._proc.stdin.close()
             page_no, width, lines = 0, 0, []
             for raw in self._proc.stdout:
@@ -285,9 +306,14 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
                     bits = line.split("\t", 3)
                     if len(bits) == 4:
                         lines.append(PageLine(int(bits[1]), int(bits[2]), bits[3]))
+                elif line.startswith("IMAGE ") and self.image_reader:
+                    lines = self.image_reader(base64.b64decode(line[6:], validate=True), lambda: self._stopped)
                 elif line.startswith("DONE "):
                     self.done = page_no
-                    page_text = embedded[page_no] if page_no in embedded else order_lines(lines, width)
+                    if self.image_reader:
+                        page_text = lines
+                    else:
+                        page_text = embedded[page_no] if page_no in embedded else order_lines(lines, width)
                     self.on_page(page_no, self.pages, page_text)
                 elif line.startswith("NOTE "):
                     self.note = line[5:]

@@ -248,6 +248,18 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   even at the top or bottom of a list or a WhatsApp chat where focus cannot move. The new item you land on is
   never cut off. Turn it off with `interrupt_on_navigation` in settings.json.
 
+Use **Kasa+Control+I** to choose Caps Lock, Insert, or both as the Kasa modifier. The change takes effect immediately.
+
+## Document Reader
+
+Press **Kasa+Shift+P**, then choose whether to capture a printed or handwritten page, or open a saved document. Camera 1 is the default. Choose **Choose camera** in the menu to select another attached camera. Aim the camera down at the page before choosing capture.
+
+- Printed pages use Windows text recognition. For a typed Word or text file, Kasa reads the text directly. Printed PDFs use embedded text where available and local recognition on scanned pages.
+- Handwritten photos and PDFs use the included TrOCR model locally. Place a single, upright column of English handwriting in good light. Read **Uncertain line** or **Unreadable line** as a cue to rescan and verify important details. Handwriting accuracy varies.
+- Kasa reads the result and keeps it available for arrow-key review. For PDF results, use H to move between pages. Escape closes review. No camera images are sent to a service.
+
+Handwriting model: [Microsoft TrOCR Small Handwritten](https://huggingface.co/microsoft/trocr-small-handwritten), with [Xenova ONNX conversion](https://huggingface.co/Xenova/trocr-small-handwritten/tree/9ef961fec33b56615026fbe77b9da68d6237cddb). Model files are downloaded and verified by the installer build. Installed Kasa runs recognition without an account, API key, or network connection.
+
 ## Accessibility recovery
 
 Press **Kasa+Control+F7** when a control is hard to identify. Kasa reports what the application exposed and offers nearby controls or local screen recognition. The menu also lets you teach a label to a control with a stable identity, then review, disable, remove, copy or import that screen’s labels. A copied profile includes the app name and window title. Profiles carry labels only and are applied to the matching screen. Kasa can decline to save names when an application supplies no stable control identity.

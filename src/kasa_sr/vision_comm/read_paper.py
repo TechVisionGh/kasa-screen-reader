@@ -172,3 +172,62 @@ class ReadPaperSession:
         self.captured_hashes.clear()
         self.current_page = 0
         return "All Read Paper captures deleted from local session."
+
+
+def capture_page_png(max_edge: int, camera_index: int = 0) -> bytes:
+    """Take the sharpest frame from a brief camera capture without writing an image to disk."""
+    import time
+
+    try:
+        import cv2
+    except ImportError as exc:
+        raise RuntimeError("Camera support is unavailable.") from exc
+
+    camera = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+    try:
+        if not camera.isOpened():
+            raise RuntimeError("Windows could not open the camera.")
+        camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        deadline = time.monotonic() + 1.2
+        best, sharpness = None, -1.0
+        while time.monotonic() < deadline:
+            ok, frame = camera.read()
+            if not ok or frame is None:
+                time.sleep(0.03)
+                continue
+            grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            sample = cv2.resize(grey, (640, max(1, round(640 * grey.shape[0] / grey.shape[1]))))
+            score = float(cv2.Laplacian(sample, cv2.CV_64F).var())
+            if score > sharpness:
+                best, sharpness = frame, score
+        if best is None or sharpness < 18:
+            raise RuntimeError("The camera image was too blurry.")
+        scale = min(1.0, (max_edge - 2) / max(best.shape[:2]))
+        if scale < 1.0:
+            best = cv2.resize(best, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, encoded = cv2.imencode(".png", best)
+        if not ok:
+            raise RuntimeError("The camera image could not be transferred to local OCR.")
+        return encoded.tobytes()
+    except cv2.error as exc:
+        raise RuntimeError("The camera could not capture a readable frame.") from exc
+    finally:
+        camera.release()
+
+
+
+def resize_document_image(data: bytes, max_edge: int) -> bytes:
+    import cv2
+    import numpy as np
+
+    frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise ValueError("The document image could not be opened.")
+    scale = min(1.0, max_edge / max(frame.shape[:2]))
+    if scale < 1:
+        frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    ok, encoded = cv2.imencode(".png", frame)
+    if not ok:
+        raise ValueError("The document image could not be prepared for recognition.")
+    return encoded.tobytes()

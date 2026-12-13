@@ -44,6 +44,7 @@ class UserSettings:
     speech_driver: str = "sapi5"  # "sapi5", "eloquence", or a plug-in driver name
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
     focus_mode_on_focus: bool = True    # focus landing in a text box by itself (page or Tab) starts typing, like NVDA
+    document_camera_index: int = 0
     focus_mode_sounds: bool = True      # short tones when entering and leaving keyboard input
     auto_focus_mode: bool = False       # False: fields never take the keys until you press Enter
     auto_browse_when_leaving_field: bool = True  # back to browse mode when focus leaves a field
