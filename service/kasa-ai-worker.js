@@ -62,22 +62,31 @@ export default {
     const mime = body.mime === "image/jpeg" ? "image/jpeg" : "image/png";
     if (!image || image.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 200)) || !prompt)
       return json({ error: "A picture and a question are needed." }, 400);
-    const payload = JSON.stringify({
-      contents: [{ parts: [{ inline_data: { mime_type: mime, data: image } }, { text: prompt }] }],
-      generationConfig: { maxOutputTokens: 800 },
-    });
+    const contents = [{ parts: [{ inline_data: { mime_type: mime, data: image } }, { text: prompt }] }];
+    // Describing a picture needs no long thinking: ask for a quick answer (models that do not know the
+    // setting are asked again without it).
+    const quick = JSON.stringify({ contents, generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } } });
+    const plain = JSON.stringify({ contents, generationConfig: { maxOutputTokens: 800 } });
     let last = "";
     for (const model of (env.MODEL ? [env.MODEL, ...MODELS] : MODELS)) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.key }, body: payload,
+      let r;
+      const call = body => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.key }, body,
+        signal: AbortSignal.timeout(40000),
       });
-      if (r.status === 404) { last = "model not found"; continue; }
+      const started = Date.now();
+      try {
+        r = await call(quick);
+        if (r.status === 400) r = await call(plain);
+      } catch (e) { last = `${model} gave no answer in ${Math.round((Date.now() - started) / 1000)} s`; continue; }
+      if (r.status === 404) { if (!last) last = `${model} not found`; continue; }
       if (r.status === 429) return json({ error: "The shared picture service is busy today. Try later, or add your own free key with Kasa+Shift+K." }, 429);
-      if (!r.ok) return json({ error: `The picture service answered ${r.status}.` }, 502);
+      if (!r.ok) { let why = ""; try { why = ((await r.json()).error || {}).message || ""; } catch (e) {}
+        last = `${model} answered ${r.status} ${why.slice(0, 120)}`; continue; }
       const data = await r.json();
       const parts = data?.candidates?.[0]?.content?.parts || [];
       return json({ text: parts.map(p => p.text || "").join("").trim(), model });
     }
-    return json({ error: `No picture model is available (${last}).` }, 502);
+    return json({ error: `The picture service could not describe this picture (${last}).` }, 502);
   },
 };
