@@ -4,7 +4,7 @@ Two Windows power savers made the first key after a quiet spell slow, or its fir
 
 1. The sound device sleeps. After a few seconds of silence Windows lets the sound card or a Bluetooth headset
    power down; the next phrase has to wake it. NVDA keeps the device awake by playing silence; Kasa keeps a
-   silent stream playing for as long as it runs (``KeepAudioAwake``).
+   quiet stream playing for as long as it runs (``KeepAudioAwake``).
 2. Windows 11 puts background programs into "efficiency mode" (EcoQoS) and runs them slowly. Kasa and its
    Eloquence helper are background programs, so both opt out and run at a slightly higher priority
    (``stay_responsive``), as a screen reader must answer a key at once.
@@ -25,16 +25,13 @@ def silence(seconds: float = 0.5, rate: int = RATE) -> bytes:
     return b"\x00\x00" * int(rate * seconds)
 
 
-def whisper(seconds: float = 0.5, rate: int = RATE) -> bytes:
-    """Sound far too quiet to hear (one step either side of zero, about 90 dB below full volume).
-
-    Many sound cards, Bluetooth headsets and "audio enhancements" switch off the speaker when they receive
-    exact digital silence, and fade back in when sound returns: the first word after a quiet spell came out
-    half heard ("boy is going to school"). A whisper of noise keeps them fully on, as some NVDA users do."""
+def whisper(seconds: float = 0.5, rate: int = RATE, peak: int = 16) -> bytes:
+    """Quiet nonzero PCM. A one-bit signal can be rounded to silence by the Windows mixer."""
     seed, out = 12345, bytearray()
     for _ in range(int(rate * seconds)):
         seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        out += struct.pack("<h", (seed >> 16) % 3 - 1)
+        amplitude = (seed >> 16) % (2 * peak + 1) - peak
+        out += struct.pack("<h", amplitude)
     return bytes(out)
 
 
@@ -79,14 +76,20 @@ def stay_responsive(pid: Optional[int] = None, log=lambda s: None) -> bool:  # p
 
 
 class KeepAudioAwake:  # pragma: no cover - Windows only
-    """A silent stream that loops for as long as Kasa runs, so the sound device never powers down between
+    """A quiet stream that loops for as long as Kasa runs, so the sound device never powers down between
     phrases. Reopened every few minutes and after errors, so it follows a change of the default device."""
 
-    REOPEN_S = 300.0
+    REOPEN_S = 120.0
+    POLL_S = 0.25
+
+    @staticmethod
+    def stream_needs_reopen(flags: int, elapsed: float, gap: float, refresh: bool) -> bool:
+        return bool(flags & 0x01) or gap > 2.0 or elapsed >= KeepAudioAwake.REOPEN_S or refresh
 
     def __init__(self, log=lambda s: None) -> None:
         self.log = log
         self._stop = threading.Event()
+        self._refresh = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> None:
@@ -97,6 +100,10 @@ class KeepAudioAwake:  # pragma: no cover - Windows only
 
     def stop(self) -> None:
         self._stop.set()
+
+    def refresh(self) -> None:
+        """Ask the audio thread to reopen after a device or Windows session change."""
+        self._refresh.set()
 
     def _run(self) -> None:
         import ctypes
@@ -113,26 +120,47 @@ class KeepAudioAwake:  # pragma: no cover - Windows only
                         ("dwBytesRecorded", wintypes.DWORD), ("dwUser", ctypes.c_void_p), ("dwFlags", wintypes.DWORD),
                         ("dwLoops", wintypes.DWORD), ("lpNext", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
 
+        winmm.waveOutOpen.argtypes = [ctypes.POINTER(wintypes.HANDLE), wintypes.UINT,
+                                     ctypes.POINTER(WaveFormat), ctypes.c_size_t, ctypes.c_size_t, wintypes.DWORD]
+        header_args = [wintypes.HANDLE, ctypes.POINTER(WaveHdr), wintypes.UINT]
+        winmm.waveOutPrepareHeader.argtypes = header_args
+        winmm.waveOutWrite.argtypes = header_args
+        winmm.waveOutUnprepareHeader.argtypes = header_args
+        winmm.waveOutReset.argtypes = [wintypes.HANDLE]
+        winmm.waveOutClose.argtypes = [wintypes.HANDLE]
+
         data = whisper(0.5)
         buf = ctypes.create_string_buffer(data, len(data))
-        fmt = WaveFormat(1, 1, RATE, RATE * 2, 2, 16, 0)  # PCM, mono, 16 bit
+        fmt = WaveFormat(1, 1, RATE, RATE * 2, 2, 16, 0)
         failures = 0
         while not self._stop.is_set():
+            self._refresh.clear()
             handle = wintypes.HANDLE()
-            hdr = WaveHdr(ctypes.cast(buf, ctypes.c_void_p), len(data), 0, None, 0x4 | 0x8, 0xFFFFFFFF)  # loop
-            if winmm.waveOutOpen(ctypes.byref(handle), 0xFFFFFFFF, ctypes.byref(fmt), None, None, 0):  # WAVE_MAPPER
-                failures += 1
-                if failures in (1, 10):
-                    self.log("keep audio awake: no sound device to open")
-                self._stop.wait(min(60.0, 5.0 * failures))
-                continue
-            failures = 0
+            hdr = WaveHdr(ctypes.cast(buf, ctypes.c_void_p), len(data), 0, None, 0x4 | 0x8, 0xFFFFFFFF)
+            prepared = False
+            result = winmm.waveOutOpen(ctypes.byref(handle), 0xFFFFFFFF, ctypes.byref(fmt), 0, 0, 0)
             try:
-                winmm.waveOutPrepareHeader(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
-                winmm.waveOutWrite(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
-                self._stop.wait(self.REOPEN_S)
+                if not result:
+                    result = winmm.waveOutPrepareHeader(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
+                    prepared = result == 0
+                if not result:
+                    result = winmm.waveOutWrite(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
+                if not result:
+                    failures = 0
+                    start = previous = time.monotonic()
+                    while not self._stop.wait(self.POLL_S):
+                        now = time.monotonic()
+                        if self.stream_needs_reopen(hdr.dwFlags, now - start, now - previous, self._refresh.is_set()):
+                            break
+                        previous = now
             finally:
-                winmm.waveOutReset(handle)
-                winmm.waveOutUnprepareHeader(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
-                winmm.waveOutClose(handle)
-            time.sleep(0.05)
+                if handle:
+                    if prepared:
+                        winmm.waveOutReset(handle)
+                        winmm.waveOutUnprepareHeader(handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
+                    winmm.waveOutClose(handle)
+            if result:
+                failures += 1
+                if failures in (1, 5):
+                    self.log(f"keep audio awake: Windows audio write or open failed ({result})")
+                self._stop.wait(min(5.0, 0.25 * failures))

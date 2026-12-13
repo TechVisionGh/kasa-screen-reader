@@ -491,6 +491,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif was_away:
                 was_away = False
                 self.log("back on your desktop after the lock screen")
+                self._audio_awake.refresh()
                 if self.sr.settings.speak_on_unlock:
                     try:
                         self.sr.speech.restart_speech()
@@ -786,6 +787,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _restart_speech(self, from_shortcut: bool = False) -> None:
+        if getattr(self, "_audio_awake", None) is not None:
+            self._audio_awake.refresh()
         self.sr.speech.stop()
         name = self.sr.speech.restart_speech()
         self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
