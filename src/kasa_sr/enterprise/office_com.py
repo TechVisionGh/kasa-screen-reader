@@ -112,6 +112,40 @@ class AccessTracker:
         return out if (out.replace_name or out.suffix) else None
 
 
+def word_document_path(get_app: Callable[[], Any] = lambda: _get_active("Word.Application")) -> str:
+    """The file open in Word's front window (a scanned PDF Word opened, for Kasa+Alt+P). OneDrive files come
+    back as web addresses: those are turned into the local OneDrive copy when one exists."""
+    try:
+        full = str(get_app().ActiveDocument.FullName or "")
+    except Exception:
+        return ""
+    return local_path_for(full)
+
+
+def local_path_for(full: str, env=None) -> str:
+    import os
+    import re
+    env = os.environ if env is None else env
+    if not re.match(r"(?i)https?://", full or ""):
+        return full or ""
+    m = re.match(r"(?i)https?://d\.docs\.live\.net/[0-9a-f]+/(.+)$", full)  # personal OneDrive
+    tail = m.group(1) if m else ""
+    if not tail:
+        m = re.search(r"(?i)/Documents/(.+)$", full)  # OneDrive for work or school
+        tail = m.group(1) if m else ""
+    if not tail:
+        return ""
+    from urllib.parse import unquote
+    tail = unquote(tail).replace("/", os.sep)
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        root = env.get(var)
+        if root:
+            candidate = os.path.join(root, tail)
+            if os.path.exists(candidate):
+                return candidate
+    return ""
+
+
 def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Application")) -> list:
     """Pictures in the paragraph at Word's cursor: inline ones and ones floating over the text, as
     (alternative text or the words of a text box, "graphic" or "text box")."""

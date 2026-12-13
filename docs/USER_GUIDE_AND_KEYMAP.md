@@ -501,3 +501,14 @@ on each move, builds a web page in the background and only when the page changes
 skips repeated announcements, and loads PDF reading, OCR and AI only when you use them. One lesson was new for
 Kasa and is now in: when you move quickly, speech still waiting for an item you have already left is dropped,
 so only the item you stop on is read. "Kasa ready", answers to your keys, messages and alerts are kept.
+
+## Scanned pages and pictures full of words (0.32.0)
+
+When Word opens a scanned PDF, every page is a picture: Word reports only a word or two for the whole page.
+Kasa now reads the words in such pictures as text, line after line, as NVDA and JAWS do with OCR, instead of
+describing the picture ("an old page with writing"). It uses Windows' own text recognition, offline. Only the
+part of the page showing on the screen can be read this way, so for a scanned PDF Kasa also tells you once:
+"This PDF is made of scanned pages. To read every page, press Kasa plus Alt plus P."
+
+Kasa+Alt+P now asks Word which file is open, so it finds a scanned PDF opened in Word wherever it is saved,
+OneDrive included, and reads every page offline with "Page N of M" headings (H moves between pages).

@@ -759,10 +759,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Reading the PDF with text recognition. Page 1 comes first."
 
     def _pdf_path(self) -> Optional[str]:
-        """The PDF in front: from the browser's address bar, the window title, or a file you choose."""
+        """The PDF in front: from Word (a scanned PDF Word opened), the browser's address bar, the window
+        title, or a file you choose."""
         from ..vision_comm.pdf_ocr import find_by_name, pdf_name_from_title, pdf_path_from_address, usual_folders
         from .uia_adapter import foreground_window_title
         import ctypes
+        if "word" in foreground_window_title().lower():
+            try:
+                from ..enterprise.office_com import word_document_path
+                path = word_document_path()
+                if path.lower().endswith(".pdf") and os.path.exists(path):
+                    return path
+            except Exception:
+                self.log("pdf: could not ask Word for the file:\n" + traceback.format_exc())
         try:
             reader = self.sr_reader()
             root = reader._uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
@@ -987,6 +996,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self._image_target != key:
                 return  # you moved on while Kasa looked
             ocr = self._get_ocr()
+            x, y, w, h = self._on_screen(x, y, w, h)  # a page larger than the window: read what is showing
+            if w < 24 or h < 24:
+                return
+            if key.startswith("doc:") or w * h >= 400 * 400:
+                # Scanned pages and pictures full of words: read the words themselves, line by line, as a
+                # document. A description ("an old page with text") is no use when the page is the text.
+                lines = [ln.text for ln in ocr.recognize(x, y, w, h)]
+                from ..vision_comm.text_pictures import is_text_picture, page_text
+                if is_text_picture(lines):
+                    text = page_text(lines)
+                    cache.put(key, text)
+                    if self._image_target == key:
+                        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=app,
+                                             defer_if_busy=True)
+                    self._scanned_pdf_tip(app)
+                    return
             png, _ = ocr.capture_png(x, y, w, h)
             provider = self._router().choose(app, False, self.sr.security.private_mode, picture=True)
             text = ""
@@ -1015,6 +1040,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("image description failed:\n" + traceback.format_exc())
         finally:
             self._img_busy = False
+
+    def _on_screen(self, x, y, w, h):
+        """The part of a box that is on the screen (Word shows part of a scanned page at a time)."""
+        sx, sy, sw, sh = self._screen_rect()
+        left, top = max(x, sx), max(y, sy)
+        right, bottom = min(x + w, sx + sw), min(y + h, sy + sh)
+        return left, top, max(0, right - left), max(0, bottom - top)
+
+    def _scanned_pdf_tip(self, app: str) -> None:
+        """Once per document: a PDF made of scanned pages is read best whole, every page, with Kasa+Alt+P."""
+        from .uia_adapter import foreground_window_title
+        title = foreground_window_title()
+        if ".pdf" not in title.lower() or title == getattr(self, "_pdf_tip_for", None):
+            return
+        self._pdf_tip_for = title
+        self.sr.speech.speak("This PDF is made of scanned pages. To read every page, press Kasa plus Alt plus P.",
+                             priority=SpeechPriority.BACKGROUND, app_name=app, defer_if_busy=True)
 
     # ------------------------------------------------------------------- AI
     def _router(self):
