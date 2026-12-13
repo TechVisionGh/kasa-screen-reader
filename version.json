@@ -1,6 +1,6 @@
 {
-  "version": "0.35.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/9bc818e1c5d04c2ba1df7153a9affb8a19f66e6a/releases/KasaSetup-latest.exe",
-  "sha256": "bd4e3560c9ee3cb48b068e8ab7cb554e384348e9d2f6a0c37bfd60eb7e8c342d",
-  "notes": "Eloquence now tells Kasa the moment a phrase ends, so speech no longer waits."
+  "version": "0.36.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/83dda542795e1ceeddf5ee22485412907ba69a55/releases/KasaSetup-latest.exe",
+  "sha256": "137be205b4951ee3912e8777f0a5ae624c82f8ced96b70d0785dc0765fbe1175",
+  "notes": "Text boxes: typing starts as soon as the cursor lands in one, and Up or Down never take you out until you press Escape."
 }
