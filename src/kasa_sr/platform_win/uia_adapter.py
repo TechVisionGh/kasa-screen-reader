@@ -478,12 +478,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception as exc:
             self.last_error = f"web view wake failed: {exc}"
 
-    def _element_from_winevent(self, ev) -> Any:
+    def _element_from_winevent(self, ev, any_window: bool = False) -> Any:
+        """``any_window``: also popups (Chrome's address bar suggestions live in their own small window);
+        the caller then checks the element belongs to the program you are typing in."""
         hwnd, id_object, id_child, _t = ev
         try:
             from .winevents import foreground_window, root_window
             fg = foreground_window()
-            if fg and root_window(hwnd) != fg:
+            if fg and not any_window and root_window(hwnd) != fg:
                 return None  # focus event from another window
             import ctypes
             from comtypes.automation import VARIANT  # type: ignore
@@ -979,7 +981,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
 
     # ---------------------------------------------------------------- events
-    def register_events(self, on_focus, on_notification, on_live_region) -> List[str]:
+    def register_events(self, on_focus, on_notification, on_live_region, on_selected=None) -> List[str]:
         """Subscribe to UIA events. Handlers run on UIA's threads and must only queue work.
 
         on_focus()                                   -> focus moved (Kasa re-reads focus at once)
@@ -1028,6 +1030,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             _com_interfaces_ = [UIA.IUIAutomationEventHandler]
 
             def HandleAutomationEvent(self, sender, event_id):  # noqa: N802
+                if event_id == 20012:  # an item was selected (search suggestions): queue only, read later
+                    try:
+                        if sender and on_selected is not None:
+                            on_selected(sender)
+                    except Exception:
+                        pass
+                    return
                 try:
                     if event_id in (20024, 20023) and sender:  # LiveRegionChanged, SystemAlert (role=alert)
                         text = sender.CurrentName or ""
@@ -1074,6 +1083,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             registered.append("alerts")
         except Exception:
             pass
+        if on_selected is not None:
+            try:
+                self._uia.AddAutomationEventHandler(20012, root, 7, None, self._sinks[2])
+                registered.append("selection")
+            except Exception:
+                pass
         return registered
 
     def unregister_events(self) -> None:

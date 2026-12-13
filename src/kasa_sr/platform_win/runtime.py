@@ -92,6 +92,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             im.register_handler(cmd, lambda op=op: (threading.Thread(
                 target=self._wa_action, args=(op,), name="kasa-wa", daemon=True).start(), "")[1])
         im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
+        im.register_handler("vdj_mapper", lambda: (threading.Thread(
+            target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
         im.register_handler("open_settings", lambda: (threading.Thread(
             target=self._settings_menu, name="kasa-settings", daemon=True).start(), "")[1])
         im.register_handler("describe_scene", lambda: self._ai_start(self._describe_scene, "Looking at the video."))
@@ -401,6 +403,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _apply_setting(self, changed: str) -> None:
         st = self.sr.settings
         try:
+            if changed == "virtualdj":
+                self._vdj_setup()
+                return
             if changed == "start_at_sign_in":
                 from .autostart import set_enabled
                 set_enabled(st.start_at_sign_in)
@@ -615,6 +620,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._browser_key(vk, mods)
         except Exception:
             pass
+        if getattr(self, "_vdj_active", False) and not ({"Ctrl", "Alt"} & set(mods)):
+            from ..apps.virtualdj import BROWSE_VKS
+            if vk in BROWSE_VKS:
+                self._commands.put((None, ("vdjkey", vk)))  # VirtualDJ still gets the key; Kasa reads after it
+                self._wake.set()
         caret = getattr(self, "_caret", None)
         if vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None \
                 and caret.selecting:
@@ -880,6 +890,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 if isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
+                elif isinstance(action, tuple) and action[0] == "vdjkey":
+                    self._vdj_after_key()
                 elif isinstance(action, tuple) and action[0] == "tabkey":
                     threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
                                      daemon=True).start()
@@ -903,6 +915,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
                     self._handle_browse(gesture[7:])
+                elif gesture and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
+                    self._vdj_command(self._vdj_key_of(gesture))
                 elif gesture:
                     result = self.sr.input_manager.process_gesture(gesture)
                     self._speak_result(result)
@@ -2271,7 +2285,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(f"UI Automation is unavailable: {exc}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
             return
         try:
-            events = reader.register_events(self._wake.set, self._on_uia_notification, self._on_live_region)
+            events = reader.register_events(self._wake.set, self._on_uia_notification, self._on_live_region,
+                                            self._on_item_selected)
             self.log(f"UIA events registered: {', '.join(events) or 'none'}")
         except Exception:
             self.log("UIA event registration failed:\n" + traceback.format_exc())
@@ -2284,6 +2299,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("focus WinEvents registered")
         except Exception:
             self.log("focus WinEvent setup failed:\n" + traceback.format_exc())
+        try:
+            from .winevents import SelectionWinEvents
+            self._sel_winevents = SelectionWinEvents(self._on_selection_winevent, log=self.log)
+            if self._sel_winevents.start():
+                self.log("selection WinEvents registered")
+        except Exception:
+            self.log("selection WinEvent setup failed:\n" + traceback.format_exc())
         self._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
         pipe = self.sr.event_pipeline
         # Say where you landed only after "Kasa ready", so the two never cut each other off.
@@ -2296,6 +2318,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_window = ""  # the first announcement always names the place: Desktop, Taskbar, a window
         errors = 0
         while not self._stop.is_set():
+            try:
+                if getattr(self, "_sel_pending", None) is not None:
+                    self._check_selection(reader)
+            except Exception:
+                self.log("suggestion reading error:\n" + traceback.format_exc())
             try:
                 self._focus_iteration(reader, pipe)
                 errors = 0
@@ -2324,6 +2351,237 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if last is not None and last.role == Role.TERMINAL:
             return 0.25
         return 0.4
+
+    # ------------------------------------------------------------- VirtualDJ
+    def _vdj_client(self):
+        from ..apps.virtualdj import VdjClient
+        try:
+            from ..ai.providers import load_key
+            password = load_key("virtualdj") or ""
+        except Exception:
+            password = ""
+        return VdjClient(port=self.sr.settings.vdj_port, password=password)
+
+    def _vdj_key_of(self, gesture: str):
+        from ..apps.virtualdj import KEYS
+        from ..core.input_manager import canonical_gesture
+        table = getattr(self, "_vdj_keys", None)
+        if table is None:
+            table = self._vdj_keys = {canonical_gesture(k): v for k, v in KEYS.items()}
+        return table.get(canonical_gesture(gesture))
+
+    def _vdj_unreachable(self, client) -> None:
+        """Said once a minute at most, so a missing plugin does not talk over every arrow press."""
+        if time.monotonic() - getattr(self, "_vdj_warned", -999.0) < 60:
+            return
+        self._vdj_warned = time.monotonic()
+        from ..apps.virtualdj import not_connected_message
+        self.say(not_connected_message(client.last_error, client.port), SpeechPriority.DIRECT_REQUEST)
+
+    def _vdj_greet(self) -> None:
+        client = self._vdj_client()
+        if client.query("deck 1 loaded") is None:
+            self._vdj_unreachable(client)
+            return
+        self.sr.speech.speak("VirtualDJ connected. Kasa plus J lists the VirtualDJ keys.",
+                             priority=SpeechPriority.DIRECT_REQUEST, after=True)
+
+    def _vdj_after_key(self) -> None:
+        """An arrow, Tab or page key in VirtualDJ: read the track or folder it landed on (newest press wins)."""
+        self._vdj_gen = getattr(self, "_vdj_gen", 0) + 1
+        gen = self._vdj_gen
+
+        def work():
+            time.sleep(0.09)  # let VirtualDJ move first
+            if gen != self._vdj_gen:
+                return
+            from ..apps.virtualdj import browsed_short
+            client = self._vdj_client()
+            text = browsed_short(client.query)
+            if client.last_error:
+                self._vdj_unreachable(client)
+                return
+            if gen == self._vdj_gen:
+                self.say(text, SpeechPriority.KEYBOARD_NAV)
+        threading.Thread(target=work, name="kasa-vdj-key", daemon=True).start()
+
+    def _vdj_command(self, entry) -> None:
+        kind, arg = entry
+        if kind == "help":
+            from ..apps.virtualdj import HELP
+            self.say(HELP, SpeechPriority.DIRECT_REQUEST)
+            return
+        if kind == "mapper":
+            threading.Thread(target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start()
+            return
+
+        def work():
+            from ..apps import virtualdj as v
+            client = self._vdj_client()
+            fn = {"deck": lambda: v.deck_summary(client.query, arg), "time": lambda: v.deck_time(client.query, arg),
+                  "tempo": lambda: v.deck_tempo(client.query, arg), "browsed": lambda: v.browsed_full(client.query),
+                  "mixer": lambda: v.mixer_summary(client.query),
+                  "recording": lambda: v.recording_summary(client.query)}[kind]
+            text = fn()
+            if client.last_error and "did not answer" in text or client.last_error == "password":
+                self._vdj_warned = -999.0
+                self._vdj_unreachable(client)
+                return
+            self.say(text, SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=work, name="kasa-vdj", daemon=True).start()
+
+    def _vdj_setup(self) -> None:
+        """Kasa+Ctrl+S, VirtualDJ connection: the plugin's port, and its password if you set one."""
+        st = self.sr.settings
+        port = self._ask_user(f"VirtualDJ Network Control port. It is now {st.vdj_port}. Type the port shown in "
+                              "the plugin's settings, then press Enter.", "VirtualDJ connection",
+                              restore=False).strip()
+        if port:
+            if not port.isdigit() or not 0 < int(port) < 65536:
+                self._say_after_box("That is not a port number. Nothing was changed.")
+                return
+            st.vdj_port = int(port)
+        password = self._ask_user("Password set in the Network Control plugin, if you set one. Leave it empty "
+                                  "and press Enter if you did not.", "VirtualDJ connection", secret=True,
+                                  restore=False)
+        if password:
+            try:
+                from ..ai.providers import save_key
+                save_key("virtualdj", password)
+            except Exception:
+                self.log("virtualdj password save failed:\n" + traceback.format_exc())
+        self._save_settings_soon()
+        client = self._vdj_client()
+        if client.query("deck 1 loaded") is None:
+            from ..apps.virtualdj import not_connected_message
+            self._say_after_box("Saved, but VirtualDJ is not answering yet. " +
+                                not_connected_message(client.last_error, client.port))
+        else:
+            self._say_after_box("Saved. Kasa is connected to VirtualDJ.")
+
+    @staticmethod
+    def _vdj_running() -> bool:
+        import subprocess
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq virtualdj*"], capture_output=True, text=True,
+                                 timeout=5, creationflags=0x08000000).stdout.lower()
+            return "virtualdj" in out
+        except Exception:
+            return False
+
+    def _vdj_mapper(self) -> None:
+        """Kasa+Alt+K: your VirtualDJ keyboard mappings, in a list Kasa reads."""
+        import os
+        from ..apps import vdj_mapper as m
+        homes = [os.path.join(os.environ.get("LOCALAPPDATA", ""), "VirtualDJ"),
+                 os.path.join(os.path.expanduser("~"), "Documents", "VirtualDJ"),
+                 os.path.join(os.path.expanduser("~"), "OneDrive", "Documents", "VirtualDJ")]
+        files = m.find_mapper_files(homes)
+        if not files:
+            self.say("Kasa found no VirtualDJ keyboard mapping file. Start VirtualDJ once and close it, so it "
+                     "makes its Mappers folder, then try again.", SpeechPriority.DIRECT_REQUEST)
+            return
+        path = files[0]
+        if len(files) > 1:
+            pick = self._ask_user("Which keyboard mapping file?", "VirtualDJ keys",
+                                  choices=[os.path.basename(f) for f in files], restore=False)
+            if not pick:
+                return
+            path = next(f for f in files if os.path.basename(f) == pick)
+        while True:
+            text = m._read(path)
+            maps = m.read_mappings(text)
+            answer = self._ask_user(f"VirtualDJ keyboard mappings, {len(maps)} keys. Enter on an option, Escape "
+                                    "closes.", "VirtualDJ keys", choices=m.lines(maps), restore=False)
+            if not answer or answer == "Close":
+                self.say("VirtualDJ keys closed.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if ":" in answer and not answer.startswith(("Add", "Remove", "Undo")):
+                self.say(answer, SpeechPriority.DIRECT_REQUEST)
+                continue
+            if self._vdj_running():
+                self.say("Please close VirtualDJ first, so it does not write over your change when it closes. "
+                         "Then press Kasa plus Alt plus K again.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if answer.startswith("Undo"):
+                self.say("Your last change was undone." if m.restore(path) else "There is no change to undo.",
+                         SpeechPriority.DIRECT_REQUEST)
+                continue
+            if answer.startswith("Remove"):
+                pick = self._ask_user("Which key do you want to remove?", "VirtualDJ keys",
+                                      choices=[f"{k}: {a}" for k, a in maps], restore=False)
+                if pick:
+                    new, done = m.remove_mapping(text, pick.split(":")[0])
+                    if done:
+                        m.save(path, new)
+                        self.say(f"Removed {pick.split(':')[0]}.", SpeechPriority.DIRECT_REQUEST)
+                continue
+            key = m.normalise_key(self._ask_user("Type the key, for example ctrl+space or F5, then press Enter.",
+                                                 "VirtualDJ keys", restore=False))
+            if not key:
+                continue
+            labels = [label for label, _ in m.COMMON_ACTIONS] + ["Type my own VDJScript"]
+            current = m.conflict(maps, key)
+            intro = f"{key} now does {current}. " if current else f"{key} is free. "
+            pick = self._ask_user(intro + "What should it do?", "VirtualDJ keys", choices=labels, restore=False)
+            if not pick:
+                continue
+            action = dict(m.COMMON_ACTIONS).get(pick)
+            if action is None:
+                action = self._ask_user("Type the VDJScript action, for example deck 1 play_pause.",
+                                        "VirtualDJ keys", restore=False).strip()
+            if action:
+                m.save(path, m.set_mapping(text, key, action))
+                self.say(f"Saved. {key} now does {action}. It works next time VirtualDJ starts. Undo is in this "
+                         "list if you change your mind.", SpeechPriority.DIRECT_REQUEST)
+
+    # ------------------------------------------------------- search suggestions
+    def _on_item_selected(self, sender) -> None:
+        """UIA thread: an item was selected (Start search suggestions). Queue only."""
+        self._sel_pending = ("uia", sender, time.monotonic())
+        self._wake.set()
+
+    def _on_selection_winevent(self) -> None:
+        """WinEvent thread: Chrome or Edge selected an address bar suggestion. Queue only."""
+        ev = self._sel_winevents.take() if getattr(self, "_sel_winevents", None) is not None else None
+        if ev is not None:
+            self._sel_pending = ("win", ev, time.monotonic())
+            self._wake.set()
+
+    def _check_selection(self, reader) -> None:
+        """Focus thread: say the suggestion selected in the list beside the box you are typing in."""
+        kind, payload, when = self._sel_pending
+        self._sel_pending = None
+        if time.monotonic() - when > 1.0:
+            return
+        node = self._focus_node()
+        if node is None or self.mode in ("browse", "ocr"):
+            return
+        el = payload if kind == "uia" else reader._element_from_winevent(payload, any_window=True)
+        if el is None:
+            return
+        try:
+            name, ctype, pid = el.CurrentName or "", int(el.CurrentControlType or 0), int(el.CurrentProcessId)
+        except Exception:
+            return
+        focus_el = getattr(reader, "last_focus_el", None)
+        try:
+            focus_pid = int(focus_el.CurrentProcessId) if focus_el is not None else 0
+            same = focus_el is not None and reader.runtime_key(focus_el) == reader.runtime_key(el)
+        except Exception:
+            focus_pid, same = 0, False
+        if getattr(self, "_suggestions", None) is None:
+            from ..core.suggestions import SuggestionReader
+            self._suggestions = SuggestionReader()
+        text = self._suggestions.to_say(item_name=name, item_type=ctype, item_pid=pid, item_is_focus=same,
+                                        focus_role=node.role.value, focus_pid=focus_pid, focus_name=node.name)
+        if not text:
+            return
+        if self.sr.settings.debug_log:
+            self.log(f"suggestion ({kind}): {text[:60]}")
+        # Just after a typed letter, the suggestion follows the letter; after an arrow it replaces what is said.
+        typing = time.monotonic() - getattr(self, "_last_char_time", 0.0) < 0.6
+        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name, after=typing)
 
     def _focus_iteration(self, reader, pipe) -> None:
         """One pass of the focus watcher (kept separate so an error can never stop Kasa reading)."""
@@ -2382,6 +2640,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     st["last_sig"], st["sig_time"] = self._focus_signature(node), time.monotonic()
                     from ..apps.whatsapp import is_whatsapp
                     self._wa_active = is_whatsapp(node.app_name)
+                    from ..apps.virtualdj import is_virtualdj
+                    self._vdj_active = is_virtualdj(node.app_name)
+                    if self._vdj_active and not getattr(self, "_vdj_greeted", False):
+                        self._vdj_greeted = True
+                        threading.Thread(target=self._vdj_greet, name="kasa-vdj", daemon=True).start()
                     chat = getattr(self, "chat", None)
                     # Escape is Kasa's only in the chat's message box (not the chat-list search box).
                     self._wa_composer = self._wa_active and node.role == Role.EDIT

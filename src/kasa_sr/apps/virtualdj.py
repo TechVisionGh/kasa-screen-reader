@@ -1,0 +1,256 @@
+"""VirtualDJ for blind DJs.
+
+VirtualDJ draws its whole screen itself, so no screen reader (NVDA, JAWS, Narrator or Kasa) can read its decks,
+browser or settings through the normal Windows accessibility tree. Kasa therefore asks VirtualDJ directly, through
+VirtualDJ's own Network Control plugin (Settings, Extensions, Effects, Other, "Network Control"; VirtualDJ Pro
+licence). The plugin answers VDJScript queries such as ``deck 1 get_bpm`` on http://127.0.0.1:<port>/query and
+runs commands on /execute. No pixels and no text recognition are used for live control.
+
+Rules kept here (from the VirtualDJ accessibility brief):
+* Only values VirtualDJ actually returned are spoken. A failed query says so; nothing is guessed.
+* Reading never changes what the audience hears: every function in this file only queries, except
+  ``VdjClient.execute`` which is used for nothing automatic.
+* Answers to an older key press are dropped when a newer one arrives (the runtime keeps a generation number).
+
+Pure logic, testable without Windows or VirtualDJ: give ``deck_summary`` and friends any ``query`` function.
+"""
+from __future__ import annotations
+
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Callable, List, Optional
+
+VDJ_PROCESSES = {"virtualdj", "virtualdj8", "virtualdj_pro", "virtualdj64"}
+DEFAULT_PORT = 80
+
+Query = Callable[[str], Optional[str]]
+
+
+def is_virtualdj(app_name: str) -> bool:
+    name = (app_name or "").lower().removesuffix(".exe")
+    return name in VDJ_PROCESSES or name.startswith("virtualdj")
+
+
+class VdjClient:
+    """Talks to VirtualDJ's Network Control plugin on this computer only (127.0.0.1)."""
+
+    def __init__(self, port: int = DEFAULT_PORT, password: str = "", timeout: float = 0.8) -> None:
+        self.port = int(port or DEFAULT_PORT)
+        self.password = password or ""
+        self.timeout = timeout
+        self.last_error = ""
+
+    def _get(self, endpoint: str, script: str) -> Optional[str]:
+        url = f"http://127.0.0.1:{self.port}/{endpoint}?" + urllib.parse.urlencode({"script": script})
+        req = urllib.request.Request(url)
+        if self.password:
+            req.add_header("Authorization", "Bearer " + self.password)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:  # noqa: S310 - fixed local address
+                self.last_error = ""
+                return r.read(4096).decode("utf-8", "replace").strip()
+        except urllib.error.HTTPError as e:
+            self.last_error = "password" if e.code in (401, 403) else f"http {e.code}"
+        except Exception as e:  # refused, timed out
+            self.last_error = "offline" if "refused" in str(e).lower() or "timed out" in str(e).lower() \
+                else type(e).__name__
+        return None
+
+    def query(self, script: str) -> Optional[str]:
+        return self._get("query", script)
+
+    def execute(self, script: str) -> bool:
+        return (self._get("execute", script) or "").lower() == "true"
+
+
+# ------------------------------------------------------------------ parsing helpers
+def as_bool(value: Optional[str]) -> Optional[bool]:
+    v = (value or "").strip().lower()
+    if v in ("true", "on", "yes", "1"):
+        return True
+    if v in ("false", "off", "no", "0"):
+        return False
+    return None
+
+
+def as_float(value: Optional[str]) -> Optional[float]:
+    m = re.search(r"-?\d+(?:[.,]\d+)?", value or "")
+    return float(m.group(0).replace(",", ".")) if m else None
+
+
+def say_number(x: float, places: int = 1) -> str:
+    s = f"{x:.{places}f}".rstrip("0").rstrip(".")
+    return s if s not in ("-0", "") else "0"
+
+
+def say_time(ms: Optional[float]) -> Optional[str]:
+    """6 minutes 5 seconds; 45 seconds."""
+    if ms is None or ms < 0:
+        return None
+    total = int(round(ms / 1000.0))
+    m, s = divmod(total, 60)
+    if m and s:
+        return f"{m} minute{'s' if m != 1 else ''} {s} second{'s' if s != 1 else ''}"
+    if m:
+        return f"{m} minute{'s' if m != 1 else ''}"
+    return f"{s} second{'s' if s != 1 else ''}"
+
+
+def say_pitch(pct: Optional[float]) -> Optional[str]:
+    if pct is None:
+        return None
+    if abs(pct) < 0.05:
+        return "pitch at zero"
+    return f"pitch {'plus' if pct > 0 else 'minus'} {say_number(abs(pct))} percent"
+
+
+def _clean(value: Optional[str]) -> str:
+    v = (value or "").strip()
+    return "" if v.lower() in ("", "false", "true", "null", "none") else v
+
+
+# ------------------------------------------------------------------ what Kasa says
+def deck_summary(q: Query, deck: int) -> str:
+    """Deck 1, playing. Asa, Jailer. 124.2 BPM, pitch plus 0.8 percent. 3 minutes 5 seconds left. Loop 4 beats."""
+    d = f"deck {deck} "
+    loaded = as_bool(q(d + "loaded"))
+    if loaded is None:
+        return f"Deck {deck}: VirtualDJ did not answer."
+    if not loaded:
+        return f"Deck {deck} is empty."
+    parts: List[str] = []
+    playing = as_bool(q(d + "play"))
+    audible = as_bool(q(d + "is_audible"))
+    state = {True: "playing", False: "paused"}.get(playing, "state unknown") if playing is not None else "state unknown"
+    if playing and audible is not None:
+        state += ", the audience hears it" if audible else ", not in the mix"
+    parts.append(f"Deck {deck}, {state}.")
+    title, artist = _clean(q(d + "get_title")), _clean(q(d + "get_artist"))
+    if title or artist:
+        parts.append(", ".join(x for x in (artist, title) if x) + ".")
+    bpm = as_float(q(d + "get_bpm"))
+    tempo = []
+    if bpm:
+        tempo.append(f"{say_number(bpm)} BPM")
+    pitch = say_pitch(as_float(q(d + "get_pitch")))
+    if pitch:
+        tempo.append(pitch)
+    if tempo:
+        parts.append(", ".join(tempo) + ".")
+    left = say_time(as_float(q(d + 'get_time "remain"')))
+    if left:
+        parts.append(f"{left} left.")
+    if as_bool(q(d + "loop")):
+        size = as_float(q(d + "get_loop"))
+        parts.append(f"Loop {say_number(size)} beats on." if size else "Loop on.")
+    if as_bool(q(d + "pfl")):
+        parts.append("In headphones.")
+    return " ".join(parts)
+
+
+def deck_time(q: Query, deck: int) -> str:
+    left = say_time(as_float(q(f'deck {deck} get_time "remain"')))
+    return f"Deck {deck}, {left} left." if left else f"Deck {deck}: time not available."
+
+
+def deck_tempo(q: Query, deck: int) -> str:
+    bpm = as_float(q(f"deck {deck} get_bpm"))
+    pitch = say_pitch(as_float(q(f"deck {deck} get_pitch")))
+    if not bpm and not pitch:
+        return f"Deck {deck}: tempo not available."
+    return f"Deck {deck}, " + ", ".join(x for x in (f"{say_number(bpm)} BPM" if bpm else "", pitch or "") if x) + "."
+
+
+def browsed_short(q: Query) -> str:
+    """What the arrow keys land on: "Asa, Jailer, 96 BPM", or the folder name in the folder list."""
+    if as_bool(q("browser_window 'folders'")):
+        folder = _clean(q("get_browsed_folder"))
+        return f"Folder {folder}" if folder else "Folder list"
+    artist, title = _clean(q("get_browsed_artist")), _clean(q("get_browsed_title"))
+    bpm = as_float(q("get_browsed_bpm"))
+    words = [x for x in (artist, title) if x]
+    if bpm:
+        words.append(f"{say_number(bpm)} BPM")
+    if not words:
+        return "No track selected"
+    return ", ".join(words)
+
+
+def browsed_full(q: Query) -> str:
+    base = browsed_short(q)
+    extra = []
+    key = _clean(q("get_browsed_key"))
+    if key:
+        extra.append(f"key {key}")
+    length = say_time(as_float(q("get_browsed_song 'songlength'")) )
+    if length:
+        extra.append(f"length {length}")
+    genre = _clean(q("get_browsed_genre"))
+    if genre:
+        extra.append(f"genre {genre}")
+    folder = _clean(q("get_browsed_folder"))
+    if folder:
+        extra.append(f"in {folder}")
+    return base + (". " + ", ".join(extra) + "." if extra else ".")
+
+
+def mixer_summary(q: Query) -> str:
+    parts = []
+    xf = as_float(q("crossfader"))
+    if xf is not None:
+        pct = xf * 100 if xf <= 1 else xf
+        if abs(pct - 50) < 2:
+            parts.append("Crossfader in the middle")
+        else:
+            parts.append(f"Crossfader {round(pct)} percent, toward the {'right' if pct > 50 else 'left'} deck")
+    master = as_float(q("master_volume"))
+    if master is not None:
+        parts.append(f"master volume {round(master * 100 if master <= 1 else master)} percent")
+    heard = []
+    for deck in (1, 2, 3, 4):
+        if as_bool(q(f"deck {deck} is_audible")):
+            heard.append(str(deck))
+    parts.append("the audience hears deck " + " and ".join(heard) if heard else "no deck is audible")
+    if not parts:
+        return "Mixer: VirtualDJ did not answer."
+    return ", ".join(parts).capitalize() + "."
+
+
+def recording_summary(q: Query) -> str:
+    on = as_bool(q("record"))
+    if on is None:
+        return "Recording: VirtualDJ did not answer."
+    if not on:
+        return "Not recording."
+    t = say_time(as_float(q("get_record_time")))
+    msg = _clean(q("get_record_message"))
+    return "Recording" + (f", {t}" if t else "") + (f". {msg}" if msg else "") + "."
+
+
+def not_connected_message(error: str, port: int) -> str:
+    if error == "password":
+        return ("VirtualDJ refused Kasa's password. Press Kasa plus Control plus S, choose VirtualDJ connection, "
+                "and type the password you set in the Network Control plugin.")
+    return (f"Kasa cannot reach VirtualDJ on port {port}. VirtualDJ draws its own screen, so Kasa reads it through "
+            "its Network Control plugin. In VirtualDJ open Settings, Extensions, Effects, Other, and install "
+            "Network Control. It needs a VirtualDJ Pro licence. Then press Kasa plus Control plus S to set the port.")
+
+
+# Keys in the VirtualDJ layer: work only while VirtualDJ is in front; elsewhere the usual Kasa keys apply.
+KEYS = {
+    "Kasa+1": ("deck", 1), "Kasa+2": ("deck", 2), "Kasa+3": ("deck", 3), "Kasa+4": ("deck", 4),
+    "Kasa+Alt+1": ("time", 1), "Kasa+Alt+2": ("time", 2),
+    "Kasa+Ctrl+1": ("tempo", 1), "Kasa+Ctrl+2": ("tempo", 2),
+    "Kasa+B": ("browsed", 0), "Kasa+X": ("mixer", 0), "Kasa+E": ("recording", 0),
+    "Kasa+Alt+K": ("mapper", 0), "Kasa+J": ("help", 0),
+}
+
+HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track or folder. "
+        "Kasa plus 1 to 4 reads a deck. Kasa plus Alt plus 1 or 2 is time left. Kasa plus Control plus 1 or 2 is "
+        "tempo and pitch. Kasa plus B is the full details of the selected track. Kasa plus X is the mixer. "
+        "Kasa plus E is recording. Kasa plus Alt plus K opens your keyboard mappings.")
+
+#: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
+BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}

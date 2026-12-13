@@ -630,3 +630,34 @@ JAWS do. All of this is fetched in the same single request, so moving stays as q
   who or what is there, what is happening, and any words on screen such as subtitles.
 * **Office**: Excel cells are called cells (not rows), PowerPoint placeholders are called placeholders (not
   images), and the empty panes and Excel's hidden typing box are no longer read on every Tab, Enter or Escape.
+
+## New in 0.44.0
+
+### Search and address bar suggestions
+When you type in the Start menu search, Chrome's or Edge's address bar, or any search box with suggestions, Kasa
+now reads the suggestion the program picks for you, like NVDA: type "this" in Start and you hear "This PC";
+type "c" in Chrome and you hear the site it suggests. Up and Down arrows move through the suggestions and each one
+is read while you stay in the box.
+
+### VirtualDJ
+VirtualDJ draws its own screen, so no screen reader can read it directly. Kasa reads it through VirtualDJ's own
+Network Control plugin (VirtualDJ Pro licence). In VirtualDJ open Settings, Extensions, Effects, Other, and
+install Network Control. If you set a port or password there, press Kasa+Ctrl+S and choose VirtualDJ connection.
+
+These keys work while VirtualDJ is in front:
+
+| Key | What it does |
+| --- | --- |
+| Arrows, Tab, Page Up and Down | Move as usual; Kasa reads the track ("Asa, Jailer, 96 BPM") or the folder |
+| Kasa+1 to Kasa+4 | Read a deck: playing or paused, track, BPM, pitch, time left, loop, headphones |
+| Kasa+Alt+1, Kasa+Alt+2 | Time left on deck 1 or 2 |
+| Kasa+Ctrl+1, Kasa+Ctrl+2 | Tempo and pitch of deck 1 or 2 |
+| Kasa+B | Full details of the selected track: key, length, genre, folder |
+| Kasa+X | Mixer: crossfader, master volume, which decks the audience hears |
+| Kasa+E | Recording: on or off, and for how long |
+| Kasa+J | List these keys |
+| Kasa+Alt+K | Your VirtualDJ keyboard mappings: add, change or remove a key, with undo (works anywhere) |
+
+Kasa only says values VirtualDJ really gives; if it cannot reach VirtualDJ it says so and tells you how to fix it.
+Reading never changes what the audience hears. VirtualDJ's own settings windows are still drawn by VirtualDJ:
+Kasa+Shift+R (AI recognition) can read them for you.

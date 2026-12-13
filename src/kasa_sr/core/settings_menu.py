@@ -28,6 +28,7 @@ LAYOUTS = {
     "laptop": ("Laptop keyboard: CapsLock is the Kasa key", "capslock"),
 }
 LAYOUT_LINE = "Keyboard layout"
+VDJ_LINE = "VirtualDJ connection"
 CLOSE = "Close settings"
 
 
@@ -41,6 +42,8 @@ def lines(settings) -> List[str]:
     for key, label in SWITCHES:
         if hasattr(settings, key):
             out.append(f"{label}: {'on' if getattr(settings, key) else 'off'}")
+    if hasattr(settings, "vdj_port"):
+        out.append(f"{VDJ_LINE}: port {settings.vdj_port}")
     out.append(CLOSE)
     return out
 
@@ -52,6 +55,8 @@ def choose(settings, line: str) -> Optional[str]:
     if line.startswith(LAYOUT_LINE):
         settings.kasa_keys = LAYOUTS["laptop" if layout_of(settings.kasa_keys) == "desktop" else "desktop"][1]
         return "layout"
+    if line.startswith(VDJ_LINE):
+        return "virtualdj"  # the runtime asks for the port and password in their own boxes
     for key, label in SWITCHES:
         if line.startswith(label + ":") and hasattr(settings, key):
             setattr(settings, key, not getattr(settings, key))
@@ -65,6 +70,8 @@ def index_of(all_lines: List[str], changed: Optional[str]) -> int:
     """Where your place is after a change (the list is rebuilt with new values)."""
     if changed == "layout":
         return 0
+    if changed == "virtualdj":
+        return next((j for j, ln in enumerate(all_lines) if ln.startswith(VDJ_LINE)), 0)
     for i, (key, label) in enumerate(SWITCHES):
         if key == changed:
             for j, ln in enumerate(all_lines):

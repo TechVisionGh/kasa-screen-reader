@@ -102,6 +102,7 @@ class UserSettings:
     app_profiles: dict = field(default_factory=dict)  # app -> {"rate": multiplier} (Kasa+Ctrl+P)
     whatsapp_enter_replies: bool = True  # Enter on a WhatsApp message replies; Shift+Enter opens its options
     speak_on_unlock: bool = True        # after you unlock the computer: speech restarted, "Kasa ready"
+    vdj_port: int = 80                  # VirtualDJ Network Control plugin port (password kept in Credential Manager)
     usage_hints: bool = True            # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).

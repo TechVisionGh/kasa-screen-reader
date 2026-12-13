@@ -61,6 +61,9 @@ class FocusEventStore:
 class FocusWinEvents:  # pragma: no cover - Windows only
     """Runs SetWinEventHook(EVENT_OBJECT_FOCUS) out of context on a dedicated thread."""
 
+    EVENTS = (EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS)
+    NAME = "focus"
+
     def __init__(self, on_event: Callable[[], None], log: Callable[[str], None] = lambda s: None) -> None:
         self.store = FocusEventStore()
         self._on_event = on_event
@@ -74,7 +77,8 @@ class FocusWinEvents:  # pragma: no cover - Windows only
         if sys.platform != "win32":
             return False
         ready = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(ready,), name="kasa-winevents", daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(ready,), name=f"kasa-winevents-{self.NAME}",
+                                        daemon=True)
         self._thread.start()
         ready.wait(2.0)
         return self.active
@@ -102,12 +106,12 @@ class FocusWinEvents:  # pragma: no cover - Windows only
         u32.SetWinEventHook.restype = wintypes.HANDLE
         u32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, proc_type,
                                         wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
-        hook = u32.SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, None, self._proc, 0, 0,
+        hook = u32.SetWinEventHook(self.EVENTS[0], self.EVENTS[1], None, self._proc, 0, 0,
                                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
         self._tid = k32.GetCurrentThreadId()
         self.active = bool(hook)
         if not hook:
-            self._log(f"focus WinEvent hook failed: error {ctypes.get_last_error()}")
+            self._log(f"{self.NAME} WinEvent hook failed: error {ctypes.get_last_error()}")
         ready.set()
         if not hook:
             return
@@ -122,6 +126,17 @@ class FocusWinEvents:  # pragma: no cover - Windows only
         if self._tid:
             import ctypes
             ctypes.WinDLL("user32").PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+
+
+EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONADD = 0x8006, 0x8007
+
+
+class SelectionWinEvents(FocusWinEvents):  # pragma: no cover - Windows only
+    """An item was selected without focus moving: Chrome's and Edge's address bar suggestions, which the
+    browser reports this classic way (NVDA reads them from the same event)."""
+
+    EVENTS = (EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONADD)
+    NAME = "selection"
 
 
 def root_window(hwnd: int) -> int:  # pragma: no cover - Windows only
