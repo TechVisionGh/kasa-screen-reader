@@ -155,6 +155,15 @@ public static class KasaEciHost {
                     eciSynthesize(h);
                     speaking = true; started = DateTime.UtcNow; Say("B");
                 }
+                else if (op == "A") {  // add after what is playing: no eciStop, so nothing is cut off
+                    byte[] b = ansi.GetBytes(arg + "\0");
+                    phrase = phrase % 100000 + 1;
+                    eciAddText(h, b);
+                    if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
+                    eciSynthesize(h);
+                    if (!speaking) started = DateTime.UtcNow;
+                    speaking = true; Say("B");
+                }
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
                 else if (op == "V") eciSetVoiceParam(h, 0, 7, int.Parse(arg));
@@ -189,7 +198,7 @@ public static class KasaEciHost {
     }
 }
 "@
-$asm = Join-Path $Cache "KasaEciHost32_v4.dll"
+$asm = Join-Path $Cache "KasaEciHost32_v5.dll"
 if (Test-Path $asm) { try { Add-Type -Path $asm } catch {} }
 if (-not ("KasaEciHost" -as [type])) {
     try { Add-Type -TypeDefinition $src -OutputAssembly $asm } catch {}
@@ -357,6 +366,14 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self._param("R", rate_to_eci_speed(rate))
             self._speaking = True
             self._send("S", sanitize_for_eci(text))
+
+    def speak_after(self, text: str, rate: int, pitch: int) -> None:
+        self._ensure_alive()
+        self._speaking = True
+        try:
+            self._send("A", sanitize_for_eci(text))
+        except (OSError, RuntimeError):
+            self.speak(text, rate, pitch)
 
     def cancel(self) -> None:
         self._speaking = False

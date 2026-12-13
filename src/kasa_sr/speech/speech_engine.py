@@ -176,7 +176,7 @@ class SpeechEngine:
         mult = self.rate_multiplier or self.studio.get_active_voice().default_rate
         return rate_multiplier_to_sapi(mult)
 
-    def _emit(self, rec: UtteranceRecord, pitch_delta: int = 0) -> None:
+    def _emit(self, rec: UtteranceRecord, pitch_delta: int = 0, after: bool = False) -> None:
         if self.worker is None:
             return
         if not self.worker.is_healthy():
@@ -184,7 +184,7 @@ class SpeechEngine:
             if self.worker is None:
                 return
         pitch = max(-10, min(10, self._effective_pitch() + pitch_delta))
-        self.worker.speak(rec.spoken_text, self._effective_rate(), pitch)
+        self.worker.speak(rec.spoken_text, self._effective_rate(), pitch, after=after)
 
     def _on_backend_idle(self) -> None:
         with self._lock:
@@ -229,7 +229,9 @@ class SpeechEngine:
         app_name: str = "",
         defer_if_busy: bool = False,
         pitch_delta: int = 0,
+        after: bool = False,
     ) -> UtteranceRecord:
+        """``after``: play once what is sounding now has finished, never cutting it off (usage hints)."""
         with self._lock:
             if not self.synth_healthy:
                 self.recover_audio_or_synth("Synthesizer unresponsive before utterance")
@@ -258,7 +260,7 @@ class SpeechEngine:
             self.last_spoken = rec
             self.paused = False
             self.history_review_index = None
-            self._emit(rec, pitch_delta)
+            self._emit(rec, pitch_delta, after)
             return rec
 
     def finish_current(self) -> None:

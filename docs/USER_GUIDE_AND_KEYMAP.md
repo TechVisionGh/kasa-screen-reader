@@ -553,3 +553,10 @@ browse mode; Tab out of the box also does, as in NVDA.
 
 Each phrase now carries a marker at its end, and Eloquence tells Kasa the moment playback reaches it, as in
 NVDA's Eloquence driver. Phrases that used to hold up speech for 9 to 14 seconds now end when the voice does.
+
+## Hints wait their turn, and "blank" on empty lines (0.37.0)
+
+* A usage hint ("Press Enter to open") now plays after the item has finished, never cutting it off.
+* An empty line says "blank", as in NVDA and JAWS.
+* When Kasa puts you back in your text box after Up or Down, it reads the line you are on, or "blank", not the
+  box's name ("Type to Claude") and not the message the page jumped to.

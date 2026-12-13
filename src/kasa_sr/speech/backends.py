@@ -250,10 +250,10 @@ class BackendWorker:
         self._ready.wait(timeout=5.0)
 
     # ---------------------------------------------------------------- public API
-    def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True) -> None:
-        if interrupt:
+    def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False) -> None:
+        if interrupt and not after:
             self._drain_pending()
-        self._q.put(("speak", text, rate, pitch))
+        self._q.put(("speak", text, rate, pitch, after))
 
     def cancel(self) -> None:
         self._drain_pending()
@@ -353,7 +353,10 @@ class BackendWorker:
                 _trace(f"speech: first phrase after {idle:.0f}s quiet")
                 self._trace_next = True
             self._last_len = len(cmd[1] or "")
-            b.speak(cmd[1], cmd[2], cmd[3])
+            if len(cmd) > 4 and cmd[4] and hasattr(b, "speak_after"):
+                b.speak_after(cmd[1], cmd[2], cmd[3])  # after what is playing, never cutting it off
+            else:
+                b.speak(cmd[1], cmd[2], cmd[3])
             self._speaking = True
             self._seen_speaking = False
             # No phrase can take longer than this, even at the slowest rate: past it, the engine's "still

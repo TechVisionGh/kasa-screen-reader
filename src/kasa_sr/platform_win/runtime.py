@@ -1875,6 +1875,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.buffer = None
             self._building_key = doc_key
             editable = node.role in (Role.EDIT, Role.COMBOBOX)
+            if editable:
+                self._typing_el, self._typing_rid = getattr(reader, "last_focus_el", None), node.runtime_id
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
                              name="kasa-browse-build", daemon=True).start()
@@ -1883,6 +1885,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT) or (node.role == Role.COMBOBOX and node.value is not None)
         if editing and self.mode == "focus":
             self._typing_el = getattr(reader, "last_focus_el", None)  # where to come back to (see below)
+            self._typing_rid = node.runtime_id
         if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
                 and time.monotonic() - getattr(self, "_last_browse_key", 0.0) > 0.6:
             # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
@@ -1890,6 +1893,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.mode = "focus"
             self._typing_field = True
             self._typing_el = getattr(reader, "last_focus_el", None)
+            self._typing_rid = node.runtime_id
             self.buffer.sync_to_key(node.runtime_id)
             self._override_text = f"Focus mode. {node.to_summary()}"
             return
@@ -1913,7 +1917,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # pages jump to your last message). Put the cursor back; Escape is the way out.
             try:
                 self._typing_el.SetFocus()
-                self._override_text = "Still in the text box. Escape leaves it."
+                # Back in the box: say what is on the line, or "blank", never the box's name again ("Type to
+                # Claude") or the message the page jumped to.
+                line = ""
+                try:
+                    line = speakable_text(reader.read_caret("line")) or ""
+                except Exception:
+                    pass
+                self._override_text = line or "blank"
+                self._skip_announce = (getattr(self, "_typing_rid", None), time.monotonic())
             except Exception:
                 self._typing_el = None
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
@@ -2020,6 +2032,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if text:
                     self.say(text, SpeechPriority.KEYBOARD_NAV)
                     self._describe_caret_pictures(reader)
+                elif unit == "line" and self.mode in ("focus", "app"):
+                    self.say("blank", SpeechPriority.KEYBOARD_NAV)  # an empty line, as NVDA and JAWS say
             self._process_uia_requests(reader)
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
@@ -2795,6 +2809,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = f"{dialog} {text}"
                 if sr.settings.announce_window_changes and node.window_title != node.name:
                     text = f"{node.window_title}. {text}"
+            skip = getattr(self, "_skip_announce", None)
+            if skip and skip[0] == node.runtime_id and time.monotonic() - skip[1] < 2.0:
+                self._skip_announce = None
+                return  # the text box Kasa just put you back in: its line was already read
             if not self._repeat.allow(text, node.runtime_id):
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
@@ -2856,7 +2874,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     last = self._loop_state.get("last_node")
                     if gen == self._hint_gen and self.sr.speech.current_utterance is None and \
                             last is not None and last.runtime_id == rid:
-                        self.say(words, SpeechPriority.BACKGROUND, app=node.app_name)
+                        self.sr.speech.speak(words, priority=SpeechPriority.BACKGROUND, app_name=node.app_name,
+                                             after=True)
                     return
         threading.Thread(target=run, name="kasa-hint", daemon=True).start()
 
