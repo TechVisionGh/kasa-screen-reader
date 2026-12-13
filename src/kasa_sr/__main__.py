@@ -45,7 +45,8 @@ class KasaScreenReader:
         barrier_log: Optional[BarrierLog] = None,
     ) -> None:
         self.settings = settings or UserSettings()
-        self.security = SecurityManager(policy=policy, safe_mode=safe_mode)
+        self.security = SecurityManager(policy=policy or EnterprisePolicy(allow_microphone_voice_control=True),
+                                        safe_mode=safe_mode)
         self.place_tracker = PlaceTracker()
         self.event_pipeline = EventPipeline()
         self.input_manager = InputManager()

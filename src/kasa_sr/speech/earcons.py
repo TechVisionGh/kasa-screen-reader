@@ -47,6 +47,8 @@ def ensure_sound(folder: Path, name: str) -> Path:
         if name.startswith("progress") and name[8:].isdigit():
             from ..core.calm import progress_notes
             path.write_bytes(chime(progress_notes(int(name[8:])), length=0.09, volume=0.22))
+        elif name == "assistant-listen":
+            path.write_bytes(chime([(900, 0.0)], length=0.09, volume=0.22))
         elif name in ("focus-mode", "browse-mode"):
             pitches = (560, 880) if name == "focus-mode" else (880, 560)
             path.write_bytes(chime([(pitches[0], 0.0), (pitches[1], 0.065)], length=0.16, volume=0.20))

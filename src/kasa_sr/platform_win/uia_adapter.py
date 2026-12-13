@@ -720,6 +720,31 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def edit_text(self, el: Any) -> Optional[str]:
+        """Read the actual edit buffer, without using a placeholder or label as text."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            if el.CurrentIsPassword:
+                return None
+            pattern = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if pattern:
+                doc = pattern.QueryInterface(IUIAutomationTextPattern).DocumentRange
+                return (doc.GetText(1025) or "").rstrip("\r\n")
+        except Exception:
+            pass
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationValuePattern  # type: ignore
+            if el.CurrentIsPassword:
+                return None
+            value = el.GetCurrentPattern(10002)
+            if value:
+                value = value.QueryInterface(IUIAutomationValuePattern)
+                if not value.CurrentIsReadOnly:
+                    return value.CurrentValue or ""
+        except Exception:
+            pass
+        return None
+
     def element_text(self, el: Any) -> str:
         """The words of an object, for copying: its name and value, or all its text."""
         try:

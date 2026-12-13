@@ -45,6 +45,10 @@ while ($true) {
     if ($line -eq $null -or $line -eq "Q") { break }
     try {
         $p = $line.Split([char]32, 7)  # at most 7 parts: a file path with spaces stays whole
+        if ($p[0] -eq "I") {
+            $x = 0; $y = 0; $s = 1.0
+            $ms = [System.IO.MemoryStream]::new([Convert]::FromBase64String($p[1]))
+        } else {
         $x = [int]$p[1]; $y = [int]$p[2]; $w = [int]$p[3]; $h = [int]$p[4]
         $s = [double]::Parse($p[5], [Globalization.CultureInfo]::InvariantCulture)
         $bmp = New-Object System.Drawing.Bitmap $w, $h
@@ -65,6 +69,7 @@ while ($true) {
         }
         $ms = New-Object System.IO.MemoryStream
         $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Bmp); $bmp.Dispose(); $ms.Position = 0
+        }
         $ras = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
         $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $sb = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
@@ -81,6 +86,7 @@ while ($true) {
             $ow = [int](($maxx - $minx) / $s); $oh = [int](($maxy - $miny) / $s)
             [Console]::Out.WriteLine("L`t$ox`t$oy`t$ow`t$oh`t" + $l.Text.Replace("`t", " "))
         }
+        $sb.Dispose(); $ras.Dispose(); $ms.Dispose()
     } catch {
         [Console]::Out.WriteLine("ERR " + $_.Exception.Message.Replace("`r", " ").Replace("`n", " "))
     }
@@ -179,6 +185,27 @@ class WindowsOcr:  # pragma: no cover - Windows only
         if error and not got:
             raise RuntimeError(error)
         return parse_ocr_lines(got)
+
+    def recognize_image(self, png: bytes, timeout: float = 20.0) -> List[OcrLine]:
+        """Recognize a camera frame locally through the in-memory helper pipe."""
+        import base64
+        if not png:
+            return []
+        with self._lock:
+            self._proc.stdin.write(b"I " + base64.b64encode(png) + b"\n")
+            self._proc.stdin.flush()
+            response = []
+            while True:
+                line = self._lines.get(timeout=timeout)
+                if line == "END":
+                    break
+                if line == "ERR helper exited":
+                    raise RuntimeError("Windows OCR closed unexpectedly.")
+                response.append(line)
+        error = next((line[4:] for line in response if line.startswith("ERR ")), "")
+        if error:
+            raise RuntimeError(error)
+        return parse_ocr_lines(response)
 
     def capture_png(self, x: int, y: int, width: int, height: int, max_edge: int = 1568):
         """PNG bytes of a screen region, shrunk so the longest side is at most max_edge. Returns (png, scale)."""

@@ -248,6 +248,12 @@ Kasa+Alt+Up / Kasa+Alt+Down step through earlier output lines; Kasa+Alt+End read
   even at the top or bottom of a list or a WhatsApp chat where focus cannot move. The new item you land on is
   never cut off. Turn it off with `interrupt_on_navigation` in settings.json.
 
+## Kasa Assistant and camera documents
+
+- **Kasa+Control+F8** starts Kasa Assistant. Allow the microphone on first use and wait for the listening tone. The assistant uses a Windows desktop speech recognizer installed on your PC. It needs no account or API key. Press the shortcut again or press Control to stop it.
+- Say “dictate” with an empty edit field focused, then speak the text after the next tone. Say “chat with this person” with the WhatsApp Desktop message composer focused to dictate a draft. Kasa checks the editor and draft before asking whether to send. A clear “yes” lets Kasa press Enter. You can also say “read paper,” “read the screen,” or “tell me the time.”
+- **Kasa+Shift+P** captures printed text through the first available camera. Aim the camera down at the page before pressing the shortcut. Kasa reads the result and leaves it available for arrow-key review. The frame stays in memory and recognition runs on the PC. Use a clear printed sample and good light. Pen and pencil handwriting can be missed or misread.
+
 ## Accessibility recovery
 
 Press **Kasa+Control+F7** when a control is hard to identify. Kasa reports what the application exposed and offers nearby controls or local screen recognition. The menu also lets you teach a label to a control with a stable identity, then review, disable, remove, copy or import that screen’s labels. A copied profile includes the app name and window title. Profiles carry labels only and are applied to the matching screen. Kasa can decline to save names when an application supplies no stable control identity.

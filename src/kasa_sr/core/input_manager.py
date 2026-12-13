@@ -66,6 +66,7 @@ class InputManager:
             GestureBinding("Kasa+V", "cycle_studio_voice", "Cycle through the 5 natural Studio Voices"),
             GestureBinding("Kasa+H", "open_speech_history", "Open searchable speech history review"),
             GestureBinding("Kasa+Alt+P", "read_pdf", "Read the PDF in front, every page, with text recognition"),
+            GestureBinding("Kasa+Ctrl+F8", "kasa_assistant", "Start or stop Kasa Assistant using offline voice recognition"),
             GestureBinding("Kasa+Shift+P", "read_paper", "One-command Read Paper camera capture and recognition"),
             GestureBinding("Kasa+O", "ocr_focused", "Run local OCR / description on focused control or region"),
             GestureBinding("Kasa+Shift+M", "toggle_private_mode", "Toggle Private Mode to suppress echoing protected input"),

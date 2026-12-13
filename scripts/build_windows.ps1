@@ -34,7 +34,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip --quiet
-& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7"
+& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7" "opencv-python-headless>=4.8,<5"
 if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
 
 # Unit tests before packaging

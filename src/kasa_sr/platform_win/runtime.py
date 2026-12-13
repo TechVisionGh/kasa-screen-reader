@@ -67,6 +67,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._caret_requests: deque[tuple] = deque(maxlen=1)
+        self._tab_wake = threading.Event()
+        self._tab_request = None
+        self._assistant_cancel = threading.Event()
+        self._assistant_lock = threading.Lock()
+        self._camera_lock = threading.Lock()
+        self._ocr_init_lock = threading.Lock()
         self._last_edit_selection: str | None = None
         self._live_events: deque[tuple] = deque(maxlen=32)
         self.echo = TypingEcho(sr.settings.echo_characters, sr.settings.echo_words)
@@ -129,6 +135,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("access_recovery", self._access_recovery_request)
         im.register_handler("terminal_search", self._terminal_search_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
+        im.register_handler("kasa_assistant", self._assistant_request)
+        im.register_handler("read_paper", self._read_paper_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
         im.register_handler("excel_formula", self._excel_formula)
@@ -152,7 +160,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("describe_chat_media", lambda: self._ai_start(self._ai_describe, "Describing."))
         not_yet = {
             "toggle_screen_curtain": "Screen curtain is not available in this build yet. The screen is still visible.",
-            "read_paper": "Read Paper camera capture is not available in this build yet.",
             "sync_view_braille_speech": "Braille and magnifier are not connected in this build yet.",
         }
         for cmd, msg in not_yet.items():
@@ -620,14 +627,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
 
-    def _show_lines(self, title: str, lines: list) -> None:
+    def _show_lines(self, title: str, lines: list, *, newest_first: bool = True) -> None:
         """A list you arrow through (Escape to finish): chat inbox, recent announcements."""
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         if self.mode != "ocr":
             self._before_ocr = (self.mode, self.buffer)
         self.buffer = BrowseBuffer([BrowseItem(TEXT, ln, key=str(i)) for i, ln in enumerate(lines)], title=title)
         self.mode = "ocr"
-        self.say(f"{title}, {len(lines)} items, newest first. Arrows to read, Escape to finish. {lines[0]}",
+        order = ", newest first" if newest_first else ""
+        self.say(f"{title}, {len(lines)} items{order}. Arrows to read, Escape to finish. {lines[0]}",
                  SpeechPriority.DIRECT_REQUEST)
 
     def _intercept_key(self, vk: int, mods) -> Optional[str]:
@@ -709,32 +717,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         kind, to_field = hit
         if to_field and self.mode == "browse":
             self.mode = "app"
-        from .uia_adapter import foreground_window_title
-        self._commands.put((None, ("tabkey", kind, foreground_window_title(), node.runtime_id)))
+        self._tab_request = (kind, node.window_title, node.runtime_id)
+        self._tab_wake.set()
         self._wake.set()
 
-    def _after_tab_key(self, kind: str, title_before: str, focus_before: str) -> None:
-        """Say what the tab key did, then let the new focus speak; read the title if the page says nothing."""
+    def _tab_worker(self) -> None:
+        """Keep tab feedback off the general command dispatcher and discard superseded titles."""
+        while not self._stop.is_set():
+            if not self._tab_wake.wait(0.2):
+                continue
+            self._tab_wake.clear()
+            request = self._tab_request
+            if request is not None:
+                self._after_tab_key(request)
+
+    def _after_tab_key(self, request) -> None:
         from ..core.browser_tabs import SAY_FIRST, tab_title
         from .uia_adapter import foreground_window_title
+
+        kind, title_before, focus_before = request
         first = SAY_FIRST.get(kind)
-        if first:
+        if first and self._tab_request is request:
             self.say(first, SpeechPriority.KEYBOARD_NAV)
-        if kind in ("address", "find", "search", "bookmark", "new tab", "new window", "new private window"):
-            return  # the box that gets focus speaks for itself
-        deadline = time.monotonic() + 1.5
-        title = title_before
-        while time.monotonic() < deadline:
-            time.sleep(0.1)
-            title = foreground_window_title()
-            if title != title_before:
-                break
-        if title == title_before:
+        if kind not in ("tab", "tab reopened", "tab closed"):
             return
-        time.sleep(0.6)  # give the new tab's own focus a moment to speak
-        node = self._focus_node()
-        if node is None or node.runtime_id == focus_before:
-            self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
+        deadline = time.monotonic() + 0.35
+        while self._tab_request is request and time.monotonic() < deadline:
+            if self._stop.wait(0.025):
+                return
+            node = self._focus_node()
+            if node is not None and node.runtime_id != focus_before:
+                return
+            title = foreground_window_title()
+            if title and title != title_before and self._tab_request is request:
+                self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
+                return
 
     def _tab_list_request(self) -> str:
         from ..core.browser_tabs import is_browser
@@ -833,6 +850,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ---------------------------------------------------------------- keyboard
     def _on_key_event(self, gesture: Optional[str], action: Optional[str]) -> None:
         # Called inside the hook callback: enqueue only.
+        if action == "stop_speech" or gesture == "browse:escape":
+            cancel = getattr(self, "_assistant_cancel", None)
+            if cancel is not None:
+                cancel.set()
         self._last_key_time = time.monotonic()
         if gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
@@ -937,9 +958,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
                     self._vdj_after_key()
-                elif isinstance(action, tuple) and action[0] == "tabkey":
-                    threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
-                                     daemon=True).start()
                 elif action == "stop_speech":
                     self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
@@ -998,12 +1016,209 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._request("toggle_mode")
         return ""
 
+    def _assistant_request(self) -> str:
+        if self._assistant_lock.locked():
+            self._assistant_cancel.set()
+            return "Kasa Assistant stopped."
+        if (self._focus_state()[0] or not self.sr.security.policy.allow_microphone_voice_control
+                or self.sr.security.safe_mode):
+            return "Voice control is unavailable for this session or protected field."
+        threading.Thread(target=self._run_assistant, name="kasa-assistant", daemon=True).start()
+        return ""
+
+    def _assistant_prompt(self, message: str) -> bool:
+        from ..speech.earcons import play
+        speech = self.sr.speech
+        speech.speak(message, priority=SpeechPriority.URGENT_ALERT)
+        deadline = time.monotonic() + 12
+        while speech.current_utterance is not None and time.monotonic() < deadline:
+            if self._assistant_cancel.wait(0.03):
+                return False
+        if self._assistant_cancel.is_set() or speech.current_utterance is not None:
+            return False
+        play("assistant-listen", wait=True)
+        return not self._assistant_cancel.is_set()
+
+    def _run_assistant(self) -> None:
+        from ..speech.assistant import command_for, confirmed
+        from .local_voice import LocalVoice
+        from .voice_input import input_tick
+        from .winevents import foreground_window
+
+        if not self._assistant_lock.acquire(blocking=False):
+            return
+        self._assistant_cancel.clear()
+        voice = None
+        try:
+            if not self.sr.settings.assistant_microphone:
+                choice = self._ask_user("Allow Kasa Assistant to use your microphone when you press Kasa plus "
+                                        "Control plus F8? Recognition stays on this PC.",
+                                        "Kasa Assistant microphone", choices=["Cancel", "Allow microphone"])
+                if choice != "Allow microphone":
+                    return
+                self.sr.settings.assistant_microphone = True
+                self._save_settings_soon()
+                if self._assistant_cancel.wait(0.25):
+                    return
+            if self._focus_state()[0]:
+                return
+            voice = LocalVoice(self._assistant_cancel)
+            if not voice.ready():
+                if not self._assistant_cancel.is_set():
+                    self.say("The local speech recognizer did not start.")
+                return
+            start = foreground_window(), input_tick()
+            if not self._assistant_prompt("Kasa Assistant. What do you want me to do for you?"):
+                return
+            words, confidence = voice.listen("dictation")
+            if self._assistant_cancel.is_set():
+                return
+            if start != (foreground_window(), input_tick()):
+                self.say("Your active window or input changed. I stopped that request.")
+                return
+            task = command_for(words) if confidence >= 0.45 else "unknown"
+            if task == "paper":
+                self.say(self._read_paper_request(), SpeechPriority.DIRECT_REQUEST)
+            elif task == "screen":
+                self.say(self._ocr_review_request(), SpeechPriority.DIRECT_REQUEST)
+            elif task == "time":
+                from datetime import datetime
+                from ..core.status import describe_time
+                self.say(describe_time(datetime.now()), SpeechPriority.DIRECT_REQUEST)
+            elif task in ("dictate", "message"):
+                target = self._assistant_edit("snapshot", task)
+                if target is None or target.draft.strip():
+                    self.say("Focus an empty, editable text box and try again. For sending, use the WhatsApp Desktop message box.")
+                    return
+                prompt = "What exactly do you want to tell the person?" if task == "message" else "What should I type?"
+                if not self._assistant_prompt(prompt):
+                    return
+                draft, confidence = voice.listen("dictation")
+                draft = " ".join(draft.split())
+                if self._assistant_cancel.is_set():
+                    return
+                if not draft or confidence < 0.45 or not self._assistant_edit("type", task, target, draft[:1000]):
+                    self.say("I could not safely verify the text box or the dictation. Check the field before trying again.")
+                    return
+                if task == "dictate":
+                    self.say("Dictation added.")
+                    return
+                staged = self._assistant_edit("snapshot", task)
+                if staged is None or not target.same_editor(staged) or staged.draft.strip() != draft[:1000]:
+                    self.say("I could not verify the complete draft. Check the message box.")
+                    return
+                if not self._assistant_prompt(f"Your draft says: {staged.draft}. Do you want to send the message? Say yes or no."):
+                    return
+                answer, confidence = voice.listen("confirm")
+                if not self._assistant_cancel.is_set() and confirmed(answer, confidence):
+                    if self._assistant_edit("send", task, staged):
+                        self.say("I pressed Enter in the verified message box. Check the conversation for delivery.")
+                        return
+                self.say("The draft is still in the message box.")
+            elif task != "cancel":
+                self.say("I did not understand. Say type a message, chat with this person, read paper, read the screen, or tell me the time.")
+        except (OSError, RuntimeError, ValueError) as exc:
+            if not self._assistant_cancel.is_set():
+                self.say(f"Kasa Assistant could not start or listen. {exc}")
+        finally:
+            if voice is not None:
+                voice.close()
+            self._assistant_lock.release()
+
+    def _assistant_edit(self, action, task, expected=None, text=""):
+        reply = queue.Queue(maxsize=1)
+        deadline = time.monotonic() + 1.25
+        self._request("assistant_edit", action, task, expected, text, reply, deadline)
+        try:
+            return reply.get(timeout=1.25)
+        except queue.Empty:
+            return None
+
+    def _assistant_edit_now(self, reader, action, task, expected, text, reply, deadline) -> None:
+        from ..apps.whatsapp import is_whatsapp
+        from ..speech.assistant import EditTarget
+        from .voice_input import input_tick, type_text
+        from .winevents import foreground_window
+
+        result = None
+        try:
+            if self._assistant_cancel.is_set() or time.monotonic() >= deadline or self._focus_state()[0]:
+                return
+            hwnd = foreground_window()
+            element = reader.focused_element()
+            if element is None or not element.CurrentHasKeyboardFocus or element.CurrentIsPassword:
+                return
+            node = reader.element_to_node(element)
+            if node.role != Role.EDIT or node.is_protected or not node.runtime_id:
+                return
+            chat_title = ""
+            if task == "message":
+                name = (node.name or "").casefold()
+                chat_title = getattr(getattr(self, "chat", None), "title", "")
+                composer = "type a message" in name or name in {"message", "message input", "message composer"}
+                if not is_whatsapp(node.app_name) or not chat_title or not composer:
+                    return
+            draft = reader.edit_text(element)
+            if draft is None:
+                return
+            current = EditTarget(hwnd, node.runtime_id, input_tick(), draft, chat_title)
+            if action == "snapshot":
+                result = current
+            elif (expected.matches(current) and self.hook is not None and foreground_window() == hwnd
+                  and input_tick() == current.activity and time.monotonic() < deadline
+                  and not self._assistant_cancel.is_set()):
+                if action == "type":
+                    result = type_text(text)
+                elif action == "send" and task == "message":
+                    self.hook.send_key(0x0D)
+                    result = True
+        except Exception:
+            self.log("Assistant could not verify the editing target.")
+        finally:
+            reply.put_nowait(result)
+
     # ------------------------------------------------------------------ OCR
+    def _read_paper_request(self) -> str:
+        if (self._focus_state()[0] or not self.sr.security.policy.allow_camera_read_paper
+                or self.sr.security.safe_mode):
+            return "Camera reading is unavailable for this session or protected field."
+        if not self._camera_lock.acquire(blocking=False):
+            return "Kasa is already capturing a page."
+        threading.Thread(target=self._capture_paper, name="kasa-camera", daemon=True).start()
+        return "Capturing the page. Hold it steady in the camera frame."
+
+    def _capture_paper(self) -> None:
+        from ..vision_comm.read_paper import capture_page_png
+        from .winevents import foreground_window
+        target = foreground_window()
+        run = getattr(self, "_say_all_run", 0)
+        try:
+            frame = capture_page_png(1600)
+            if self._stop.is_set() or foreground_window() != target or self._focus_state()[0]:
+                return
+            lines = [line.text for line in self._get_ocr().recognize_image(frame) if line.text.strip()]
+            if (self._stop.is_set() or foreground_window() != target or self._focus_state()[0]
+                    or run != getattr(self, "_say_all_run", 0)):
+                return
+            if not lines:
+                self.say("No printed text was recognized. Check the light and the page position, then try again.")
+                return
+            self._show_lines("Camera document", lines, newest_first=False)
+            buffer = self.buffer
+            if len(lines) > 1 and self._wait_spoken(run, lines[0]) and self.buffer is buffer:
+                buffer.index = 1
+                self._say_all_browse(run)
+        except (RuntimeError, OSError, ValueError, queue.Empty):
+            self.say("I could not get a readable page. Check the camera, lighting, and focus, then try again.")
+        finally:
+            self._camera_lock.release()
+
     def _get_ocr(self):
-        if getattr(self, "_ocr", None) is None:
-            from ..vision_comm.windows_ocr import WindowsOcr
-            self._ocr = WindowsOcr()
-        return self._ocr
+        with self._ocr_init_lock:
+            if getattr(self, "_ocr", None) is None:
+                from ..vision_comm.windows_ocr import WindowsOcr
+                self._ocr = WindowsOcr()
+            return self._ocr
 
     def _ocr_review_request(self) -> str:
         if self._focus_state()[0]:
@@ -2177,6 +2392,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._mouse_point(reader, req[1], req[2])
                 elif op == "copy_object":
                     self._copy_text(reader.element_text(req[1]) if req[1] is not None else "")
+                elif op == "assistant_edit":
+                    self._assistant_edit_now(reader, *req[1:])
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
                 elif op == "say_all_document":
@@ -3815,6 +4032,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
             (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
+            (self._tab_worker, "kasa-tabs"),
             (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
             (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"))]
         for t in threads:
@@ -3841,6 +4059,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._set_screen_reader_flag(previous_flag)
             self._stop.set()
+            self._assistant_cancel.set()
             self._audio_awake.stop()
             self._remember_place()
             self.places.save()
