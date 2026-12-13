@@ -99,11 +99,17 @@ async function startSession(env) {
 const passwordRules = p => typeof p === "string" && p.length >= 10 && p.length <= 200;
 
 async function keyVerdict(key) {
-  for (const model of ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"]) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with the single word: ready" }] }] }),
-    });
+  for (const model of ["gemini-flash-lite-latest", "gemini-flash-latest"]) {
+    let r;
+    try {  // never leave the page waiting: Google's busy models can take minutes
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with the single word: ready" }] }] }),
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch (e) {
+      return { text: "Google is slow to answer right now, so the key could not be tested. It was kept; press Test the saved key in a minute." };
+    }
     if (r.status === 404) continue;
     if (r.ok) return { text: `The key works (model ${model}). Pictures can be described.` };
     let why = "";
