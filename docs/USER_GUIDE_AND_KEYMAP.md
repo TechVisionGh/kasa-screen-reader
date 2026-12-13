@@ -411,3 +411,11 @@ This works on web pages, in the PDF view (Kasa+Alt+P) and in Kasa's other readin
 Desktop icons and Explorer icons no longer say "partially checked" or a row and column: just the name.
 
 Updates: a slow or dropped download now carries on from where it stopped, and tries other servers.
+
+## Pictures without a key of your own
+
+Kasa describes pictures, stickers and GIFs for everyone through Kasa's shared picture service, with no key to
+set up. Only the single picture is sent (never your whole screen, never a password field, never in Private
+Mode), and it is not stored. If you add your own free Gemini key (Kasa+Shift+K), Kasa uses yours instead.
+Turn the shared service off with `"community_ai": false` in settings.json. The service can be paused by the
+Kasa team at any time; Kasa then reads only the words in pictures, as before.

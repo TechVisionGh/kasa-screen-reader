@@ -1,0 +1,63 @@
+// Kasa picture service: describes one picture for Kasa Screen Reader users who have no AI key of their own.
+// The Gemini key lives only here, as the GEMINI_KEY secret (set by the owner in the Cloudflare dashboard).
+// Turn the service off any time by setting ENABLED to "false". Pictures are passed to Gemini and never stored.
+const MAX_IMAGE_B64 = 2_800_000;   // about 2 MB of picture
+const MAX_PROMPT = 1500;
+const PER_MINUTE = 20;              // per address, per server (a soft limit; Google's own quota is the hard one)
+const PER_DAY = 300;
+const MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash"];
+const seen = new Map();             // address -> {minute, m, day, d}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function allowed(ip) {
+  const now = Date.now(), minute = Math.floor(now / 60000), day = Math.floor(now / 86400000);
+  const s = seen.get(ip) || { minute, m: 0, day, d: 0 };
+  if (s.minute !== minute) { s.minute = minute; s.m = 0; }
+  if (s.day !== day) { s.day = day; s.d = 0; }
+  s.m++; s.d++;
+  seen.set(ip, s);
+  if (seen.size > 5000) seen.clear();
+  return s.m <= PER_MINUTE && s.d <= PER_DAY;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const on = env.ENABLED !== "false" && !!env.GEMINI_KEY;
+    if (url.pathname === "/health") return json({ on });
+    if (request.method !== "POST" || url.pathname !== "/v1/describe") return json({ error: "Not found" }, 404);
+    if (!on) return json({ error: "The shared picture service is off. Add your own free key with Kasa+Shift+K." }, 503);
+    if (!(request.headers.get("user-agent") || "").startsWith("KasaScreenReader")) return json({ error: "Kasa only" }, 403);
+    if (Number(request.headers.get("content-length") || 0) > MAX_IMAGE_B64 + MAX_PROMPT + 1000)
+      return json({ error: "The picture is too large." }, 413);
+    if (!allowed(request.headers.get("cf-connecting-ip") || "unknown"))
+      return json({ error: "Too many pictures at once. Wait a minute and try again." }, 429);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Bad request" }, 400); }
+    const image = typeof body.image === "string" ? body.image : "";
+    const prompt = typeof body.prompt === "string" ? body.prompt.slice(0, MAX_PROMPT) : "";
+    const mime = body.mime === "image/jpeg" ? "image/jpeg" : "image/png";
+    if (!image || image.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 200)) || !prompt)
+      return json({ error: "A picture and a question are needed." }, 400);
+    const payload = JSON.stringify({
+      contents: [{ parts: [{ inline_data: { mime_type: mime, data: image } }, { text: prompt }] }],
+      generationConfig: { maxOutputTokens: 800 },
+    });
+    let last = "";
+    for (const model of (env.MODEL ? [env.MODEL, ...MODELS] : MODELS)) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_KEY }, body: payload,
+      });
+      if (r.status === 404) { last = "model not found"; continue; }
+      if (r.status === 429) return json({ error: "The shared picture service is busy today. Try later, or add your own free key with Kasa+Shift+K." }, 429);
+      if (!r.ok) return json({ error: `The picture service answered ${r.status}.` }, 502);
+      const data = await r.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      return json({ text: parts.map(p => p.text || "").join("").trim(), model });
+    }
+    return json({ error: `No picture model is available (${last}).` }, 502);
+  },
+};

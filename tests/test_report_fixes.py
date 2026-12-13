@@ -46,3 +46,36 @@ class TestListItemWords(unittest.TestCase):
         self.assertIn("Kasa Screen Reader", said)
         self.assertNotIn("partially checked", said)
         self.assertNotIn("column", said)
+
+
+class TestSharedPictureService(unittest.TestCase):
+    def router(self, key=None, http=None):
+        from kasa_sr.ai.providers import AIRouter
+
+        def no_ollama(url, body, headers, timeout):
+            if "11434" in url:
+                raise OSError("no ollama")
+            return http(url, body, headers, timeout) if http else {"text": "a cat"}
+        return AIRouter(key_loader=lambda p: key, http=no_ollama, community_url="https://svc/v1/describe")
+
+    def test_pictures_use_the_shared_service_without_a_key(self):
+        from kasa_sr.ai.providers import KasaServiceProvider
+        p = self.router().choose("WhatsApp.Root", picture=True)
+        self.assertIsInstance(p, KasaServiceProvider)
+        self.assertEqual(p.ask("describe", b"\x89PNG"), "a cat")
+
+    def test_never_for_screens_protected_or_private(self):
+        r = self.router()
+        self.assertIsNone(r.choose("chrome", picture=False))
+        self.assertIsNone(r.choose("chrome", protected=True, picture=True))
+        self.assertIsNone(r.choose("chrome", private_mode=True, picture=True))
+
+    def test_own_key_wins_and_service_errors_are_spoken(self):
+        from kasa_sr.ai.providers import GeminiProvider, KasaServiceProvider
+        r = self.router(key="k")
+        r.cloud_provider, r.cloud_for_pictures = "gemini", True
+        self.assertIsInstance(r.choose("chrome", picture=True), GeminiProvider)
+        svc = KasaServiceProvider("https://svc", http=lambda *a: {"error": "The shared picture service is busy today."})
+        with self.assertRaises(RuntimeError) as ctx:
+            svc.ask("describe", b"x")
+        self.assertIn("busy today", str(ctx.exception))

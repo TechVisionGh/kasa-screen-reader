@@ -56,9 +56,11 @@ class UserSettings:
     ai_cloud_apps: list = field(default_factory=list)
     ai_cloud_provider: str = "claude"   # "claude" | "gemini"
     ai_claude_model: str = "claude-haiku-5-5"
-    ai_gemini_model: str = "gemini-2.5-flash"
+    ai_gemini_model: str = "gemini-flash-latest"
     ai_ollama_model: str = ""           # empty = first vision model found in Ollama
     ai_auto_labels: bool = True         # suggest a label when focus lands on an unlabelled control
+    community_ai: bool = True           # describe pictures with Kasa's shared service when you have no key of your own
+    community_ai_url: str = "https://kasa-ai.netwavesolution.net/v1/describe"
     ai_cloud_for_pictures: bool = False  # set when a key is entered: describe pictures in every app (picture only)
     report_formatting: bool = False     # Word's formatting notes while you move (alignment, style); off: text only
     speak_emoji: bool = True            # emoji by name ("face with tears of joy"); False leaves them out

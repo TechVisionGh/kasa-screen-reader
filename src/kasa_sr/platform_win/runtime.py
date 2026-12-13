@@ -886,6 +886,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                        ollama_model=st.ai_ollama_model)
         self._ai_router.cloud_apps = st.ai_cloud_apps
         self._ai_router.cloud_for_pictures = st.ai_cloud_for_pictures
+        self._ai_router.community_url = st.community_ai_url if st.community_ai else ""
         self._ai_router.cloud_provider = st.ai_cloud_provider
         return self._ai_router
 
@@ -903,11 +904,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("AI error:\n" + traceback.format_exc())
             self.say(f"AI could not finish: {exc}", SpeechPriority.DIRECT_REQUEST)
 
-    def _ai_provider(self):
+    def _ai_provider(self, picture: bool = False):
         node = self._focus_node()
         app = node.app_name if node else ""
         protected = bool(node and node.is_protected)
-        return self._router().choose(app, protected, self.sr.security.private_mode), app
+        return self._router().choose(app, protected, self.sr.security.private_mode, picture=picture), app
 
     def _window_shot(self):
         from ..vision_comm.windows_ocr import foreground_window_rect
@@ -931,7 +932,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _ai_describe(self) -> None:
         from ..ai.providers import PROMPT_DESCRIBE
-        provider, _ = self._ai_provider()
+        provider, _ = self._ai_provider(picture=True)  # you asked for this picture: describe it
         node = self._focus_node()
         if provider is None:
             # No model: describe with what Windows OCR can see.

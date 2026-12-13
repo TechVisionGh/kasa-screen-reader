@@ -94,9 +94,19 @@ Http = Callable[[str, bytes, Dict[str, str], float], Dict[str, Any]]
 
 
 def http_json(url: str, body: bytes, headers: Dict[str, str], timeout: float) -> Dict[str, Any]:  # pragma: no cover
+    import urllib.error
     req = urllib.request.Request(url, data=body if body else None, headers=headers, method="POST" if body else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:  # a service that explains itself ("busy today") is read, not hidden
+        try:
+            data = json.loads(exc.read().decode("utf-8"))
+        except Exception:
+            raise exc
+        if isinstance(data, dict) and isinstance(data.get("error"), str):
+            return data
+        raise
 
 
 class Provider:
@@ -130,7 +140,7 @@ class ClaudeProvider(Provider):
 class GeminiProvider(Provider):
     name, is_cloud = "Gemini", True
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", http: Http = http_json) -> None:
+    def __init__(self, api_key: str, model: str = "gemini-flash-latest", http: Http = http_json) -> None:
         self.api_key, self.model, self.http = api_key, model, http
 
     def ask(self, prompt: str, png: Optional[bytes]) -> str:
@@ -139,10 +149,39 @@ class GeminiProvider(Provider):
             parts.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(png).decode("ascii")}})
         parts.append({"text": prompt})
         body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        data = self.http(url, body, {"content-type": "application/json", "x-goog-api-key": self.api_key}, 45.0)
+        data = None
+        for model in dict.fromkeys([self.model, "gemini-flash-latest"]):  # Google retires model names; follow on
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            try:
+                data = self.http(url, body, {"content-type": "application/json", "x-goog-api-key": self.api_key}, 45.0)
+                break
+            except Exception as exc:
+                if getattr(exc, "code", None) != 404 or model == "gemini-flash-latest":
+                    raise
+        data = data or {}
         cands = data.get("candidates") or [{}]
         return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
+
+
+class KasaServiceProvider(Provider):
+    """Kasa's shared picture service (a small server holding one Gemini key for the community), for people with
+    no key of their own. Only single pictures go to it, never a whole screen. The owner can turn it off."""
+    name, is_cloud = "Kasa picture service", True
+
+    def __init__(self, url: str, http: Http = http_json) -> None:
+        self.url, self.http = url, http
+
+    def ask(self, prompt: str, png: Optional[bytes]) -> str:
+        if not png:
+            raise RuntimeError("The shared picture service only describes pictures.")
+        body = json.dumps({"image": base64.b64encode(png).decode("ascii"), "prompt": prompt,
+                           "mime": "image/png"}).encode("utf-8")
+        from .. import __version__
+        data = self.http(self.url, body, {"content-type": "application/json",
+                                          "user-agent": f"KasaScreenReader/{__version__}"}, 45.0)
+        if data.get("error"):
+            raise RuntimeError(str(data["error"]))
+        return str(data.get("text", "")).strip()
 
 
 class OllamaProvider(Provider):
@@ -199,7 +238,8 @@ class AIRouter:
     cloud_for_pictures: bool = False         # a single picture (never the screen) may go to cloud AI in any app
     cloud_provider: str = "claude"           # "claude" | "gemini"
     claude_model: str = "claude-haiku-5-5"
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-flash-latest"  # Google's name for its newest Flash model
+    community_url: str = ""                  # Kasa's shared picture service (pictures only), when no own key
     ollama_model: str = ""
     key_loader: Callable[[str], Optional[str]] = load_key
     http: Http = http_json
@@ -228,9 +268,14 @@ class AIRouter:
 
     def choose(self, app: str, protected: bool = False, private_mode: bool = False,
                picture: bool = False) -> Optional[Provider]:
-        allowed = self.cloud_allowed(app) or (picture and self.cloud_for_pictures)
-        if allowed and not protected and not private_mode:
-            c = self.cloud()
-            if c is not None:
-                return c
-        return self.local()
+        if protected or private_mode:
+            return self.local()
+        own = self.cloud()
+        if own is not None and (self.cloud_allowed(app) or (picture and self.cloud_for_pictures)):
+            return own
+        local = self.local()
+        if local is not None:
+            return local
+        if picture and own is None and self.community_url:
+            return KasaServiceProvider(self.community_url, http=self.http)
+        return None
