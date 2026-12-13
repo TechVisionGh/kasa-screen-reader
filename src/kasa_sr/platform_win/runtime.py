@@ -653,6 +653,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if gesture and gesture.startswith("chat:"):
                     self._chat_request(gesture[5:])
                 elif gesture and gesture.startswith("browse:"):
+                    self._last_browse_key = time.monotonic()
                     self._handle_browse(gesture[7:])
                 elif gesture:
                     result = self.sr.input_manager.process_gesture(gesture)
@@ -1821,7 +1822,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         else:
             # In a text box you were typing in (Enter or Kasa+Space), you stay there until you press Escape: a
             # notification, another window or the page changing its title never sends you back to browse mode.
-            mode = "focus" if editable and (self.sr.settings.auto_focus_mode or typing) else "browse"
+            mode = "focus" if editable and (self.sr.settings.auto_focus_mode or typing
+                                            or self.sr.settings.focus_mode_on_focus) else "browse"
+            if mode == "focus":
+                self._typing_field = True  # the page put the cursor in its text box: type until Escape
         self.buffer, self.mode = buffer, mode
         if mode == "focus" and typing and remembered not in ("browse", "focus"):
             self.say("Focus mode", SpeechPriority.BACKGROUND)
@@ -1876,6 +1880,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                              name="kasa-browse-build", daemon=True).start()
             return
         self._buffer_focus_key = node.runtime_id
+        editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT) or (node.role == Role.COMBOBOX and node.value is not None)
+        if editing and self.mode == "focus":
+            self._typing_el = getattr(reader, "last_focus_el", None)  # where to come back to (see below)
+        if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
+                and time.monotonic() - getattr(self, "_last_browse_key", 0.0) > 0.6:
+            # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
+            # does. Reading keys never do this: moving the browse cursor onto a box still needs Enter.
+            self.mode = "focus"
+            self._typing_field = True
+            self._typing_el = getattr(reader, "last_focus_el", None)
+            self.buffer.sync_to_key(node.runtime_id)
+            self._override_text = f"Focus mode. {node.to_summary()}"
+            return
         if self.mode == "browse":
             # Focus moved (e.g. Tab) to something not in the copy yet: re-read the page, at most every 2 s.
             if not self.buffer.sync_to_key(node.runtime_id):
@@ -1888,6 +1905,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         near = reader.nearest_buffer_index(self.buffer)
                         if near is not None:
                             self.buffer.index = near
+        elif self.mode == "focus" and not editing and getattr(self, "_typing_field", False) \
+                and getattr(self, "_last_nav_vk", 0) in (0x26, 0x28, 0x21, 0x22) \
+                and time.monotonic() - getattr(self, "_last_key_time", 0.0) < 1.0 \
+                and getattr(self, "_typing_el", None) is not None:
+            # You are typing: Up or Down must not take you out of the text box, even when the page tries (chat
+            # pages jump to your last message). Put the cursor back; Escape is the way out.
+            try:
+                self._typing_el.SetFocus()
+                self._override_text = "Still in the text box. Escape leaves it."
+            except Exception:
+                self._typing_el = None
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
                 and self.sr.settings.auto_browse_when_leaving_field \
                 and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):

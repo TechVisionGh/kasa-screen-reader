@@ -539,3 +539,17 @@ does, and the safety limit is shorter.
 Once you press Enter on a text box (or Kasa+Space), Up and Down arrow, Enter, and the page moving focus (chat
 pages move it to the last message when you press Up) keep you in focus mode. Escape or Kasa+Space returns to
 browse mode; Tab out of the box also does, as in NVDA.
+
+## Typing in text boxes, the way you asked (0.36.0)
+
+* When focus lands in a text box by itself (a web page puts the cursor in its message box, or you press Tab
+  into it), Kasa switches to focus mode at once and says "Focus mode", as NVDA does. Moving the browse cursor
+  onto a box with the arrows or quick keys still needs Enter, so reading a page never starts typing by itself.
+* While you are typing, Up, Down, Page Up and Page Down never take you out of the box, even when the website
+  tries (chat pages jump to your last message when you press Up). Kasa puts the cursor straight back and says
+  "Still in the text box. Escape leaves it." Escape is the way out; Tab also leaves on purpose.
+
+## Eloquence ends phrases on time (0.35.0)
+
+Each phrase now carries a marker at its end, and Eloquence tells Kasa the moment playback reaches it, as in
+NVDA's Eloquence driver. Phrases that used to hold up speech for 9 to 14 seconds now end when the voice does.
