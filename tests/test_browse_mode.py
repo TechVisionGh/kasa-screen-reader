@@ -84,5 +84,68 @@ class TestBrowseKeys(unittest.TestCase):
         self.assertFalse(self.t.on_key(0x28, True, now=0)[0])
 
 
+class TestEditingKeys(unittest.TestCase):
+    def test_control_shift_arrows_pass_to_app_and_keep_both_modifiers(self):
+        from kasa_sr.platform_win.keyboard_hook import Win32KeyboardHook, VK_LCONTROL, VK_SHIFT
+
+        for mode in ("app", "focus"):
+            tracker = ChordTracker(InputManager().is_bound, mode=lambda: mode)
+            tracker.on_key(VK_LCONTROL, True)
+            tracker.on_key(VK_SHIFT, True)
+            for key in (0x25, 0x26, 0x27, 0x28):
+                self.assertEqual(tracker.on_key(key, True), (False, None, f"key:{key}:ctrl:shift"))
+                self.assertEqual(Win32KeyboardHook._translate(None, key, 0, f"key:{key}:ctrl:shift"),
+                                 f"nav:{key}:ctrl:shift")
+
+    def test_editing_movement_uses_character_word_line_and_paragraph(self):
+        from kasa_sr.core.typing_echo import UNIT_CHARACTER, UNIT_LINE, UNIT_PARAGRAPH, UNIT_WORD, TypingEcho
+        echo = TypingEcho()
+        self.assertEqual(echo.on_nav(0x25).caret_unit, UNIT_CHARACTER)
+        self.assertEqual(echo.on_nav(0x27, ctrl=True).caret_unit, UNIT_WORD)
+        self.assertEqual(echo.on_nav(0x28).caret_unit, UNIT_LINE)
+        self.assertEqual(echo.on_nav(0x26, ctrl=True).caret_unit, UNIT_PARAGRAPH)
+
+    def test_selection_announces_growth_and_shrink_on_either_side(self):
+        from kasa_sr.core.typing_echo import describe_selection
+        self.assertEqual(describe_selection("one", "one two", False), "Selected, two")
+        self.assertEqual(describe_selection("one two", "one", True), "Unselected, two")
+        self.assertEqual(describe_selection("two", "one two", True), "Selected, one")
+        self.assertEqual(describe_selection("one two", "two", False), "Unselected, one")
+        self.assertEqual(describe_selection("one", "", True), "Selection cleared.")
+
+    def test_selection_request_does_not_read_another_or_protected_control(self):
+        from unittest.mock import Mock
+        from kasa_sr.core.models import AccessibleNode, Role
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.say = Mock()
+        runtime._focus_state = Mock(return_value=(False, True))
+        reader = Mock()
+        reader.read_selection.return_value = "word"
+        request = ("composer", 2, 0x27, True, True)
+        runtime._read_editing_key(reader, AccessibleNode("other", "", Role.EDIT), request)
+        self.assertFalse(reader.read_selection.called)
+        node = AccessibleNode("composer", "", Role.EDIT)
+        runtime._read_editing_key(reader, node, request)
+        self.assertEqual(runtime.say.call_args.args[0], "Selected, word")
+        reader.read_selection.reset_mock()
+        runtime._focus_state.return_value = (True, True)
+        runtime._read_editing_key(reader, node, request)
+        self.assertFalse(reader.read_selection.called)
+
+    def test_mode_tones_are_distinct_and_only_play_on_transitions(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch, call
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(settings=SimpleNamespace(focus_mode_sounds=True))
+        with patch("kasa_sr.speech.earcons.play", return_value=True) as sound:
+            runtime._announce_input_mode(True)
+            runtime._announce_input_mode(True)
+            runtime._announce_input_mode(False)
+            self.assertEqual(sound.call_args_list, [call("focus-mode"), call("browse-mode")])
+
+
 if __name__ == "__main__":
     unittest.main()

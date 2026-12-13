@@ -17,6 +17,7 @@ SWITCHES: List[Tuple[str, str]] = [
     ("echo_words", "Speak each typed word"),
     ("read_notifications", "Read notifications"),
     ("whatsapp_enter_replies", "WhatsApp: Enter on a message replies"),
+    ("focus_mode_sounds", "Play sounds for typing and browse modes"),
     ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
     ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
     ("check_updates", "Look for updates (always asks before installing)"),

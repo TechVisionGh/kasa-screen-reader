@@ -23,7 +23,10 @@ from typing import TYPE_CHECKING, Optional
 from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
 from ..core.screen_diff import new_lines, preview_lines, split_lines
-from ..core.typing_echo import UNIT_LINE, TypingEcho, speakable_char, speakable_text
+from ..core.typing_echo import (
+    UNIT_LINE, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
+    TypingEcho, describe_selection, speakable_char, speakable_text,
+)
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
 from ..speech.speech_engine import SpeechPriority
 from .keyboard_hook import KASA_KEY_CHOICES, VK_CAPITAL, VK_INSERT, ChordTracker
@@ -63,7 +66,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
-        self._caret_requests: deque[int] = deque(maxlen=1)
+        self._caret_requests: deque[tuple] = deque(maxlen=1)
+        self._last_edit_selection: str | None = None
         self.echo = TypingEcho(sr.settings.echo_characters, sr.settings.echo_words)
         # Browse mode state. Written by the focus thread, read by the keyboard hook (simple attributes).
         self.mode = "app"          # "browse" | "focus" (inside a web page) | "app"
@@ -852,19 +856,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action == "nav:13" and getattr(self, "_read_more_button", None) is not None:
             self._read_more_pressed()
         protected, editable = self._focus_state()
+        node = self._focus_node()
         if action.startswith("char:"):
+            self._last_edit_selection = None
             self._last_char_time = time.monotonic()
             if self.sr.settings.interrupt_on_typing:
                 self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
             res = self.echo.on_char(action[5:], protected=protected)
         else:
-            parts = action.split(":")
-            res = self.echo.on_nav(int(parts[1]), ctrl=len(parts) > 2, protected=protected, editable=editable)
+            _, key, *modifiers = action.split(":")
+            vk = int(key)
+            ctrl, shift = "ctrl" in modifiers, "shift" in modifiers
+            if not shift or protected:
+                self._last_edit_selection = None
+            res = self.echo.on_nav(vk, ctrl=ctrl, protected=protected, editable=editable, shift=shift)
+            if res.caret_unit is not None and node is not None:
+                self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift))
+                self._wake.set()
         if res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
-        if res.caret_unit is not None:
-            self._caret_requests.append(res.caret_unit)
-            self._wake.set()
+
+    def _read_editing_key(self, reader, node, request) -> None:
+        runtime_id, unit, vk, ctrl, shift = request
+        if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
+            return
+        if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
+            selection = reader.read_selection()
+            text = describe_selection(getattr(self, "_last_edit_selection", None), selection, vk in (VK_LEFT, VK_UP, VK_HOME))
+            self._last_edit_selection = selection
+        else:
+            text = speakable_text(reader.read_caret(unit))
+            if text and vk in (VK_HOME, VK_END):
+                edge = "Start" if vk == VK_HOME else "End"
+                text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
+        if text:
+            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            if not shift and unit == UNIT_LINE:
+                self._describe_caret_pictures(reader)
 
     def _urgent_worker(self) -> None:
         """Stop and pause speech on their own thread: never queued behind OCR, AI or a slow program."""
@@ -932,6 +960,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._uia_requests.put(req)
         self._wake.set()
 
+    def _announce_input_mode(self, typing: bool, *, explicit: bool = False) -> bool:
+        """Play one cue per transition and report whether a sound was played."""
+        if getattr(self, "_input_mode_typing", False) == typing and not explicit:
+            return False
+        self._input_mode_typing = typing
+        if self.sr.settings.focus_mode_sounds:
+            from ..speech.earcons import play
+            if play("focus-mode" if typing else "browse-mode"):
+                return True
+        if explicit:
+            self.say("Focus mode" if typing else "Browse mode", SpeechPriority.KEYBOARD_NAV)
+        return False
+
     def _toggle_mode_request(self) -> str:
         if self.mode == "app":
             node = self._focus_node()
@@ -939,7 +980,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # Browse mode on request in an app that normally runs without it (e.g. read a WhatsApp chat).
                 self._forced_browse_app = node.app_name
                 self._request("force_browse")
-                return "Browse mode."
+                return ""
             return "Not in a web page."
         self._request("toggle_mode")
         return ""
@@ -1892,7 +1933,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = False  # you chose to leave the text box
             self._page_changed = time.monotonic()  # you typed or sent something: the page has changed
             self._request("rebuild_sync")
-            self.say("Browse mode", SpeechPriority.KEYBOARD_NAV)
+            self._announce_input_mode(False, explicit=True)
             return
         b = self.buffer
         if b is None or not b.items:
@@ -2019,21 +2060,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if self.mode == "browse" and getattr(self, "_forced_browse_app", None):
                         self._forced_browse_app = None
                         self.mode, self.buffer = "app", None
-                        self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
+                        self._announce_input_mode(True, explicit=True)
                     elif self.mode == "browse":
                         cur = self.buffer.current if self.buffer else None
                         if cur is not None and cur.kind in FOCUS_MODE_KINDS:
                             reader.activate(cur, focus_only=True)
                         self.mode = "focus"
                         self._typing_field = True
-                        self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
+                        self._announce_input_mode(True, explicit=True)
                     elif self.mode == "focus":
                         self.mode = "browse"
                         self._typing_field = False
                         _, el = reader.web_document_for_focus()
                         if el is not None and self.buffer is not None:
                             self.buffer.sync_to_key(reader.runtime_key(el))
-                        self.say("Browse mode", SpeechPriority.KEYBOARD_NAV)
+                        self._announce_input_mode(False, explicit=True)
             except Exception:
                 self.log(f"browse request {op} failed:\n" + traceback.format_exc())
         if scroll_item is not None:
@@ -2046,7 +2087,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             reader.activate(item, focus_only=True)
             self.mode = "focus"
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
-            self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
+            self._announce_input_mode(True, explicit=True)
             return
         before = self._button_state(item.handle)
         result = reader.activate(item)
@@ -2126,12 +2167,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if mode == "focus":
                 self._typing_field = True  # the page put the cursor in its text box: type until Escape
         self.buffer, self.mode = buffer, mode
+        sounded = self._announce_input_mode(mode == "focus")
         if mode == "focus" and typing and remembered not in ("browse", "focus"):
-            self.say("Focus mode", SpeechPriority.BACKGROUND)
-            return  # the field itself was just read: no page title or browse summary on top
+            return  # the field itself was just read
         first = buffer.current.speech() if buffer.current else "empty page"
         where = "Back where you were. " if back else ""
-        self.say(f"{title or 'Page'}. {mode.capitalize()} mode. {where}{first}", SpeechPriority.KEYBOARD_NAV)
+        mode_text = "" if sounded else f"{mode.capitalize()} mode. "
+        self.say(f"{title or 'Page'}. {mode_text}{where}{first}", SpeechPriority.KEYBOARD_NAV)
 
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
@@ -2173,28 +2215,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.mode = "app"
             self.buffer = None
             self._building_key = doc_key
-            editable = node.role in (Role.EDIT, Role.COMBOBOX)
-            if editable:
-                self._typing_el, self._typing_rid = getattr(reader, "last_focus_el", None), node.runtime_id
+            editable = node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
                              name="kasa-browse-build", daemon=True).start()
             return
         self._buffer_focus_key = node.runtime_id
         editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT) or (node.role == Role.COMBOBOX and node.value is not None)
-        if editing and self.mode == "focus":
-            self._typing_el = getattr(reader, "last_focus_el", None)  # where to come back to (see below)
-            self._typing_rid = node.runtime_id
         if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
                 and time.monotonic() - getattr(self, "_last_browse_key", 0.0) > 0.6:
             # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
             # does. Reading keys never do this: moving the browse cursor onto a box still needs Enter.
             self.mode = "focus"
             self._typing_field = True
-            self._typing_el = getattr(reader, "last_focus_el", None)
-            self._typing_rid = node.runtime_id
             self.buffer.sync_to_key(node.runtime_id)
-            self._override_text = f"Focus mode. {node.to_summary()}"
+            if not self._announce_input_mode(True):
+                self._override_text = f"Focus mode. {node.to_summary()}"
             return
         if self.mode == "browse":
             # Focus moved (e.g. Tab) to something not in the copy yet: re-read the page, at most every 2 s.
@@ -2208,35 +2244,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         near = reader.nearest_buffer_index(self.buffer)
                         if near is not None:
                             self.buffer.index = near
-        elif self.mode == "focus" and not editing and getattr(self, "_typing_field", False) \
-                and getattr(self, "_last_nav_vk", 0) in (0x26, 0x28, 0x21, 0x22) \
-                and time.monotonic() - getattr(self, "_last_key_time", 0.0) < 1.0 \
-                and getattr(self, "_typing_el", None) is not None:
-            # You are typing: Up or Down must not take you out of the text box, even when the page tries (chat
-            # pages jump to your last message). Put the cursor back; Escape is the way out.
-            try:
-                self._typing_el.SetFocus()
-                # Back in the box: say what is on the line, or "blank", never the box's name again ("Type to
-                # Claude") or the message the page jumped to.
-                line = ""
-                try:
-                    line = speakable_text(reader.read_caret(UNIT_LINE)) or ""
-                except Exception:
-                    pass
-                self._override_text = line or "blank"
-                self._skip_announce = (getattr(self, "_typing_rid", None), time.monotonic())
-            except Exception:
-                self._typing_el = None
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
                 and self.sr.settings.auto_browse_when_leaving_field \
                 and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
-            # You chose to type here (Enter or Kasa+Space): arrows, Enter and the page moving focus (chat apps
-            # move it to the last message when you press Up) keep you in focus mode until Escape. Only Tab,
-            # which leaves the field on purpose, goes back to browse mode, as in NVDA.
+            # Tab leaves the editing interaction. App-driven arrow movements can
+            # still reach suggestion lists and chat controls in focus mode.
             self.mode = "browse"
             self._typing_field = False
             self.buffer.sync_to_key(node.runtime_id)
-            self._override_text = f"Browse mode. {node.to_summary()}"
+            if not self._announce_input_mode(False):
+                self._override_text = f"Browse mode. {node.to_summary()}"
 
     @staticmethod
     def _button_state(el):
@@ -2599,21 +2616,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self._loop_state
         if True:  # (indentation kept from the original loop body)
             self._wake.clear()
-            try:
-                unit = self._caret_requests.popleft()
-            except IndexError:
-                unit = None
-            if unit is not None:
-                time.sleep(0.03)  # let the application move its caret first
-                # If another arrow arrived during the wait, read the latest caret requested.
+            request = None
+            if self._caret_requests:
+                time.sleep(0.03)  # allow the app to finish moving the caret
                 try:
-                    unit = self._caret_requests.popleft()
+                    request = self._caret_requests.popleft()
                 except IndexError:
                     pass
-                text = speakable_text(reader.read_caret(unit))
-                if text:
-                    self.say(text, SpeechPriority.KEYBOARD_NAV)
-                    self._describe_caret_pictures(reader)
             self._process_uia_requests(reader)
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
@@ -2667,11 +2676,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         chat.hint = getattr(reader, "last_focus_el", None)
                         chat.wake()
                     self.echo.reset()
+                    self._last_edit_selection = None
                     _steps = [("start", time.monotonic())]
                     try:
                         self._update_document(reader, node)
                     except Exception:
                         self.log("browse mode update failed:\n" + traceback.format_exc())
+                    self._announce_input_mode(
+                        self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
+                    )
                     _steps.append(("doc", time.monotonic()))
                     try:
                         self._enrich(reader, node)
@@ -2717,6 +2730,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
                 pipe.drain_ready(self._handle_event)
+                if request is not None:
+                    self._read_editing_key(reader, node, request)
             elif self.sr.settings.debug_log and not getattr(self, "_logged_no_focus", False) \
                     and getattr(self, "_last_toast_id", None) is None:
                 self._logged_no_focus = True
@@ -3436,10 +3451,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
                 return  # an empty Office pane, or Excel's typing box: nothing worth saying
-            skip = getattr(self, "_skip_announce", None)
-            if skip and skip[0] == node.runtime_id and time.monotonic() - skip[1] < 2.0:
-                self._skip_announce = None
-                return  # the text box Kasa just put you back in: its line was already read
             if not self._repeat.allow(text, node.runtime_id):
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)

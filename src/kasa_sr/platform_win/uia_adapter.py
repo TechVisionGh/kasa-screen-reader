@@ -1196,6 +1196,24 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"caret read failed: {exc}"
             return None
 
+    def read_selection(self) -> Optional[str]:
+        """Read the app selection, where an empty string is a valid collapsed selection."""
+        from ..core.typing_echo import SELECTION_LIMIT
+        try:
+            el = self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return None
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            ranges = pat.QueryInterface(IUIAutomationTextPattern).GetSelection()
+            if not ranges or not ranges.Length:
+                return ""
+            return ranges.GetElement(0).GetText(SELECTION_LIMIT + 1) or ""
+        except Exception:
+            return None
+
     @staticmethod
     def _active_caret_range(el: Any) -> Any:
         try:

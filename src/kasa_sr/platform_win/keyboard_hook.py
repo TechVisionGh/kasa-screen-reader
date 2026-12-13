@@ -177,10 +177,11 @@ class ChordTracker:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
         # Ordinary key: always reaches the app; report it for typing echo and caret reading.
+        if vk in NAV_VKS and "Alt" not in mods:
+            modifiers = "".join(f":{mod.lower()}" for mod in ("Ctrl", "Shift") if mod in mods)
+            return False, None, f"key:{vk}{modifiers}"
         if not ({"Ctrl", "Alt"} & mods):
             return False, None, f"key:{vk}"
-        if mods == {"Ctrl"} and vk in NAV_VKS:
-            return False, None, f"key:{vk}:ctrl"
         return False, None, None
 
 
@@ -307,11 +308,9 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         return self.u32.CallNextHookEx(None, n_code, w_param, l_param)
 
     def _translate(self, vk: int, scan: int, action: str) -> Optional[str]:
-        """key:<vk> -> char:<c> for printable keys, nav:<vk>[:ctrl] for caret keys, else None."""
-        if action.endswith(":ctrl"):
-            return f"nav:{vk}:ctrl"
+        """Translate printable keys and retain modifiers on navigation keys."""
         if vk in NAV_VKS:
-            return f"nav:{vk}"
+            return "nav:" + action[4:]
         state = (self.ctypes.c_ubyte * 256)()
         if "Shift" in self.tracker.mods:
             state[VK_SHIFT] = 0x80

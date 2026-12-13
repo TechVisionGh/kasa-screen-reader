@@ -1,6 +1,6 @@
 """Typing echo and caret-reading decisions (platform independent, unit-tested).
 
-The keyboard hook reports ``char:<c>`` for printable keystrokes and ``nav:<vk>[:ctrl]`` for
+The keyboard hook reports ``char:<c>`` for printable keystrokes and ``nav:<vk>[:ctrl][:shift]`` for
 caret keys. ``TypingEcho`` decides what to say immediately and whether the runtime should
 read text at the caret through UI Automation afterwards (character, word or line).
 Nothing is echoed for password fields or in private mode.
@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from ..speech.ghana_lexicon import GhanaSpeechLexicon
 
-UNIT_CHARACTER, UNIT_WORD, UNIT_LINE = 0, 2, 3
+UNIT_CHARACTER, UNIT_WORD, UNIT_LINE, UNIT_PARAGRAPH = 0, 2, 3, 4
 
 VK_BACK, VK_TAB, VK_RETURN, VK_DELETE = 0x08, 0x09, 0x0D, 0x2E
 VK_PRIOR, VK_NEXT, VK_END, VK_HOME = 0x21, 0x22, 0x23, 0x24
@@ -89,7 +89,8 @@ class TypingEcho:
             return EchoResult(f"{word} {speakable_char(c)}")
         return EchoResult(speakable_char(c) if self.echo_characters else None)
 
-    def on_nav(self, vk: int, ctrl: bool = False, protected: bool = False, editable: bool = True) -> EchoResult:
+    def on_nav(self, vk: int, ctrl: bool = False, protected: bool = False, editable: bool = True,
+               shift: bool = False) -> EchoResult:
         if protected:
             return self._secret_nav(vk, ctrl)
         if vk == VK_BACK:
@@ -103,14 +104,16 @@ class TypingEcho:
         self._word.clear()
         self._typed.clear()
         if vk == VK_RETURN:
-            return EchoResult(word if (self.echo_words and word and not protected) else None)
+            return EchoResult(word if (self.echo_words and word and not ctrl and not shift) else None)
         if vk == VK_TAB or protected or not editable:
             return EchoResult()
         if vk in (VK_LEFT, VK_RIGHT):
             return EchoResult(caret_unit=UNIT_WORD if ctrl else UNIT_CHARACTER)
         if vk in (VK_HOME, VK_END):
-            return EchoResult(caret_unit=UNIT_LINE if ctrl else UNIT_CHARACTER)
-        if vk in (VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT):
+            return EchoResult(caret_unit=UNIT_CHARACTER)
+        if vk in (VK_UP, VK_DOWN):
+            return EchoResult(caret_unit=UNIT_PARAGRAPH if ctrl else UNIT_LINE)
+        if vk in (VK_PRIOR, VK_NEXT):
             return EchoResult(caret_unit=UNIT_LINE)
         if vk == VK_DELETE:
             return EchoResult(caret_unit=UNIT_CHARACTER)
@@ -151,3 +154,29 @@ class TypingEcho:
         if vk == VK_RETURN:
             self._secret_len = self._secret_pos = 0
         return EchoResult()
+
+
+SELECTION_LIMIT = 160
+
+
+def describe_selection(previous: Optional[str], current: Optional[str], moving_left: bool) -> str:
+    """Describe the change at the moving edge of the app's selection."""
+    if current is None or previous == current:
+        return ""
+    if not current:
+        return "Selection cleared." if previous else "Nothing selected."
+    if len(current) > SELECTION_LIMIT:
+        return "Selection extends past the first 160 characters."
+    if previous and len(previous) <= SELECTION_LIMIT:
+        growing = len(current) > len(previous)
+        longer, shorter = (current, previous) if growing else (previous, current)
+        change_at_start = moving_left == growing
+        if change_at_start and longer.endswith(shorter):
+            changed = longer[:-len(shorter)]
+        elif not change_at_start and longer.startswith(shorter):
+            changed = longer[len(shorter):]
+        else:
+            changed = None
+        if changed:
+            return f"{'Selected' if growing else 'Unselected'}, {speakable_text(changed.strip() or changed)}"
+    return f"Selected, {speakable_text(current)}"
