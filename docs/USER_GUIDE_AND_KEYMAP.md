@@ -595,3 +595,15 @@ Kasa reads a web page from a copy, as NVDA does. On pages that change by themsel
 message, a reply streaming in, new posts) the copy went stale: you heard the old message and still found your
 text in the box until you switched tabs. Now, when the page announces a change, or when you press Escape after
 typing, Kasa reads the page again on your next key and keeps your place.
+
+## Reactions, pictures and chat events (0.41.0)
+
+* WhatsApp: when anyone reacts to a message in the open chat, you included, Kasa says it: "Reaction ❤️ 2 on your
+  message: on my way". Changed and removed reactions are said too. Messages are never read twice because of
+  a reaction.
+* WhatsApp: pictures, stickers, GIFs and videos say who sent them, and any words sent with them ("Image from Ama,
+  with the words: happy birthday"). When the sender is not named, "Sticker received".
+* WhatsApp: what people do in a chat is said as it happens: "Kofi added Ama", "This message was deleted",
+  pinned messages, group changes, people leaving or joining.
+* Web pages and social media: after you press Like, a reaction or Follow, Kasa says what changed: "Like,
+  pressed", or the button's new name ("Unlike").

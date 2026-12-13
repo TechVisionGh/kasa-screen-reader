@@ -351,9 +351,30 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
                 urgent = True
         if tracker.pending:
             parts.append(tracker.speech(summarize=False, summary=fmt.new_messages))
+        parts.extend(self._reaction_changes(title, messages, st))
         if parts:
             text = ("WhatsApp. " if background else "") + " ".join(p for p in parts if p)
             self.speak(text, urgent)
+
+    def _reaction_changes(self, title: str, messages: List[Message], st) -> List[str]:
+        """Reactions added, changed or removed on messages in the open chat (yours or anyone's)."""
+        seen = self.__dict__.setdefault("_reactions", {})
+        chat = (title or "").casefold()
+        if seen.get("_chat") != chat:  # a chat just opened: what is there now is the starting point
+            seen.clear()
+            seen["_chat"] = chat
+            for m in messages:
+                seen[m.key] = m.reactions
+            return []
+        out = []
+        for m in messages:
+            old = seen.get(m.key)
+            seen[m.key] = m.reactions
+            if old is None or old == m.reactions:
+                continue  # a message newly loaded, or nothing changed
+            if getattr(st, "chat_announce_reactions", True):
+                out.append(fmt.reaction_announcement(m, m.reactions))
+        return out
 
     # ------------------------------------------------------------------ commands
     def _handle_requests(self) -> None:

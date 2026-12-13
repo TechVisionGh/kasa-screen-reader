@@ -58,6 +58,21 @@ def voice_announcement(message):
     return prefix + ". " + duration(message.duration_seconds) + "."
 
 
+MEDIA_WORDS = re.compile(r"(?i)\b(photo|image|picture|video|sticker|gif|document|media|voice message)\b")
+
+
+def caption(message):
+    """Words sent with a photo or video ("Kofi photo Happy birthday 10:21" -> "Happy birthday")."""
+    text = without_time(message.text or "")
+    sender = clean_sender(message.sender)
+    if sender and text.lower().startswith(sender.lower()):
+        text = text[len(sender):]
+    text = re.sub(r"(?i)^you\s*[:,]?\s*", "", text.strip(" :,.-"))
+    text = MEDIA_WORDS.sub(" ", text, count=1)
+    text = " ".join(text.split()).strip(" :,.-")
+    return text if len(text.split()) >= 2 else ""
+
+
 def media_announcement(message):
     if message.voice_note:
         return voice_announcement(message)
@@ -65,9 +80,26 @@ def media_announcement(message):
               "video": _("Video"), "gif": _("GIF")}
     label = labels.get(message.media_kind, _("Media"))
     sender = clean_sender(message.sender)
+    words = caption(message)
+    tail = _(", with the words: {caption}.").format(caption=words) if words else "."
     if message.incoming and sender:
-        return _("{media} from {sender}.").format(media=label, sender=sender)
-    return label + "."
+        return _("{media} from {sender}").format(media=label, sender=sender) + tail
+    if message.incoming:
+        return _("{media} received").format(media=label) + tail
+    return label + tail
+
+
+def reaction_announcement(message, reactions):
+    """A reaction appeared or changed under a message: say which, and on what."""
+    words = text_announcement(message.text) if not message.media_kind and not message.voice_note else ""
+    words = re.sub(r"^you\s*[:,]\s*", "", words, flags=re.IGNORECASE)
+    what = " ".join(words.split()[:8]) + ("…" if len(words.split()) > 8 else "")
+    if not what:
+        what = _("a voice message") if message.voice_note else (message.media_kind or _("a message"))
+    whose = _("your message") if not message.incoming else _("the message")
+    if not reactions:
+        return _("Reaction removed from {whose}: {what}").format(whose=whose, what=what)
+    return _("Reaction {r} on {whose}: {what}").format(r=reactions, whose=whose, what=what)
 
 
 UNSAVED_MARK = re.compile(r"(^|\s)~\s*")

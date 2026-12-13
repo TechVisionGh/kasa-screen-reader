@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 
@@ -15,6 +15,8 @@ class Message:
     sender: str = ""
     duration_seconds: int | None = None
     media_kind: str = ""
+    # Reactions under the message ("❤️ 2"): not part of what makes two rows the same message.
+    reactions: str = field(default="", compare=False)
 
 
 class Tracker:

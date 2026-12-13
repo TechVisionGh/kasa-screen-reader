@@ -1904,7 +1904,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self.say("Focus mode", SpeechPriority.KEYBOARD_NAV)
             return
+        before = self._button_state(item.handle)
         result = reader.activate(item)
+        self._page_changed = time.monotonic()  # pressing things changes pages: read them fresh next key
+        if item.kind not in ("checkbox", "radio button") and before is not None:
+            threading.Thread(target=self._say_button_change, args=(item.handle, before),
+                             name="kasa-pressed", daemon=True).start()
         if result == "toggle" and item.kind in ("checkbox", "radio button"):
             new = "not checked" if "checked" in item.states else "checked"
             item.states = [s for s in item.states if s not in ("checked", "not checked", "half checked")] + [new]
@@ -2088,6 +2093,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = False
             self.buffer.sync_to_key(node.runtime_id)
             self._override_text = f"Browse mode. {node.to_summary()}"
+
+    @staticmethod
+    def _button_state(el):
+        """(name, pressed) of a button, to notice a Like, a reaction or a follow taking effect."""
+        if el is None:
+            return None
+        try:
+            pressed = None
+            try:
+                pressed = int(el.GetCurrentPropertyValue(30086))  # ToggleToggleState: 0 off, 1 on, 2 mixed
+            except Exception:
+                pass
+            return (el.CurrentName or "", pressed)
+        except Exception:
+            return None
+
+    def _say_button_change(self, el, before) -> None:
+        """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does."""
+        try:
+            import comtypes
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except Exception:
+            pass
+        for wait in (0.35, 0.6):
+            time.sleep(wait)
+            after = self._button_state(el)
+            if after is None or after == before:
+                continue
+            name, pressed = after
+            if pressed is not None and pressed != before[1]:
+                self.say(f"{name}, {'pressed' if pressed == 1 else 'not pressed'}", SpeechPriority.KEYBOARD_NAV)
+            elif name and name != before[0]:
+                self.say(name, SpeechPriority.KEYBOARD_NAV)  # "Like" became "Unlike", "Remove Love"
+            return
 
     def _speak_result(self, result: Optional[str]) -> None:
         if not result or result.startswith(("PASS_THROUGH:", "UNBOUND:")):

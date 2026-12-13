@@ -214,6 +214,40 @@ def call_words(value: str, texts: Iterable[str] = (), controls: Iterable[str] = 
     return words, incoming
 
 
+REACTION_WORD = re.compile(r"\breact(?:ion|ions|ed)?\b", re.IGNORECASE)
+EMOJI_COUNT = re.compile(r"^[^\w\s]{1,12}(?:\s*\d{1,4})?$")  # "❤️ 2", "👍😂 5": emoji with a count, nothing else
+
+
+# Things people do in a chat that WhatsApp shows as a notice with no message time: deleting, adding, leaving,
+# pinning, changing the group. Kasa says them as they happen ("Kofi added Ama", "This message was deleted").
+SYSTEM_EVENT = re.compile(
+    r"(?i)\b(deleted this message|this message was deleted|you deleted this message|added|removed|left|joined"
+    r"|changed (?:the|this) group|changed (?:the|this) subject|changed this group's|created (?:the )?group"
+    r"|pinned a message|unpinned|changed their phone number|is now an admin|turned on|turned off"
+    r"|disappearing messages)\b")
+
+
+def reactions_of(controls: Iterable[str] = (), texts: Iterable[str] = ()) -> str:
+    """The reactions shown under a message ("❤️ 2"), from its buttons and labels; "" when there are none.
+
+    Only buttons can be a bare "❤️ 2": a message that is only an emoji is text, never a reaction."""
+    found = []
+    for item in list(controls) + list(texts):
+        name = " ".join((item or "").split())
+        if not name or len(name) > 80:
+            continue
+        if REACTION_WORD.search(name) and any(not ch.isascii() for ch in name):
+            words = REACTION_WORD.sub("", name)
+            words = re.sub(r"(?i)\b(view|see|tap to view|in total|by|with|s|,|:)\b", " ", words)
+            found.append(" ".join(words.replace(",", " ").split()).strip(" :;.-"))
+    if not found:
+        for item in controls:
+            name = " ".join((item or "").split())
+            if name and EMOJI_COUNT.match(name):
+                found.append(name)
+    return ", ".join(dict.fromkeys(f for f in found if f))
+
+
 def row_message(key: str, label: str, classes: str = "", parent_classes: Iterable[str] = (),
                 controls: Iterable[str] = (), texts: Iterable[str] = (), *, grid: bool = False) -> Optional[Message]:
     """One chat row -> Message, or None when the row is a date divider or notice.
@@ -222,6 +256,15 @@ def row_message(key: str, label: str, classes: str = "", parent_classes: Iterabl
     controls: names of buttons inside; texts: names of text/graphic leaves inside (oldest first).
     """
     controls, texts = list(controls), list(texts)
+    msg = _row_message(key, label, classes, parent_classes, controls, texts, grid=grid)
+    if msg is None:
+        return None
+    from dataclasses import replace
+    return replace(msg, reactions=reactions_of(controls, texts))
+
+
+def _row_message(key: str, label: str, classes: str, parent_classes: Iterable[str],
+                 controls: list, texts: list, *, grid: bool) -> Optional[Message]:
     direction = direction_from_classes(classes)
     for pc in parent_classes:
         if direction is not None:
@@ -245,6 +288,8 @@ def row_message(key: str, label: str, classes: str = "", parent_classes: Iterabl
     media_kind, sender = exposed_media(value, controls, texts)
     emoji_only = bool(EMOJI_SYMBOL.search(value) and EMOJI_ONLY.fullmatch(value))
     if not (note or media_kind or MESSAGE_TIME.search(value) or emoji_only or (grid and value)):
+        if value and len(value) <= 200 and SYSTEM_EVENT.search(value):
+            return Message(str(key), value, True)  # a notice of what someone did in the chat
         return None
     incoming = direction if direction is not None else not OUTGOING_LABEL.match(value)
     if note is not None:
