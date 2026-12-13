@@ -96,6 +96,17 @@ public static class KasaEciHost {
     [DllImport("eci.dll")] static extern IntPtr eciNewDict(IntPtr h);
     [DllImport("eci.dll")] static extern int eciLoadDict(IntPtr h, IntPtr d, int volume, byte[] path);
     [DllImport("eci.dll")] static extern int eciSetDict(IntPtr h, IntPtr d);
+    // The end of each phrase is marked with a numbered index; Eloquence calls back when playback reaches it.
+    // NVDA's Eloquence driver relies on these markers too: eciSpeaking alone stayed "speaking" for 9 to 14 s.
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int EciCallback(IntPtr h, int msg, int lParam, IntPtr data);
+    [DllImport("eci.dll")] static extern int eciRegisterCallback(IntPtr h, EciCallback cb, IntPtr data);
+    [DllImport("eci.dll")] static extern int eciInsertIndex(IntPtr h, int index);
+    static EciCallback keepAlive;
+    static volatile int reachedIndex = 0;
+    static int OnEci(IntPtr h, int msg, int lParam, IntPtr data) {
+        if (msg == 2) reachedIndex = lParam;  // eciIndexReply
+        return 1;  // eciDataProcessed
+    }
     // Eloquence plays sound through Windows, which tells it a sound has finished by a message to this thread.
     // Without reading those messages eciSpeaking stayed "speaking" for ever, so every phrase held up the next
     // one until Kasa's safety limit (11 to 14 seconds): late speech, late hints, a slow start.
@@ -119,8 +130,13 @@ public static class KasaEciHost {
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
         reader.IsBackground = true; reader.Start();
+        keepAlive = new EciCallback(OnEci);
+        bool marks = false;
+        try { eciRegisterCallback(h, keepAlive, IntPtr.Zero); marks = true; } catch (Exception) { }
         Say("READY " + eciGetVoiceParam(h, 0, 2));
         bool speaking = false;
+        int phrase = 0;
+        DateTime started = DateTime.UtcNow;
         while (true) {
             string cmd;
             Pump();
@@ -129,12 +145,15 @@ public static class KasaEciHost {
                 string op = tab < 0 ? cmd : cmd.Substring(0, tab);
                 string arg = tab < 0 ? "" : cmd.Substring(tab + 1);
                 if (op == "Q") break;
-                if (op == "X") { eciStop(h); if (speaking) { speaking = false; Say("D"); } }
+                if (op == "X") { eciStop(h); if (speaking) { speaking = false; Say("D stop"); } }
                 else if (op == "S") {
                     eciStop(h);
                     byte[] b = ansi.GetBytes(arg + "\0");
-                    eciAddText(h, b); eciSynthesize(h);
-                    speaking = true; Say("B");
+                    phrase = phrase % 100000 + 1;
+                    eciAddText(h, b);
+                    if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
+                    eciSynthesize(h);
+                    speaking = true; started = DateTime.UtcNow; Say("B");
                 }
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
@@ -155,13 +174,22 @@ public static class KasaEciHost {
                 }
             }
             Pump();
-            if (speaking && eciSpeaking(h) == 0) { speaking = false; Say("D"); }
+            if (speaking) {
+                int still = eciSpeaking(h);  // also lets Eloquence deliver the index callback
+                if (marks && reachedIndex == phrase) {
+                    speaking = false;
+                    Say("D mark " + (int)(DateTime.UtcNow - started).TotalMilliseconds);
+                } else if (still == 0) {
+                    speaking = false;
+                    Say("D check " + (int)(DateTime.UtcNow - started).TotalMilliseconds);
+                }
+            }
         }
         eciStop(h); eciDelete(h);
     }
 }
 "@
-$asm = Join-Path $Cache "KasaEciHost32_v3.dll"
+$asm = Join-Path $Cache "KasaEciHost32_v4.dll"
 if (Test-Path $asm) { try { Add-Type -Path $asm } catch {} }
 if (-not ("KasaEciHost" -as [type])) {
     try { Add-Type -TypeDefinition $src -OutputAssembly $asm } catch {}
@@ -275,8 +303,9 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     pass
             elif line == "B":
                 self._speaking = True
-            elif line == "D":
+            elif line == "D" or line.startswith("D ") and not line.startswith("DICT"):
                 self._speaking = False
+                self._note_end(line)
             elif line.startswith("DICT"):
                 self.dict_status = line
                 self._dict_reply.set()
@@ -289,6 +318,17 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         if not self._ready.is_set():
             self._error = self._error or "Eloquence helper exited"
             self._ready.set()
+
+    def _note_end(self, line: str) -> None:
+        """For the log (debug only, first few phrases and any slow one): how Eloquence said a phrase ended."""
+        self._ends = getattr(self, "_ends", 0) + 1
+        try:
+            from .backends import _trace
+            ms = int(line.split()[2]) if len(line.split()) > 2 else 0
+            if self._ends <= 5 or ms > 6000:
+                _trace(f"eloquence phrase ended by {line.split()[1] if len(line.split()) > 1 else '?'} after {ms} ms")
+        except Exception:
+            pass
 
     def _send(self, op: str, arg: str = "") -> None:
         if self._proc.poll() is not None:
