@@ -1,6 +1,6 @@
 {
-  "version": "0.25.1",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/745eec334fdca896de74d955544e2803dc78dadf/releases/KasaSetup-latest.exe",
-  "sha256": "84278e1b653be68c0144921288b281fe9288f49adf0a3721c5bd116b58cf856c",
-  "notes": "Ctrl and Shift arrows and copy in browse mode. Desktop icons read cleanly. Updates resume on slow connections."
+  "version": "0.26.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/87e55e6aca18584332e751821aaf19110211b493/releases/KasaSetup-latest.exe",
+  "sha256": "f4741dac9c9c5a9429fc8d1ab6063dd15bc438f663ad6705c47959aa648bee78",
+  "notes": "Pictures, stickers and GIFs are described for everyone, with no key to set up."
 }
