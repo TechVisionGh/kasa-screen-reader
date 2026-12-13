@@ -83,7 +83,7 @@ jobs:
             echo "A newer main commit will handle the update."
             exit 0
           fi
-          asset="KasaSetup-$version.exe"
+          asset="KasaSetup-$version-x64.exe"
           installer="windows-build/$asset"
           test -s "$installer"
           digest=$(sha256sum "$installer" | cut -d' ' -f1)
