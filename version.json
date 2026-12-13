@@ -1,6 +1,6 @@
 {
-  "version": "0.44.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/90b761023a226fc87fb18ba5a602c1d9ce23d9ee/releases/KasaSetup-latest.exe",
-  "sha256": "fd069a7086f532c4c466b940061dd5e22d418bd01896777be014dbad43ea3818",
-  "notes": "Search and address bar suggestions are read, like NVDA. VirtualDJ support through the Network Control plugin, and an accessible keyboard mapper (Kasa+Alt+K)."
+  "version": "0.44.1",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.44.1/KasaSetup-0.44.1-x64.exe",
+  "sha256": "c1d3a0556bdb0194a9bfd8b8a1beeded5e9f3abc3862a8e45873e042a20018d3",
+  "notes": "Kasa Screen Reader 0.44.1. Release notes: https://github.com/TechVisionGh/kasa-screen-reader/releases/tag/v0.44.1"
 }
