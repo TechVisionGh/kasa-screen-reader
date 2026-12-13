@@ -85,6 +85,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
         im.register_handler("send_problem_report", self._problem_report_request)
+        im.register_handler("open_dictionary", self._dictionary_request)
+        im.register_handler("open_community", self._open_community)
         im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
         im.register_handler("report_formatting", lambda: (self._request("formatting"), "")[1])
@@ -201,7 +203,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             st.welcomed = True
             self._save_settings_soon()
             self.sr.speech.speak("Welcome to Kasa Screen Reader. Press Kasa plus F1 for help with keys. Kasa will "
-                                 "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off.",
+                                 "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off. Please join the "
+                                 "Kasa community on WhatsApp and send us your issues: press Kasa plus Alt plus J.",
                                  priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
 
     # ----------------------------------------------------------- diagnostics for the Kasa team (by consent)
@@ -241,8 +244,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception as exc:
             self.log(f"problem report not sent: {type(exc).__name__}")
             ok = False
-        self._say_after_box("Thank you. Your report was sent to the Kasa team." if ok else
+        self._say_after_box("Thank you. Your report was sent to the Kasa team. To talk about it, join the community "
+                            "with Kasa plus Alt plus J." if ok else
                             "The report could not be sent. Check your internet and press Kasa plus Control plus F12 again.")
+
+    COMMUNITY_URL = "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"
+
+    def _open_community(self) -> str:
+        """Kasa+Alt+J: the testers' WhatsApp community, where people send issues and ideas."""
+        import os
+        try:
+            os.startfile(self.COMMUNITY_URL)  # opens WhatsApp or the browser
+        except OSError as exc:
+            self.log(f"community link not opened: {type(exc).__name__}")
+            return "The community link could not be opened. It is on the Kasa website, kasa dot netwavesolution dot net."
+        return "Opening the Kasa community on WhatsApp. Join it and send your issues and ideas there."
 
     def _share_diagnostics_toggle(self) -> str:
         st = self.sr.settings
@@ -1147,6 +1163,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             + ("$t.Add_TextChanged({[Console]::Out.WriteLine('LEN ' + $t.TextLength + ' ' + $t.SelectionStart); "
                "[Console]::Out.Flush()}); " if secret else "") +
             f"if ($f.ShowDialog() -eq 'OK') {{ [Console]::Out.WriteLine('TEXT ' + {result}) }}")
+        from ..core.dialog_focus import box_intro
+        self._box_title = title
+        self.sr.speech.stop()
+        self.say(box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
         proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script], stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, creationflags=0x08000000)
         threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
@@ -1171,6 +1191,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if time.monotonic() > deadline:
                     break
         finally:
+            self._box_title = ""
             try:
                 proc.wait(timeout=2)
             except Exception:
@@ -1186,6 +1207,100 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if restore and before:
             self._front_hwnd(before)  # back to your window, not the taskbar
         return answer.strip()
+
+    # ------------------------------------------------------------ pronunciation dictionary
+    def _dictionary_request(self) -> str:
+        threading.Thread(target=self._dictionary_menu, name="kasa-dictionary", daemon=True).start()
+        return ""
+
+    def _dictionary_menu(self) -> None:
+        """Kasa+Shift+D: teach Kasa how a word should sound, hear it, keep it. Or open the whole list."""
+        choice = self._ask_user("Pronunciation dictionary. What would you like to do?", "Kasa dictionary",
+                                choices=["Teach Kasa a word", "Open the whole dictionary in Notepad"])
+        if not choice:
+            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+        elif choice.startswith("Teach"):
+            self._teach_word()
+        else:
+            self._open_dictionary_file()
+
+    def _teach_word(self) -> None:
+        from ..speech.dictionary_file import clean, teach
+        word = clean(self._ask_user("Type the word or name Kasa says wrongly.", "Kasa dictionary", restore=False))
+        if not word:
+            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+            return
+        hint = "Kwahbenyah for Kwabenya"
+        while True:
+            sound = clean(self._ask_user(f"Write {word} the way it should sound, in plain letters, for example "
+                                         f"{hint}. Spaces make a short pause.", "Kasa dictionary", restore=False))
+            if not sound:
+                self.say("Cancelled. Nothing was saved.", SpeechPriority.DIRECT_REQUEST)
+                return
+            while True:
+                self.say(sound, SpeechPriority.DIRECT_REQUEST)
+                time.sleep(0.3 + 0.08 * len(sound))
+                verdict = self._ask_user(f"Did {sound} sound right for {word}?", "Kasa dictionary",
+                                         choices=["Yes, keep it", "Say it again", "No, let me write it again"],
+                                         restore=False)
+                if verdict != "Say it again":
+                    break
+            if not verdict:
+                self.say("Cancelled. Nothing was saved.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if verdict.startswith("Yes"):
+                break
+        main = self.sr
+        if teach(main.generic_dictionary_path(), word, sound):
+            main.speech.lexicon.add_user_entry(word, sound)
+            self.say(f"Saved. Kasa will now say {word} like this: {word}.", SpeechPriority.DIRECT_REQUEST)
+        else:
+            self.say("That could not be saved.", SpeechPriority.DIRECT_REQUEST)
+
+    def _open_dictionary_file(self) -> None:
+        import subprocess
+        main = self.sr
+        if main.speech.backend_name == "eloquence":
+            from ..speech.eloquence_dict import ensure_user_files
+            path, _ = ensure_user_files(main.eloquence_dictionary_folder())
+        else:
+            from ..speech.dictionary_file import HEADER
+            path = main.generic_dictionary_path()
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(HEADER, encoding="utf-8")
+        try:
+            subprocess.Popen(["notepad.exe", str(path)])
+        except OSError as exc:
+            self.say(f"Could not open Notepad: {exc}", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._front_by_title_part(path.name)
+
+    def _front_by_title_part(self, part: str, wait: float = 6.0) -> bool:
+        """Bring the first window whose title holds ``part`` to the front, so speech follows it there."""
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.windll.user32
+        found = []
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def look(hwnd, _):
+            if u32.IsWindowVisible(hwnd):
+                buf = ctypes.create_unicode_buffer(512)
+                u32.GetWindowTextW(hwnd, buf, 512)
+                if part.lower() in buf.value.lower():
+                    found.append(buf.value)
+                    return False
+            return True
+
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline and not found:
+            u32.EnumWindows(proc(look), 0)
+            if not found:
+                time.sleep(0.15)
+        if found:
+            self._bring_to_front(found[0])
+        return bool(found)
 
     def _front_hwnd(self, hwnd) -> None:
         import ctypes
@@ -1212,8 +1327,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         return
                     u32.keybd_event(0x12, 0, 0, 0)  # Alt down and up: Windows then allows the switch
                     u32.keybd_event(0x12, 0, 2, 0)
-                    u32.ShowWindow(hwnd, 9)  # SW_RESTORE
-                    u32.SetForegroundWindow(hwnd)
+                    front = u32.GetForegroundWindow()
+                    other = u32.GetWindowThreadProcessId(front, None) if front else 0
+                    mine = ctypes.windll.kernel32.GetCurrentThreadId()
+                    joined = bool(other) and other != mine and u32.AttachThreadInput(mine, other, True)
+                    try:
+                        u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                        u32.BringWindowToTop(hwnd)
+                        u32.SetForegroundWindow(hwnd)
+                    finally:
+                        if joined:
+                            u32.AttachThreadInput(mine, other, False)
                     time.sleep(0.15)
                 return
             time.sleep(0.1)
@@ -1836,6 +1960,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._last_toast_id = node.runtime_id
                     self._read_notification(node)
                 node = None
+            box = getattr(self, "_box_title", "")
+            if node is not None and box:
+                from ..core.dialog_focus import outside_box
+                if outside_box(box, node.window_title, node.app_name):
+                    # A Kasa box is open: never read the desktop or the window behind it. Bring the box back.
+                    if time.monotonic() - getattr(self, "_box_pulled", 0.0) > 1.0:
+                        self._box_pulled = time.monotonic()
+                        self.log(f"focus left the box for {node.app_name}: bringing the box back")
+                        threading.Thread(target=self._bring_to_front, args=(box,), name="kasa-ask-front",
+                                         daemon=True).start()
+                    node = None
             if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
                 # look): it was read once already, and with no key pressed it is not read again.

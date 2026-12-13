@@ -47,11 +47,20 @@ class GhanaSpeechLexicon:
         "Tamale": "Tahmahleh", "Osu": "Ohsoo", "Legon": "Lehgon", "Tema": "Tehmah",
         "Ofankor": "Ohfahnkor", "Ofori": "Ohforee", "Nkrumah": "Nkroomah", "Boateng": "Bwahteng",
         "Asante": "Ahsahnteh", "Adjei": "Ahjay", "Owusu": "Ohwoosoo", "Appiah": "Ahpeeah",
+        "Elikem": "Ehleekem", "Attipoe": "Ahteepoe",
+        # Everyday English computer words that Windows voices run together or misread.
+        "WhatsApp": "Whats app", "GitHub": "Git hub", "TikTok": "Tick tock", "LinkedIn": "Linked in",
+        "TalkBack": "Talk back", "OneDrive": "One drive", "Netwave": "Net wave", "MoMo": "Moh moh",
+        "Wi-Fi": "Why fie", "WiFi": "Why fie", "macOS": "Mac O S", "iOS": "eye O S", "iPhone": "eye phone",
+        "iPad": "eye pad", "JSON": "Jay son", "Supabase": "Soopa base", "emoji": "ee moh jee",
+        "emojis": "ee moh jees", "login": "log in", "logout": "log out", "setup": "set up",
     }
     # Acronyms: matched with exact capitals only, so ordinary words ("bog") are never changed.
     ACRONYMS: Dict[str, str] = {
         "GIFEC": "G I F E C", "NCA": "N C A", "BOG": "Bank of Ghana", "SSNIT": "S S N I T",
         "GRA": "G R A", "USSD": "U S S D", "NHIS": "N H I S", "KNUST": "K N U S T",
+        "NVDA": "N V D A", "URL": "U R L", "SQL": "S Q L", "UI": "U I", "OTP": "O T P", "SMS": "S M S",
+        "PIN": "pin", "CSV": "C S V", "USB": "U S B", "HTML": "H T M L",
     }
 
     SYMBOL_NAMES: Dict[str, str] = {

@@ -6,7 +6,7 @@ KEYS = [
  ("Basics", [("Control","Stop speech"),("Shift","Pause or resume speech"),
    ("Ctrl+Alt+K","Start Kasa (if Kasa is on, restart the speech)"),("Kasa+Q","Turn Kasa off (press twice to confirm)"),
    ("Kasa+F1","Keyboard help"),("Kasa+1","Keyboard help mode: press keys to hear what they do"),
-   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech"),("Kasa+Ctrl+F12","Send a problem report to the maker (asks you first, nothing you read is sent)"),("Kasa+Alt+F12","Share a small daily health summary (on or off, off unless you turn it on)")]),
+   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech"),("Kasa+Alt+J","Join the Kasa testers community on WhatsApp"),("Kasa+Ctrl+F12","Send a problem report to the maker (asks you first, nothing you read is sent)"),("Kasa+Alt+F12","Share a small daily health summary (on or off, off unless you turn it on)")]),
  ("Reading", [("Kasa+Up","Read the focused item again"),("Kasa+Down","Say all: read on until you press a key"),
    ("Kasa+L","Current line (twice: spell it)"),("Kasa+K","Current word (twice: spell it)"),
    ("Kasa+Full stop","Current letter (twice: phonetic, as in alpha)"),("Kasa+Tab","Where am I"),
@@ -17,7 +17,7 @@ KEYS = [
    ("Kasa+Ctrl+Left, Kasa+Ctrl+Right","Choose a voice setting"),("Kasa+Ctrl+Up, Kasa+Ctrl+Down","Change that setting"),
    ("Kasa+Shift+V","Choose another voice"),("Kasa+P","Punctuation level"),("Kasa+2","Echo each character on or off"),
    ("Kasa+3","Echo each word on or off"),("Kasa+Ctrl+P","Keep the current speech rate for this program"),
-   ("Kasa+Shift+D","Pronunciation dictionary")]),
+   ("Kasa+Shift+D","Pronunciation dictionary: teach Kasa how a word should sound, hear it, keep it")]),
  ("Web pages (browse mode)", [("Kasa+Space","Switch between browse mode and focus mode"),
    ("Enter on a text box","Start typing there; Escape goes back to browse mode"),
    ("H, K, F, B, T, L, G, D","Next heading, link, form field, button, table, list, graphic, landmark (add Shift to go back)"),
@@ -100,7 +100,13 @@ which Kasa key to use, updates and pictures. Choose with Space and the arrows, t
 <li>Close NVDA or JAWS first: they use the same keys.</li>
 <li>Press <strong>Ctrl+Alt+K</strong> to start Kasa. You hear a chime, then Kasa speaks.</li>
 <li>From then on Kasa starts by itself when you sign in. When an update is ready, Kasa asks before installing it.
-Kasa+U checks any time. The Kasa key is CapsLock or Insert.</li></ol>
+Kasa+U checks any time. The Kasa key is CapsLock or Insert.</li>
+<li>Join the Kasa testers community on WhatsApp and tell us what works and what does not.</li></ol>
+<div class="card note"><h2>Join the testers community</h2>
+<p>After installing, please join our WhatsApp community and send your issues and ideas there. Tell us what you
+expected, what Kasa did instead, and which program you were in. In Kasa, Kasa+Alt+J opens the community, and
+Kasa+Ctrl+F12 sends a problem report straight to the maker.</p>
+<p><a href="https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w" rel="noopener">Join the Kasa testers community on WhatsApp</a></p></div>
 <h2>What Kasa does today</h2>
 <ul><li>Speaks with the Eloquence voice, dictionaries included</li>
 <li>Browse mode for websites, with quick keys for headings, links and fields, word and paragraph moves, selecting and copying</li>

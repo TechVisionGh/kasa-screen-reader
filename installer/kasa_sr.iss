@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.28.0"
+  #define MyAppVersion "0.29.0"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -86,8 +86,12 @@ Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReade
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""
 Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: ctrl+alt+k; Comment: "Start Kasa (Ctrl+Alt+K)"; Tasks: desktopicon
 
+[Messages]
+FinishedLabel=Kasa Screen Reader is installed. Please join the Kasa testers community on WhatsApp to send your issues and ideas: tick the box below, or press Kasa+Alt+J at any time.
+
 [Run]
 Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent
+Filename: "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"; Description: "Join the Kasa testers community on WhatsApp and send your issues there (you can also press Kasa+Alt+J later)"; Flags: shellexec nowait postinstall skipifsilent
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
 

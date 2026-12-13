@@ -107,6 +107,7 @@ class InputManager:
             GestureBinding("Kasa+F12", "log_barrier", "Log an accessibility barrier at this exact place"),
             GestureBinding("Kasa+Shift+F12", "log_barrier_sighted_help", "Log a barrier where sighted help was needed"),
             GestureBinding("Kasa+Ctrl+F12", "send_problem_report", "Send a problem report to the Kasa team (asks first)"),
+            GestureBinding("Kasa+Alt+J", "open_community", "Join the Kasa testers community on WhatsApp to share issues"),
             GestureBinding("Kasa+Alt+F12", "toggle_share_diagnostics", "Share a small health summary when Kasa starts (on/off)"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),
             GestureBinding("Kasa+U", "check_update", "Check for a Kasa update and install it"),

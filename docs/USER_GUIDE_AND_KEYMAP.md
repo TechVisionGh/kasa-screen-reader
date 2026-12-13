@@ -447,3 +447,27 @@ kasa.netwavesolution.net. Both are your choice.
 What is never sent: what you read or type, window and page titles, names, email addresses, web addresses, phone and
 account numbers, keys and passwords, or your Windows user name. Kasa removes these before anything leaves your
 computer. Each computer is known only by a random number, not by your name.
+
+## Kasa boxes keep speech inside them (0.29.0)
+
+When Kasa opens one of its own boxes (a choice list, a question, a report), Kasa says the box's name and question,
+then reads only what is in that box, as NVDA and JAWS do with a dialog. If Windows leaves the desktop or the window
+behind in front, Kasa brings the box back instead of reading desktop icons. Escape cancels, Enter confirms.
+
+## Teaching Kasa how a word sounds: Kasa+Shift+D (0.29.0)
+
+Kasa+Shift+D opens the pronunciation dictionary as a short series of questions:
+
+1. Choose "Teach Kasa a word".
+2. Type the word Kasa says wrongly.
+3. Write it the way it should sound in plain letters, for example Kwahbenyah for Kwabenya. Spaces make a short pause.
+4. Kasa says it. Choose "Yes, keep it", "Say it again", or "No, let me write it again".
+
+The word is saved in speech-dictionary.txt and works with every voice, Eloquence included. Teaching the same word
+again replaces the old sound. "Open the whole dictionary in Notepad" opens the list itself, in front, ready to edit.
+Kasa also now says common computer words clearly out of the box: WhatsApp, GitHub, Wi-Fi, URL, NVDA, JSON and more.
+
+## The testers community: Kasa+Alt+J
+
+Kasa+Alt+J opens the Kasa testers community on WhatsApp, where you can send issues and ideas:
+https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w. The installer offers it on its last page too.
