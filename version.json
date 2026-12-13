@@ -1,6 +1,6 @@
 {
-  "version": "0.34.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/7f3c6b459c6bcce430eb4a1f13fd4e9612df7ab8/releases/KasaSetup-latest.exe",
-  "sha256": "f54c39f887ce35d6105a018a9c3320e817b2af70a6f602d7aa771d3b2650d3ea",
-  "notes": "Speech no longer runs late: Eloquence now says when it has finished. Focus mode in a text box stays until Escape."
+  "version": "0.35.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/9bc818e1c5d04c2ba1df7153a9affb8a19f66e6a/releases/KasaSetup-latest.exe",
+  "sha256": "bd4e3560c9ee3cb48b068e8ab7cb554e384348e9d2f6a0c37bfd60eb7e8c342d",
+  "notes": "Eloquence now tells Kasa the moment a phrase ends, so speech no longer waits."
 }
