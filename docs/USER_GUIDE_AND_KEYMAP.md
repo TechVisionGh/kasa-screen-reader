@@ -560,3 +560,18 @@ NVDA's Eloquence driver. Phrases that used to hold up speech for 9 to 14 seconds
 * An empty line says "blank", as in NVDA and JAWS.
 * When Kasa puts you back in your text box after Up or Down, it reads the line you are on, or "blank", not the
   box's name ("Type to Claude") and not the message the page jumped to.
+
+## WhatsApp: copy, reply, calls and voice messages (0.38.0)
+
+On a message in a chat:
+* **Ctrl+C** copies the whole message, however long, without "For more options press Enter".
+* **Enter** replies to it: Kasa chooses Reply for you and puts the cursor in the message box with the message
+  quoted. Type and press Enter to send. **Shift+Enter** opens WhatsApp's own options for the message.
+
+Anywhere in WhatsApp (three keys at most):
+* **Kasa+Alt+A** answers an incoming call. **Kasa+Alt+E** ends the call, or declines an incoming one.
+* **Kasa+Alt+Space** plays or pauses the voice message you are on.
+* **Kasa+Alt+M** starts recording a voice message. **Kasa+Alt+Enter** sends it.
+
+For safety the call keys only press call buttons, in call windows and call notifications: never "Leave
+group", "Join group" or an invitation's "Accept".

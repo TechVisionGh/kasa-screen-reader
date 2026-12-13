@@ -87,6 +87,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("send_problem_report", self._problem_report_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
+        for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
+                        ("wa_record_voice", "record"), ("wa_send_voice", "send")):
+            im.register_handler(cmd, lambda op=op: (threading.Thread(
+                target=self._wa_action, args=(op,), name="kasa-wa", daemon=True).start(), "")[1])
         im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
         im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
@@ -261,6 +265,114 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "The community link could not be opened. It is on the Kasa website, kasa dot netwavesolution dot net."
         return "Opening the Kasa community on WhatsApp. Join it and send your issues and ideas there."
 
+    # ------------------------------------------------------------------ WhatsApp actions
+    def _wa_controls(self, reader, scopes) -> list:
+        """(name, element) of buttons and menu items inside ``scopes``, at most a few hundred."""
+        cond = reader._uia.CreateOrCondition(reader._uia.CreatePropertyCondition(30003, 50000),   # Button
+                                             reader._uia.CreatePropertyCondition(30003, 50011))   # MenuItem
+        out = []
+        for scope in scopes:
+            try:
+                found = scope.FindAll(4, cond)
+                for i in range(min(found.Length, 300)):
+                    el = found.GetElement(i)
+                    out.append((el.CurrentName or "", el))
+            except Exception:
+                continue
+        return out
+
+    def _wa_windows(self, reader) -> list:
+        """WhatsApp's windows (the main one, a call window) and Windows notifications (an incoming call)."""
+        from .uia_adapter import process_name
+        from ..apps.whatsapp import WHATSAPP_PROCESSES
+        from ..core.calm import TOAST_HOSTS
+        out = []
+        try:
+            kids = reader._uia.GetRootElement().FindAll(2, reader._uia.CreateTrueCondition())  # top windows
+            for i in range(min(kids.Length, 80)):
+                w = kids.GetElement(i)
+                try:
+                    owner = process_name(w.CurrentProcessId).lower().removesuffix(".exe")
+                except Exception:
+                    continue
+                if owner in WHATSAPP_PROCESSES or (owner in TOAST_HOSTS and owner != "explorer"):
+                    out.append(w)
+        except Exception:
+            self.log("whatsapp: could not list windows:\n" + traceback.format_exc())
+        return out
+
+    def _wa_press(self, reader, scopes, wanted, label: str) -> bool:
+        from ..apps.wa_actions import best_match
+        controls = self._wa_controls(reader, scopes)
+        i = best_match([n for n, _ in controls], wanted)
+        if i is None:
+            if self.sr.settings.debug_log:
+                self.log(f"whatsapp: no {label} button among {len(controls)} controls: "
+                         + "; ".join(sorted({n[:30] for n, _ in controls if n})[:40]))
+            return False
+        el = controls[i][1]
+        from types import SimpleNamespace
+        result = reader.activate(SimpleNamespace(handle=el))
+        self.log(f"whatsapp: pressed {label} ({result})")
+        return result != "failed"
+
+    def _wa_action(self, op: str) -> None:
+        from ..apps import wa_actions as wa
+        try:
+            reader = self.sr_reader()
+            node = self._focus_node()
+            if op == "copy":
+                text = wa.message_text(node.name if node else "")
+                self._copy_text(text)
+                return
+            if op == "menu":
+                self.hook.send_key(0x0D)  # WhatsApp's own Enter: the message's options
+                return
+            if op == "reply":
+                self.hook.send_key(0x0D)  # opens the message's options; Kasa then chooses Reply for you
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    time.sleep(0.15)
+                    if self._wa_press(reader, self._wa_windows(reader), wa.REPLY, "reply"):
+                        self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
+                        return
+                self.say("Reply was not found in this message's options. They are open: arrow to choose.",
+                         SpeechPriority.DIRECT_REQUEST)
+                return
+            windows = self._wa_windows(reader)
+            if not windows:
+                self.say("WhatsApp is not open.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if op in ("answer", "end"):
+                def title(w):
+                    try:
+                        return (w.CurrentName or "").strip().lower()
+                    except Exception:
+                        return ""
+                main = [w for w in windows if title(w) == "whatsapp"]
+                calls = [w for w in windows if w not in main]  # call windows and call notifications
+                wanted, safe = (wa.ANSWER, wa.ANSWER_MAIN) if op == "answer" else (wa.END, wa.END_MAIN)
+                ok = self._wa_press(reader, calls, wanted, op) or self._wa_press(reader, main, safe, op)
+                if op == "answer":
+                    self.say("Answered." if ok else "No incoming call to answer.", SpeechPriority.DIRECT_REQUEST)
+                else:
+                    self.say("Call ended." if ok else "No call to end.", SpeechPriority.DIRECT_REQUEST)
+            elif op == "play":
+                el = getattr(reader, "last_focus_el", None)
+                ok = el is not None and self._wa_press(reader, [el], wa.PLAY, "play voice")
+                if not ok:
+                    self.say("Move to a voice message first, then press Kasa Alt Space.", SpeechPriority.DIRECT_REQUEST)
+            elif op == "record":
+                ok = self._wa_press(reader, windows, wa.RECORD, "record voice")
+                self.say("Recording. Kasa Alt Enter sends it." if ok else
+                         "Open a chat first: the record button is beside the message box.", SpeechPriority.DIRECT_REQUEST)
+            elif op == "send":
+                ok = self._wa_press(reader, windows, wa.SEND, "send voice")
+                self.say("Sent." if ok else "Nothing to send.", SpeechPriority.DIRECT_REQUEST)
+        except Exception:
+            self.log(f"whatsapp {op} failed:\n" + traceback.format_exc())
+            self.say("That did not work in WhatsApp.", SpeechPriority.DIRECT_REQUEST)
+
     def _share_diagnostics_toggle(self) -> str:
         st = self.sr.settings
         st.share_diagnostics = not st.share_diagnostics
@@ -397,7 +509,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "chat:focus_messages"   # Escape in the message box: go to the messages, keep the chat open
         if vk == 0x57 and mods == {"Ctrl"}:
             return "chat:close_chat"       # Ctrl+W: close the chat
+        if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
+            node = self._focus_node()
+            if node is not None and self._is_wa_message(node):
+                if vk == 0x43 and mods == {"Ctrl"}:
+                    return "wa:copy"       # Ctrl+C on a message: the whole message, however long
+                if vk == 0x0D and not mods and self.sr.settings.whatsapp_enter_replies:
+                    return "wa:reply"      # Enter on a message: reply to it, cursor in the message box
+                if vk == 0x0D and mods == {"Shift"}:
+                    return "wa:menu"       # Shift+Enter: WhatsApp's own options for the message
         return None
+
+    @staticmethod
+    def _is_wa_message(node) -> bool:
+        from ..apps.chat_rows import is_marked_row
+        from ..apps.wa_actions import is_message_label
+        return is_marked_row(node.class_name) or is_message_label(node.name)
 
     @staticmethod
     def _focus_signature(node):
@@ -652,6 +779,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._handle_typing(action)
                 if gesture and gesture.startswith("chat:"):
                     self._chat_request(gesture[5:])
+                elif gesture and gesture.startswith("wa:"):
+                    threading.Thread(target=self._wa_action, args=(gesture[3:],), name="kasa-wa",
+                                     daemon=True).start()
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
                     self._handle_browse(gesture[7:])
