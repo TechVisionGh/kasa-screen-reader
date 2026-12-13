@@ -1,6 +1,6 @@
 {
-  "version": "0.38.0",
-  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/b28154035593301f1e95d45686e56ba84e019d22/releases/KasaSetup-latest.exe",
-  "sha256": "43bf5cd08bd7490ec5630fc8299b393160e1bfa8e2e3900b3c8d9700386c1a54",
-  "notes": "WhatsApp: Ctrl+C copies a whole message, Enter replies, Kasa+Alt+A answers and Kasa+Alt+E ends calls, Kasa+Alt+Space plays voice messages, Kasa+Alt+M records and Kasa+Alt+Enter sends."
+  "version": "0.39.0",
+  "url": "https://raw.githubusercontent.com/TechVisionGh/kasa-screen-reader/0b01081ad2e45f55ce42c0eccec9e4ed2ca14eb8/releases/KasaSetup-latest.exe",
+  "sha256": "eead5a371df0e3eb60032d9230e518f6b996b11c34869c64b3379427feb22459",
+  "notes": "Mouse reading is on: Kasa reads what is under the pointer as you move it, like touch on a phone. Navigation in WhatsApp no longer freezes."
 }
