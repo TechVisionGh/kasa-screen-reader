@@ -197,9 +197,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         else:
             self._say_after_box("Kasa will ask again next time it starts. Kasa plus U installs it any time.")
 
-    def _apply_setup_choices(self) -> None:
+    def _apply_setup_choices(self) -> bool:
         """Choices from the installer's setup screens, and starting at sign in kept as you chose."""
         st = self.sr.settings
+        changed = None
         try:
             from pathlib import Path
             from ..core.setup_choices import apply_from
@@ -214,13 +215,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     set_enabled(st.start_at_sign_in)
         except Exception:
             self.log("setup choices:\n" + traceback.format_exc())
-        if not st.welcomed:
-            st.welcomed = True
-            self._save_settings_soon()
+        return changed is not None
+
+    def _welcome_after_setup(self, installed_setup: bool) -> None:
+        st = self.sr.settings
+        if st.welcomed:
+            return
+        st.welcomed = True
+        self._save_settings_soon()
+        if not installed_setup:
             threading.Thread(target=self._first_run_questions, name="kasa-first-run", daemon=True).start()
-            self.sr.speech.speak("Welcome to Kasa Screen Reader. Press Kasa plus F1 for help with keys. Kasa will "
-                                 "start by itself when you sign in to Windows; Kasa plus Alt plus S turns that off. Please join the "
-                                 "Kasa community on WhatsApp and send us your issues: press Kasa plus Alt plus J.",
+        else:
+            self.sr.speech.speak("Kasa is ready to use. Hold your Kasa key and press F1 to hear the commands. "
+                                 "Press Control, Alt and K to start Kasa again later.",
                                  priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
 
     # ----------------------------------------------------------- diagnostics for the Kasa team (by consent)
@@ -3586,6 +3593,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .awake import KeepAudioAwake, stay_responsive
         stay_responsive(log=self.log)  # never in Windows 11's efficiency mode: keys answered at once after idle
         self._audio_awake = KeepAudioAwake(self.log)
+        installed_setup = self._apply_setup_choices()
         sr.speech.speak_emoji = sr.settings.speak_emoji
         if sr.settings.keep_audio_awake:
             self._audio_awake.start()  # before any speech, so even the first phrase finds the device awake
@@ -3644,7 +3652,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
         self._ready_on_time()
-        self._apply_setup_choices()
+        self._welcome_after_setup(installed_setup)
         if sr.settings.share_diagnostics and not getattr(self, "safe_mode", False):
             self._health_report_later()
         if sr.settings.check_updates and not getattr(self, "safe_mode", False):

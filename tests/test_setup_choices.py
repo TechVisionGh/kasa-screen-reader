@@ -53,5 +53,24 @@ class TestSetupChoices(unittest.TestCase):
         self.assertEqual(st.skip_update_version, "")
 
 
+class TestRuntimeWelcome(unittest.TestCase):
+    def test_installer_choices_skip_duplicate_questions_and_announce_help_once(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(settings=UserSettings(kasa_keys="insert"), speech=Mock())
+        runtime._save_settings_soon = Mock()
+        with patch("kasa_sr.platform_win.runtime.threading.Thread") as thread:
+            runtime._welcome_after_setup(installed_setup=True)
+            runtime._welcome_after_setup(installed_setup=True)
+            thread.assert_not_called()
+        runtime.sr.speech.speak.assert_called_once()
+        self.assertIn("F1", runtime.sr.speech.speak.call_args.args[0])
+        self.assertEqual(runtime.sr.settings.kasa_keys, "insert")
+        runtime._save_settings_soon.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
