@@ -56,6 +56,16 @@ class TestDocumentReader(unittest.TestCase):
         self.assertEqual(len(list(line_images(crop))), 1)
         self.assertEqual(list(line_images(np.full_like(crop, 255))), [])
 
+    def test_handwriting_turns_off_runtime_telemetry_before_opening_models(self):
+        from unittest.mock import Mock, call, patch
+        from kasa_sr.vision_comm.handwriting import HandwritingReader
+
+        ort = Mock()
+        tokenizer = Mock()
+        with patch.dict("sys.modules", onnxruntime=ort, tokenizers=tokenizer):
+            HandwritingReader(Path("model"))
+        self.assertEqual(ort.method_calls[0], call.disable_telemetry_events())
+
     def test_document_powershell_helpers_parse_on_windows(self):
         import base64
         import subprocess

@@ -78,6 +78,9 @@ class HandwritingReader:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
+        # Official Windows builds can emit ONNX Runtime telemetry. Set this
+        # before creating a session or passing any document to it.
+        ort.disable_telemetry_events()
         root = folder or (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "handwriting_model")
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
