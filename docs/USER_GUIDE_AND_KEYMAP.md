@@ -588,3 +588,10 @@ turns mouse reading off and on.
 Moving into WhatsApp sometimes froze speech for about 5 seconds while Kasa looked for Windows groups and
 dialog text in WhatsApp's web window, which has none. Kasa no longer looks there, and if any step of reading
 an item takes longer than 0.3 seconds, the log now names the step.
+
+## Web pages that change by themselves stay up to date (0.40.0)
+
+Kasa reads a web page from a copy, as NVDA does. On pages that change by themselves (a chat after you send a
+message, a reply streaming in, new posts) the copy went stale: you heard the old message and still found your
+text in the box until you switched tabs. Now, when the page announces a change, or when you press Escape after
+typing, Kasa reads the page again on your next key and keeps your place.

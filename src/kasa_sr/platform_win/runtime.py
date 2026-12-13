@@ -1746,13 +1746,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if cmd == "escape":
             self.mode = "browse"
             self._typing_field = False  # you chose to leave the text box
-            self._request("sync")
+            self._page_changed = time.monotonic()  # you typed or sent something: the page has changed
+            self._request("rebuild_sync")
             self.say("Browse mode", SpeechPriority.KEYBOARD_NAV)
             return
         b = self.buffer
         if b is None or not b.items:
             self._request("refresh")
             self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
+            return
+        changed = getattr(self, "_page_changed", 0.0)
+        if changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
+            # The page changed by itself (a new chat message, a reply streaming in, the text box emptied after
+            # sending). Read it again, keep your place, then move, as NVDA updates its copy of a live page.
+            self._rebuilding = True
+            self._request("rebuild_move", cmd)
             return
         mods = set(cmd.split("+")[:-1])
         shift = "shift" in mods
@@ -1828,6 +1836,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._activate(reader, req[1])
                 elif op in ("refresh", "refresh_more"):
                     self._rebuild(reader, keep_position=True, announce_new=(op == "refresh_more"))
+                elif op in ("rebuild_move", "rebuild_sync"):
+                    try:
+                        if self.buffer is not None and self.mode in ("browse", "focus"):
+                            self._rebuild(reader, keep_position=True)
+                    finally:
+                        self._rebuilding = False
+                    if op == "rebuild_move":
+                        self._handle_browse(req[1])
+                    else:
+                        _, el = reader.web_document_for_focus()
+                        if el is not None and self.buffer is not None:
+                            self.buffer.sync_to_key(reader.runtime_key(el))
                 elif op == "sync":
                     _, el = reader.web_document_for_focus()
                     if el is not None and self.buffer is not None:
@@ -2285,6 +2305,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return pid.value
 
     def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str, activity: str = "") -> None:
+        self._page_changed = time.monotonic()
         """Apps asking screen readers to announce something (Windows Terminal output, 'Saved', results)."""
         if not text.strip() or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
             return
@@ -2309,6 +2330,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _on_live_region(self, pid: int, text: str, alert: bool = False) -> None:
         """Live regions and alerts: new chat messages, form errors ("Wrong PIN"), status updates in web apps."""
+        self._page_changed = time.monotonic()  # browse mode reads the page again on your next key
         if getattr(self, "_wa_active", False) and getattr(self, "chat", None) is not None:
             self.chat.wake()  # WhatsApp's own reader handles chats: check now, speak once, no duplicates
             return
