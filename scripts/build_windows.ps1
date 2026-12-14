@@ -71,6 +71,9 @@ Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReade
 $browserRuntime = if ($Arch -eq "ARM64") { "win-arm64" } else { "win-x64" }
 & dotnet publish "browser/KasaBrowser.csproj" -c Release -r $browserRuntime --self-contained true -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
+& "./scripts/prepare_media_tools.ps1" -Arch $Arch -Destination "dist/KasaScreenReader/Browser/MediaTools"
+$mediaTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -ArgumentList "--media-self-test" -Wait -PassThru
+if ($mediaTest.ExitCode -ne 0) { throw "Kasa Browser media self-test failed." }
 
 $ExePath = "dist\KasaScreenReader\KasaScreenReader.exe"
 $Hash = (Get-FileHash -Path $ExePath -Algorithm SHA256).Hash

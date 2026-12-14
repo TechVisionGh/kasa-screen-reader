@@ -509,7 +509,8 @@ Controls with no useful source may still need **Scan the screen** or a manual Fi
 **Block ads and unwanted pop-ups** is on by default. It blocks requests to a starter list of advertising
 hosts, blocks automatic pop-ups, and attempts to press YouTube's visible Skip Ad button when available.
 Kasa also hides Facebook feed articles when Facebook exposes a matching **Sponsored** label. Ads with other
-markup, unskippable video ads, and sites with different ad controls can still appear.
+markup and sites with different ad controls can still appear. Turn on **Mute detected YouTube ads** if you
+want silence during ads Kasa can detect. Kasa restores audio when the ad ends. This option is off by default.
 Clear the checkbox if a site needs a pop-up for sign-in or payment.
 
 Say **Hello Assistant**, then **Search the web for** or **Look up** followed by your search terms. Kasa
@@ -522,8 +523,10 @@ direct audio or video file, press **F8** or choose **Download media**. Kasa list
 format and includes quality labels when supplied by the page. Choose a source, then choose where to save it.
 You can also say **Hello Assistant**, then **Download this video** to open the same chooser.
 
-The media chooser saves direct files in their supplied format. It does not convert between formats or save
-streaming-only players, including the usual YouTube player. Use a download provided by the site for those.
+Direct media can be kept in its original format or converted to MP3 or WAV. For a public YouTube watch or
+Shorts page, choose MP4 with a quality limit, MP3, or WAV. Only download media you have permission to save.
+Protected media, sign-in-required videos, and unavailable YouTube formats may fail. A failed download leaves
+the previous destination file in place.
 
 ## Problem reports and health summaries (0.28.0)
 

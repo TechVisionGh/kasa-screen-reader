@@ -27,6 +27,13 @@ internal static class MediaDownloads
     public static async Task SaveAsync(Form owner, CoreWebView2 core, Action<string> status, CancellationToken stop)
     {
         string page = core.Source;
+        string? youtube = MediaTools.YoutubeVideo(page);
+        if (youtube is not null)
+        {
+            await SaveYoutube(owner, core, page, youtube, status, stop);
+            return;
+        }
+
         var sources = JsonSerializer.Deserialize<Source[]>(await core.ExecuteScriptAsync(ReadSources)) ?? [];
         if (stop.IsCancellationRequested || owner.IsDisposed || core.Source != page) return;
         var options = new List<Option>();
@@ -46,45 +53,101 @@ internal static class MediaDownloads
                 "Download media", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        var choice = SelectSource(owner, options);
+        var choice = SelectOption(owner, options);
         if (choice is null || stop.IsCancellationRequested || core.Source != page) return;
-        using var save = new SaveFileDialog
+        string[] formats = [$"Original ({choice.Extension.TrimStart('.').ToUpperInvariant()})", "MP3 audio", "WAV audio"];
+        string? format = SelectOption(owner, formats);
+        if (format is null || core.Source != page) return;
+        string extensionToSave = format == formats[1] ? ".mp3" : format == formats[2] ? ".wav" : choice.Extension;
+        var destination = ChooseFile(owner, extensionToSave);
+        if (destination is null || core.Source != page) return;
+        await SaveTransaction(owner, destination, status, stop, async (directory, token) =>
         {
-            Title = "Save media file",
-            FileName = "Kasa media" + choice.Extension,
-            Filter = $"{choice.Extension.TrimStart('.').ToUpperInvariant()} media|*{choice.Extension}",
-            DefaultExt = choice.Extension.TrimStart('.'),
-            AddExtension = true,
-            OverwritePrompt = true,
-        };
-        if (save.ShowDialog(owner) != DialogResult.OK) return;
-        string temporary = save.FileName + "." + Guid.NewGuid().ToString("N") + ".part";
-        status("Downloading media.");
-        using var transfer = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        transfer.CancelAfter(TimeSpan.FromMinutes(10));
-        try
-        {
-            using var response = await Client.GetAsync(choice.Address, HttpCompletionOption.ResponseHeadersRead, transfer.Token);
+            string input = Path.Combine(directory, "original" + choice.Extension);
+            using var response = await Client.GetAsync(choice.Address, HttpCompletionOption.ResponseHeadersRead, token);
             response.EnsureSuccessStatusCode();
             var type = response.Content.Headers.ContentType?.MediaType;
             if (type is not null && !type.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
                 && !type.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
                 && type != "application/octet-stream")
                 throw new InvalidDataException("The server returned a non-media file.");
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            await using (var output = new FileStream(input, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              81920, useAsync: true))
-                await response.Content.CopyToAsync(output, transfer.Token);
-            File.Move(temporary, save.FileName, overwrite: true);
+                await response.Content.CopyToAsync(output, token);
+            if (format == formats[0]) return input;
+            string converted = Path.Combine(directory, "converted" + extensionToSave);
+            status($"Converting to {extensionToSave[1..].ToUpperInvariant()}.");
+            await MediaTools.ConvertAudio(input, converted, extensionToSave, token);
+            return converted;
+        });
+    }
+
+    private sealed record YoutubeFormat(string Label, string Extension, int Height)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static async Task SaveYoutube(Form owner, CoreWebView2 core, string page, string youtube,
+                                          Action<string> status, CancellationToken stop)
+    {
+        YoutubeFormat[] options =
+        [
+            new("MP4 video, up to 1080p", ".mp4", 1080),
+            new("MP4 video, up to 720p", ".mp4", 720),
+            new("MP4 video, up to 480p", ".mp4", 480),
+            new("MP4 video, up to 360p", ".mp4", 360),
+            new("MP3 audio", ".mp3", 0),
+            new("WAV audio", ".wav", 0),
+        ];
+        var choice = SelectOption(owner, options);
+        if (choice is null || stop.IsCancellationRequested || core.Source != page) return;
+        string? destination = ChooseFile(owner, choice.Extension);
+        if (destination is null || core.Source != page) return;
+        await SaveTransaction(owner, destination, status, stop,
+            (directory, token) => MediaTools.DownloadYoutube(youtube, directory, choice.Height, choice.Extension, token));
+    }
+
+    private static string? ChooseFile(Form owner, string extension)
+    {
+        string format = extension.TrimStart('.');
+        using var save = new SaveFileDialog
+        {
+            Title = "Save media file", FileName = "Kasa media" + extension,
+            Filter = $"{format.ToUpperInvariant()} media|*{extension}",
+            DefaultExt = format, AddExtension = true, OverwritePrompt = true,
+        };
+        if (save.ShowDialog(owner) != DialogResult.OK) return null;
+        if (Path.GetExtension(save.FileName).Equals(extension, StringComparison.OrdinalIgnoreCase)) return save.FileName;
+        MessageBox.Show(owner, $"Use the {extension} extension for this format.", "Download media");
+        return null;
+    }
+
+    private static async Task SaveTransaction(Form owner, string destination, Action<string> status,
+        CancellationToken stop, Func<string, CancellationToken, Task<string>> produce)
+    {
+        string directory = Path.Combine(Path.GetDirectoryName(destination)!, ".kasa-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        using var transfer = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        transfer.CancelAfter(TimeSpan.FromMinutes(20));
+        try
+        {
+            status("Downloading media.");
+            string output = await produce(directory, transfer.Token);
+            transfer.Token.ThrowIfCancellationRequested();
+            if (new FileInfo(output).Length == 0) throw new IOException("The file was empty.");
+            File.Move(output, destination, overwrite: true);
             status("Media download completed.");
             MessageBox.Show(owner, "Media download completed.", "Download media");
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            try { Directory.Delete(directory, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
-    private static Option? SelectSource(Form owner, List<Option> options)
+    private static T? SelectOption<T>(Form owner, IReadOnlyCollection<T> options) where T : class
     {
         using var dialog = new Form
         {
@@ -107,6 +170,6 @@ internal static class MediaDownloads
         dialog.Controls.AddRange([choices, save, cancel]);
         dialog.AcceptButton = save;
         dialog.CancelButton = cancel;
-        return dialog.ShowDialog(owner) == DialogResult.OK ? (Option?)choices.SelectedItem : null;
+        return dialog.ShowDialog(owner) == DialogResult.OK ? (T?)choices.SelectedItem : null;
     }
 }

@@ -4,10 +4,16 @@ using Microsoft.Web.WebView2.WinForms;
 internal static class Program
 {
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        if (args.SequenceEqual(new[] { "--media-self-test" }))
+        {
+            try { MediaTools.SelfTest().GetAwaiter().GetResult(); return 0; }
+            catch (Exception) { return 1; }
+        }
         ApplicationConfiguration.Initialize();
         Application.Run(new BrowserWindow(args.FirstOrDefault()));
+        return 0;
     }
 }
 
@@ -16,6 +22,7 @@ internal sealed class BrowserWindow : Form
     private static readonly string Data = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
     private static readonly string AdsPreference = Path.Combine(Data, "allow-ads");
+    private static readonly string MutePreference = Path.Combine(Data, "mute-youtube-ads");
     private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
     private static readonly string[] AdHosts =
         ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "amazon-adsystem.com",
@@ -24,6 +31,7 @@ internal sealed class BrowserWindow : Form
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
     private readonly CheckBox blockAds = new() { Text = "Block ads and unwanted pop-ups", AutoSize = true, TabIndex = 5 };
+    private readonly CheckBox muteAds = new() { Text = "Mute detected YouTube ads", AutoSize = true, TabIndex = 11 };
     private readonly CheckBox repairLabels = new() { Text = "Recover missing control labels", AutoSize = true, TabIndex = 8 };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
     private readonly CancellationTokenSource closing = new();
@@ -53,6 +61,9 @@ internal sealed class BrowserWindow : Form
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
+        muteAds.Checked = File.Exists(MutePreference);
+        muteAds.CheckedChanged += (_, _) => PersistPreference(MutePreference, !muteAds.Checked);
+        toolbar.Controls.Add(muteAds);
         repairLabels.Checked = !File.Exists(RepairPreference);
         repairLabels.CheckedChanged += (_, _) => PersistPreference(RepairPreference, repairLabels.Checked);
         toolbar.Controls.Add(repairLabels);
@@ -129,7 +140,7 @@ internal sealed class BrowserWindow : Form
         catch (Exception) when (closing.IsCancellationRequested) { }
         catch (Exception)
         {
-            status.Text = "Could not download this media.";
+            status.Text = "Could not save this media. The site may not offer the selected format, or access may be restricted.";
             MessageBox.Show(this, status.Text, "Download media");
         }
         finally { downloadingMedia = false; }
@@ -210,10 +221,12 @@ internal sealed class BrowserWindow : Form
             await core.AddScriptToExecuteOnDocumentCreatedAsync(FacebookSponsored);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript());
             blockAds.CheckedChanged += UpdateSkip;
+            muteAds.CheckedChanged += UpdateSkip;
             repairLabels.CheckedChanged += UpdateRepair;
             tab.Disposed += (_, _) =>
             {
                 blockAds.CheckedChanged -= UpdateSkip;
+                muteAds.CheckedChanged -= UpdateSkip;
                 repairLabels.CheckedChanged -= UpdateRepair;
             };
             void UpdateRepair(object? sender, EventArgs args)
@@ -222,7 +235,11 @@ internal sealed class BrowserWindow : Form
             }
             void UpdateSkip(object? sender, EventArgs args)
             {
-                _ = core.ExecuteScriptAsync($"window.dispatchEvent(new CustomEvent('kasa-ad-option', {{ detail: {blockAds.Checked.ToString().ToLowerInvariant()} }}))");
+                string block = blockAds.Checked ? "true" : "false";
+                string mute = blockAds.Checked && muteAds.Checked ? "true" : "false";
+                _ = core.ExecuteScriptAsync(
+                    $"window.dispatchEvent(new CustomEvent('kasa-ad-option', {{ detail: {block} }})); "
+                    + $"window.dispatchEvent(new CustomEvent('kasa-ad-mute', {{ detail: {mute} }}));");
             }
             core.DOMContentLoaded += (_, _) =>
             {
@@ -298,13 +315,30 @@ internal sealed class BrowserWindow : Form
         (() => {
           if (location.hostname !== 'www.youtube.com' && location.hostname !== 'm.youtube.com') return;
           let enabled = false;
-          addEventListener('kasa-ad-option', e => { enabled = e.detail === true; });
+          let mute = false;
+          let ownedVideo = null;
+          let seenVideo = null;
+          function restore() {
+            if (ownedVideo?.muted) ownedVideo.muted = false;
+            ownedVideo = null;
+            seenVideo = null;
+          }
+          addEventListener('kasa-ad-option', e => { enabled = e.detail === true; if (!enabled) restore(); });
+          addEventListener('kasa-ad-mute', e => { mute = e.detail === true; if (!mute) restore(); });
           setInterval(() => {
-            if (!enabled) return;
-            const player = document.querySelector('.ad-showing');
+            const player = enabled ? document.querySelector('.ad-showing') : null;
+            const video = mute ? player?.querySelector('video') : null;
+            if (!video || video !== seenVideo) restore();
+            if (video && video !== seenVideo) {
+              seenVideo = video;
+              if (!video.muted) {
+                ownedVideo = video;
+                video.muted = true;
+              }
+            }
             const skip = player?.querySelector('button.ytp-ad-skip-button, button.ytp-ad-skip-button-modern, button.ytp-skip-ad-button');
             if (skip && !skip.disabled && skip.getClientRects().length) skip.click();
-          }, 750);
+          }, 500);
         })();
         """;
 
