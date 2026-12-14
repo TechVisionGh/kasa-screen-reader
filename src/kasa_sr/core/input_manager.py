@@ -130,6 +130,8 @@ class InputManager:
             GestureBinding("Kasa+Shift+D", "open_dictionary", "Pronunciation dictionary: teach Kasa how a word sounds, or open the list"),
             GestureBinding("Kasa+Shift+O", "ocr_watch", "Keep reading new text in this window with OCR (on/off)"),
             GestureBinding("Kasa+Shift+Space", "remember_app_mode", "Always start this app in the current mode"),
+            GestureBinding("Kasa+Ctrl+Shift+E", "office_context", "Read Excel cell or Access field context"),
+            GestureBinding("Kasa+Ctrl+Shift+A", "read_edit_selection", "Read selected text in the active editor"),
             GestureBinding("Kasa+Shift+F", "excel_formula", "Excel: read the formula of the current cell"),
             GestureBinding("Kasa+Shift+R", "ai_recognize", "AI: find every button, field and text in this window"),
             GestureBinding("Kasa+Shift+I", "ai_describe", "AI: describe the focused item, image or window"),

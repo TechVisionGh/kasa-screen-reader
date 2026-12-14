@@ -66,6 +66,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
+        self._tab_wake = threading.Event()
+        self._tab_request = None
         self._document_lock = threading.Lock()
         self._ocr_init_lock = threading.Lock()
         self._caret_requests: deque[tuple] = deque(maxlen=1)
@@ -136,6 +138,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
         im.register_handler("excel_formula", self._excel_formula)
+        im.register_handler("read_edit_selection", self._edit_selection_request)
+        im.register_handler("office_context", self._office_context_request)
         im.register_handler("ai_recognize", lambda: self._ai_start(self._ai_recognize, "Looking at the screen."))
         im.register_handler("ai_describe", lambda: self._ai_start(self._ai_describe, "Describing."))
         im.register_handler("ai_ask", lambda: self._ai_start(self._ai_ask, ""))
@@ -734,32 +738,46 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         kind, to_field = hit
         if to_field and self.mode == "browse":
             self.mode = "app"
-        from .uia_adapter import foreground_window_title
-        self._commands.put((None, ("tabkey", kind, foreground_window_title(), node.runtime_id)))
+        self._tab_request = (kind, node.window_title, node.runtime_id)
+        self._tab_wake.set()
         self._wake.set()
 
-    def _after_tab_key(self, kind: str, title_before: str, focus_before: str) -> None:
-        """Say what the tab key did, then let the new focus speak; read the title if the page says nothing."""
-        from ..core.browser_tabs import SAY_FIRST, tab_title
+    def _tab_worker(self) -> None:
+        """Keep tab feedback off the general command dispatcher and discard superseded titles."""
+        handled = None
+        while not self._stop.is_set():
+            if not self._tab_wake.wait(0.2):
+                continue
+            self._tab_wake.clear()
+            request = self._tab_request
+            if request is not None and request is not handled:
+                handled = request
+                try:
+                    self._after_tab_key(request)
+                except Exception:
+                    self.log("Tab feedback failed:\n" + traceback.format_exc())
+
+    def _after_tab_key(self, request) -> None:
+        from ..core.browser_tabs import SAY_FIRST, is_browser, tab_title
         from .uia_adapter import foreground_window_title
+
+        kind, title_before, focus_before = request
         first = SAY_FIRST.get(kind)
-        if first:
+        if first and self._tab_request is request:
             self.say(first, SpeechPriority.KEYBOARD_NAV)
-        if kind in ("address", "find", "search", "bookmark", "new tab", "new window", "new private window"):
-            return  # the box that gets focus speaks for itself
-        deadline = time.monotonic() + 1.5
-        title = title_before
-        while time.monotonic() < deadline:
-            time.sleep(0.1)
-            title = foreground_window_title()
-            if title != title_before:
-                break
-        if title == title_before:
+        if kind not in ("tab", "tab reopened", "tab closed"):
             return
-        time.sleep(0.6)  # give the new tab's own focus a moment to speak
-        node = self._focus_node()
-        if node is None or node.runtime_id == focus_before:
-            self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
+        deadline = time.monotonic() + 0.35
+        while self._tab_request is request and time.monotonic() < deadline:
+            if self._stop.wait(0.025):
+                return
+            node = self._focus_node()
+            if node is not None and (node.runtime_id != focus_before or not is_browser(node.app_name)):
+                return
+            title = foreground_window_title()
+            if title and title != title_before and self._tab_request is request:
+                self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
+                return
 
     def _tab_list_request(self) -> str:
         from ..core.browser_tabs import is_browser
@@ -914,6 +932,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
 
+    def _edit_selection_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        node = self._focus_node()
+        if node is None:
+            return "No text selection."
+        self._request("edit_selection", node.runtime_id)
+        return ""
+
+    def _read_edit_selection_now(self, reader, runtime_id) -> None:
+        node = reader.focused_node()
+        if node is None or node.runtime_id != runtime_id or node.is_protected or node.role == Role.PASSWORD_EDIT:
+            return
+        selected = reader.read_selection()
+        if not selected:
+            self.say("Nothing selected." if selected == "" else "The editor did not expose its selection.")
+            return
+        from ..core.typing_echo import describe_selection
+        self.say(describe_selection(None, selected, False))
+
     def _read_editing_key(self, reader, node, request) -> None:
         runtime_id, unit, vk, ctrl, shift = request
         if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
@@ -975,9 +1013,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
                     self._vdj_after_key()
-                elif isinstance(action, tuple) and action[0] == "tabkey":
-                    threading.Thread(target=self._after_tab_key, args=action[1:], name="kasa-tab",
-                                     daemon=True).start()
                 elif action == "stop_speech":
                     self.sr.speech.stop(clear_pending=True)
                 elif action == "pause_resume_speech":
@@ -2163,6 +2198,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         words = {"browse": "browse mode", "focus": "focus mode", "app": "without browse mode"}
         return f"{app} will always start in {words[mode]}."
 
+    def _office_context_request(self) -> str:
+        node = self._focus_node()
+        if node is None or self._focus_state()[0]:
+            return "Office context is unavailable here."
+        app = node.app_name.casefold().removesuffix(".exe")
+        if app not in ("excel", "msaccess"):
+            return "Open an Excel cell or an Access field first."
+        threading.Thread(target=self._speak_office_context, args=(node, app),
+                         name="kasa-office-context", daemon=True).start()
+        return ""
+
+    def _speak_office_context(self, node, app: str) -> None:
+        import pythoncom
+        from ..enterprise.office_com import office_context
+        pythoncom.CoInitialize()
+        try:
+            if self._focus_node() is not node or self._focus_state()[0]:
+                return
+            words = office_context(app)
+            if self._focus_node() is node and not self._focus_state()[0]:
+                self.say(words)
+        finally:
+            pythoncom.CoUninitialize()
+
     def _excel_formula(self) -> str:
         try:
             import pythoncom  # type: ignore
@@ -2224,7 +2283,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
         changed = getattr(self, "_page_changed", 0.0)
-        if changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
+        if self.mode == "browse" and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
             # The page changed by itself (a new chat message, a reply streaming in, the text box emptied after
             # sending). Read it again, keep your place, then move, as NVDA updates its copy of a live page.
             self._rebuilding = True
@@ -2233,6 +2292,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         mods = set(cmd.split("+")[:-1])
         shift = "shift" in mods
         key = cmd.split("+")[-1]
+        if self.mode == "ocr" and key == "u" and mods in (set(), {"shift"}):
+            from ..vision_comm.handwriting import find_uncertain_line
+            index = find_uncertain_line(b.items, b.index, backwards=shift)
+            if index is None:
+                self.say("No more uncertain or unreadable lines.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                b.index = index
+                self.say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
+            return
         item, text = None, ""
         caret = self._browse_caret(b)
         if key == "copy":
@@ -2328,6 +2396,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._mouse_point(reader, req[1], req[2])
                 elif op == "copy_object":
                     self._copy_text(reader.element_text(req[1]) if req[1] is not None else "")
+                elif op == "edit_selection":
+                    self._read_edit_selection_now(reader, req[1])
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
                 elif op == "say_all_document":
@@ -3213,7 +3283,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if not self._wait_spoken(run, text):
                     return
             if b.index >= len(b.items) - 1:
-                self._request("refresh_more")  # a feed may load more; otherwise this is the end
+                if self.mode == "browse":
+                    self._request("refresh_more")  # a web feed may load more
                 return
             b.index += 1
             self._char_pos = -1
@@ -3961,6 +4032,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
             (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
+            (self._tab_worker, "kasa-tabs"),
             (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
             (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"))]
         for t in threads:

@@ -46,3 +46,47 @@ class TestNotificationHosts(unittest.TestCase):
         from kasa_sr.core.calm import TOAST_HOSTS
         self.assertIn("shellexperiencehost", TOAST_HOSTS)
         self.assertNotIn("chrome", TOAST_HOSTS)
+
+
+class TestTabFeedback(unittest.TestCase):
+    def test_superseded_tab_request_cannot_announce(self):
+        from threading import Event
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._tab_request = ("new tab", "Tab B", "focus-b")
+        runtime._stop = Event()
+        runtime.say = Mock()
+        runtime._after_tab_key(("tab closed", "Tab A", "focus-a"))
+        runtime.say.assert_not_called()
+
+    def test_document_review_skips_to_uncertain_lines_in_both_directions(self):
+        from types import SimpleNamespace
+        from kasa_sr.vision_comm.handwriting import find_uncertain_line
+
+        items = [SimpleNamespace(name=name) for name in
+                 ("first", "Uncertain line. Target", "middle", "Unreadable line.")]
+        self.assertEqual(find_uncertain_line(items, 0), 1)
+        self.assertEqual(find_uncertain_line(items, 1), 3)
+        self.assertEqual(find_uncertain_line(items, 3, backwards=True), 1)
+        self.assertIsNone(find_uncertain_line(items, 3))
+
+    def test_selection_request_ignores_focus_change_and_protected_fields(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kasa_sr.core.models import AccessibleNode, Role
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.say = Mock()
+        focus = AccessibleNode("other", "", Role.EDIT)
+        reader = SimpleNamespace(focused_node=lambda: focus, read_selection=Mock(return_value="Selected text"))
+        runtime._read_edit_selection_now(reader, "original")
+        reader.read_selection.assert_not_called()
+        focus.runtime_id, focus.role = "original", Role.PASSWORD_EDIT
+        runtime._read_edit_selection_now(reader, "original")
+        reader.read_selection.assert_not_called()
+        focus.role = Role.EDIT
+        runtime._read_edit_selection_now(reader, "original")
+        self.assertIn("Selected text", runtime.say.call_args.args[0])

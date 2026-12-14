@@ -128,3 +128,16 @@ class TestTerminalAndAccess(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOfficeContext(unittest.TestCase):
+    def test_active_sheet_cell_and_access_field(self):
+        from types import SimpleNamespace as Object
+        from kasa_sr.enterprise.office_com import office_context
+
+        excel = Object(ActiveSheet=Object(Name="December"),
+                       ActiveCell=Object(Address=lambda *_: "C4", Row=4, Column=3))
+        self.assertEqual(office_context("excel", lambda: excel), "December. Cell C4. Row 4, column 3.")
+        access = Object(Screen=Object(ActiveControl=Object(Name="AmountBox", ControlSource="Amount"),
+                                      ActiveForm=Object(Name="Orders", CurrentRecord=7)))
+        self.assertEqual(office_context("msaccess", lambda: access), "Orders. Field Amount. Record 7.")

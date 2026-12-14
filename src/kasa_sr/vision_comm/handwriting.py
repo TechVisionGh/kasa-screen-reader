@@ -158,3 +158,11 @@ def smoke_handwriting(folder: Path | None = None) -> list[str]:
             or "meet me on monday" not in result[1].casefold()):
         raise RuntimeError(f"The handwriting self-test could not verify both lines: {result}")
     return result
+
+
+def find_uncertain_line(items, start: int, *, backwards: bool = False) -> int | None:
+    step = -1 if backwards else 1
+    for index in range(start + step, -1 if backwards else len(items), step):
+        if items[index].name.startswith(("Uncertain line.", "Unreadable line.")):
+            return index
+    return None

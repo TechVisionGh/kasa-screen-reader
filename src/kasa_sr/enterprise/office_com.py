@@ -180,3 +180,23 @@ def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Ap
             pass
         out.append((name, kind))
     return out
+
+
+def office_context(app: str, get_app=None) -> str:
+    """Read the active object's address or field identity on request."""
+    try:
+        if app == "excel":
+            excel = (get_app or (lambda: _get_active("Excel.Application")))()
+            cell = excel.ActiveCell
+            address = cell.Address(False, False)
+            return f"{excel.ActiveSheet.Name}. Cell {address}. Row {cell.Row}, column {cell.Column}."
+        access = (get_app or (lambda: _get_active("Access.Application")))()
+        screen = access.Screen
+        control = screen.ActiveControl
+        source = str(getattr(control, "ControlSource", "") or "").strip()
+        name = str(getattr(control, "Name", "") or "").strip()
+        field = f"Field {source}" if source and not source.startswith("=") else f"Control {name}"
+        form = screen.ActiveForm
+        return f"{form.Name}. {field}. Record {form.CurrentRecord}."
+    except Exception:
+        return "The active Office cell or field did not expose its context."
