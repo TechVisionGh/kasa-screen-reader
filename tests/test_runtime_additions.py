@@ -161,6 +161,30 @@ class TestKeyboardChords(unittest.TestCase):
         hook.u32.SendInput.return_value = 0
         self.assertFalse(hook.toggle_capslock())
 
+    def test_lock_keys_report_after_release_without_swallowing_windows_events(self):
+        from kasa_sr.platform_win.keyboard_hook import VK_NUMLOCK, VK_SCROLL
+        tracker = ChordTracker(self.im.is_bound, kasa_vks={VK_INSERT})
+        for key in (VK_CAPITAL, VK_NUMLOCK, VK_SCROLL):
+            self.assertFalse(tracker.on_key(key, True)[0])
+            self.assertEqual(tracker.on_key(key, False), (False, None, f"lock_state:{key}"))
+            self.assertEqual(tracker.on_key(key, False, injected=True), (False, None, None))
+
+    def test_announces_windows_lock_state(self):
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.keyboard_hook import VK_NUMLOCK
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.hook = Mock()
+        runtime._stop = Mock()
+        runtime._stop.wait.return_value = False
+        runtime.say = Mock()
+        for key, name in ((VK_CAPITAL, "Caps Lock"), (VK_NUMLOCK, "Num Lock")):
+            for is_on, state in ((True, "on"), (False, "off")):
+                runtime.hook.lock_key_is_on.return_value = is_on
+                runtime._announce_lock_key(key)
+                self.assertEqual(runtime.say.call_args.args[0], f"{name} {state}.")
+
     def test_ordinary_typing_passes_and_ctrl_stops_speech(self):
         self.assertEqual(self.t.on_key(0x41, True, now=0), (False, None, "key:65"))
         self.assertEqual(self.t.on_key(VK_LCONTROL, True, now=0)[2], "stop_speech")

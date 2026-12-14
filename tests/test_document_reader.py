@@ -46,10 +46,11 @@ class TestDocumentReader(unittest.TestCase):
         self.assertEqual(list(handwriting_rows(mask)), [(20, 30), (55, 69)])
 
     def test_wide_handwritten_line_is_not_discarded_as_a_page_block(self):
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("NumPy is supplied by the document runtime")
+        from importlib.util import find_spec
+
+        if find_spec("cv2") is None:
+            self.skipTest("OpenCV is supplied by the document runtime")
+        import numpy as np
         from kasa_sr.vision_comm.handwriting import line_images
         crop = np.full((120, 1800, 3), 255, dtype=np.uint8)
         crop[28:90, 65:-65:12] = 0

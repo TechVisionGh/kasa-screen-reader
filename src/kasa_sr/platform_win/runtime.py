@@ -29,7 +29,7 @@ from ..core.typing_echo import (
 )
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
 from ..speech.speech_engine import SpeechPriority
-from .keyboard_hook import KASA_KEY_CHOICES, VK_CAPITAL, VK_INSERT, ChordTracker
+from .keyboard_hook import KASA_KEY_CHOICES, LOCK_KEY_NAMES, VK_CAPITAL, VK_INSERT, ChordTracker
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..__main__ import KasaScreenReader
@@ -876,7 +876,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
-        if action in URGENT_ACTIONS and not gesture:
+        if action and (action in URGENT_ACTIONS or action.startswith("lock_state:")) and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
             self._commands.put((gesture, action))
@@ -932,6 +932,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not shift and unit == UNIT_LINE:
                 self._describe_caret_pictures(reader)
 
+    def _announce_lock_key(self, vk: int) -> None:
+        if self.hook is None or self._stop.wait(0.03):
+            return
+        state = "on" if self.hook.lock_key_is_on(vk) else "off"
+        self.say(f"{LOCK_KEY_NAMES[vk]} {state}.", SpeechPriority.KEYBOARD_NAV)
+
     def _urgent_worker(self) -> None:
         """Stop and pause speech on their own thread: never queued behind OCR, AI or a slow program."""
         while not self._stop.is_set():
@@ -948,9 +954,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.pause_or_resume()
                 elif action == "toggle_capslock":
                     if self.hook is not None and self.hook.toggle_capslock():
-                        self.say("Caps Lock changed.", SpeechPriority.KEYBOARD_NAV)
+                        self._announce_lock_key(VK_CAPITAL)
                     else:
                         self.say("Windows did not accept the Caps Lock key.", SpeechPriority.KEYBOARD_NAV)
+                elif isinstance(action, str) and action.startswith("lock_state:"):
+                    self._announce_lock_key(int(action.partition(":")[2]))
             except Exception:
                 self.log("urgent key error:\n" + traceback.format_exc())
 

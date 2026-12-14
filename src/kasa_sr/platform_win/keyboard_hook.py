@@ -40,6 +40,9 @@ for _i in range(10):
 for _i in range(24):
     _KEY_NAMES[0x70 + _i] = f"F{_i + 1}"
 
+VK_NUMLOCK, VK_SCROLL = 0x90, 0x91
+LOCK_KEY_NAMES = {VK_CAPITAL: "Caps Lock", VK_NUMLOCK: "Num Lock", VK_SCROLL: "Scroll Lock"}
+
 KASA_KEY_CHOICES = {"capslock": VK_CAPITAL, "insert": VK_INSERT}
 # Caret-moving keys: after these the runtime reads the character / word / line at the caret.
 NAV_VKS = {VK_BACK, VK_RETURN, VK_TAB, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, VK_DELETE}
@@ -141,11 +144,13 @@ class ChordTracker:
         if down:
             self._shift_clean = False
 
-        # Key up: swallow only if we swallowed its key down
+        # Key up: read lock keys after Windows has processed the physical key press.
         if not down:
             if vk in self._swallowed_down:
                 self._swallowed_down.discard(vk)
                 return True, None, None
+            if vk in LOCK_KEY_NAMES:
+                return False, None, f"lock_state:{vk}"
             return False, None, None
 
         mods = set(self.mods)
@@ -339,6 +344,9 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
     def send_key(self, vk: int) -> None:
         self.u32.keybd_event(vk, 0, 0, 0)
         self.u32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+
+    def lock_key_is_on(self, vk: int) -> bool:
+        return bool(self.u32.GetKeyState(vk) & 1)
 
     def toggle_capslock(self) -> bool:
         """Send a physical Caps Lock scan-code pair through Windows."""
