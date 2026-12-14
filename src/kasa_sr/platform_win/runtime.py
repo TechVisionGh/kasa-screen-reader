@@ -346,12 +346,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _wa_action(self, op: str) -> None:
         from ..apps import wa_actions as wa
         try:
-            reader = self.sr_reader()
             node = self._focus_node()
             if op == "copy":
-                text = wa.message_text(node.name if node else "")
-                self._copy_text(text)
+                if node is not None and self._is_wa_message(node) and not self._focus_state()[0]:
+                    self._copy_text(wa.message_text(node.name))
                 return
+            reader = self.sr_reader()
             if op == "menu":
                 self.hook.send_key(0x0D)  # WhatsApp's own Enter: the message's options
                 return

@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Optional, Sequence
 
-from .chat_rows import USAGE_HINT, tidy_row_for_speech, without_read_more
+from .chat_rows import READ_MORE_TAIL, SENT_ROW_LABEL, USAGE_HINT
 
 # Most specific words first: "Accept" before "Join", "End call" before "Decline".
 # Only ever searched in call windows and call notifications (never the chat window, where "Leave group" or an
@@ -44,10 +44,32 @@ def best_match(names: Sequence[str], wanted: Sequence[str]) -> Optional[int]:
     return None
 
 
+COPY_HINT = re.compile(r"[\s,;]*\bfor more options\b[ ,]*press enter[.!]?\s*$", re.IGNORECASE)
+COPY_TIME = re.compile(r"(?:\r?\n|[ \t]+|,\s*)[0-2]?\d:[0-5]\d(?:[ \t]*[AP]M)?\s*$", re.IGNORECASE)
+COPY_SENDER = re.compile(r"^(?:~[ \t]*)?(?P<name>[^:\r\n]{1,80}):[ \t]+")
+EXPLICIT_SENDER = re.compile(r"^(?:message )?(?:sent by|from)[ \t]+[^:\r\n]{1,80}:[ \t]+", re.IGNORECASE)
+
+
 def message_text(label: str) -> str:
-    """A message's full words for the clipboard: no "For more options press Enter", no "Read more"."""
-    text = without_read_more(tidy_row_for_speech(label or ""))
-    return USAGE_HINT.sub("", text).strip(" ,.;")
+    """Copy the body from a WhatsApp accessibility label, preserving line breaks and punctuation."""
+    text = (label or "").strip()
+    hint = COPY_HINT.search(text)
+    if hint:
+        text = text[:hint.start()].rstrip()
+    sent = SENT_ROW_LABEL.fullmatch(text)
+    if sent:
+        text = sent["body"]
+    stamp = COPY_TIME.search(text)
+    explicit = EXPLICIT_SENDER.match(text)
+    sender = COPY_SENDER.match(text) if hint else None
+    if explicit or sender or sent or hint:
+        if stamp:
+            text = text[:stamp.start()].rstrip()
+        prefix = explicit or sender
+        if prefix:
+            text = text[prefix.end():]
+        text = READ_MORE_TAIL.sub("", text)
+    return text.strip()
 
 
 def is_message_label(label: str) -> bool:

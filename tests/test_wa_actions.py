@@ -31,7 +31,14 @@ class TestWhatsAppActions(unittest.TestCase):
     def test_copy_text(self):
         label = "Ama: The meeting is at 5 in the main hall, bring the keyboard 10:42 AM For more options press Enter"
         self.assertTrue(is_message_label(label))
-        self.assertEqual(message_text(label), "Ama: The meeting is at 5 in the main hall, bring the keyboard 10:42 AM")
+        self.assertEqual(message_text(label), "The meeting is at 5 in the main hall, bring the keyboard")
+
+    def test_copy_keeps_message_colons_line_breaks_and_punctuation(self):
+        label = "Ama Mensah: Subject: rehearsal.\nBe there by 5:30. 10:42 AM For more options, press Enter"
+        self.assertEqual(message_text(label), "Subject: rehearsal.\nBe there by 5:30.")
+        self.assertEqual(message_text("Subject: rehearsal."), "Subject: rehearsal.")
+        self.assertEqual(message_text("Meeting: ends at 5:30"), "Meeting: ends at 5:30")
+        self.assertEqual(message_text("You Thank you! 16:42 Delivered"), "Thank you!")
 
 
 if __name__ == "__main__":
