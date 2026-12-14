@@ -74,6 +74,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._speech_restart_lock = threading.Lock()
+        self._wa_close_lock = threading.Lock()
         self._offline_assistant_lock = threading.Lock()
         self._assistant_summoned = threading.Event()
         self._assistant_manual_session = False
@@ -168,6 +169,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("check_update", self._update_request)
         im.register_handler("review_chat_messages", lambda: self._chat_request("inbox"))
         im.register_handler("chat_latest", lambda: self._chat_request("latest"))
+        im.register_handler("chat_focus_messages", lambda: self._chat_request("focus_messages"))
         im.register_handler("chat_history", lambda: self._chat_request("history"))
         im.register_handler("chat_toggle", lambda: self._chat_toggle("chat_announcements", "WhatsApp announcements"))
         im.register_handler("chat_background", lambda: self._chat_toggle("chat_background",
@@ -884,9 +886,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log(f"whatsapp: pressed {label} ({result})")
         return result != "failed"
 
+    def _wa_close_chat(self, hwnd: int) -> None:
+        from .winevents import foreground_window
+        from ..apps.wa_actions import close_chat
+
+        hook = self.hook
+        if hook is None or not self._wa_close_lock.acquire(blocking=False):
+            return
+        try:
+            def still_here() -> bool:
+                return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set())
+
+            def modifiers_down() -> bool:
+                return any(hook.u32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+            def in_message() -> bool:
+                node = self._focus_node()
+                return node is not None and self._is_wa_message(node)
+
+            def in_chat() -> bool:
+                node = self._focus_node()
+                return node is not None and (self._is_wa_message(node) or (
+                    node.role == Role.EDIT and (node.name or "").strip().casefold()
+                    in ("type a message", "message", "message input")))
+
+            close_chat(still_here, modifiers_down, lambda: hook.send_key(0x1B), in_message, in_chat, self._stop.wait)
+        finally:
+            self._wa_close_lock.release()
+
     def _wa_action(self, op: str) -> None:
         from ..apps import wa_actions as wa
         try:
+            if op.startswith("close:"):
+                self._wa_close_chat(int(op.partition(":")[2]))
+                return
             node = self._focus_node()
             if op == "copy":
                 if node is not None and self._is_wa_message(node) and not self._focus_state()[0]:
@@ -1275,6 +1308,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _intercept_key(self, vk: int, mods) -> Optional[str]:
         """Runs in the keyboard hook: must only read flags. WhatsApp keys that Kasa handles itself."""
+        if vk == 0x4B and mods == {"Ctrl", "Alt"}:
+            return "restart:shortcut"
         if not self._keyboard_focus_is_current():
             self._wake.set()
             return None
@@ -1291,13 +1326,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None \
                 and getattr(self, "_caret_buffer", None) is self.buffer and caret.selecting:
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
-        if not getattr(self, "_wa_active", False) or self.mode == "ocr":
+        if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
             return None
-        chat = getattr(self, "chat", None)
-        if vk == 0x1B and not mods and getattr(self, "_wa_composer", False) and chat is not None and chat.rows:
-            return "chat:focus_messages"   # Escape in the message box: go to the messages, keep the chat open
         if vk == 0x57 and mods == {"Ctrl"}:
-            return "chat:close_chat"       # Ctrl+W: close the chat
+            return f"wa:close:{self._focused_hwnd}"
+        if vk == 0x1B and not mods and self.mode == "focus":
+            return f"wa:close:{self._focused_hwnd}"
         if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node):
@@ -1668,8 +1702,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.hook.send_key(VK_INSERT)
                 elif action and action.startswith(("char:", "nav:")):
                     self._handle_typing(action)
-                if gesture and gesture.startswith("chat:"):
-                    self._chat_request(gesture[5:])
+                if gesture == "restart:shortcut":
+                    threading.Thread(target=self._restart_speech, args=(True,), name="kasa-hotkey-restart",
+                                     daemon=True).start()
                 elif gesture and gesture.startswith("wa:"):
                     threading.Thread(target=self._wa_action, args=(gesture[3:],), name="kasa-wa",
                                      daemon=True).start()

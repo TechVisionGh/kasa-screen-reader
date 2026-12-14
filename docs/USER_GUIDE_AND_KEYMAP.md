@@ -218,8 +218,8 @@ new messages ("Kofi: see you at 5"), messages you send ("You sent: on my way"), 
 
 | Keys | What it does |
 |---|---|
-| Escape in the message box | Go to the newest message; Up and Down arrows then read the conversation |
-| Ctrl+W | Close the chat |
+| Kasa+Alt+Shift+W | Go to the newest message; Up and Down arrows then read the conversation |
+| Escape or Ctrl+W | Close the chat |
 | Kasa+Shift+W | Inbox: messages received in this chat this session (arrows, Escape to finish) |
 | Kasa+Alt+W | Read the newest received message |
 | Kasa+Alt+H | Recent chat announcements from every chat |

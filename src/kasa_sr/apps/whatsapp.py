@@ -8,8 +8,7 @@ IAccessible2 objects to UI Automation. What it does, without any key press:
 * "Ama is typing", "Kofi is recording audio", "Ama and Kofi are typing";
 * voice notes with sender and length, stickers / photos / videos / GIFs by type;
 * a per-chat inbox of messages received this session (Kasa+Shift+W), newest received (Kasa+Alt+W);
-* Escape in the message box moves to the newest message, so the arrow keys read the conversation;
-  Ctrl+W closes the chat.
+* Kasa+Alt+Shift+W moves to the newest message. Escape and Ctrl+W close the chat.
 
 Privacy (as in the add-on): only the open chat is read, nothing is written to disk, nothing is sent anywhere.
 Background reading (another app in front) is off unless you turn it on.
@@ -398,7 +397,7 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         return True
 
     def _cmd_focus_messages(self) -> None:
-        """Escape in the message box: go to the newest message; arrows then read the conversation."""
+        """Go to the newest message so the arrows can read the conversation."""
         if not self._ensure_rows() or not self.rows:
             self.speak("No messages to read in this chat.", True)
             return
@@ -407,45 +406,6 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             el.SetFocus()
         except Exception:
             self.speak(self._row_text(message), True)
-
-    def _cmd_close_chat(self) -> None:
-        """Ctrl+W. WhatsApp closes a chat with Escape; from a message the first Escape only leaves the message,
-        so two are sent. They are sent only once Ctrl is released: Escape while Ctrl is still held is Ctrl+Escape,
-        which Windows takes as the Start menu, so the chat stayed open. Then Kasa checks before saying so."""
-        import ctypes
-        u32 = ctypes.WinDLL("user32")
-
-        def ctrl_down() -> bool:
-            return bool(u32.GetAsyncKeyState(0x11) & 0x8000)
-
-        deadline = time.monotonic() + 1.5
-        while ctrl_down() and time.monotonic() < deadline:
-            time.sleep(0.015)
-
-        def escape(times: int) -> None:
-            for _ in range(times):
-                u32.keybd_event(0x1B, 0, 0, 0)
-                u32.keybd_event(0x1B, 0, 2, 0)
-                time.sleep(0.09)
-
-        escape(2)
-        if not self._wait_closed(0.5):
-            escape(1)  # one more for a chat that needed it (a menu or a reply was open)
-            if not self._wait_closed(0.5):
-                self.speak("The chat is still open. Press Escape.", True)
-                return
-        self.pane, self.rows, self.hint = None, [], None
-        self.tracker.reset()
-        self.speak("Chat closed.", True)
-
-    def _wait_closed(self, seconds: float) -> bool:
-        """True once the chat's message box no longer has focus (the chat list does)."""
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if not self.composer_focused():
-                return True
-            time.sleep(0.03)
-        return not self.composer_focused()
 
     def _cmd_latest(self) -> None:
         if not self._ensure_rows():

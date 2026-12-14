@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.44.43"
+  #define MyAppVersion "0.44.44"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -85,7 +85,7 @@ Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
 Name: "{autodesktop}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
-Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; Comment: "Start Kasa (Ctrl+Alt+K)"
+Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: "ctrl+alt+k"; Comment: "Start Kasa (Ctrl+Alt+K)"
 Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReader.exe"; Parameters: "--safe-mode"
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""
 Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; Comment: "Start Kasa (Ctrl+Alt+K)"; Tasks: desktopicon
@@ -94,7 +94,7 @@ Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"
 FinishedLabel=Kasa is installed. Press Control+Alt+K to start it later. Once Kasa is running, press your Kasa key with F1 to hear the keyboard commands.
 
 [Run]
-Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser; Check: StartHotkeyLauncher
+Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser
 Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent; Check: not LaunchRequested
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
@@ -252,11 +252,6 @@ end;
 function LaunchRequested(): Boolean;
 begin
   Result := HasSwitch('/LAUNCH');
-end;
-
-function StartHotkeyLauncher(): Boolean;
-begin
-  Result := LaunchRequested() or not WizardSilent();
 end;
 
 // Close a running Kasa before files are replaced (an update while Kasa is talking must still succeed).

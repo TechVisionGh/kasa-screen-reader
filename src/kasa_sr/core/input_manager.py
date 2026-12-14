@@ -73,6 +73,7 @@ class InputManager:
             GestureBinding("Kasa+Alt+C", "toggle_screen_curtain", "Toggle Screen Curtain with accessible restore"),
             GestureBinding("Kasa+Shift+W", "review_chat_messages", "WhatsApp: inbox of messages received in this chat"),
             GestureBinding("Kasa+Alt+W", "chat_latest", "WhatsApp: read the newest received message"),
+            GestureBinding("Kasa+Alt+Shift+W", "chat_focus_messages", "WhatsApp: move focus to the newest message"),
             GestureBinding("Kasa+Ctrl+W", "chat_toggle", "WhatsApp: automatic chat announcements on or off"),
             GestureBinding("Kasa+Ctrl+Shift+W", "chat_background", "WhatsApp: read chats while another app is in front"),
             GestureBinding("Kasa+Alt+H", "chat_history", "WhatsApp: recent chat announcements from every chat"),

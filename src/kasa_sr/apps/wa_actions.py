@@ -5,6 +5,7 @@ The words here are pure logic, tested without Windows; the searching and pressin
 from __future__ import annotations
 
 import re
+import time
 from typing import Optional, Sequence
 
 from .chat_rows import READ_MORE_TAIL, SENT_ROW_LABEL, USAGE_HINT
@@ -75,3 +76,18 @@ def message_text(label: str) -> str:
 def is_message_label(label: str) -> bool:
     """WhatsApp says "For more options press Enter" (or similar) on every message row."""
     return bool(USAGE_HINT.search(label or ""))
+
+
+def close_chat(still_here, modifiers_down, escape, in_message, in_chat, wait) -> None:
+    """Send WhatsApp's native close key without waiting for the chat monitor's UIA scan."""
+    deadline = time.monotonic() + 1.5
+    while modifiers_down():
+        if not still_here() or time.monotonic() >= deadline or wait(0.01):
+            return
+    if not still_here():
+        return
+    started_in_message = in_message()
+    escape()
+    # WhatsApp can dismiss a message's controls before leaving the conversation.
+    if started_in_message and not wait(0.16) and still_here() and not modifiers_down() and in_chat():
+        escape()
