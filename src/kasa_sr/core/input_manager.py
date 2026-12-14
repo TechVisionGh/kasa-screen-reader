@@ -96,7 +96,7 @@ class InputManager:
             GestureBinding("Kasa+Alt+V", "clipboard_history", "Clipboard history (Enter copies again, F favourite)"),
             GestureBinding("Kasa+F", "report_formatting", "Report the formatting where the cursor is"),
             GestureBinding("Kasa+F11", "tab_list", "List of the tabs in this browser window (Enter goes to one)"),
-            GestureBinding("Kasa+Ctrl+T", "talking_clock", "Talking clock: off, every 15, 30 or 60 minutes"),
+            GestureBinding("Kasa+Ctrl+T", "say_time", "Say the time on demand"),
             GestureBinding("Kasa+Ctrl+P", "app_profile", "Save or remove this program’s speech rate and punctuation profile"),
             GestureBinding("Kasa+Shift+Up", "speech_history_older", "Step back through speech history"),
             GestureBinding("Kasa+Shift+Down", "speech_history_newer", "Step forward through speech history"),

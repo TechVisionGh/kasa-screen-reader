@@ -126,6 +126,7 @@ class KasaScreenReader:
         im.register_handler("repeat_interrupted",
                             lambda: (r := sp.last_interrupted) and r.original_text or "No interrupted utterance.")
         im.register_handler("time_and_battery", status.time_and_battery)
+        im.register_handler("say_time", status.current_time)
         im.register_handler("reset_speech", lambda: (sp.reset_speech(), "")[1])
         im.register_handler("cycle_studio_voice", lambda: f"Voice switched to {sp.cycle_preset()}")
         im.register_handler("speech_rate_up", lambda: sp.adjust_rate(+0.1))

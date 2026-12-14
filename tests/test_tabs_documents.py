@@ -90,3 +90,32 @@ class TestTabFeedback(unittest.TestCase):
         focus.role = Role.EDIT
         runtime._read_edit_selection_now(reader, "original")
         self.assertIn("Selected text", runtime.say.call_args.args[0])
+
+    def test_switching_to_chatgpt_with_autofocused_composer_keeps_browse_mode(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from kasa_sr.core.models import AccessibleNode, Role
+        from kasa_sr.core.settings import UserSettings
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(settings=UserSettings())
+        runtime.mode = "focus"
+        runtime.buffer = None
+        runtime._typing_field = True
+        runtime._remember_place = Mock()
+        reader = Mock()
+        reader.last_application_role = True
+        reader.web_document_for_focus.return_value = (SimpleNamespace(CurrentName="ChatGPT"), None)
+        reader.runtime_key.return_value = "chat"
+        node = AccessibleNode("composer", "Ask anything", Role.EDIT, "Chrome",
+                              window_title="ChatGPT - Google Chrome", framework_id="Chrome")
+        with patch("kasa_sr.platform_win.runtime.threading.Thread") as thread:
+            runtime._update_document(reader, node)
+        self.assertEqual(runtime.mode, "browse")
+        self.assertFalse(runtime._typing_field)
+        self.assertFalse(thread.call_args.kwargs["args"][-1])
+
+    def test_task_switcher_container_label_is_silent(self):
+        from kasa_sr.core.focus_context import Container, LIST, announce
+        self.assertEqual(announce([], [Container("shell", LIST, "Task Switching")]), "")

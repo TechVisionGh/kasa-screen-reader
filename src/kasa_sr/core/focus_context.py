@@ -21,6 +21,10 @@ NEEDS_NAME = {GROUP, TOOLBAR, TAB}  # unnamed layout groups are noise: NVDA skip
 DIALOG_CLASSES = {"#32770"}
 
 
+def is_task_switcher_label(text: str) -> bool:
+    return " ".join((text or "").casefold().split()) in {"task switching", "task switcher"}
+
+
 @dataclass(frozen=True)
 class Container:
     key: str            # stable identity while the program runs (UI Automation runtime id)
@@ -31,6 +35,8 @@ class Container:
     is_dialog: bool = False
 
     def worth_saying(self, window_title: str = "", focus_name: str = "") -> bool:
+        if is_task_switcher_label(self.name):
+            return False
         ct = self.control_type
         if ct == WINDOW:  # only dialogs inside the window (the window title is said separately)
             if not (self.is_dialog or self.class_name in DIALOG_CLASSES):

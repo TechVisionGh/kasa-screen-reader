@@ -134,10 +134,10 @@ class TestRuntime(unittest.TestCase):
         rt._apply_app_profile("WhatsApp")
         self.assertEqual(eng.rate_multiplier, 2.0)
 
-    def test_clock_toggle(self):
+    def test_clock_shortcut_requests_time(self):
         rt = self.make()
-        self.assertEqual(rt._talking_clock_toggle(), "Talking clock every 15 minutes.")
-        self.assertEqual(rt.sr.settings.talking_clock_minutes, 15)
+        self.assertEqual(rt.sr.input_manager.bindings["kasa+ctrl+t"].command, "say_time")
+        self.assertTrue(rt.sr.input_manager.process_gesture("Kasa+Ctrl+T").strip())
 
 
 if __name__ == "__main__":

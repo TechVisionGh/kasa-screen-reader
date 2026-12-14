@@ -63,6 +63,10 @@ def describe_battery(b: Optional[Battery]) -> str:
     return level + "."
 
 
+def current_time() -> str:
+    return describe_time(datetime.now())
+
+
 def time_and_battery(now: Optional[datetime] = None, battery: Optional[Battery] = None,
                      read=read_battery) -> str:
     now = now or datetime.now()

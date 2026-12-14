@@ -315,7 +315,7 @@ Press **Kasa+Alt+F7** to search terminal output or review detected errors and pr
 | --- | --- |
 | Kasa+Shift+N | Notification history, newest first. M mutes or unmutes the app of the notification you are on (muted apps are kept in the list, not read). |
 | Kasa+Alt+V | Clipboard history: the last 30 copies, in memory only. Enter copies one again, F keeps it as a favourite. Copies that password managers mark as private are never kept. |
-| Kasa+Ctrl+T | Talking clock: off, or the time every 15, 30 or 60 minutes. |
+| Kasa+Ctrl+T | Say the current time. |
 | Kasa+Ctrl+P | Keep the current speech rate for this program; Kasa uses it whenever you are in it. Press again to go back to your normal rate there. |
 
 Notifications are read in a higher voice (`notification_pitch` in settings.json), so they sound apart from your reading.

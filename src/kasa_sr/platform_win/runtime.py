@@ -116,7 +116,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("notification_history", self._notification_history)
         im.register_handler("clipboard_history", self._clipboard_history)
         im.register_handler("tab_list", self._tab_list_request)
-        im.register_handler("talking_clock", self._talking_clock_toggle)
         im.register_handler("app_profile", self._app_profile_toggle)
         im.register_handler("explore_objects", self._explore_request)
         im.register_handler("mouse_tracking", self._mouse_toggle)
@@ -736,6 +735,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if hit is None:
             return
         kind, to_field = hit
+        self._last_field_tab = None
         if to_field and self.mode == "browse":
             self.mode = "app"
         self._tab_request = (kind, node.window_title, node.runtime_id)
@@ -880,6 +880,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
+        if action in ("nav:9", "nav:9:shift"):
+            self._last_field_tab = self._last_key_time
         if action and action.startswith("nav:"):
             self._last_nav_key = self._last_key_time  # lets the reader look for focus hidden inside a host window
             try:
@@ -2509,20 +2511,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 buffer.index = back
         self._buffer_page, self._buffer_focus_key = page, focus_key
         remembered = self.sr.settings.per_app_mode.get(app)
-        typing = getattr(self, "_typing_field", False)
+        mode = "focus" if editable else "browse"
         if remembered in ("browse", "focus"):
             mode = remembered
-        else:
-            # In a text box you were typing in (Enter or Kasa+Space), you stay there until you press Escape: a
-            # notification, another window or the page changing its title never sends you back to browse mode.
-            mode = "focus" if editable and (self.sr.settings.auto_focus_mode or typing
-                                            or self.sr.settings.focus_mode_on_focus) else "browse"
-            if mode == "focus":
-                self._typing_field = True  # the page put the cursor in its text box: type until Escape
+        self._typing_field = mode == "focus" and editable
         self.buffer, self.mode = buffer, mode
         sounded = self._announce_input_mode(mode == "focus")
-        if mode == "focus" and typing and remembered not in ("browse", "focus"):
-            return  # the field itself was just read
         first = buffer.current.speech() if buffer.current else "empty page"
         where = "Back where you were. " if back else ""
         mode_text = "" if sounded else f"{mode.capitalize()} mode. "
@@ -2536,6 +2530,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if previous:
             self.sr.speech.drop_from(f"Browser live region: {previous}")
 
+    def _consume_field_tab(self) -> bool:
+        """Only an intentional Tab or Shift+Tab into a control counts as editing."""
+        pressed = getattr(self, "_last_field_tab", None)
+        self._last_field_tab = None
+        return pressed is not None and time.monotonic() - pressed < 0.8
+
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
         if (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
@@ -2545,6 +2545,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._remember_place()
                 self.mode, self.buffer = "app", None
             self._suppressed_doc = None
+            self._building_key = None
             self._set_live_document("")
             return
         doc, el = reader.web_document_for_focus()
@@ -2553,12 +2554,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._suppressed_doc = None
         off = any(a.lower() in app.lower() for a in self.sr.settings.browse_mode_off_apps if a)
         remembered = self.sr.settings.per_app_mode.get(app)
-        if doc is not None and remembered != "browse" and (
-                getattr(reader, "last_application_role", False) or off or remembered == "app"):
+        from ..core.browser_tabs import is_browser
+        chatgpt = is_browser(app) and "chatgpt" in node.window_title.casefold()
+        application_role = getattr(reader, "last_application_role", False) and not chatgpt
+        if doc is not None and remembered != "browse" and (application_role or off or remembered == "app"):
             self._suppressed_doc = doc  # web app with its own keys: focus mode; Kasa+Space can still browse
             if getattr(self, "_forced_browse_app", None) != app:
                 doc = None
         if doc is None:
+            self._building_key = None
             if self.mode != "app":
                 self._remember_place()
                 self.mode, self.buffer = "app", None
@@ -2573,12 +2577,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if getattr(self, "_building_key", None) == doc_key:
                 return  # already being read in the background
             # Read the page in the background: a big page must never stop Kasa from speaking.
-            # Until it is ready every key goes to the page, Escape included, so nothing is blocked.
+            # Keep reading mode while the buffer loads so autofocus cannot open typing mode.
             self._remember_place()
-            self.mode = "app"
+            self.mode = "browse"
+            self._typing_field = False
             self.buffer = None
             self._building_key = doc_key
-            editable = node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
+            editable = (node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
+                        and self.sr.settings.focus_mode_on_focus and self._consume_field_tab())
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
                              name="kasa-browse-build", daemon=True).start()
@@ -2586,7 +2592,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._buffer_focus_key = node.runtime_id
         editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT) or (node.role == Role.COMBOBOX and node.value is not None)
         if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
-                and time.monotonic() - getattr(self, "_last_browse_key", 0.0) > 0.6:
+                and self._consume_field_tab():
             # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
             # does. Reading keys never do this: moving the browse cursor onto a box still needs Enter.
             self.mode = "focus"
@@ -3568,22 +3574,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.clip_history.add(text)
         self._clip_skip = None
 
-    def _talking_clock_toggle(self) -> str:
-        from ..core.histories import next_clock_step
-        every = next_clock_step(self.sr.settings.talking_clock_minutes)
-        self.sr.settings.talking_clock_minutes = every
-        self._save_settings_soon()
-        return "Talking clock off." if not every else f"Talking clock every {every} minutes."
-
-    def _tick_clock(self) -> None:
-        from datetime import datetime
-        from ..core.histories import clock_due
-        from ..core.status import describe_time
-        now = datetime.now()
-        if clock_due(now, self.sr.settings.talking_clock_minutes, getattr(self, "_clock_said", None)):
-            self._clock_said = (now.hour, now.minute)
-            self.sr.speech.speak(describe_time(now), priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True)
-
     def _app_profile_toggle(self) -> str:
         node = self._focus_node()
         if node is None or not node.app_name:
@@ -3800,6 +3790,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sr.braille.render_node(node)
             sr.magnifier.track_node(node)
             text = node.to_summary()
+            from ..core.focus_context import is_task_switcher_label
+            if is_task_switcher_label(node.name) and node.role in (Role.WINDOW, Role.DIALOG, Role.REGION, Role.LIST):
+                return
             from ..apps.chat_rows import is_marked_row, tidy_row_for_speech
             from ..apps.whatsapp import is_whatsapp
             wa = is_whatsapp(node.app_name)
@@ -3844,9 +3837,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
                 dialog = getattr(self, "_dialog_text", "")
-                if dialog and dialog not in text:
+                if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
                     text = f"{dialog} {text}"
-                if sr.settings.announce_window_changes and node.window_title != node.name:
+                if (sr.settings.announce_window_changes and node.window_title != node.name
+                        and not is_task_switcher_label(node.window_title)):
                     text = f"{node.window_title}. {text}"
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
@@ -3971,8 +3965,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if ticks % 30 == 0:
                     self._remember_place()
                     self.places.save()
-                if ticks % 5 == 0:
-                    self._tick_clock()
                 self._watch_clipboard()
             except Exception:
                 self.log("watchdog error:\n" + traceback.format_exc())
