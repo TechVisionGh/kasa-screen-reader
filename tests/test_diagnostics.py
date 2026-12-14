@@ -1,5 +1,7 @@
 """Diagnostics never carry screen content, names or keys; error places are found in tracebacks."""
+import json
 import unittest
+from unittest.mock import Mock, patch
 
 from kasa_sr.core import diagnostics as d
 from kasa_sr.core.settings import UserSettings
@@ -42,6 +44,25 @@ class TestDiagnostics(unittest.TestCase):
         self.assertNotIn("log", r)
         self.assertTrue(r["last_run_crashed"])
         self.assertFalse(UserSettings().share_diagnostics)  # off unless you turn it on
+
+
+    def test_copy_report_uses_the_sanitized_payload_without_sending(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._ask_user = Mock(side_effect=["Copy a report to the clipboard", "WhatsApp focus delayed"])
+        runtime._diag_report = Mock(side_effect=lambda kind, words: d.build_report(
+            kind, "0.44.17", UserSettings(), LOG, description=words))
+        runtime._say_after_box = Mock()
+        with patch.object(d, "send") as send, \
+             patch("kasa_sr.platform_win.runtime.set_clipboard_text", return_value=True) as clipboard:
+            runtime._problem_report()
+
+        send.assert_not_called()
+        copied = clipboard.call_args.args[0]
+        self.assertEqual(runtime._clip_skip, copied)
+        self.assertEqual(json.loads(copied)["description"], "WhatsApp focus delayed")
+        self.assertNotIn("Bank statement", copied)
 
 
 if __name__ == "__main__":

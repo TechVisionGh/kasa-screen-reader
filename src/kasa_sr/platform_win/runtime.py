@@ -264,22 +264,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _problem_report(self) -> None:
         from .. import __version__
         from ..core import diagnostics
-        answer = self._ask_user("Send a problem report to the Kasa team? It holds a summary of your computer and "
-                                "Kasa's recent log. Screen content, titles, names and anything you typed are removed.",
-                                "Kasa problem report", choices=["Send a report", "Cancel"], restore=False)
-        if not answer.startswith("Send"):
-            self._say_after_box("No report was sent.")
+        send, copy = "Send a report", "Copy a report to the clipboard"
+        answer = self._ask_user("Create a problem report? It includes a summary of your computer and a "
+                                "sanitized excerpt of Kasa's recent log. You can send it to the Kasa team "
+                                "or copy it to share yourself.", "Kasa problem report",
+                                choices=[send, copy, "Cancel"], restore=False)
+        if answer not in (send, copy):
+            self._say_after_box("Report canceled.")
             return
-        words = self._ask_user("In a few words, what went wrong? Where were you and what did you press? "
-                               "You can leave this empty.", "Kasa problem report")
+        words = self._ask_user("What went wrong? You can leave this empty.", "Kasa problem report")
+        report = self._diag_report("problem", words)
+        if answer == copy:
+            self._copy_problem_report(report)
+            return
         try:
-            ok = diagnostics.send(self._diag_report("problem", words), __version__)
+            ok = diagnostics.send(report, __version__)
         except Exception as exc:
             self.log(f"problem report not sent: {type(exc).__name__}")
             ok = False
-        self._say_after_box("Thank you. Your report was sent to the Kasa team. To talk about it, join the community "
-                            "with Kasa plus Alt plus J." if ok else
-                            "The report could not be sent. Check your internet and press Kasa plus Control plus F12 again.")
+        if ok:
+            self._say_after_box("Your report was sent to the Kasa team.")
+        elif self._ask_user("The report could not be sent. Copy it to share yourself?",
+                            "Kasa problem report", choices=[copy, "Cancel"]) == copy:
+            self._copy_problem_report(report)
+
+    def _copy_problem_report(self, report: dict) -> None:
+        import json
+        payload = json.dumps(report, ensure_ascii=False, indent=2)
+        self._clip_skip = payload
+        self._say_after_box("Report copied. Paste it where you want to share it." if set_clipboard_text(payload)
+                            else "Kasa could not copy the report.")
 
     COMMUNITY_URL = "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"
 
@@ -2100,6 +2114,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         name = " ".join(name.split())[:80]
         if not name:
             return
+        if name.casefold() == "remove":
+            if not old:
+                self._say_after_box("There is no saved label for this control.")
+                return
+            prompt, action = f"Remove the label {old}?", "Remove label"
+        else:
+            prompt, action = f"Kasa will read this control as {name}, {node.role.value}.", "Save label"
+        if self._ask_user(prompt, "Preview control label", choices=[action, "Cancel"]) != action:
+            return
         profile = profiles.setdefault(target.screen, {"labels": {}, "disabled": False})
         labels = profile["labels"]
         if name.casefold() == "remove":
@@ -3018,6 +3041,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self._loop_state
         if True:  # (indentation kept from the original loop body)
             self._wake.clear()
+            from .winevents import foreground_window
+            hwnd = foreground_window()
+            if hwnd and hwnd != st.get("observed_hwnd"):
+                st["observed_hwnd"] = hwnd
+                st["switch_started"] = time.monotonic()
+                st["switch_query_ms"] = None
             request = None
             if self._caret_requests:
                 time.sleep(0.03)  # allow the app to finish moving the caret
@@ -3026,8 +3055,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except IndexError:
                     pass
             self._process_uia_requests(reader)
-            from .winevents import foreground_window
-            hwnd = foreground_window()
+            if hwnd != foreground_window():
+                self._wake.set()
+                return
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
             node = self._java_focus() or reader.focused_node()
@@ -3035,6 +3065,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._wake.set()
                 return
             read_ms = int((time.monotonic() - started) * 1000)
+            if st.get("switch_started") is not None:
+                previous_ms = st.get("switch_query_ms") or 0
+                st["switch_query_ms"] = max(previous_ms, read_ms)
             if read_ms >= 300:
                 self.log(f"slow focus query: {read_ms}ms")
             err = getattr(reader, "last_error", None)
@@ -3910,6 +3943,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
             if dropped and sr.settings.debug_log:
                 self.log(f"stale speech dropped: {dropped}")
+            state = getattr(self, "_loop_state", {})
+            switch_started = state.pop("switch_started", None)
+            if switch_started is not None:
+                elapsed = int((time.monotonic() - switch_started) * 1000)
+                query = state.pop("switch_query_ms", None) or 0
+                app = "whatsapp-desktop" if wa else "other"
+                self.log(f"window switch focus speech queued: app={app} elapsed={elapsed}ms max_query={query}ms")
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,

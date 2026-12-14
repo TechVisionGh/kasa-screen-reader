@@ -460,6 +460,9 @@ kasa.netwavesolution.net. Both are your choice.
 - **Kasa+Ctrl+F12** sends a problem report. Kasa asks first, then lets you type a short note about what went wrong
   (you can leave it empty). The report holds your Kasa version, your Windows version, your voice and main settings,
   the places in Kasa's own code where errors happened, and the last part of Kasa's log with names removed.
+  Choose **Copy a report to the clipboard** to paste the report into a support chat yourself.
+  For a window switch, the log measures from when Kasa observes the new window to when it queues focus speech.
+  It also records the longest focus query during that interval.
 - **Kasa+Alt+F12** turns on or off a small health summary sent once each time Kasa starts. It is off unless you turn
   it on (or tick it in the installer). It holds only the version, Windows version, settings and error places, and
   whether Kasa closed by itself last time. It never holds the log.
