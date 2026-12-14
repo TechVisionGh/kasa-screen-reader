@@ -91,11 +91,10 @@ class KasaScreenReader:
             self.speech.rate_multiplier, self.speech.punctuation
         )
         s.punctuation = punctuation.value
-        s.system_voice = self.speech.system_voice_override
+        if self.speech.worker is not None and self.speech.backend_name == s.speech_driver:
+            s.system_voice = self.speech.system_voice_override
         s.pitch = self.speech.user_pitch
         s.volume = self.speech.volume
-        if self.speech.worker is not None and self.speech.backend_name != "console":
-            s.speech_driver = self.speech.backend_name
         return s
 
     def start_speech(self, driver: Optional[str] = None) -> str:
@@ -108,9 +107,13 @@ class KasaScreenReader:
         return started
 
     def switch_driver(self, name: str) -> str:
+        voice = self.settings.system_voice if name == self.settings.speech_driver else None
         started = self.speech.switch_backends(drivers.factories_for(self.settings, name))
-        self.settings.speech_driver = started if started != "console" else self.settings.speech_driver
-        self.settings.system_voice = None
+        self.settings.speech_driver = name
+        self.settings.system_voice = voice
+        if started == name and voice in self.speech.installed_voice_names():
+            self.speech.system_voice_override = voice
+            self.speech._apply_voice_to_backend()
         return started
 
     def _bind_core_commands(self) -> None:

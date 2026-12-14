@@ -75,6 +75,19 @@ class TestAccessRecovery(unittest.TestCase):
         runtime._set_live_document("another")
         speech.drop_from.assert_called_once_with("Browser live region: current")
 
+    def test_fallback_speech_does_not_overwrite_preferred_synthesizer(self):
+        from types import SimpleNamespace
+        from kasa_sr.__main__ import KasaScreenReader
+
+        reader = KasaScreenReader()
+        reader.settings.speech_driver = "eloquence"
+        reader.settings.system_voice = "Reed"
+        reader.speech.worker = SimpleNamespace(backend_name="sapi5")
+        reader.speech.system_voice_override = "Microsoft David"
+        captured = reader.capture_settings()
+        self.assertEqual(captured.speech_driver, "eloquence")
+        self.assertEqual(captured.system_voice, "Reed")
+
     def test_saving_settings_from_profile_keeps_global_rate_and_punctuation(self):
         from kasa_sr.__main__ import KasaScreenReader
         from kasa_sr.platform_win.runtime import WindowsRuntime

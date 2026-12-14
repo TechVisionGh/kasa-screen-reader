@@ -20,6 +20,11 @@
 - Change the key in `%APPDATA%\KasaScreenReader\settings.json` (`"kasa_keys": "insert"` or `"capslock"`).
 
 ## 3. Voices, speed, pitch and volume
+Press **Kasa+Ctrl+S** and choose **Speech synthesizer** to select an installed engine, or **Speech voice**
+to select a voice from the current engine. If an engine fails at startup, Kasa keeps the preferred engine
+saved and uses another engine for speech until it can restart the preferred one.
+The hands-free assistant's spoken prompts use the Windows system voice separately.
+
 **Voice settings ring** (like NVDA's synth settings ring):
 - **Kasa+Ctrl+Right / Left**: choose a setting: Synthesizer, Voice, Rate, Pitch, Volume, Punctuation.
 - **Kasa+Ctrl+Up / Down**: change it.

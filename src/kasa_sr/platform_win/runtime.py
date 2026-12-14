@@ -761,11 +761,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self.sr.settings
         place, first = 0, True
         while True:
-            ls = m.lines(st)
+            ring = self.sr.speech
+            synthesizer = f"Speech synthesizer: {self._synthesizer_label(ring.backend_name)}"
+            voice = f"Speech voice: {ring.system_voice_override or 'default'}"
+            ls = [synthesizer, voice, *m.lines(st)]
             answer = self._ask_user("Kasa settings. Enter changes the one you are on, Escape closes.",
                                     "Kasa settings", choices=ls, selected=place,
                                     intro=None if first else "", restore=False)
             first = False
+            if answer in (synthesizer, voice):
+                self._choose_speech_setting(answer == synthesizer)
+                place = ls.index(answer)
+                continue
             changed = m.choose(st, answer)
             if changed is None:
                 break
@@ -775,9 +782,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._apply_setting(changed)
                 self._save_settings_soon()
             ls = m.lines(st)
-            place = m.index_of(ls, changed)
-            self.say(ls[place], SpeechPriority.DIRECT_REQUEST)  # the new value
+            setting_index = m.index_of(ls, changed)
+            place = setting_index + 2
+            self.say(ls[setting_index], SpeechPriority.DIRECT_REQUEST)  # the new value
         self.say("Settings closed.", SpeechPriority.DIRECT_REQUEST)
+
+    @staticmethod
+    def _synthesizer_label(name: str) -> str:
+        return {"sapi5": "Windows voices", "eloquence": "Eloquence", "espeak-ng": "eSpeak NG"}.get(name, name)
+
+    def _choose_speech_setting(self, synthesizer: bool) -> None:
+        from ..speech.drivers import available_driver_names
+
+        engine = self.sr.speech
+        if synthesizer:
+            choices = {self._synthesizer_label(name): name
+                       for name in available_driver_names(self.sr.settings) if name != "console"}
+            if not choices:
+                self.say("No speech synthesizers are available.")
+                return
+            current = self._synthesizer_label(engine.backend_name)
+            answer = self._ask_user("Choose an installed speech synthesizer.", "Speech synthesizer",
+                                    choices=list(choices), selected=list(choices).index(current) if current in choices else 0,
+                                    restore=False)
+            if answer not in choices:
+                return
+            started = self.sr.switch_driver(choices[answer])
+            label = self._synthesizer_label(started)
+            self.say(label if started == choices[answer] else f"{answer} could not start. Using {label}.")
+        else:
+            choices = engine.installed_voice_names()
+            if not choices:
+                self.say("No voices are available for this synthesizer.")
+                return
+            current = engine.system_voice_override
+            answer = self._ask_user("Choose a voice for this synthesizer.", "Speech voice",
+                                    choices=choices, selected=choices.index(current) if current in choices else 0,
+                                    restore=False)
+            if answer not in choices:
+                return
+            engine.system_voice_override = answer
+            engine._apply_voice_to_backend()
+            self.say(answer)
+        self._save_settings_soon()
 
     def _kasa_modifier_request(self) -> str:
         threading.Thread(target=self._choose_kasa_modifier, name="kasa-modifier", daemon=True).start()
