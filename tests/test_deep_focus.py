@@ -74,6 +74,27 @@ class TestWhatsAppActivation(unittest.TestCase):
         reader._find_keyboard_focus.assert_called_once_with(scoped_only=True)
 
 
+    def test_whatsapp_retries_when_webview_is_not_ready_on_first_activation(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        host, chat = object(), object()
+        reader._uia.GetFocusedElement.return_value = host
+        reader._is_host = Mock(return_value=True)
+        reader.runtime_key = Mock(return_value="bridge")
+        reader._wake_webview = Mock()
+        reader._find_keyboard_focus = Mock(side_effect=[None, chat])
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=123), \
+             patch("kasa_sr.platform_win.winevents.wake_web_accessibility"), \
+             patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="WhatsApp.Root"), \
+             patch("time.monotonic", return_value=100.0) as clock:
+            self.assertIs(reader.focused_element(poll=True), host)
+            clock.return_value = 100.3
+            self.assertIs(reader.focused_element(poll=True), chat)
+            self.assertEqual(reader.deep_source, "activation retry")
+            clock.return_value = 101
+            self.assertIs(reader.focused_element(poll=True), chat)
+        self.assertEqual(reader._find_keyboard_focus.call_count, 2)
+
     def test_scoped_focus_lookup_does_not_scan_the_top_level_window(self):
         reader = UIAReader.__new__(UIAReader)
         reader._uia = Mock()

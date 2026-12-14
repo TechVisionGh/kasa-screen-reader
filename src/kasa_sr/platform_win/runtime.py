@@ -3235,6 +3235,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """
         if self._caret_requests or not self._uia_requests.empty() or getattr(self, "_live_events", None):
             return 0
+        retry_at = getattr(getattr(self, "_uia_reader", None), "activation_retry_at", 0.0)
+        if retry_at:
+            return max(0.035, min(0.07, retry_at - time.monotonic()))
         if time.monotonic() - getattr(self, "_last_key_time", 0.0) < 0.8:
             return 0.07
         last = getattr(self, "_loop_state", {}).get("last_node")
@@ -3480,18 +3483,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._wake.clear()
             from .winevents import foreground_window
             hwnd = foreground_window()
-            if hwnd and hwnd != st.get("observed_hwnd"):
+            entering_window = bool(hwnd and hwnd != st.get("observed_hwnd"))
+            if entering_window:
                 st["observed_hwnd"] = hwnd
                 st["switch_started"] = time.monotonic()
                 st["switch_query_ms"] = None
             request = None
-            if self._caret_requests:
+            if entering_window:
+                self._caret_requests.clear()
+            elif self._caret_requests:
                 time.sleep(0.03)  # allow the app to finish moving the caret
                 try:
                     request = self._caret_requests.popleft()
                 except IndexError:
                     pass
-            self._process_uia_requests(reader)
+            if not entering_window:
+                self._process_uia_requests(reader)
             if hwnd != foreground_window():
                 self._wake.set()
                 return
@@ -3586,7 +3593,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     except Exception:
                         self.log("terminal recognition failed:\n" + traceback.format_exc())
                     try:
-                        if self._wa_active:
+                        if self._wa_active or self._is_desktop_focus(node):
                             self._context_text = ""
                             self._focus_containers = []
                         else:
@@ -3605,7 +3612,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  f"read={read_ms}ms total={int((time.monotonic() - started) * 1000)}ms")
                     if not reader.is_silent_container(node.class_name, node.role.value, node.name) and not (
                             node.role == Role.UNKNOWN and not (node.name or "").strip()):
-                        pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node))
+                        pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node,
+                                                        is_meaningful_repeat=entering_window))
+                        pipe.drain_ready(self._handle_event)
                         if node.role == Role.IMAGE and node.bounds is not None:
                             b = node.bounds
                             self._describe_image_later(node.runtime_id, node.name, (b.left, b.top, b.width, b.height),
@@ -4228,11 +4237,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._context_text = announce(previous, current, node.window_title, node.name or "")
         self._focus_containers = current
 
+    @staticmethod
+    def _is_desktop_focus(node: AccessibleNode) -> bool:
+        return node.app_name.casefold() == "explorer" and node.window_title.casefold() == "desktop"
+
     def _enrich(self, reader, node: AccessibleNode) -> None:
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
         from ..apps.whatsapp import is_whatsapp
         if node.window_title != self._last_window and not is_whatsapp(node.app_name) \
+                and not self._is_desktop_focus(node) \
                 and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"):
             self._dialog_text = reader.dialog_text()  # Windows message boxes; web apps have none
         from ..core.access_recovery import apply_label

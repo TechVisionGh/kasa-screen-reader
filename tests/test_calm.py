@@ -198,6 +198,22 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
         rt._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
         return rt
 
+    def test_first_foreground_focus_is_read_before_queued_background_work(self):
+        from unittest.mock import Mock, patch
+
+        rt = self.make_runtime()
+        rt._focused_hwnd = 42
+        rt._loop_state["observed_hwnd"] = 42
+        rt._caret_requests.append(("old-focus", "line", 0, False, False))
+        rt._process_uia_requests = Mock()
+        desktop = node("desktop", "Recycle Bin", role=Role.LIST_ITEM, app="explorer", title="Desktop", fw="Win32")
+        reader = FakeReader([desktop])
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=43):
+            rt._focus_iteration(reader, rt.sr.event_pipeline)
+        rt._process_uia_requests.assert_not_called()
+        self.assertFalse(rt._caret_requests)
+        self.assertTrue(any("Recycle Bin" in text for text in self.spoken))
+
     def test_notification_popup_keeps_browse_mode_page_and_place(self):
         rt = self.make_runtime()
         edit = node("edit-1", "Message box")

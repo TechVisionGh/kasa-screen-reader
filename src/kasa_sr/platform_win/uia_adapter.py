@@ -388,6 +388,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 self._observed_hwnd = hwnd
                 self._foreground_since = now
                 self._deep_host = self._deep_el = self._event_el = None
+                self.activation_retry_at = 0.0
             self.deep_source = ""
             # NVDA's way: the focus event names the element that took focus. Use it straight away; asking
             # Windows "what has focus?" afterwards can still return the old control (Alt+Tab switcher, menus,
@@ -396,6 +397,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if ev and not self._is_host(ev) and self._accept_event(ev):
                 self._event_el, self._event_time, self._event_hwnd = ev, now, hwnd
                 self._deep_el, self.deep_source = ev, "event"
+                self.activation_retry_at = 0.0
                 return ev
         last = getattr(self, "_event_el", None)
         if (last and hwnd and hwnd == getattr(self, "_event_hwnd", None)
@@ -407,6 +409,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             deep = self._deep_focus(el, poll)
             if deep:
                 return deep
+        elif poll:
+            self.activation_retry_at = 0.0
         return el
 
     SHELL_PROCESSES = frozenset({"explorer", "searchhost", "startmenuexperiencehost", "shellexperiencehost",
@@ -437,18 +441,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self._searched_for, self._searches = 0.0, 0
             self._webview_el = None
             self._webview_needs_wake = True
+            self.activation_retry_at = 0.0
         if not poll:
             return getattr(self, "_deep_el", None)
         self.deep_source = ""
         uev = self._take_focus_event()
         if uev is not None and not self._is_host(uev) and self._event_belongs_to_foreground(uev):
             self._deep_el, self.deep_source = uev, "event"
+            self.activation_retry_at = 0.0
             return uev
         ev = self.winevents.take() if self.winevents is not None else None
         if ev is not None:
             el = self._element_from_winevent(ev)
             if el:
                 self._deep_el, self.deep_source = el, "winevent"
+                self.activation_retry_at = 0.0
                 return el
         wake = getattr(self, "_webview_needs_wake", False) and self._deep_el is None
         if wake:
@@ -473,6 +480,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if el is not None:
                     self._deep_el, self.deep_source = el, "activation search"
                     return el
+                self.activation_retry_at = _time.monotonic() + 0.22
+        retry_at = getattr(self, "activation_retry_at", 0.0)
+        if retry_at and _time.monotonic() >= retry_at:
+            self.activation_retry_at = 0.0
+            if getattr(self, "_webview_el", None) is None:
+                self._wake_webview(host)
+            el = self._find_keyboard_focus(scoped_only=True)
+            if el is not None:
+                self._deep_el, self.deep_source = el, "activation retry"
+                return el
         # No usable WinEvent: after a navigation key, look for the element that has keyboard focus.
         now, nav = _time.monotonic(), self.last_nav_key
         if nav and nav != self._searched_for:
@@ -490,6 +507,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             el = self._find_keyboard_focus(scoped_only=is_whatsapp(app))
             if el is not None and self.runtime_key(el) != self.runtime_key(getattr(self, "_deep_el", None) or host):
                 self._deep_el, self.deep_source = el, "search"
+                self.activation_retry_at = 0.0
         return getattr(self, "_deep_el", None)
 
     WEBVIEW_CLASSES = ("Microsoft.UI.Xaml.Controls.WebView2", "Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_0")
