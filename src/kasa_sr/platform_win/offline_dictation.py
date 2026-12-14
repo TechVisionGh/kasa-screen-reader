@@ -24,8 +24,10 @@ try {
         $recognizer.SetInputToDefaultAudioDevice()
         $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds(6)
         $recognizer.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(900)
-        if ($request.confirm -or $request.wake) {
-            $phrases = if ($request.wake) { @('hello assistant') } else { @('copy draft', 'cancel') }
+        if ($request.confirm -or $request.wake -or $request.activate) {
+            $phrases = if ($request.wake) { @('hello assistant') }
+                       elseif ($request.activate) { @('activate control', 'cancel') }
+                       else { @('copy draft', 'cancel') }
             $choices = [System.Speech.Recognition.Choices]::new([string[]] $phrases)
             $builder = [System.Speech.Recognition.GrammarBuilder]::new($choices)
             $builder.Culture = $recognizer.RecognizerInfo.Culture
@@ -51,7 +53,7 @@ try {
 """
 
 
-def listen(prompt: str, *, confirm: bool = False, wake: bool = False,
+def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: bool = False,
            canceled: Callable[[], bool] | None = None) -> str:
     """Speak before listening. Wake mode waits silently until recognized or canceled."""
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
@@ -62,6 +64,8 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False,
     request = {"prompt": prompt, "confirm": confirm}
     if wake:
         request["wake"] = True
+    if activate:
+        request["activate"] = True
     payload = json.dumps(request)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if canceled is None:

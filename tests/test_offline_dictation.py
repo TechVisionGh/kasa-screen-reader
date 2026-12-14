@@ -73,6 +73,35 @@ class TestOfflineDictation(unittest.TestCase):
         self.assertIn("2 controls", runtime._assistant_screen_request(None, target))
         runtime._request.assert_not_called()
 
+    def test_voice_activation_requires_exact_confirmation(self):
+        from kasa_sr.reading.browse_buffer import BrowseBuffer, BrowseItem, BUTTON
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.mode = "browse"
+        runtime.buffer = BrowseBuffer([BrowseItem(BUTTON, "Enable", handle=object())])
+        runtime._keyboard_focus_is_current = Mock(return_value=True)
+        runtime._assistant_wake_canceled = Mock(return_value=False)
+        runtime._read_window_title = Mock(return_value="Browser settings")
+        runtime._request = Mock()
+        runtime.say = Mock()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=23):
+            runtime._assistant_confirm_activation(Mock(return_value="yes"), ("enable", "button"))
+            runtime._request.assert_not_called()
+            listen = Mock(return_value="activate control")
+            runtime._assistant_confirm_activation(listen, ("enable", "button"))
+        self.assertIn("Enable, button, in Browser settings", listen.call_args.args[0])
+        self.assertEqual(runtime._request.call_args.args[:3], ("voice_activate", 23, "Browser settings"))
+
+    def test_voice_activation_cancels_if_browser_window_changes(self):
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.mode, runtime.buffer = "browse", object()
+        runtime._assistant_wake_canceled = Mock(return_value=False)
+        runtime.say = Mock()
+        reader = Mock()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=24):
+            runtime._assistant_activate_now(reader, 23, "Old page", runtime.buffer, Mock(), "Enable", "button", float("inf"))
+        reader.web_document_for_focus.assert_not_called()
+
     def test_draft_is_copied_only_after_confirmation(self):
         for confirmation, copied in [("cancel", False), ("copy draft", True), ("yes", False)]:
             with self.subTest(confirmation=confirmation):

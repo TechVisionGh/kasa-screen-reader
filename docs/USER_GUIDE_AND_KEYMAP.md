@@ -478,6 +478,11 @@ useful information, say **Scan the screen**. Kasa reads visible text locally, th
 or **Previous line**. Say **Close screen review** to return to normal navigation. Screen recognition reads
 visible text and cannot determine whether that text is a working button or identify an icon without text.
 
+Say **Press the Enable button** or **Activate this control** to request a button, link, or checkbox on
+the current web page. Kasa reads the label and window, then waits for **Activate control** or **Cancel**.
+It checks the page and control again before acting. If a focused app control is unlabeled, say **Read nearby
+text** to hear visible words around it. The nearby words are context and may belong to another control.
+
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
 

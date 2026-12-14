@@ -387,7 +387,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._offline_assistant_lock.release()
 
     def _assistant_conversation(self, listen) -> None:
-        from ..speech.assistant_commands import interpret_request
+        from ..speech.assistant_commands import control_target, interpret_request
 
         prompt = "Yes. How may I help you?"
         retry = False
@@ -405,6 +405,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             intent = interpret_request(request)
             if intent == "cancel":
                 self.say("Okay.")
+                return
+            activation_target = control_target(request, activate=True)
+            if intent == "activate_control" or activation_target:
+                self._assistant_confirm_activation(listen, activation_target)
                 return
             reply = self._assistant_do_request(request)
             if reply is None:
@@ -433,6 +437,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return ("I can read the focused control or window title, give the time or date, open Downloads, "
                     "Documents or Windows Settings, help draft a WhatsApp message, scan the screen, "
                     "and find headings or named controls on a web page.")
+        if intent == "nearby_text":
+            return self._assistant_nearby_text()
         if intent == "focus":
             node = self._focus_node()
             if self._focus_state()[0]:
@@ -482,6 +488,90 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return f"I could not open {label}."
             return f"Opening {label}."
         return None
+
+    def _assistant_confirm_activation(self, listen, target: tuple[str, str] | None) -> None:
+        from ..speech.assistant_commands import matching_controls
+        from .winevents import foreground_window
+
+        buffer = self.buffer
+        if (self._assistant_wake_canceled() or not self._keyboard_focus_is_current()
+                or self.mode not in ("browse", "focus") or buffer is None):
+            self.say("I can activate labeled controls on the current web page.")
+            return
+        item = buffer.current
+        if target:
+            matches = matching_controls(buffer.items, *target)
+            if len(matches) != 1:
+                self.say("I need one matching control. Ask me to list the controls first.")
+                return
+            item = buffer.items[matches[0]]
+        if (item is None or item.kind not in ("button", "link", "checkbox") or not item.name.strip()
+                or item.protected or item.handle is None):
+            self.say("I couldn't identify an activatable control. Ask me to find a named button, link, or checkbox.")
+            return
+        hwnd = foreground_window()
+        title = self._read_window_title()
+        name, kind = item.name, item.kind
+        answer = listen(f"Activate {name[:120]}, {kind}, in {title[:120]}? Say activate control or cancel.",
+                        activate=True, canceled=self._assistant_wake_canceled)
+        if answer.casefold().strip() != "activate control" or self._assistant_wake_canceled():
+            self.say("Control activation canceled.")
+            return
+        self._request("voice_activate", hwnd, title, buffer, item, name, kind, time.monotonic() + 3)
+
+    def _assistant_activate_now(self, reader, hwnd, title, buffer, item, name, kind, deadline) -> None:
+        from .winevents import foreground_window
+
+        def current() -> bool:
+            return (time.monotonic() <= deadline and not self._assistant_wake_canceled()
+                    and self.mode in ("browse", "focus") and self.buffer is buffer
+                    and hwnd == foreground_window() and title == self._read_window_title())
+
+        if not current():
+            self.say("The page changed or confirmation expired. Ask me to find the control again.")
+            return
+        try:
+            doc, focused = reader.web_document_for_focus()
+            el = item.handle
+            expected_type = {"button": 50000, "link": 50005, "checkbox": 50002}[kind]
+            if (not doc or not focused or focused.CurrentIsPassword
+                    or buffer.doc_key != reader.runtime_key(doc) + "|" + (doc.CurrentName or "")
+                    or el.CurrentControlType != expected_type or (el.CurrentName or "").strip() != name.strip()
+                    or not el.CurrentIsEnabled
+                    or el.CurrentIsPassword or not current()):
+                self.say("I couldn't verify the same control is still available.")
+                return
+            from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern, IUIAutomationTogglePattern
+            if kind == "checkbox":
+                el.GetCurrentPattern(10015).QueryInterface(IUIAutomationTogglePattern).Toggle()
+            else:
+                el.GetCurrentPattern(10000).QueryInterface(IUIAutomationInvokePattern).Invoke()
+        except Exception:
+            self.say("Windows did not confirm that the control was activated. Check the page before trying again.")
+            return
+        self._page_changed = time.monotonic()
+        self.say(f"Activated {name[:120]}.")
+
+    def _assistant_nearby_text(self) -> str:
+        from .vision_util import nearby_control_rect
+        from ..vision_comm.windows_ocr import foreground_window_rect
+
+        node = self._focus_node()
+        if self._focus_state()[0] or not self._keyboard_focus_is_current() or not node or not node.bounds:
+            return "I don't have a visible, unprotected control in focus."
+        try:
+            window = foreground_window_rect()
+            area = nearby_control_rect(node.bounds, window[1:])
+            if area is None:
+                return "The focused control is outside the visible window."
+            lines = self._get_ocr().recognize(*area)
+            if (window != foreground_window_rect() or self._focus_node() is not node
+                    or self._focus_state()[0]):
+                return "Focus changed during recognition. Ask me to inspect the control again."
+        except Exception:
+            return "I couldn't read the text near this control."
+        words = " ".join(line.text for line in lines)[:300]
+        return f"Visible text near the focused control. {words}" if words else "I found no visible text near this control."
 
     def _assistant_screen_request(self, intent: str | None, target: tuple[str, str] | None) -> str:
         from ..speech.assistant_commands import matching_controls
@@ -2685,6 +2775,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._select_tab(req[1])
                 elif op == "activate":
                     self._activate(reader, req[1])
+                elif op == "voice_activate":
+                    self._assistant_activate_now(reader, *req[1:])
                 elif op in ("refresh", "refresh_more"):
                     self._rebuild(reader, keep_position=True, announce_new=(op == "refresh_more"))
                 elif op in ("rebuild_move", "rebuild_sync"):

@@ -25,6 +25,10 @@ def interpret_request(text: str) -> str | None:
         "list_controls": {"list controls", "list the controls", "what controls are available"},
         "list_buttons": {"what buttons are on this page", "list buttons", "list the buttons"},
         "close_review": {"close screen review", "leave screen review", "stop screen review"},
+        "activate_control": {"activate this control", "activate current control", "press this button",
+                             "press the current button", "activate the current control"},
+        "nearby_text": {"read nearby text", "what is near this control", "inspect this control",
+                        "help identify this control"},
         "time": {"what time is it", "tell me the time", "what is the time"},
         "notepad": {"open notepad", "start notepad", "launch notepad"},
         "calculator": {"open calculator", "open the calculator", "start calculator"},
@@ -35,10 +39,11 @@ def interpret_request(text: str) -> str | None:
     return next((action for action, aliases in phrases.items() if words in aliases), None)
 
 
-def control_target(text: str) -> tuple[str, str] | None:
+def control_target(text: str, *, activate: bool = False) -> tuple[str, str] | None:
     """Recognize a request to locate a named element without activating it."""
     words = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
-    match = re.fullmatch(r"(?:please )?(?:find|locate|go to) (?:the )?(.+?) "
+    verb = r"(?:press|activate|click)" if activate else r"(?:find|locate|go to)"
+    match = re.fullmatch(rf"(?:please )?{verb} (?:the )?(.+?) "
                          r"(button|link|heading|checkbox)(?: please)?", words)
     return (match[1], match[2]) if match else None
 
