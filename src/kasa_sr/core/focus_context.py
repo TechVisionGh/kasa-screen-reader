@@ -22,7 +22,22 @@ DIALOG_CLASSES = {"#32770"}
 
 
 def is_task_switcher_label(text: str) -> bool:
-    return " ".join((text or "").casefold().split()) in {"task switching", "task switcher"}
+    return " ".join((text or "").casefold().split()) in {
+        "task switching", "task switcher", "running application", "running applications",
+    }
+
+
+def task_switcher_item_name(node) -> Optional[str]:
+    """Return a concise window name for a task-switcher entry, or None outside the switcher."""
+    title_is_switcher = is_task_switcher_label(node.window_title)
+    shell_class = (node.class_name or "").casefold() in {"taskswitcherwnd", "multitaskingviewframe"}
+    role_is_switcher = is_task_switcher_label(node.localized_role)
+    if not (title_is_switcher or shell_class or role_is_switcher or is_task_switcher_label(node.name)):
+        return None
+    for value in (node.name, node.value):
+        if isinstance(value, str) and value.strip() and not is_task_switcher_label(value):
+            return value.strip()
+    return ""
 
 
 @dataclass(frozen=True)

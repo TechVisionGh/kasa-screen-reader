@@ -66,6 +66,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.clip_history = ClipboardHistory(sr.settings.clipboard_favourites)
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
+        self._speech_restart_lock = threading.Lock()
         self._tab_wake = threading.Event()
         self._tab_request = None
         self._document_lock = threading.Lock()
@@ -830,13 +831,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _restart_speech(self, from_shortcut: bool = False) -> None:
-        if getattr(self, "_audio_awake", None) is not None:
-            self._audio_awake.refresh()
-        self.sr.speech.stop()
-        name = self.sr.speech.restart_speech()
-        self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
-        words = "Kasa is already on. Speech restarted." if from_shortcut else "Speech restarted."
-        self.say(words, SpeechPriority.URGENT_ALERT)
+        from ..speech.earcons import play
+
+        if not self._speech_restart_lock.acquire(blocking=False):
+            return
+        try:
+            speech = self.sr.speech
+            speech.stop(clear_pending=True)
+            if getattr(self, "_audio_awake", None) is not None:
+                self._audio_awake.refresh()
+            if self.sr.settings.startup_sound:
+                play("exit", wait=True)
+                if self._stop.wait(2.0):
+                    return
+                play("start", wait=True)
+            if self._stop.is_set():
+                return
+            name = speech.restart_speech()
+            self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
+            self._loading_said = time.monotonic()
+            self._loading_rec = speech.speak("Loading Kasa Screen Reader, please wait.",
+                                              priority=SpeechPriority.URGENT_ALERT)
+            speech.speak("Welcome back. Kasa is ready.", priority=SpeechPriority.URGENT_ALERT,
+                         defer_if_busy=True)
+            self._ready_on_time()
+        finally:
+            self._speech_restart_lock.release()
 
     def _listen_for_restart(self) -> None:
         """Ctrl+Alt+K while Kasa runs: the new copy only signals this one (see packaging/kasa_launcher.py),
@@ -3790,8 +3810,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sr.braille.render_node(node)
             sr.magnifier.track_node(node)
             text = node.to_summary()
-            from ..core.focus_context import is_task_switcher_label
-            if is_task_switcher_label(node.name) and node.role in (Role.WINDOW, Role.DIALOG, Role.REGION, Role.LIST):
+            from ..core.focus_context import is_task_switcher_label, task_switcher_item_name
+            switching_name = task_switcher_item_name(node)
+            if switching_name is not None:
+                self._context_text = ""
+                if switching_name and self._repeat.allow(switching_name, node.runtime_id):
+                    sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
+                    self.say(switching_name, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
                 return
             from ..apps.chat_rows import is_marked_row, tidy_row_for_speech
             from ..apps.whatsapp import is_whatsapp
@@ -4033,7 +4058,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._start_mouse_thread()
 
         boundary = sr.platform.check_security_boundary()
-        self.say("Kasa ready.", SpeechPriority.DIRECT_REQUEST)
+        sr.speech.speak("Welcome to Kasa. Kasa is ready.", priority=SpeechPriority.URGENT_ALERT,
+                        defer_if_busy=True)
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message

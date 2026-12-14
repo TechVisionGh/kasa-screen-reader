@@ -325,3 +325,30 @@ class TestWorkplaceFeatures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRestartSequence(unittest.TestCase):
+    def test_restart_plays_exit_waits_plays_start_then_queues_welcome(self):
+        from threading import Lock
+        from types import SimpleNamespace
+        from unittest.mock import Mock, call, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from kasa_sr.speech.speech_engine import SpeechPriority
+
+        owner = Mock()
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._speech_restart_lock = Lock()
+        runtime._stop = owner.stop
+        runtime._stop.wait.return_value = False
+        runtime._stop.is_set.return_value = False
+        runtime.sr = SimpleNamespace(speech=owner.voice, settings=SimpleNamespace(startup_sound=True))
+        runtime._ready_on_time = Mock()
+        runtime.log = Mock()
+        with patch("kasa_sr.speech.earcons.play", owner.play):
+            runtime._restart_speech()
+        self.assertEqual(owner.mock_calls, [
+            call.voice.stop(clear_pending=True), call.play("exit", wait=True), call.stop.wait(2.0),
+            call.play("start", wait=True), call.stop.is_set(), call.voice.restart_speech(),
+            call.voice.speak("Loading Kasa Screen Reader, please wait.", priority=SpeechPriority.URGENT_ALERT),
+            call.voice.speak("Welcome back. Kasa is ready.", priority=SpeechPriority.URGENT_ALERT, defer_if_busy=True),
+        ])

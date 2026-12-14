@@ -119,3 +119,16 @@ class TestTabFeedback(unittest.TestCase):
     def test_task_switcher_container_label_is_silent(self):
         from kasa_sr.core.focus_context import Container, LIST, announce
         self.assertEqual(announce([], [Container("shell", LIST, "Task Switching")]), "")
+
+
+    def test_switcher_speaks_selected_window_without_running_application_label(self):
+        from kasa_sr.core.focus_context import task_switcher_item_name
+        from kasa_sr.core.models import AccessibleNode, Role
+
+        node = AccessibleNode("entry", "Microsoft Word", Role.UNKNOWN,
+                              window_title="Running applications", localized_role="Running application")
+        self.assertEqual(task_switcher_item_name(node), "Microsoft Word")
+        node.name = "Running application"
+        self.assertEqual(task_switcher_item_name(node), "")
+        normal = AccessibleNode("editor", "Microsoft Word", Role.WINDOW, window_title="Microsoft Word")
+        self.assertIsNone(task_switcher_item_name(normal))
