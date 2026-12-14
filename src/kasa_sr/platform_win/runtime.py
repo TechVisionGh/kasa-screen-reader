@@ -68,6 +68,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._speech_restart_lock = threading.Lock()
         self._offline_assistant_lock = threading.Lock()
+        self._assistant_summoned = threading.Event()
+        self._assistant_manual_session = False
+        self._assistant_busy = False
         self._tab_wake = threading.Event()
         self._tab_request = None
         self._document_lock = threading.Lock()
@@ -99,6 +102,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("send_problem_report", self._problem_report_request)
         im.register_handler("offline_assistant", self._offline_assistant_request)
         im.register_handler("assistant_wake_phrase", self._assistant_wake_toggle)
+        im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -341,6 +345,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Draft copied. Paste it into the WhatsApp chat you want to use."
         return "Kasa could not copy your draft."
 
+    def _assistant_summon(self) -> str:
+        if not self.sr.settings.offline_assistant:
+            return "Enable the Kasa Assistant microphone in Kasa settings first."
+        if not self._assistant_microphone_allowed():
+            return "Kasa Assistant is unavailable in this session or protected field."
+        if self._assistant_busy:
+            return "Kasa Assistant is already in a conversation."
+        self._assistant_summoned.set()
+        return ""
+
     def _assistant_wake_toggle(self) -> str:
         settings = self.sr.settings
         if settings.assistant_wake_phrase:
@@ -362,28 +376,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_wake_canceled(self) -> bool:
         settings = self.sr.settings
-        return (self._stop.is_set() or not settings.offline_assistant or not settings.assistant_wake_phrase
+        return (self._stop.is_set() or not settings.offline_assistant or (not settings.assistant_wake_phrase
+                    and not getattr(self, "_assistant_manual_session", False))
                 or not self._assistant_microphone_allowed())
 
     def _assistant_wake_worker(self) -> None:
         import subprocess
-        from .offline_dictation import listen
+        from .offline_dictation import RecognitionUnavailable, listen
 
+        retry_at = 0.0
+        last_error = ""
         while not self._stop.wait(0.25):
-            if self._assistant_wake_canceled() or not self._offline_assistant_lock.acquire(blocking=False):
+            manual = self._assistant_summoned.is_set()
+            if not self._offline_assistant_lock.acquire(blocking=False):
                 continue
+            self._assistant_manual_session = manual
             try:
-                if listen("", wake=True, canceled=self._assistant_wake_canceled).casefold() == "hello assistant":
-                    if self._assistant_wake_canceled():
+                if self._assistant_wake_canceled() or (not manual and time.monotonic() < retry_at):
+                    if manual:
+                        self._assistant_summoned.clear()
+                    continue
+                if manual:
+                    self._assistant_summoned.clear()
+                else:
+                    heard = listen("", wake=True, canceled=lambda: self._assistant_summoned.is_set()
+                                   or self._assistant_wake_canceled())
+                    if self._assistant_summoned.is_set() or self._assistant_wake_canceled():
                         continue
-                    self.sr.speech.stop()
-                    self._assistant_conversation(listen)
+                    if heard.casefold() not in ("hello assistant", "hello kasa"):
+                        continue
+                self._assistant_busy = True
+                self.sr.speech.stop()
+                self._assistant_conversation(listen)
+                last_error = ""
+                retry_at = 0.0
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
-                self.log(f"assistant wake recognition unavailable: {type(exc).__name__}")
-                self.sr.settings.assistant_wake_phrase = False
-                self._save_settings_soon()
-                self.say("Hello Assistant listening stopped. Check your microphone and installed Windows speech language.")
+                stage = exc.stage if isinstance(exc, RecognitionUnavailable) else type(exc).__name__
+                self.log(f"assistant recognition unavailable: {stage}")
+                retry_at = time.monotonic() + 30
+                if manual or stage != last_error:
+                    self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
+                             "Kasa Assistant could not start Windows speech recognition. Check your microphone.")
+                last_error = stage
             finally:
+                self._assistant_busy = self._assistant_manual_session = False
                 self._offline_assistant_lock.release()
 
     def _assistant_conversation(self, listen) -> None:
@@ -536,13 +572,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if answer.casefold().strip() != "activate control" or self._assistant_wake_canceled():
             self.say("Control activation canceled.")
             return
-        self._request("voice_activate", hwnd, title, buffer, item, name, kind, time.monotonic() + 3)
+        self._request("voice_activate", hwnd, title, buffer, item, name, kind, time.monotonic() + 3,
+                      getattr(self, "_assistant_manual_session", False))
 
-    def _assistant_activate_now(self, reader, hwnd, title, buffer, item, name, kind, deadline) -> None:
+    def _assistant_activate_now(self, reader, hwnd, title, buffer, item, name, kind, deadline, manual=False) -> None:
         from .winevents import foreground_window
 
         def current() -> bool:
-            return (time.monotonic() <= deadline and not self._assistant_wake_canceled()
+            enabled = (self.sr.settings.offline_assistant and self._assistant_microphone_allowed()
+                       and not self._stop.is_set()) if manual else not self._assistant_wake_canceled()
+            return (time.monotonic() <= deadline and enabled
                     and self.mode in ("browse", "focus") and self.buffer is buffer
                     and hwnd == foreground_window() and title == self._read_window_title())
 

@@ -22,6 +22,7 @@ SWITCHES: List[Tuple[str, str]] = [
     ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
     ("check_updates", "Look for updates (always asks before installing)"),
     ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
+    ("assistant_wake_phrase", "Listen for Hello Assistant or Hello Kasa"),
     ("share_diagnostics", "Share a health summary with the Kasa team"),
 ]
 

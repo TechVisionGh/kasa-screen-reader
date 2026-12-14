@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import unittest
 from types import SimpleNamespace
@@ -17,6 +18,44 @@ class TestOfflineDictation(unittest.TestCase):
             self.assertEqual(offline_dictation.listen(prompt, confirm=True), "Meet me tomorrow")
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), {"prompt": prompt, "confirm": True})
         self.assertTrue(all(prompt not in arg for arg in run.call_args.args[0]))
+
+    def test_missing_recognizer_is_reported_without_raw_audio_or_exception_details(self):
+        with patch.object(offline_dictation.subprocess, "run", return_value=SimpleNamespace(
+            stdout='{"error":"recognizer"}'
+        )):
+            with self.assertRaisesRegex(offline_dictation.RecognitionUnavailable, "recognizer") as error:
+                offline_dictation.listen("")
+        self.assertIn("English desktop speech recognition", error.exception.spoken)
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows System.Speech")
+    def test_windows_wake_grammar_works_without_the_microphone(self):
+        try:
+            heard = offline_dictation.listen("", wake=True, emulate="hello kasa")
+        except offline_dictation.RecognitionUnavailable as error:
+            if error.stage == "recognizer":
+                self.skipTest("no English desktop recognizer is installed on this Windows runner")
+            raise
+        self.assertEqual(heard.casefold(), "hello kasa")
+
+    def test_keyboard_summon_works_when_the_wake_phrase_is_turned_off(self):
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(speech=Mock(), settings=SimpleNamespace(
+            offline_assistant=True, assistant_wake_phrase=False))
+        runtime._assistant_summoned = threading.Event()
+        runtime._assistant_busy = False
+        runtime._offline_assistant_lock = threading.Lock()
+        runtime._assistant_microphone_allowed = Mock(return_value=True)
+        runtime._assistant_conversation = Mock(side_effect=lambda _: self.assertFalse(runtime._assistant_wake_canceled()))
+        runtime._stop = Mock()
+        runtime._stop.wait.side_effect = [False, True]
+        runtime._stop.is_set.return_value = False
+
+        self.assertEqual(runtime._assistant_summon(), "")
+        with patch.object(offline_dictation, "listen") as listen:
+            runtime._assistant_wake_worker()
+        runtime._assistant_conversation.assert_called_once_with(listen)
+        listen.assert_not_called()
+        self.assertFalse(runtime._assistant_manual_session)
 
     def test_natural_requests_map_to_supported_actions(self):
         from kasa_sr.speech.assistant_commands import interpret_request
