@@ -71,6 +71,10 @@ Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReade
 $browserRuntime = if ($Arch -eq "ARM64") { "win-arm64" } else { "win-x64" }
 & dotnet publish "browser/KasaBrowser.csproj" -c Release -r $browserRuntime --self-contained true -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
+& dotnet publish "launcher/KasaHotkey.csproj" -c Release -r $browserRuntime --self-contained true -o "dist/KasaScreenReader/Browser"
+if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
+$hotkeyTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaHotkey.exe" -ArgumentList "--self-test" -Wait -PassThru
+if ($hotkeyTest.ExitCode -ne 0) { throw "The packaged Kasa launcher could not register Ctrl+Alt+K or locate Kasa." }
 & "./scripts/prepare_media_tools.ps1" -Arch $Arch -Destination "dist/KasaScreenReader/Browser/MediaTools"
 $mediaTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -ArgumentList "--media-self-test" -Wait -PassThru
 if ($mediaTest.ExitCode -ne 0) { throw "Kasa Browser media self-test failed." }

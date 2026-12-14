@@ -19,6 +19,10 @@
 - Press CapsLock twice quickly to turn real Caps Lock on or off. Press Insert twice quickly to send a real Insert.
 - Change the key in `%APPDATA%\KasaScreenReader\settings.json` (`"kasa_keys": "insert"` or `"capslock"`).
 
+The Windows installer starts a small Ctrl+Alt+K launcher and registers it for your next sign-in.
+It listens for that shortcut while Kasa is closed. The separate **Start Kasa when I sign in** setting still
+determines whether the screen reader itself opens automatically.
+
 ## 3. Voices, speed, pitch and volume
 Press **Kasa+Ctrl+S** for the native settings dialog. Tab and Shift+Tab move between the synthesizer,
 voice, rate, volume, and other options. Use arrows in dropdowns and number fields, and Space for checkboxes.

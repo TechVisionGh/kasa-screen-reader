@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.44.31"
+  #define MyAppVersion "0.44.32"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -66,6 +66,7 @@ Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "speak_emoji"; Str
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "share_diagnostics"; String: "{code:Chosen|diagnostics}"; Check: WriteSetupChoices
 
 [Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KasaStartupHotkey"; ValueData: """{app}\Browser\KasaHotkey.exe"""; Flags: uninsdeletevalue
 ; Start at sign in: your own account's Run list, no admin rights needed. Removed on uninstall.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KasaScreenReader"; ValueData: """{app}\KasaScreenReader.exe"""; Tasks: autostart; Flags: uninsdeletevalue; Check: WriteSetupChoices
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "KasaScreenReader"; ValueType: none; Flags: deletevalue; Check: WriteSetupChoices and not WizardIsTaskSelected('autostart')
@@ -84,18 +85,22 @@ Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
 Name: "{autodesktop}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
-Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: ctrl+alt+k; Comment: "Start Kasa (Ctrl+Alt+K)"
+Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; Comment: "Start Kasa (Ctrl+Alt+K)"
 Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReader.exe"; Parameters: "--safe-mode"
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""
-Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: ctrl+alt+k; Comment: "Start Kasa (Ctrl+Alt+K)"; Tasks: desktopicon
+Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; Comment: "Start Kasa (Ctrl+Alt+K)"; Tasks: desktopicon
 
 [Messages]
 FinishedLabel=Kasa is installed. Press Control+Alt+K to start it later. Once Kasa is running, press your Kasa key with F1 to hear the keyboard commands.
 
 [Run]
+Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser; Check: StartHotkeyLauncher
 Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent; Check: not LaunchRequested
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM KasaHotkey.exe"; Flags: runhidden; RunOnceId: "StopKasaStartupHotkey"
 
 [Code]
 var
@@ -249,6 +254,11 @@ begin
   Result := HasSwitch('/LAUNCH');
 end;
 
+function StartHotkeyLauncher(): Boolean;
+begin
+  Result := LaunchRequested() or not WizardSilent();
+end;
+
 // Close a running Kasa before files are replaced (an update while Kasa is talking must still succeed).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -263,6 +273,7 @@ begin
   end;
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaScreenReader.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaConsole.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaHotkey.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(400);
   if UpdateInProgress then
     SpeakSetup('Installing the Kasa update. Please wait.');
