@@ -10,10 +10,7 @@ internal static class ControlInspector
         var core = webView.CoreWebView2;
         var page = core.Source;
         string key = JsonSerializer.Serialize("kasa-" + Guid.NewGuid().ToString("N"));
-        using var resource = typeof(ControlInspector).Assembly.GetManifestResourceStream("KasaBrowser.InspectControls.js")
-            ?? throw new InvalidOperationException("The control inspection script is missing.");
-        using var reader = new StreamReader(resource);
-        string script = reader.ReadToEnd().Replace("KASA_INSPECTION_KEY", key);
+        string script = SnapshotScript(key);
         try
         {
             string json = await core.ExecuteScriptAsync(script);
@@ -37,6 +34,14 @@ internal static class ControlInspector
             if (isCurrent() && core.Source == page)
                 await core.ExecuteScriptAsync($"delete window[{key}]");
         }
+    }
+
+    internal static string SnapshotScript(string quotedKey)
+    {
+        using var resource = typeof(ControlInspector).Assembly.GetManifestResourceStream("KasaBrowser.InspectControls.js")
+            ?? throw new InvalidOperationException("The control inspection script is missing.");
+        using var reader = new StreamReader(resource);
+        return reader.ReadToEnd().Replace("KASA_INSPECTION_KEY", quotedKey);
     }
 
     private static int Pick(Form owner, Entry[] entries)

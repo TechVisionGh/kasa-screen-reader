@@ -73,6 +73,7 @@ internal static class MediaTools
         string directory = Directory.CreateTempSubdirectory("kasa-media-test-").FullName;
         string wav = Path.Combine(directory, "sample.wav");
         string mp3 = Path.Combine(directory, "sample.mp3");
+        string convertedWav = Path.Combine(directory, "converted.wav");
         try
         {
             await Run("yt-dlp.exe", ["--ignore-config", "--no-remote-components", "--version"], timeout.Token);
@@ -81,6 +82,8 @@ internal static class MediaTools
                       "-c:a", "pcm_s16le", wav], timeout.Token);
             await ConvertAudio(wav, mp3, ".mp3", timeout.Token);
             if (new FileInfo(mp3).Length == 0) throw new InvalidDataException("Empty MP3.");
+            await ConvertAudio(mp3, convertedWav, ".wav", timeout.Token);
+            if (new FileInfo(convertedWav).Length <= 44) throw new InvalidDataException("Empty WAV.");
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

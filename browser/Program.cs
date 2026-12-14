@@ -12,6 +12,8 @@ internal static class Program
             catch (Exception) { return 1; }
         }
         ApplicationConfiguration.Initialize();
+        if (args.FirstOrDefault() == "--browser-self-test")
+            return BrowserSelfTest.Run(args.ElementAtOrDefault(1));
         Application.Run(new BrowserWindow(args.FirstOrDefault()));
         return 0;
     }
@@ -235,7 +237,7 @@ internal sealed class BrowserWindow : Form
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(YoutubeSkip);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(FacebookSponsored);
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript());
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript(repairLabels.Checked));
             blockAds.CheckedChanged += UpdateSkip;
             muteAds.CheckedChanged += UpdateSkip;
             repairLabels.CheckedChanged += UpdateRepair;
@@ -275,15 +277,15 @@ internal sealed class BrowserWindow : Form
         }
     }
 
-    private string LabelRepairScript()
+    internal static string LabelRepairScript(bool enabled)
     {
         using var stream = typeof(BrowserWindow).Assembly.GetManifestResourceStream("KasaBrowser.RepairLabels.js")
             ?? throw new InvalidOperationException("The label repair script is missing.");
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Replace("INITIAL_REPAIR_STATE", repairLabels.Checked ? "true" : "false");
+        return reader.ReadToEnd().Replace("INITIAL_REPAIR_STATE", enabled ? "true" : "false");
     }
 
-    private const string FacebookSponsored = """
+    internal const string FacebookSponsored = """
         (() => {
           if (top !== window || !['www.facebook.com', 'm.facebook.com'].includes(location.hostname)) return;
           const marker = 'data-kasa-sponsored-hidden';
@@ -327,7 +329,7 @@ internal sealed class BrowserWindow : Form
         })();
         """;
 
-    private const string YoutubeSkip = """
+    internal const string YoutubeSkip = """
         (() => {
           if (location.hostname !== 'www.youtube.com' && location.hostname !== 'm.youtube.com') return;
           let enabled = false;

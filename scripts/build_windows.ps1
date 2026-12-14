@@ -78,6 +78,13 @@ if ($hotkeyTest.ExitCode -ne 0) { throw "The packaged Kasa launcher could not re
 & "./scripts/prepare_media_tools.ps1" -Arch $Arch -Destination "dist/KasaScreenReader/Browser/MediaTools"
 $mediaTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -ArgumentList "--media-self-test" -Wait -PassThru
 if ($mediaTest.ExitCode -ne 0) { throw "Kasa Browser media self-test failed." }
+if ($env:GITHUB_ACTIONS -eq "true") {
+    $browserLog = Join-Path $env:RUNNER_TEMP "kasa-webview-smoke.log"
+    $browserArgs = '--browser-self-test "{0}"' -f $browserLog
+    $browserTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -ArgumentList $browserArgs -Wait -PassThru
+    if (Test-Path -LiteralPath $browserLog) { Get-Content -LiteralPath $browserLog }
+    if ($browserTest.ExitCode -ne 0) { throw "Kasa Browser WebView2 smoke test failed." }
+}
 
 $ExePath = "dist\KasaScreenReader\KasaScreenReader.exe"
 $Hash = (Get-FileHash -Path $ExePath -Algorithm SHA256).Hash

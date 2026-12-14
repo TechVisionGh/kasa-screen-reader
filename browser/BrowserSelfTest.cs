@@ -1,0 +1,130 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+internal static class BrowserSelfTest
+{
+    internal static int Run(string? log)
+    {
+        string directory = Directory.CreateTempSubdirectory("kasa-browser-test-").FullName;
+        int result = 1;
+        using var window = new Form { Text = "Kasa Browser self-test", Width = 640, Height = 480 };
+        using var view = new WebView2 { Dock = DockStyle.Fill };
+        using var timer = new System.Windows.Forms.Timer { Interval = 60000 };
+        window.Controls.Add(view);
+        timer.Tick += (_, _) => { Record("Timed out waiting for WebView2."); window.Close(); };
+        window.Shown += async (_, _) =>
+        {
+            timer.Start();
+            try
+            {
+                await Verify(view, directory);
+                Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
+                result = 0;
+            }
+            catch (Exception exception)
+            {
+                Record(exception.ToString());
+            }
+            finally { window.Close(); }
+        };
+        Application.Run(window);
+        view.Dispose();
+        try { Directory.Delete(directory, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return result;
+
+        void Record(string message)
+        {
+            if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, message + Environment.NewLine);
+        }
+    }
+
+    private static async Task Verify(WebView2 view, string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "controls.html"), """
+            <!doctype html><title>Page controls</title>
+            <button id="enable" data-tooltip="Enable"></button>
+            <button id="unknown" onclick="this.dataset.activated='true'"></button>
+            <input id="password" type="password">
+            """);
+        File.WriteAllText(Path.Combine(directory, "facebook.html"), """
+            <!doctype html><title>Sponsored posts</title>
+            <section role="feed">
+              <div id="sponsored" role="article"><a href="#" aria-label="Sponsored">Sponsored</a></div>
+              <div id="normal" role="article"><a href="#">Normal post</a></div>
+            </section>
+            """);
+        File.WriteAllText(Path.Combine(directory, "youtube.html"), """
+            <!doctype html><title>Video ad</title>
+            <div class="ad-showing"><video></video>
+              <button class="ytp-skip-ad-button" onclick="this.dataset.clicked='true'">Skip</button>
+            </div>
+            """);
+        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(directory, "profile"));
+        await view.EnsureCoreWebView2Async(environment);
+        var core = view.CoreWebView2;
+        foreach (var host in new[] { "kasa-test.invalid", "www.facebook.com", "www.youtube.com" })
+            core.SetVirtualHostNameToFolderMapping(host, directory, CoreWebView2HostResourceAccessKind.Deny);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserWindow.LabelRepairScript(true));
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserWindow.FacebookSponsored);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserWindow.YoutubeSkip);
+
+        await Navigate(core, "https://kasa-test.invalid/controls.html");
+        await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Enable'");
+        const string key = "\"kasa-test-controls\"";
+        using var snapshot = JsonDocument.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key)));
+        int index = 0;
+        foreach (var entry in snapshot.RootElement.EnumerateArray())
+        {
+            if (entry.GetProperty("Name").GetString() == "") break;
+            index++;
+        }
+        if (snapshot.RootElement.GetArrayLength() != 2 || index != 1)
+            throw new InvalidOperationException("The browser control list omitted a control or exposed a protected field.");
+        await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'unknown' && !document.activeElement.dataset.activated");
+
+        await Navigate(core, "https://www.facebook.com/facebook.html");
+        await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:true}))");
+        await Expect(core, "getComputedStyle(document.querySelector('#sponsored')).display === 'none' && getComputedStyle(document.querySelector('#normal')).display !== 'none'");
+        await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:false}))");
+        await Expect(core, "getComputedStyle(document.querySelector('#sponsored')).display !== 'none'");
+
+        await Navigate(core, "https://www.youtube.com/youtube.html");
+        await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:true})); dispatchEvent(new CustomEvent('kasa-ad-mute', {detail:true}))");
+        await WaitUntil(core, "document.querySelector('video').muted && document.querySelector('button').dataset.clicked === 'true'");
+        await core.ExecuteScriptAsync("document.querySelector('.ad-showing').classList.remove('ad-showing')");
+        await WaitUntil(core, "!document.querySelector('video').muted");
+    }
+
+    private static async Task Navigate(CoreWebView2 core, string address)
+    {
+        var load = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Complete(object? sender, CoreWebView2NavigationCompletedEventArgs args) => load.TrySetResult(args.IsSuccess);
+        core.NavigationCompleted += Complete;
+        try
+        {
+            core.Navigate(address);
+            if (!await load.Task.WaitAsync(TimeSpan.FromSeconds(12)))
+                throw new InvalidOperationException("Could not open the local browser fixture.");
+        }
+        finally { core.NavigationCompleted -= Complete; }
+    }
+
+    private static async Task Expect(CoreWebView2 core, string expression)
+    {
+        if (await core.ExecuteScriptAsync(expression) != "true")
+            throw new InvalidOperationException("Browser self-test failed: " + expression);
+    }
+
+    private static async Task WaitUntil(CoreWebView2 core, string expression)
+    {
+        for (int i = 0; i < 25; i++)
+        {
+            if (await core.ExecuteScriptAsync(expression) == "true") return;
+            await Task.Delay(90);
+        }
+        throw new InvalidOperationException("Browser self-test timed out: " + expression);
+    }
+}
