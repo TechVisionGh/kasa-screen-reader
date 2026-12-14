@@ -429,12 +429,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self._deep_host, self._deep_el = key, None
             self._searched_for, self._searches = 0.0, 0
             self._webview_el = None
-            try:
-                from .winevents import foreground_window, wake_web_accessibility
-                wake_web_accessibility(foreground_window())
-            except Exception:
-                pass
-            self._wake_webview(host)
+            self._webview_needs_wake = True
         if not poll:
             return getattr(self, "_deep_el", None)
         self.deep_source = ""
@@ -448,6 +443,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if el:
                 self._deep_el, self.deep_source = el, "winevent"
                 return el
+        if getattr(self, "_webview_needs_wake", False) and self._deep_el is None:
+            self._webview_needs_wake = False
+            try:
+                from .winevents import foreground_window, wake_web_accessibility
+                wake_web_accessibility(foreground_window())
+            except Exception:
+                pass
+            self._wake_webview(host)
         # No usable WinEvent: after a navigation key, look for the element that has keyboard focus.
         now, nav = _time.monotonic(), self.last_nav_key
         if nav and nav != self._searched_for:

@@ -659,8 +659,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(f"{title}, {len(lines)} items{order}. Arrows to read, Escape to finish. {lines[0]}",
                  SpeechPriority.DIRECT_REQUEST)
 
+    def _keyboard_mode(self) -> str:
+        mode = self.mode
+        if mode in ("browse", "focus") and not self._keyboard_focus_is_current():
+            return "app"
+        return mode
+
+    def _keyboard_focus_is_current(self) -> bool:
+        from .winevents import foreground_window
+        focused_hwnd = getattr(self, "_focused_hwnd", 0)
+        return not focused_hwnd or foreground_window() == focused_hwnd
+
     def _intercept_key(self, vk: int, mods) -> Optional[str]:
         """Runs in the keyboard hook: must only read flags. WhatsApp keys that Kasa handles itself."""
+        if not self._keyboard_focus_is_current():
+            self._wake.set()
+            return None
         try:
             self._browser_key(vk, mods)
         except Exception:
@@ -2568,16 +2582,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._building_key = None
             self._set_live_document("")
             return
+        from ..apps.whatsapp import is_whatsapp
+        from ..core.browser_tabs import is_browser
+        default_app_mode = is_whatsapp(node.app_name) or (
+            is_browser(node.app_name) and "whatsapp" in node.window_title.casefold()
+        )
         doc, el = reader.web_document_for_focus()
         self._set_live_document(reader.runtime_key(doc) if doc is not None else "")
         app = node.app_name
         self._suppressed_doc = None
         off = any(a.lower() in app.lower() for a in self.sr.settings.browse_mode_off_apps if a)
         remembered = self.sr.settings.per_app_mode.get(app)
-        from ..core.browser_tabs import is_browser
         chatgpt = is_browser(app) and "chatgpt" in node.window_title.casefold()
         application_role = getattr(reader, "last_application_role", False) and not chatgpt
-        if doc is not None and remembered != "browse" and (application_role or off or remembered == "app"):
+        if doc is not None and remembered != "browse" and (default_app_mode or application_role or off or remembered == "app"):
             self._suppressed_doc = doc  # web app with its own keys: focus mode; Kasa+Space can still browse
             if getattr(self, "_forced_browse_app", None) != app:
                 doc = None
@@ -3008,10 +3026,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except IndexError:
                     pass
             self._process_uia_requests(reader)
+            from .winevents import foreground_window
+            hwnd = foreground_window()
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
             node = self._java_focus() or reader.focused_node()
+            if hwnd != foreground_window():
+                self._wake.set()
+                return
             read_ms = int((time.monotonic() - started) * 1000)
+            if read_ms >= 300:
+                self.log(f"slow focus query: {read_ms}ms")
             err = getattr(reader, "last_error", None)
             if err and err != st.get("last_error") and self.sr.settings.debug_log:
                 st["last_error"] = err
@@ -3037,6 +3062,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         threading.Thread(target=self._bring_to_front, args=(box,), name="kasa-ask-front",
                                          daemon=True).start()
                     node = None
+            if node is not None and hwnd and hwnd != getattr(self, "_focused_hwnd", None):
+                st["last_id"] = st["last_sig"] = None
             if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
                 # look): it was read once already, and with no key pressed it is not read again.
@@ -3066,6 +3093,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._update_document(reader, node)
                     except Exception:
                         self.log("browse mode update failed:\n" + traceback.format_exc())
+                    self._focused_hwnd = hwnd
                     self._announce_input_mode(
                         self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
                     )
@@ -3087,7 +3115,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     except Exception:
                         self.log("terminal recognition failed:\n" + traceback.format_exc())
                     try:
-                        self._note_focus_context(reader, node)
+                        if self._wa_active:
+                            self._context_text = ""
+                            self._focus_containers = []
+                        else:
+                            self._note_focus_context(reader, node)
                     except Exception:  # extra context must never stop the item itself being read
                         self._context_text = ""
                         self.log("focus context failed:\n" + traceback.format_exc())
@@ -3143,7 +3175,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str, activity: str = "") -> None:
         self._page_changed = time.monotonic()
         """Apps asking screen readers to announce something (Windows Terminal output, 'Saved', results)."""
-        if not text.strip() or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
+        from ..core.focus_context import is_task_switcher_label
+        if not text.strip() or is_task_switcher_label(text) or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
             return
         last_node = getattr(self, "_loop_state", {}).get("last_node")
         if self.sr.settings.debug_log:
@@ -3166,7 +3199,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.terminal.append_output_lines(split_lines(text))
 
     def _on_live_region(self, pid: int, text: str, alert: bool, sender) -> None:
-        if text.strip():
+        from ..core.focus_context import is_task_switcher_label
+        if text.strip() and not is_task_switcher_label(text):
             self._live_events.append((pid, text, alert, sender, time.monotonic()))
             self._wake.set()
 
@@ -4027,7 +4061,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if k.strip() in KASA_KEY_CHOICES} or {VK_CAPITAL, VK_INSERT}
         im = sr.input_manager
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
-                               mode=lambda: self.mode, intercept=self._intercept_key)
+                               mode=self._keyboard_mode, intercept=self._intercept_key)
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
 
         try:

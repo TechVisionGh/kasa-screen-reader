@@ -151,9 +151,11 @@ def root_window(hwnd: int) -> int:  # pragma: no cover - Windows only
 def foreground_window() -> int:  # pragma: no cover - Windows only
     import ctypes
     from ctypes import wintypes
-    u32 = ctypes.WinDLL("user32")
-    u32.GetForegroundWindow.restype = wintypes.HWND
-    return int(u32.GetForegroundWindow() or 0)
+    if not hasattr(ctypes, "windll"):
+        return 0
+    get_foreground = ctypes.windll.user32.GetForegroundWindow
+    get_foreground.restype = wintypes.HWND
+    return int(get_foreground() or 0)
 
 
 WEB_CHILD_CLASSES = ("Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_0", "Chrome_WidgetWin_1",

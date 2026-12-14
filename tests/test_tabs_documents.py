@@ -116,6 +116,17 @@ class TestTabFeedback(unittest.TestCase):
         self.assertFalse(runtime._typing_field)
         self.assertFalse(thread.call_args.kwargs["args"][-1])
 
+    def test_first_keys_use_native_mode_after_foreground_window_changes(self):
+        from unittest.mock import patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.mode, runtime._focused_hwnd = "browse", 123
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=456):
+            self.assertEqual(runtime._keyboard_mode(), "app")
+            runtime._focused_hwnd = 456
+            self.assertEqual(runtime._keyboard_mode(), "browse")
+
     def test_task_switcher_container_label_is_silent(self):
         from kasa_sr.core.focus_context import Container, LIST, announce
         self.assertEqual(announce([], [Container("shell", LIST, "Task Switching")]), "")
@@ -128,6 +139,8 @@ class TestTabFeedback(unittest.TestCase):
         node = AccessibleNode("entry", "Microsoft Word", Role.UNKNOWN,
                               window_title="Running applications", localized_role="Running application")
         self.assertEqual(task_switcher_item_name(node), "Microsoft Word")
+        node.name = "WhatsApp, running application."
+        self.assertEqual(task_switcher_item_name(node), "WhatsApp")
         node.name = "Running application"
         self.assertEqual(task_switcher_item_name(node), "")
         normal = AccessibleNode("editor", "Microsoft Word", Role.WINDOW, window_title="Microsoft Word")

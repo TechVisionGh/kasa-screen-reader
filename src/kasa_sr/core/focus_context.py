@@ -22,7 +22,7 @@ DIALOG_CLASSES = {"#32770"}
 
 
 def is_task_switcher_label(text: str) -> bool:
-    return " ".join((text or "").casefold().split()) in {
+    return " ".join((text or "").casefold().strip(" .,:;!").split()) in {
         "task switching", "task switcher", "running application", "running applications",
     }
 
@@ -36,7 +36,8 @@ def task_switcher_item_name(node) -> Optional[str]:
         return None
     for value in (node.name, node.value):
         if isinstance(value, str) and value.strip() and not is_task_switcher_label(value):
-            return value.strip()
+            name, separator, description = value.strip().rpartition(",")
+            return name.strip() if separator and is_task_switcher_label(description) else value.strip()
     return ""
 
 
