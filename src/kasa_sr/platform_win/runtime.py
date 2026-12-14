@@ -3062,7 +3062,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         threading.Thread(target=self._bring_to_front, args=(box,), name="kasa-ask-front",
                                          daemon=True).start()
                     node = None
-            if node is not None and hwnd and hwnd != getattr(self, "_focused_hwnd", None):
+            previous_hwnd = getattr(self, "_focused_hwnd", 0)
+            if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
                 st["last_id"] = st["last_sig"] = None
             if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
