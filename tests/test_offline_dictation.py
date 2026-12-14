@@ -18,6 +18,19 @@ class TestOfflineDictation(unittest.TestCase):
         self.assertEqual(json.loads(run.call_args.kwargs["input"]), {"prompt": prompt, "confirm": True})
         self.assertTrue(all(prompt not in arg for arg in run.call_args.args[0]))
 
+    def test_natural_requests_map_to_supported_actions(self):
+        from kasa_sr.speech.assistant_commands import interpret_request
+
+        self.assertEqual(interpret_request("Could you please open Notepad?"), "notepad")
+        self.assertEqual(interpret_request("Tell me the time, please."), "time")
+        self.assertEqual(interpret_request("Help me reply on WhatsApp."), "draft")
+        self.assertIsNone(interpret_request("Open Notepad and delete all my files."))
+
+    def test_muting_prevents_starting_the_recognizer(self):
+        with patch.object(offline_dictation.subprocess, "Popen") as start:
+            self.assertEqual(offline_dictation.listen("", wake=True, canceled=lambda: True), "")
+        start.assert_not_called()
+
     def test_draft_is_copied_only_after_confirmation(self):
         for confirmation, copied in [("cancel", False), ("copy draft", True), ("yes", False)]:
             with self.subTest(confirmation=confirmation):

@@ -462,6 +462,16 @@ using WhatsApp's controls.
 The assistant uses the installed Windows desktop speech recognizer and local system voice. It requires a
 microphone and a compatible Windows speech language. It uses no account, API key, or cloud recognition.
 
+### Hands-free listening
+
+Once microphone access is enabled, press **Kasa+Shift+F8** to turn on the **Hello Assistant** wake phrase.
+Say **Hello Assistant**, wait for **Yes. How may I help you?**, then say a request such as **Could you open
+Notepad?**, **Tell me the time**, or **Help me reply on WhatsApp**. You can also open Calculator or File
+Explorer. Say **cancel** after the greeting to end the conversation.
+
+The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
+microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
+
 ## Problem reports and health summaries (0.28.0)
 
 To help the maker find and fix problems on real computers, Kasa can send two kinds of report to

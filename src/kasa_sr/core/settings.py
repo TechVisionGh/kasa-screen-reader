@@ -76,6 +76,7 @@ class UserSettings:
     setup_applied: dict = field(default_factory=dict)  # installer choices already applied (see setup_choices.py)
     welcomed: bool = False              # the first-start welcome was said
     offline_assistant: bool = False
+    assistant_wake_phrase: bool = False
     share_diagnostics: bool = False     # send a short health summary when Kasa starts (no screen content); opt in
     diagnostics_id: str = ""            # random number for this installation, so its reports can be read together
     speech_gaps: bool = True            # pause between name, role and state, like NVDA

@@ -104,6 +104,7 @@ class InputManager:
             GestureBinding("Kasa+PageDown", "speech_rate_down", "Speak slower"),
             GestureBinding("Kasa+P", "cycle_punctuation", "Cycle punctuation level: none, some, most, all"),
             GestureBinding("Kasa+4", "verify_amount", "Verify the amount in the focused field: words and digits"),
+            GestureBinding("Kasa+Shift+F8", "assistant_wake_phrase", "Turn Kasa Assistant wake phrase on or off"),
             GestureBinding("Kasa+Ctrl+F8", "offline_assistant", "Dictate a WhatsApp draft with Kasa Assistant"),
             GestureBinding("Kasa+Ctrl+F7", "access_recovery", "Accessibility recovery: inspect, teach or recognize this screen"),
             GestureBinding("Kasa+Alt+F7", "terminal_search", "Search terminal output or review errors and prompts"),

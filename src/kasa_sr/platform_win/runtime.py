@@ -98,6 +98,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
         im.register_handler("send_problem_report", self._problem_report_request)
         im.register_handler("offline_assistant", self._offline_assistant_request)
+        im.register_handler("assistant_wake_phrase", self._assistant_wake_toggle)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -298,9 +299,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             else "Kasa could not copy the report.")
 
     def _offline_assistant_request(self) -> str:
-        security = self.sr.security
-        if security.safe_mode or self._focus_state()[0] or (
-                security.managed and not security.policy.allow_microphone_voice_control):
+        if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         if not self.sr.settings.offline_assistant:
             return "Enable the Kasa Assistant microphone in Kasa settings. Press Kasa plus Control plus S."
@@ -319,26 +318,119 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         try:
             self.sr.speech.stop()
-            draft = listen("Kasa Assistant. What would you like your WhatsApp message to say?")
-            if not draft:
-                self.say("I did not catch a message.")
-                return
-            if self._focus_state()[0] or not self.sr.settings.offline_assistant:
-                return
-            decision = listen(f"Your draft says. {draft} . Say copy draft or cancel.", confirm=True)
-            if (decision.casefold().strip() != "copy draft" or self._focus_state()[0]
-                    or not self.sr.settings.offline_assistant):
-                self.say("Draft discarded.")
-                return
-            self._clip_skip = draft
-            self.say("Draft copied. Paste it into the WhatsApp chat you want to use." if set_clipboard_text(draft)
-                     else "Kasa could not copy your draft.")
+            self.say(self._assistant_make_draft(listen))
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             self.log(f"offline assistant unavailable: {type(exc).__name__}")
             self.say("Kasa Assistant could not use offline speech recognition. Check your microphone and "
                      "installed Windows speech language.")
         finally:
             self._offline_assistant_lock.release()
+
+    def _assistant_make_draft(self, listen) -> str:
+        draft = listen("What would you like your WhatsApp message to say?")
+        if not draft:
+            return "I did not catch a message."
+        if self._focus_state()[0] or not self.sr.settings.offline_assistant:
+            return ""
+        decision = listen(f"Your draft says. {draft} . Say copy draft or cancel.", confirm=True)
+        if (decision.casefold().strip() != "copy draft" or self._focus_state()[0]
+                or not self.sr.settings.offline_assistant):
+            return "Draft discarded."
+        self._clip_skip = draft
+        if set_clipboard_text(draft):
+            return "Draft copied. Paste it into the WhatsApp chat you want to use."
+        return "Kasa could not copy your draft."
+
+    def _assistant_wake_toggle(self) -> str:
+        settings = self.sr.settings
+        if settings.assistant_wake_phrase:
+            settings.assistant_wake_phrase = False
+            self._save_settings_soon()
+            return "Hello Assistant listening off."
+        if not settings.offline_assistant:
+            return "Enable the Kasa Assistant microphone in Kasa settings first."
+        if not self._assistant_microphone_allowed():
+            return "Kasa Assistant is unavailable in this session or protected field."
+        settings.assistant_wake_phrase = True
+        self._save_settings_soon()
+        return "Hello Assistant listening on."
+
+    def _assistant_microphone_allowed(self) -> bool:
+        security = self.sr.security
+        return not (security.safe_mode or self._focus_state()[0] or
+                    (security.managed and not security.policy.allow_microphone_voice_control))
+
+    def _assistant_wake_canceled(self) -> bool:
+        settings = self.sr.settings
+        return (self._stop.is_set() or not settings.offline_assistant or not settings.assistant_wake_phrase
+                or not self._assistant_microphone_allowed())
+
+    def _assistant_wake_worker(self) -> None:
+        import subprocess
+        from .offline_dictation import listen
+
+        while not self._stop.wait(0.25):
+            if self._assistant_wake_canceled() or not self._offline_assistant_lock.acquire(blocking=False):
+                continue
+            try:
+                if listen("", wake=True, canceled=self._assistant_wake_canceled).casefold() == "hello assistant":
+                    if self._assistant_wake_canceled():
+                        continue
+                    self.sr.speech.stop()
+                    prompt = "Yes. How may I help you?"
+                    for _ in range(2):
+                        request = listen(prompt, canceled=self._assistant_wake_canceled)
+                        if self._assistant_wake_canceled():
+                            break
+                        if not request:
+                            self.say("I did not catch a request. Say Hello Assistant to try again.")
+                            break
+                        reply = self._assistant_do_request(request)
+                        if reply is not None:
+                            self.say(reply)
+                            break
+                        prompt = "I can open Notepad, Calculator, or File Explorer, tell you the time, " \
+                                 "or help draft a WhatsApp message. What would you like?"
+                    else:
+                        self.say("I don't know how to do that yet.")
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                self.log(f"assistant wake recognition unavailable: {type(exc).__name__}")
+                self.sr.settings.assistant_wake_phrase = False
+                self._save_settings_soon()
+                self.say("Hello Assistant listening stopped. Check your microphone and installed Windows speech language.")
+            finally:
+                self._offline_assistant_lock.release()
+
+    def _assistant_do_request(self, request: str) -> str | None:
+        import datetime
+        from pathlib import Path
+        from ..speech.assistant_commands import interpret_request
+
+        intent = interpret_request(request)
+        if intent == "cancel":
+            return "Okay."
+        if intent == "time":
+            return datetime.datetime.now().strftime("It is %I:%M %p.").replace("is 0", "is ")
+        if intent == "draft":
+            from ..apps.whatsapp import is_whatsapp
+            from .uia_adapter import foreground_process_id, process_name
+            if not is_whatsapp(process_name(foreground_process_id())):
+                return "Open WhatsApp Desktop, then ask me to draft a message."
+            from .offline_dictation import listen
+            return self._assistant_make_draft(
+                lambda prompt, **kwargs: listen(prompt, canceled=self._assistant_wake_canceled, **kwargs)
+            )
+        apps = {"notepad": ("System32/notepad.exe", "Notepad"),
+                "calculator": ("System32/calc.exe", "Calculator"),
+                "explorer": ("explorer.exe", "File Explorer")}
+        if intent in apps:
+            path, label = apps[intent]
+            try:
+                os.startfile(str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / path))
+            except OSError:
+                return f"I could not open {label}."
+            return f"Opening {label}."
+        return None
 
     COMMUNITY_URL = "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"
 
@@ -4169,7 +4261,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
             (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
-            (self._tab_worker, "kasa-tabs"),
+            (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
             (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
             (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"))]
         for t in threads:
