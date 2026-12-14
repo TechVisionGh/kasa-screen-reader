@@ -3,21 +3,22 @@ using Microsoft.Web.WebView2.WinForms;
 
 internal static class ControlInspector
 {
-    private sealed record Entry(string Role, string Name, string Context, string Id, string Tag, string Type);
+    private sealed record Entry(string Role, string Name, string Context, string Id, string Tag, string Type,
+                                bool Field, bool Required, string Issue);
 
-    internal static async Task InspectAsync(Form owner, WebView2 webView, Func<bool> isCurrent, string profileDirectory)
+    internal static async Task InspectAsync(Form owner, WebView2 webView, Func<bool> isCurrent, string profileDirectory, bool formOnly = false)
     {
         var core = webView.CoreWebView2;
         var page = core.Source;
         string key = JsonSerializer.Serialize("kasa-" + Guid.NewGuid().ToString("N"));
-        string script = SnapshotScript(key);
+        string script = SnapshotScript(key, formOnly);
         try
         {
             string json = await core.ExecuteScriptAsync(script);
             if (!isCurrent() || core.Source != page) return;
             var entries = JsonSerializer.Deserialize<Entry[]>(json) ?? [];
             string? pageKey = RepairProfile.PageKey(page);
-            var (action, index) = Pick(owner, entries, pageKey is not null);
+            var (action, index) = Pick(owner, entries, pageKey is not null && !formOnly, formOnly);
             if (action == DialogResult.Cancel || !isCurrent() || core.Source != page) return;
             if (action != DialogResult.OK)
             {
@@ -74,24 +75,30 @@ internal static class ControlInspector
         }
     }
 
-    internal static string SnapshotScript(string quotedKey)
+    internal static string SnapshotScript(string quotedKey, bool formOnly = false)
     {
         using var resource = typeof(ControlInspector).Assembly.GetManifestResourceStream("KasaBrowser.InspectControls.js")
             ?? throw new InvalidOperationException("The control inspection script is missing.");
         using var reader = new StreamReader(resource);
-        return reader.ReadToEnd().Replace("KASA_INSPECTION_KEY", quotedKey);
+        return reader.ReadToEnd().Replace("KASA_INSPECTION_KEY", quotedKey)
+            .Replace("KASA_FORM_MODE", formOnly ? "true" : "false");
     }
 
-    private static (DialogResult Action, int Index) Pick(Form owner, Entry[] entries, bool profiles)
+    private static (DialogResult Action, int Index) Pick(Form owner, Entry[] entries, bool profiles, bool formOnly)
     {
         using var dialog = new Form
         {
-            Text = "Page controls", StartPosition = FormStartPosition.CenterParent,
+            Text = formOnly ? "Form fields" : "Page controls", StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(680, 410), MinimizeBox = false, MaximizeBox = false,
             FormBorderStyle = FormBorderStyle.FixedDialog,
         };
-        var filter = new CheckBox { Text = "Only controls without a label", TabIndex = 0, AutoSize = true };
-        var list = new ListBox { AccessibleName = "Page controls. Use arrow keys to move.", TabIndex = 1 };
+        int errors = entries.Count(entry => entry.Issue.Length > 0);
+        string summary = formOnly ? $"{entries.Length} fields found. {errors} need attention."
+                                  : "Page controls. Use arrow keys to move.";
+        var heading = new Label { Text = summary, AutoSize = true };
+        var filter = new CheckBox { Text = formOnly ? "Only fields needing attention" : "Only controls without a label",
+                                    TabIndex = 0, AutoSize = true };
+        var list = new ListBox { AccessibleName = summary, TabIndex = 1 };
         var focus = new Button { Text = "&Move focus", DialogResult = DialogResult.OK, TabIndex = 2 };
         var edit = new Button { Text = "Edit &label", DialogResult = DialogResult.Retry, TabIndex = 3 };
         var import = new Button { Text = "&Import labels", DialogResult = DialogResult.Yes, TabIndex = 4, Enabled = profiles };
@@ -106,18 +113,21 @@ internal static class ControlInspector
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
-                if (filter.Checked && entry.Name.Length > 0) continue;
+                if (filter.Checked && (formOnly ? entry.Issue.Length == 0 : entry.Name.Length > 0)) continue;
                 indices.Add(i);
                 string name = entry.Name.Length > 0 ? entry.Name : "Unlabeled";
                 string context = entry.Context.Length > 0 ? $" under {entry.Context}" : "";
-                list.Items.Add($"{i + 1}. {name}, {entry.Role}{context}");
+                string required = entry.Required ? ", required" : "";
+                string error = entry.Issue.Length > 0 ? $". Needs attention. {entry.Issue}" : "";
+                list.Items.Add($"{i + 1}. {name}, {entry.Role}{context}{required}{error}");
             }
             focus.Enabled = list.Items.Count > 0;
             if (focus.Enabled) list.SelectedIndex = 0;
             list.EndUpdate();
         }
-        filter.SetBounds(12, 12, 430, 26);
-        list.SetBounds(12, 46, 650, 270);
+        heading.SetBounds(12, 10, 640, 20);
+        filter.SetBounds(12, 31, 430, 24);
+        list.SetBounds(12, 60, 650, 256);
         focus.SetBounds(12, 332, 100, 28);
         edit.SetBounds(122, 332, 100, 28);
         import.SetBounds(232, 332, 112, 28);
@@ -126,7 +136,10 @@ internal static class ControlInspector
         list.SelectedIndexChanged += (_, _) =>
             edit.Enabled = profiles && list.SelectedIndex >= 0 && entries[indices[list.SelectedIndex]].Id.Length > 0;
         filter.CheckedChanged += (_, _) => Refresh();
-        dialog.Controls.AddRange([filter, list, focus, edit, import, export, cancel]);
+        if (formOnly)
+            dialog.Controls.AddRange([heading, filter, list, focus, cancel]);
+        else
+            dialog.Controls.AddRange([filter, list, focus, edit, import, export, cancel]);
         dialog.AcceptButton = focus;
         dialog.CancelButton = cancel;
         dialog.Shown += (_, _) => { if (list.Items.Count > 0) list.Focus(); };

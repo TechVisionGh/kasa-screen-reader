@@ -23,6 +23,7 @@ internal static class BrowserSelfTest
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
+                Record("Form guidance verified required fields, native and page-reported errors, and focus without submission.");
                 result = 0;
             }
             catch (Exception exception)
@@ -70,6 +71,18 @@ internal static class BrowserSelfTest
             <button id="unknown" onclick="this.dataset.activated='true'"></button>
             <input id="password" type="password">
             """);
+        File.WriteAllText(Path.Combine(directory, "forms.html"), """
+            <!doctype html><title>Form fields</title>
+            <form id="application" onsubmit="this.dataset.submitted='true'; return false">
+              <label for="email">Email address</label>
+              <input id="email" type="email" required value="invalid">
+              <label for="reference">Reference number</label>
+              <input id="reference" aria-invalid="true" aria-errormessage="reference-error" value="12">
+              <p id="reference-error">Enter six digits.</p>
+              <input type="password" required>
+              <button>Submit</button>
+            </form>
+            """);
         File.WriteAllText(Path.Combine(directory, "facebook.html"), """
             <!doctype html><title>Sponsored posts</title>
             <section role="feed">
@@ -108,6 +121,15 @@ internal static class BrowserSelfTest
         await VerifyRepairProfile(core, directory);
 
 
+        await Navigate(core, "https://kasa-test.invalid/forms.html");
+        using var form = JsonDocument.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true)));
+        var fields = form.RootElement;
+        if (fields.GetArrayLength() != 2 || !fields[0].GetProperty("Required").GetBoolean()
+            || string.IsNullOrWhiteSpace(fields[0].GetProperty("Issue").GetString())
+            || fields[1].GetProperty("Issue").GetString() != "Enter six digits.")
+            throw new InvalidDataException("Form guidance did not surface both validation errors.");
+        await Expect(core, $"window[{key}](1) && document.activeElement.id === 'reference' "
+            + "&& document.activeElement.value === '12' && !document.querySelector('form').dataset.submitted");
         await Navigate(core, "https://www.facebook.com/facebook.html");
         await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:true}))");
         await Expect(core, "getComputedStyle(document.querySelector('#sponsored')).display === 'none' && getComputedStyle(document.querySelector('#normal')).display !== 'none'");

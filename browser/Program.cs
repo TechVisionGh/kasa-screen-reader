@@ -74,6 +74,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
+        toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -152,6 +153,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
+            case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -165,12 +167,12 @@ internal sealed class BrowserWindow : Form
 
     private void ShowDownloads() => ActiveView?.CoreWebView2?.OpenDefaultDownloadDialog();
 
-    private async Task InspectControls()
+    private async Task InspectControls(bool formOnly = false)
     {
         if (inspectingControls || ActiveView is not { CoreWebView2: not null } view) return;
         inspectingControls = true;
         bool IsCurrent() => !IsDisposed && !view.IsDisposed && ActiveView == view;
-        try { await ControlInspector.InspectAsync(this, view, IsCurrent, RepairDirectory); }
+        try { await ControlInspector.InspectAsync(this, view, IsCurrent, RepairDirectory, formOnly); }
         catch (InvalidDataException error)
         {
             if (IsCurrent()) MessageBox.Show(this, error.Message, "Page controls");

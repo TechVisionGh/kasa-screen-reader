@@ -1,9 +1,9 @@
-((key) => {
+((key, formOnly) => {
     const isProtected = element => element.matches('input[type="password"], [autocomplete="one-time-code"], '
         + '[autocomplete^="cc-"], [contenteditable]:not([contenteditable="false"])');
     const selector = 'button, a[href], select, textarea, input:not([type="hidden"]), summary, '
         + '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], '
-        + '[role="combobox"], [role="tab"], [role="slider"]';
+        + '[role="combobox"], [role="tab"], [role="slider"], [role="textbox"], [role="radio"], [role="spinbutton"]';
     const available = element => element.isConnected && !isProtected(element)
         && !element.matches(':disabled, [aria-disabled="true"]')
         && !element.closest('[hidden], [inert], [aria-hidden="true"]')
@@ -27,6 +27,25 @@
         return reference || explicitLabel || nativeLabel || text || image || title;
     }
 
+    function fieldInfo(element) {
+        const field = element.matches('textarea, select, input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), '
+            + '[role="textbox"], [role="combobox"], [role="checkbox"], [role="radio"], [role="switch"], [role="spinbutton"]');
+        if (!field) return {Field:false, Required:false, Issue:''};
+        const required = element.required === true || element.getAttribute('aria-required') === 'true';
+        const ariaInvalid = (element.getAttribute('aria-invalid') || '').toLowerCase();
+        const invalid = (ariaInvalid && ariaInvalid !== 'false')
+            || (element.willValidate === true && element.validity?.valid === false);
+        let issue = '';
+        if (invalid) {
+            // Read only the site's explicit error reference or the browser's validation message.
+            const doc = element.ownerDocument;
+            const ids = (element.getAttribute('aria-errormessage') || '').trim().split(/\s+/);
+            issue = clean(ids.slice(0, 4).map(id => doc.getElementById(id)?.textContent).filter(Boolean).join(' '), 120)
+                || clean(element.validationMessage, 120) || 'Marked invalid by the website';
+        }
+        return {Field:true, Required:required, Issue:issue};
+    }
+
     function describe(element) {
         const role = clean(element.getAttribute('role'), 24)
             || ({A:'link', SELECT:'list', TEXTAREA:'text field', INPUT:'form field', SUMMARY:'disclosure'}[element.tagName])
@@ -38,7 +57,7 @@
             && /^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$/.test(id || '') && !element.hasAttribute('aria-labelledby')
             && document.querySelectorAll('#' + CSS.escape(id)).length === 1;
         return {Role:role, Name:label(element), Context:context, Id:repair ? id : '', Tag:element.tagName,
-            Type:(element.getAttribute('type') || '').toLowerCase()};
+            Type:(element.getAttribute('type') || '').toLowerCase(), ...fieldInfo(element)};
     }
 
     function inventory(root, depth = 0) {
@@ -47,7 +66,9 @@
         for (const element of root.querySelectorAll(selector)) {
             if (results.length === 150) return;
             if (!available(element)) continue;
-            results.push(describe(element));
+            const info = describe(element);
+            if (formOnly && !info.Field) continue;
+            results.push(info);
             controls.push(element);
         }
         for (const frame of root.querySelectorAll('iframe')) {
@@ -70,4 +91,4 @@
         return element.ownerDocument.activeElement === element;
     }});
     return results;
-})(KASA_INSPECTION_KEY)
+})(KASA_INSPECTION_KEY, KASA_FORM_MODE)

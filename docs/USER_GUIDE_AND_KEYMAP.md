@@ -541,6 +541,14 @@ arrow keys to hear each control's role and nearby section heading. **Move focus*
 control without activating it. The list covers up to 150 visible controls in the page and its same-origin
 frames. Protected inputs and disabled controls are skipped.
 
+### Find form errors
+
+Choose **Form fields** in the browser toolbar or press **Ctrl+F9**. Kasa lists visible fields, announces
+which are required, and reports validation messages supplied by the browser or the page. Check **Only
+fields needing attention** to review issues, then choose **Move focus** to go to a field without changing
+its value or submitting the form. Protected fields are excluded, and messages a site keeps outside its
+field accessibility information may require ordinary navigation.
+
 ### Save and share page labels
 
 Open **Page controls**, select a control and choose **Edit label**. The option is available for eligible
