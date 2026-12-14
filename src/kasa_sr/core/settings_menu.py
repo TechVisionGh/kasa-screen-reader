@@ -21,6 +21,7 @@ SWITCHES: List[Tuple[str, str]] = [
     ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
     ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
     ("check_updates", "Look for updates (always asks before installing)"),
+    ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
     ("share_diagnostics", "Share a health summary with the Kasa team"),
 ]
 

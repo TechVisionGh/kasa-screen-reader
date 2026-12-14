@@ -41,6 +41,7 @@ class SecurityManager:
 
     def __init__(self, policy: Optional[EnterprisePolicy] = None, safe_mode: bool = False) -> None:
         self.policy = policy or EnterprisePolicy()
+        self.managed = policy is not None
         self.safe_mode = safe_mode
         self.private_mode = False
         self.diagnostics: List[DiagnosticEntry] = []

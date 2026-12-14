@@ -452,6 +452,16 @@ Kasa team at any time; Kasa then reads only the words in pictures, as before.
   stop typing, then asks: Install now, Remind me later, or Skip this version. Nothing is installed without your
   yes. Kasa+U still checks and installs any time.
 
+## Offline WhatsApp drafts
+
+Press **Kasa+Ctrl+S** and turn on **Allow microphone for Kasa Assistant on request**. Open WhatsApp Desktop
+and press **Kasa+Ctrl+F8**. Dictate one short message after the prompt. Kasa reads the draft back. Say
+**copy draft** to copy it, or **cancel** to discard it. Paste the draft into the intended chat and send it
+using WhatsApp's controls.
+
+The assistant uses the installed Windows desktop speech recognizer and local system voice. It requires a
+microphone and a compatible Windows speech language. It uses no account, API key, or cloud recognition.
+
 ## Problem reports and health summaries (0.28.0)
 
 To help the maker find and fix problems on real computers, Kasa can send two kinds of report to

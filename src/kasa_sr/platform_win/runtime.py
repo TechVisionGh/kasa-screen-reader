@@ -67,6 +67,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._speech_restart_lock = threading.Lock()
+        self._offline_assistant_lock = threading.Lock()
         self._tab_wake = threading.Event()
         self._tab_request = None
         self._document_lock = threading.Lock()
@@ -96,6 +97,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
         im.register_handler("send_problem_report", self._problem_report_request)
+        im.register_handler("offline_assistant", self._offline_assistant_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -294,6 +296,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._clip_skip = payload
         self._say_after_box("Report copied. Paste it where you want to share it." if set_clipboard_text(payload)
                             else "Kasa could not copy the report.")
+
+    def _offline_assistant_request(self) -> str:
+        security = self.sr.security
+        if security.safe_mode or self._focus_state()[0] or (
+                security.managed and not security.policy.allow_microphone_voice_control):
+            return "Kasa Assistant is unavailable in this session or protected field."
+        if not self.sr.settings.offline_assistant:
+            return "Enable the Kasa Assistant microphone in Kasa settings. Press Kasa plus Control plus S."
+        from ..apps.whatsapp import is_whatsapp
+        node = self._focus_node()
+        if node is None or not is_whatsapp(node.app_name) or not self._keyboard_focus_is_current():
+            return "Open WhatsApp Desktop before starting a draft."
+        if not self._offline_assistant_lock.acquire(blocking=False):
+            return "Kasa Assistant is already listening or reviewing a draft."
+        threading.Thread(target=self._offline_assistant_draft, name="kasa-offline-assistant", daemon=True).start()
+        return ""
+
+    def _offline_assistant_draft(self) -> None:
+        import subprocess
+        from .offline_dictation import listen
+
+        try:
+            self.sr.speech.stop()
+            draft = listen("Kasa Assistant. What would you like your WhatsApp message to say?")
+            if not draft:
+                self.say("I did not catch a message.")
+                return
+            if self._focus_state()[0] or not self.sr.settings.offline_assistant:
+                return
+            decision = listen(f"Your draft says. {draft} . Say copy draft or cancel.", confirm=True)
+            if (decision.casefold().strip() != "copy draft" or self._focus_state()[0]
+                    or not self.sr.settings.offline_assistant):
+                self.say("Draft discarded.")
+                return
+            self._clip_skip = draft
+            self.say("Draft copied. Paste it into the WhatsApp chat you want to use." if set_clipboard_text(draft)
+                     else "Kasa could not copy your draft.")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            self.log(f"offline assistant unavailable: {type(exc).__name__}")
+            self.say("Kasa Assistant could not use offline speech recognition. Check your microphone and "
+                     "installed Windows speech language.")
+        finally:
+            self._offline_assistant_lock.release()
 
     COMMUNITY_URL = "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"
 
