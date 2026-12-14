@@ -116,6 +116,29 @@ class TestTabFeedback(unittest.TestCase):
         self.assertFalse(runtime._typing_field)
         self.assertFalse(thread.call_args.kwargs["args"][-1])
 
+    def test_stale_browse_work_is_discarded_after_an_app_switch(self):
+        from queue import Queue
+        from unittest.mock import Mock, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._uia_requests = Queue()
+        runtime._wake = Mock()
+        runtime._activate = Mock()
+        runtime._rebuilding = True
+        reader = Mock()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=23):
+            runtime._focused_hwnd = 23
+            runtime._request("activate", "old control")
+            runtime._request("scroll", "old paragraph")
+            runtime._request("rebuild_sync")
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=24):
+            runtime._process_uia_requests(reader)
+        runtime._activate.assert_not_called()
+        reader.scroll_into_view.assert_not_called()
+        reader.web_document_for_focus.assert_not_called()
+        self.assertFalse(runtime._rebuilding)
+
     def test_first_keys_use_native_mode_after_foreground_window_changes(self):
         from unittest.mock import patch
         from kasa_sr.platform_win.runtime import WindowsRuntime

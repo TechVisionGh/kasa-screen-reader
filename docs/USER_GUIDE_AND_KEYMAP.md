@@ -497,7 +497,8 @@ microphone access in settings also stops listening. Listening pauses in protecte
 
 Open **Kasa Browser** from the Windows desktop or Start menu. It runs separately from the screen reader
 using Microsoft Edge WebView2. **Ctrl+L** focuses the address and search field, **Ctrl+T** opens a tab, and
-**Ctrl+W** closes it. **F6** moves between the toolbar and page. Kasa's regular browse mode and screen
+**Ctrl+W** closes it. Use **Ctrl+Tab** and **Ctrl+Shift+Tab** between tabs. **F6** and **Shift+F6** move
+between the toolbar, tabs and web page. The toolbar also has **Focus page** and **Focus tabs** buttons. Kasa's regular browse mode and screen
 recognition are available in this browser.
 
 **Block ads and unwanted pop-ups** is on by default. It blocks requests to a starter list of advertising

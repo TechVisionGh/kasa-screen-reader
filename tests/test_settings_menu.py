@@ -1,3 +1,4 @@
+import sys
 import unittest
 
 from kasa_sr.core import settings_menu as m
@@ -41,6 +42,43 @@ class TestSettingsMenu(unittest.TestCase):
         runtime._choose_kasa_modifier()
         self.assertEqual(runtime.hook.tracker.kasa_vks, {VK_CAPITAL, VK_INSERT})
         self.assertEqual(runtime._ask_user.call_args.kwargs["selected"], 2)
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows Forms")
+    def test_native_settings_stages_changes_until_commit(self):
+        import base64
+        import json
+        import subprocess
+        from kasa_sr.platform_win.settings_dialog import _SCRIPT
+
+        data = {
+            "drivers": [{"id": "eloquence", "label": "Eloquence", "voices": ["Reed"], "selected": "Reed"},
+                        {"id": "windows", "label": "Windows voices", "voices": ["David"], "selected": "David"}],
+            "synth": "Eloquence", "rate": 100, "volume": 75,
+            "layouts": ["Caps Lock and Insert", "Insert"], "layout": "Caps Lock and Insert",
+            "switches": [{"label": "Speak emoji", "checked": True, "key": "speak_emoji"}],
+        }
+        # Build the same native controls as the app without opening a modal window in CI.
+        script = _SCRIPT.replace("[void] $f.ShowDialog()", """
+            if ($f.AcceptButton -ne $ok -or $f.CancelButton -ne $cancel) { throw 'Missing dialog defaults' }
+            $synth.SelectedIndex = 1
+            if ($voice.SelectedItem -ne 'David') { throw 'Voice choices did not follow synthesizer' }
+            $rate.Value = 120
+            $volume.Value = 60
+            $checks.speak_emoji.Checked = $false
+            Save-Changes
+            $rate.Value = 150
+            $f.Dispose()
+        """)
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", encoded],
+            input=json.dumps(data) + "\n", capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
+            "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "layout": 0,
+            "switches": {"speak_emoji": False},
+        })
 
     def test_close(self):
         self.assertIsNone(m.choose(UserSettings(), m.CLOSE))

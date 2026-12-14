@@ -42,6 +42,8 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Back", 2, () => { if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); }));
         toolbar.Controls.Add(Button("Reload", 3, () => ActiveView?.Reload()));
         toolbar.Controls.Add(Button("New tab", 4, () => _ = AddTab(null)));
+        toolbar.Controls.Add(Button("Focus page", 6, FocusPage));
+        toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistBlocking();
         toolbar.Controls.Add(blockAds);
@@ -91,12 +93,40 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.L: address.Focus(); address.SelectAll(); return true;
             case Keys.Control | Keys.T: _ = AddTab(null); return true;
             case Keys.Control | Keys.W: CloseTab(); return true;
+            case Keys.Control | Keys.Tab: MoveTab(1); return true;
+            case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
             case Keys.Alt | Keys.Right: if (ActiveView?.CanGoForward == true) ActiveView.GoForward(); return true;
             case Keys.F5: ActiveView?.Reload(); return true;
-            case Keys.F6: if (address.Focused) ActiveView?.Focus(); else address.Focus(); return true;
+            case Keys.F6: MoveFocusRegion(1); return true;
+            case Keys.Shift | Keys.F6: MoveFocusRegion(-1); return true;
         }
         return base.ProcessCmdKey(ref message, key);
+    }
+
+    private void MoveTab(int step)
+    {
+        if (tabs.TabCount == 0) return;
+        tabs.SelectedIndex = (tabs.SelectedIndex + step + tabs.TabCount) % tabs.TabCount;
+        tabs.Focus();
+    }
+
+    private void MoveFocusRegion(int step)
+    {
+        var view = ActiveView;
+        var region = view?.ContainsFocus == true ? 2 : tabs.ContainsFocus ? 1 : 0;
+        switch ((region + step + 3) % 3)
+        {
+            case 0: address.Focus(); break;
+            case 1: tabs.Focus(); break;
+            case 2: FocusPage(); break;
+        }
+    }
+
+    private void FocusPage()
+    {
+        if (ActiveView is { CoreWebView2: not null } view) view.Focus();
+        else address.Focus();
     }
 
     private async Task AddTab(string? location)

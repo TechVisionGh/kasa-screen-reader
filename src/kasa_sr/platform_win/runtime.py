@@ -1500,7 +1500,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------- browse mode
     def _request(self, *req) -> None:
-        self._uia_requests.put(req)
+        from .winevents import foreground_window
+
+        hwnd = foreground_window()
+        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "rebuild_move", "rebuild_sync", "sync"):
+            hwnd = getattr(self, "_focused_hwnd", 0) or hwnd
+        self._uia_requests.put((hwnd, req))
         self._wake.set()
 
     def _announce_input_mode(self, typing: bool, *, explicit: bool = False) -> bool:
@@ -2827,16 +2832,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _process_uia_requests(self, reader) -> None:
         """Runs on the focus thread, which owns UI Automation."""
+        from .winevents import foreground_window
+
         scroll_item = None
-        while True:
+        for _ in range(8):
             try:
-                req = self._uia_requests.get_nowait()
+                hwnd, req = self._uia_requests.get_nowait()
             except queue.Empty:
                 break
             op = req[0]
+            if hwnd != foreground_window():
+                if op in ("rebuild_move", "rebuild_sync"):
+                    self._rebuilding = False
+                continue
             try:
                 if op == "scroll":
-                    scroll_item = req[1]
+                    scroll_item = hwnd, req[1]
                 elif op == "tab_list":
                     self._tab_list(reader)
                 elif op == "formatting":
@@ -2908,8 +2919,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._announce_input_mode(False, explicit=True)
             except Exception:
                 self.log(f"browse request {op} failed:\n" + traceback.format_exc())
-        if scroll_item is not None:
-            reader.scroll_into_view(scroll_item)
+        if scroll_item is not None and scroll_item[0] == foreground_window():
+            reader.scroll_into_view(scroll_item[1])
 
     def _activate(self, reader, item) -> None:
         if item is None or self.buffer is None:
