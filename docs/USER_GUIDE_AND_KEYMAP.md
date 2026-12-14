@@ -435,6 +435,7 @@ text recognition, offline. The file never leaves your computer and is never chan
 | Shift with any of these | Select as you go ("big world selected") |
 | Shift+Home, Shift+End | Select to the start or end of the line |
 | Ctrl+Shift+Home, Ctrl+Shift+End | Select to the top or bottom of the page |
+| Ctrl+Shift+Up or Down | Extend or shrink the selection by paragraph and hear the text added or removed |
 | Ctrl+C | Copy what you selected (any other time Ctrl+C goes to the page as usual) |
 
 This works on web pages, in the PDF view (Kasa+Alt+P) and in Kasa's other reading views.

@@ -37,7 +37,28 @@ class TestCaret(unittest.TestCase):
         self.c.line(1, select=True)
         self.c.line(1, select=True)
         self.assertEqual(self.c.selected_text(), "Hello big world\nSecond line here\n")
-        self.assertEqual(self.c.selection_words(), "2 lines selected")
+        self.assertEqual(self.c.selection_words(), "Hello big world\nSecond line here selected")
+
+    def test_extend_and_shrink_speaks_the_text_that_changed(self):
+        previous = self.c.pos
+        self.c.line(1, select=True)
+        self.assertEqual(self.c.selection_words(previous), "Hello big world selected")
+        previous = self.c.pos
+        self.c.line(1, select=True)
+        self.assertEqual(self.c.selection_words(previous), "Second line here selected")
+        previous = self.c.pos
+        self.c.line(-1, select=True)
+        self.assertEqual(self.c.selection_words(previous), "Second line here unselected")
+        self.assertEqual(self.c.selected_text(), "Hello big world\n")
+        previous = self.c.pos
+        self.c.line(-1, select=True)
+        self.assertEqual(self.c.selection_words(previous), "Hello big world unselected")
+
+    def test_extending_backwards_announces_the_paragraph_that_enters_the_selection(self):
+        self.c.place(2)
+        previous = self.c.pos
+        self.c.line(-1, select=True)
+        self.assertEqual(self.c.selection_words(previous), "Second line here selected")
 
     def test_select_to_end_of_page_and_reset(self):
         self.c.edge(True, whole_page=True, select=True)

@@ -1710,6 +1710,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return caret
 
     def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool) -> None:
+        previous = caret.pos
         if key in ("left", "right"):
             step = 1 if key == "right" else -1
             said, moved = caret.word(step, shift) if ctrl else caret.char(step, shift)
@@ -1725,7 +1726,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._request("scroll", b.current)
         self._char_pos = caret.pos[1]
         if shift:
-            said = caret.selection_words() if caret.selecting else "Nothing selected"
+            said = caret.selection_words(previous)
         self.say(said or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _leave_ocr(self) -> None:

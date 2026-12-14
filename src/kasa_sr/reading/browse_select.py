@@ -111,25 +111,43 @@ class BrowseCaret:
         return self._text(i), True
 
     # ------------------------------------------------------------------ selection
-    def _ordered(self) -> Tuple[Pos, Pos]:
-        a, b = self.anchor or self.pos, self.pos
-        return (a, b) if a <= b else (b, a)
+    def _text_between(self, first: Pos, last: Pos) -> str:
+        (i1, c1), (i2, c2) = sorted((first, last))
+        lines = self.texts()
+        if i1 == i2:
+            return lines[i1][c1:c2] if 0 <= i1 < len(lines) else ""
+        start = lines[i1][c1:] if 0 <= i1 < len(lines) else ""
+        end = lines[i2][:c2] if 0 <= i2 < len(lines) else ""
+        return "\n".join([start, *lines[i1 + 1:i2], end])
 
     def selected_text(self) -> str:
-        if not self.selecting:
+        if not self.selecting or self.anchor is None:
             return ""
-        (i1, c1), (i2, c2) = self._ordered()
-        if i1 == i2:
-            return self._text(i1)[c1:c2]
-        parts = [self._text(i1)[c1:]] + [self._text(k) for k in range(i1 + 1, i2)] + [self._text(i2)[:c2]]
-        return "\n".join(p for p in parts)
+        return self._text_between(self.anchor, self.pos)
 
-    def selection_words(self) -> str:
-        """Short spoken summary of the selection after a Shift move."""
-        text = self.selected_text()
+    @staticmethod
+    def _speak_selection(text: str, state: str) -> str:
         if not text:
-            return "Nothing selected"
-        lines = text.rstrip("\n").count("\n") + 1
-        if lines > 1:
-            return f"{lines} lines selected"
-        return f"{text.strip() or 'space'} selected" if len(text) <= 80 else f"{len(text)} characters selected"
+            return ""
+        words = text.strip()
+        if not words:
+            words = "blank line" if "\n" in text else "space"
+        if len(words) > 1200:
+            words = f"{words[:880].rstrip()} … {words[-280:].lstrip()}"
+        return f"{words} {state}"
+
+    def selection_words(self, previous: Optional[Pos] = None) -> str:
+        """Read the part added to or removed from the selection by the latest Shift move."""
+        if previous is None or self.anchor is None:
+            return self._speak_selection(self.selected_text(), "selected") or "Nothing selected"
+        anchor = self.anchor
+        if previous == self.pos:
+            return "Selection unchanged" if self.selecting else "Nothing selected"
+        if min(previous, self.pos) < anchor < max(previous, self.pos):
+            removed = self._speak_selection(self._text_between(previous, anchor), "unselected")
+            added = self._speak_selection(self._text_between(anchor, self.pos), "selected")
+            return ". ".join(part for part in (removed, added) if part) or "Nothing selected"
+        shrinking = previous != anchor and min(previous, anchor) <= self.pos <= max(previous, anchor)
+        return self._speak_selection(
+            self._text_between(previous, self.pos), "unselected" if shrinking else "selected"
+        ) or "Nothing selected"
