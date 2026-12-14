@@ -196,7 +196,14 @@ def office_context(app: str, get_app=None) -> str:
         source = str(getattr(control, "ControlSource", "") or "").strip()
         name = str(getattr(control, "Name", "") or "").strip()
         field = f"Field {source}" if source and not source.startswith("=") else f"Control {name}"
-        form = screen.ActiveForm
-        return f"{form.Name}. {field}. Record {form.CurrentRecord}."
+        try:
+            view = screen.ActiveForm
+        except Exception:
+            view = None
+        if view is None:
+            view = screen.ActiveDatasheet
+        if view is None:
+            return f"{field}."
+        return f"{view.Name}. {field}. Record {view.CurrentRecord}."
     except Exception:
         return "The active Office cell or field did not expose its context."

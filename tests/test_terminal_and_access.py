@@ -141,3 +141,11 @@ class TestOfficeContext(unittest.TestCase):
         access = Object(Screen=Object(ActiveControl=Object(Name="AmountBox", ControlSource="Amount"),
                                       ActiveForm=Object(Name="Orders", CurrentRecord=7)))
         self.assertEqual(office_context("msaccess", lambda: access), "Orders. Field Amount. Record 7.")
+
+
+    def test_access_datasheet_reports_field_without_open_form(self):
+        from types import SimpleNamespace as Object
+        from kasa_sr.enterprise.office_com import office_context
+        access = Object(Screen=Object(ActiveControl=Object(Name="QtyBox", ControlSource="Quantity"),
+                                      ActiveForm=None, ActiveDatasheet=Object(Name="Inventory", CurrentRecord=8)))
+        self.assertEqual(office_context("msaccess", lambda: access), "Inventory. Field Quantity. Record 8.")

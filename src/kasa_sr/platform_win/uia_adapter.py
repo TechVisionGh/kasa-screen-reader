@@ -876,21 +876,58 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return ""
 
+    _ACTION_TYPES = {50000, 50002, 50003, 50005, 50007, 50011, 50013, 50019, 50031}
+
+    @staticmethod
+    def _related_label(control: Any, *, cached: bool) -> str:
+        try:
+            related = (control.GetCachedPropertyValue(30018) if cached
+                       else control.GetCurrentPropertyValue(30018))
+            if hasattr(related, "CurrentName"):
+                return (related.CurrentName or "").strip()
+            if hasattr(related, "QueryInterface"):
+                from comtypes.gen.UIAutomationClient import IUIAutomationElement  # type: ignore
+                return (related.QueryInterface(IUIAutomationElement).CurrentName or "").strip()
+        except Exception:
+            pass
+        return ""
+
+    def _action_ancestor(self, element: Any) -> Any:
+        """Check real parentage before treating an image as part of a control."""
+        try:
+            walker = self._uia.ControlViewWalker
+            parent = element
+            for _ in range(5):
+                parent = walker.GetParentElement(parent)
+                if not parent:
+                    break
+                if parent.CurrentControlType in self._ACTION_TYPES:
+                    return parent
+                if parent.CurrentControlType in (50030, 50032):
+                    break
+        except Exception:
+            pass
+        return None
+
     def build_browse_buffer(self, doc: Any):
         """Read the whole document once (one cross-process call with a cache request)."""
         from ..reading.browse_buffer import (BrowseBuffer, BrowseItem, BUTTON, CHECKBOX, COMBO, EDIT, GRAPHIC,
                                              HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, TABLE, TEXT)
+        from ..core.names import fallback_name
         type_kind = {50020: TEXT, 50005: LINK, 50000: BUTTON, 50031: BUTTON, 50004: EDIT, 50003: COMBO,
                      50002: CHECKBOX, 50013: RADIO, 50008: LIST, 50007: LIST_ITEM, 50006: GRAPHIC, 50036: TABLE,
-                     50028: TABLE, 50038: SEPARATOR}
+                     50028: TABLE, 50038: SEPARATOR, 50011: BUTTON, 50019: BUTTON}
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME,
-                    30028, 30064, 30065):  # is a grid item, its row and column (table navigation)
+                    30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018):  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
         items: List[BrowseItem] = []
         container_text = ""
+        controls: dict[str, BrowseItem] = {}
+        ancestry_budget = 128
+        pending_control = None
         count = min(elements.Length, self.MAX_BROWSE_ELEMENTS) if elements else 0
 
         def cached(e, pid, types):
@@ -922,7 +959,27 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 kind = type_kind.get(ctype)
             if kind is None:
                 continue
+            if not name and ctype in self._ACTION_TYPES | {50004}:
+                name = self._related_label(e, cached=True) or fallback_name(
+                    cached(e, 30013, (str,)), cached(e, 30159, (str,)), cached(e, 30011, (str,))
+                )
+            if kind == GRAPHIC and not cached(e, 30009, (bool,)) and ancestry_budget:
+                ancestry_budget -= 1
+                parent = self._action_ancestor(e)
+                if parent is not None:
+                    owner = controls.get(self.runtime_key(parent))
+                    if owner is not None and name and not owner.name:
+                        owner.name = name
+                    if not name or (owner is not None and name == owner.name):
+                        continue
             if kind == TEXT:
+                if pending_control is not None and name and ancestry_budget:
+                    ancestry_budget -= 1
+                    parent = self._action_ancestor(e)
+                    if parent is not None and self.runtime_key(parent) == pending_control.key and "\n" not in name:
+                        pending_control.name = name
+                        pending_control = None
+                        continue
                 # Skip text that repeats its link/button/heading/list item ("Home link" then "Home").
                 if not name or name == container_text:
                     continue
@@ -959,6 +1016,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 item.states.append("expanded")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
             items.append(item)
+            pending_control = None
+            if ctype in self._ACTION_TYPES and item.key:
+                controls[item.key] = item
+                if not item.name:
+                    pending_control = item
         title = ""
         try:
             title = doc.CurrentName or ""
@@ -1386,7 +1448,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             # A control with no name (Office ribbon buttons, some apps' icons): its tooltip, the older
             # accessibility name, or a readable automation id, as NVDA and JAWS fall back to them.
             from ..core.names import fallback_name
-            raw["name"] = fallback_name(raw["description"], text(30159), text(30011))
+            related = self._related_label(el, cached=False) if raw["control_type_id"] in self._ACTION_TYPES | {50004} else ""
+            raw["name"] = related or fallback_name(raw["description"], text(30159), text(30011))
         enabled = prop(30010, (bool,))
         raw["disabled"] = enabled is False
         raw["is_password"] = bool(prop(30019, (bool,)))

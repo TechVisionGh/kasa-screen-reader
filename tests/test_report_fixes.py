@@ -84,6 +84,35 @@ class TestFocusAndCaret(unittest.TestCase):
         self.assertEqual([item.speech() for item in buffer.items],
                          ["View reports link", "reports", "First", "blank", "Second"])
 
+    def test_web_controls_use_labels_and_skip_only_graphics_inside_actions(self):
+        from types import SimpleNamespace as NS
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+
+        reader = UIAReader.__new__(UIAReader)
+        parents = {}
+        reader._uia = NS(CreateCacheRequest=lambda: NS(AddProperty=lambda prop: None),
+                         ContentViewCondition=object(),
+                         ControlViewWalker=NS(GetParentElement=lambda node: parents.get(node.GetRuntimeId())))
+
+        def element(index, control_type, name="", extra=None):
+            props = {30003: control_type, 30005: name, **(extra or {})}
+            return NS(GetRuntimeId=lambda: (index,), GetCachedPropertyValue=props.get,
+                      CurrentControlType=control_type)
+
+        copy = element(1, 50000, extra={30013: "Copy"})
+        nested = element(2, 50006)
+        unnamed = element(3, 50000)
+        named_icon = element(4, 50006, "Share")
+        standalone = element(5, 50006)
+        meaningful = element(6, 50006, "Photo of the venue")
+        parents.update({(2,): copy, (4,): unnamed, (6,): copy})
+        attached = element(7, 50000, extra={30018: NS(CurrentName="More actions")})
+        nodes = [copy, nested, unnamed, named_icon, standalone, meaningful, attached]
+        doc = NS(FindAllBuildCache=lambda *args: NS(Length=len(nodes), GetElement=nodes.__getitem__),
+                 GetRuntimeId=lambda: (10,), CurrentName="Actions")
+        self.assertEqual([item.speech() for item in reader.build_browse_buffer(doc).items],
+                         ["Copy button", "Share button", "graphic unlabelled", "graphic Photo of the venue", "More actions button"])
+
     def test_kasa_secret_dialog_masks_typing_before_focus_updates(self):
         from types import SimpleNamespace
         from kasa_sr.core.models import AccessibleNode, Role

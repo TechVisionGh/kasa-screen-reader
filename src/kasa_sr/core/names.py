@@ -22,4 +22,6 @@ def fallback_name(help_text: str = "", legacy_name: str = "", automation_id: str
         c = " ".join((candidate or "").split())
         if c:
             return c[:120]
-    return humanize_id(automation_id)
+    readable = humanize_id(automation_id)
+    return "" if readable.casefold() in {"icon", "button", "graphic", "image", "control", "unnamed", "unlabelled",
+                                         "unlabeled", "svg", "path"} else readable
