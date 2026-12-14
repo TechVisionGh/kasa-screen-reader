@@ -18,8 +18,10 @@ internal static class BrowserSelfTest
             timer.Start();
             try
             {
+                VerifySession(directory);
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
+                Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
                 result = 0;
             }
             catch (Exception exception)
@@ -39,6 +41,24 @@ internal static class BrowserSelfTest
         {
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, message + Environment.NewLine);
         }
+    }
+
+    private static void VerifySession(string directory)
+    {
+        var snapshot = TabSession.Capture(
+            ["https://first.invalid/article?session=private#token", "about:blank",
+             "https://user:password@credentials.invalid/", "https://www.youtube.com/watch?v=a1B2c3D4e5F"], 3);
+        using var writer = new TabSession(directory);
+        if (!writer.Write(snapshot)) throw new InvalidOperationException("Could not save the tab session.");
+        using var secondary = new TabSession(directory);
+        if (secondary.OwnsSession || secondary.Write(new([], 0)))
+            throw new InvalidOperationException("A second browser window overwrote the first session.");
+        var restored = writer.Read();
+        if (restored.Selected != 1 || !restored.Addresses.SequenceEqual(
+                ["https://first.invalid/article", "https://www.youtube.com/watch?v=a1B2c3D4e5F"]))
+            throw new InvalidDataException("Restoring tabs did not preserve the selected page or protect URL details.");
+        if (!writer.Clear() || writer.Read().Addresses.Length != 0)
+            throw new InvalidOperationException("Turning off session storage did not clear saved URLs.");
     }
 
     private static async Task Verify(WebView2 view, string directory)

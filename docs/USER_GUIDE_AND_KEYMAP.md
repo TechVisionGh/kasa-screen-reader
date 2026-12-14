@@ -522,6 +522,17 @@ Clear the checkbox if a site needs a pop-up for sign-in or payment.
 Say **Hello Assistant**, then **Search the web for** or **Look up** followed by your search terms. Kasa
 checks whether it can reach web search, then opens the results in Kasa Browser when installed.
 
+### Restore tabs and recover a page
+
+Turn on **Restore tabs at startup** in the browser toolbar if you want Kasa to reopen up to 20 tabs from
+your main browser window. It is off by default. Kasa keeps the list on this computer, strips query strings
+and fragments for ordinary pages, and keeps the video ID for supported YouTube pages. Turning the setting
+off clears the saved list. Secondary browser windows leave that list alone.
+
+If a page process exits unexpectedly, Kasa tries one reload. Press **F5** to retry or recreate the active
+tab if the WebView browser process exited. Reloading restores the page address. Unsaved form entries
+depend on what the website saves for you.
+
 ### Explore page controls
 
 Press **F9**, choose **Page controls** in the toolbar, or ask the assistant to **Find unlabeled controls**.
