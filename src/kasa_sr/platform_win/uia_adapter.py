@@ -383,6 +383,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         now = _time.monotonic()
         hwnd = foreground_window()
         if poll:
+            if hwnd != getattr(self, "_observed_hwnd", None):
+                self._observed_hwnd = hwnd
+                self._foreground_since = now
+                self._deep_host = self._deep_el = self._event_el = None
             self.deep_source = ""
             # NVDA's way: the focus event names the element that took focus. Use it straight away; asking
             # Windows "what has focus?" afterwards can still return the old control (Alt+Tab switcher, menus,
@@ -443,7 +447,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if el:
                 self._deep_el, self.deep_source = el, "winevent"
                 return el
-        if getattr(self, "_webview_needs_wake", False) and self._deep_el is None:
+        wake = getattr(self, "_webview_needs_wake", False) and self._deep_el is None
+        if wake:
             self._webview_needs_wake = False
             try:
                 from .winevents import foreground_window, wake_web_accessibility
@@ -451,12 +456,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             except Exception:
                 pass
             self._wake_webview(host)
+            from ..apps.whatsapp import is_whatsapp
+            if is_whatsapp(process_name(foreground_process_id())):
+                # WebView2 can already have keyboard focus without raising a focus event on activation.
+                el = self._find_keyboard_focus()
+                if el is not None:
+                    self._deep_el, self.deep_source = el, "activation search"
+                    return el
         # No usable WinEvent: after a navigation key, look for the element that has keyboard focus.
         now, nav = _time.monotonic(), self.last_nav_key
         if nav and nav != self._searched_for:
             self._searched_for, self._searches = nav, 0
-        if getattr(self, "_event_time", 0.0) >= nav:
-            nav = 0.0  # focus events are arriving: no need to search (each search cost 50-200 ms per key)
+        if nav < getattr(self, "_foreground_since", 0.0) or getattr(self, "_event_time", 0.0) >= nav:
+            nav = 0.0  # Ignore navigation from the previous window or already covered by a focus event.
         if nav and self._searches < 2 and now - nav >= (0.12 if self._searches == 0 else 0.6):
             self._searches += 1
             el = self._find_keyboard_focus()

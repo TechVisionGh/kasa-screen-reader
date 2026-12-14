@@ -1,4 +1,7 @@
 """Focus hidden inside host windows (WhatsApp Desktop: WinUI 3 + WebView2)."""
+import unittest
+from unittest.mock import Mock, patch
+
 from kasa_sr.platform_win.uia_adapter import UIAReader
 from kasa_sr.platform_win.winevents import FocusEventStore, OBJID_CARET
 
@@ -50,3 +53,22 @@ def test_windows_key_combos_pass_through_untouched():
     assert t.on_key(0x44, True) == (False, None, None)   # D while Windows key held: no echo, no work
     assert t.on_key(VK_LWIN, False) == (False, None, None)
     assert t.on_key(0x44, True)[2] == "key:68"           # plain D afterwards is normal typing again
+
+
+class TestWhatsAppActivation(unittest.TestCase):
+    def test_host_recovers_focused_chat_without_a_navigation_key(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        host, chat = object(), object()
+        reader._uia.GetFocusedElement.return_value = host
+        reader._is_host = Mock(return_value=True)
+        reader.runtime_key = Mock(return_value="bridge")
+        reader._wake_webview = Mock()
+        reader._find_keyboard_focus = Mock(return_value=chat)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=123), \
+             patch("kasa_sr.platform_win.winevents.wake_web_accessibility"), \
+             patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="WhatsApp.Root"):
+            self.assertIs(reader.focused_element(poll=True), chat)
+            self.assertEqual(reader.deep_source, "activation search")
+            self.assertIs(reader.focused_element(poll=True), chat)
+        reader._find_keyboard_focus.assert_called_once_with()
