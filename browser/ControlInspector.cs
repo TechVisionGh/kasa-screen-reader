@@ -1,10 +1,12 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Web.WebView2.WinForms;
 
 internal static class ControlInspector
 {
     private sealed record Entry(string Role, string Name, string Context, string Id, string Tag, string Type,
-                                bool Field, bool Required, string Issue);
+                                bool Field, bool Required, string Issue, string Guidance, bool DateEditable);
+    private sealed record FormReview(Entry[] Entries, string[] Steps, string[] Notes);
 
     internal static async Task InspectAsync(Form owner, WebView2 webView, Func<bool> isCurrent, string profileDirectory, bool formOnly = false)
     {
@@ -16,10 +18,22 @@ internal static class ControlInspector
         {
             string json = await core.ExecuteScriptAsync(script);
             if (!isCurrent() || core.Source != page) return;
-            var entries = JsonSerializer.Deserialize<Entry[]>(json) ?? [];
+            var review = formOnly ? JsonSerializer.Deserialize<FormReview>(json) : null;
+            var entries = formOnly ? review?.Entries ?? [] : JsonSerializer.Deserialize<Entry[]>(json) ?? [];
             string? pageKey = RepairProfile.PageKey(page);
-            var (action, index) = Pick(owner, entries, pageKey is not null && !formOnly, formOnly);
+            var (action, index) = Pick(owner, entries, pageKey is not null && !formOnly, review);
             if (action == DialogResult.Cancel || !isCurrent() || core.Source != page) return;
+            if (action == DialogResult.Abort && index >= 0 && entries[index].DateEditable)
+            {
+                string? date = EnterDate(owner, entries[index].Name);
+                if (date is null || !isCurrent() || core.Source != page) return;
+                string result = await core.ExecuteScriptAsync($"window[{key}]?.({index}, false, {JsonSerializer.Serialize(date)})");
+                if (isCurrent() && core.Source == page)
+                    MessageBox.Show(owner, result == "true" ? "Date entered." :
+                        (result.StartsWith('"') ? JsonSerializer.Deserialize<string>(result) : "The date field changed."),
+                        "Enter date");
+                return;
+            }
             if (action != DialogResult.OK)
             {
                 if (pageKey is null) return;
@@ -84,8 +98,9 @@ internal static class ControlInspector
             .Replace("KASA_FORM_MODE", formOnly ? "true" : "false");
     }
 
-    private static (DialogResult Action, int Index) Pick(Form owner, Entry[] entries, bool profiles, bool formOnly)
+    private static (DialogResult Action, int Index) Pick(Form owner, Entry[] entries, bool profiles, FormReview? review)
     {
+        bool formOnly = review is not null;
         using var dialog = new Form
         {
             Text = formOnly ? "Form fields" : "Page controls", StartPosition = FormStartPosition.CenterParent,
@@ -93,7 +108,7 @@ internal static class ControlInspector
             FormBorderStyle = FormBorderStyle.FixedDialog,
         };
         int errors = entries.Count(entry => entry.Issue.Length > 0);
-        string summary = formOnly ? $"{entries.Length} fields found. {errors} need attention."
+        string summary = formOnly ? $"{entries.Length} fields found. {errors} need attention. {review!.Notes.Length} form messages."
                                   : "Page controls. Use arrow keys to move.";
         var heading = new Label { Text = summary, AutoSize = true };
         var filter = new CheckBox { Text = formOnly ? "Only fields needing attention" : "Only controls without a label",
@@ -103,6 +118,7 @@ internal static class ControlInspector
         var edit = new Button { Text = "Edit &label", DialogResult = DialogResult.Retry, TabIndex = 3 };
         var import = new Button { Text = "&Import labels", DialogResult = DialogResult.Yes, TabIndex = 4, Enabled = profiles };
         var export = new Button { Text = "E&xport labels", DialogResult = DialogResult.No, TabIndex = 5, Enabled = profiles };
+        var date = new Button { Text = "Enter &date", DialogResult = DialogResult.Abort, TabIndex = 3 };
         var cancel = new Button { Text = "&Cancel", DialogResult = DialogResult.Cancel, TabIndex = 6 };
         var indices = new List<int>();
         void Refresh()
@@ -110,6 +126,19 @@ internal static class ControlInspector
             list.BeginUpdate();
             list.Items.Clear();
             indices.Clear();
+            if (review is not null)
+            {
+                foreach (string step in review.Steps)
+                {
+                    indices.Add(-1);
+                    list.Items.Add($"Current step. {step}");
+                }
+                foreach (string note in review.Notes)
+                {
+                    indices.Add(-1);
+                    list.Items.Add($"Form message. {note}");
+                }
+            }
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
@@ -119,10 +148,10 @@ internal static class ControlInspector
                 string context = entry.Context.Length > 0 ? $" under {entry.Context}" : "";
                 string required = entry.Required ? ", required" : "";
                 string error = entry.Issue.Length > 0 ? $". Needs attention. {entry.Issue}" : "";
-                list.Items.Add($"{i + 1}. {name}, {entry.Role}{context}{required}{error}");
+                list.Items.Add($"{i + 1}. {name}, {entry.Role}{context}{required}{error} {entry.Guidance}".TrimEnd());
             }
-            focus.Enabled = list.Items.Count > 0;
-            if (focus.Enabled) list.SelectedIndex = 0;
+            if (list.Items.Count > 0) list.SelectedIndex = 0;
+            SelectionChanged();
             list.EndUpdate();
         }
         heading.SetBounds(12, 10, 640, 20);
@@ -133,11 +162,18 @@ internal static class ControlInspector
         import.SetBounds(232, 332, 112, 28);
         export.SetBounds(354, 332, 112, 28);
         cancel.SetBounds(476, 332, 95, 28);
-        list.SelectedIndexChanged += (_, _) =>
-            edit.Enabled = profiles && list.SelectedIndex >= 0 && entries[indices[list.SelectedIndex]].Id.Length > 0;
+        date.SetBounds(122, 332, 100, 28);
+        void SelectionChanged()
+        {
+            int selected = list.SelectedIndex >= 0 ? indices[list.SelectedIndex] : -1;
+            focus.Enabled = selected >= 0;
+            edit.Enabled = profiles && selected >= 0 && entries[selected].Id.Length > 0;
+            date.Enabled = formOnly && selected >= 0 && entries[selected].DateEditable;
+        }
+        list.SelectedIndexChanged += (_, _) => SelectionChanged();
         filter.CheckedChanged += (_, _) => Refresh();
         if (formOnly)
-            dialog.Controls.AddRange([heading, filter, list, focus, cancel]);
+            dialog.Controls.AddRange([heading, filter, list, focus, date, cancel]);
         else
             dialog.Controls.AddRange([filter, list, focus, edit, import, export, cancel]);
         dialog.AcceptButton = focus;
@@ -147,6 +183,38 @@ internal static class ControlInspector
         Refresh();
         var action = dialog.ShowDialog(owner);
         return (action, list.SelectedIndex >= 0 ? indices[list.SelectedIndex] : -1);
+    }
+
+    private static string? EnterDate(Form owner, string name)
+    {
+        using var dialog = new Form
+        {
+            Text = "Enter date", StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(490, 142),
+            FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+        };
+        var caption = new Label { Text = $"Date for {name}. Use YYYY-MM-DD.", AutoSize = true };
+        var input = new TextBox { AccessibleName = "Date in year, month, day format", MaxLength = 10, TabIndex = 0 };
+        var apply = new Button { Text = "&Enter date", TabIndex = 1 };
+        var cancel = new Button { Text = "&Cancel", DialogResult = DialogResult.Cancel, TabIndex = 2 };
+        caption.SetBounds(12, 12, 460, 24);
+        input.SetBounds(12, 42, 460, 27);
+        apply.SetBounds(266, 87, 100, 28);
+        cancel.SetBounds(374, 87, 98, 28);
+        apply.Click += (_, _) =>
+        {
+            if (DateOnly.TryParseExact(input.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                      DateTimeStyles.None, out _))
+                dialog.DialogResult = DialogResult.OK;
+            else
+            {
+                MessageBox.Show(dialog, "Enter a valid date using YYYY-MM-DD.", "Enter date");
+                input.Focus();
+            }
+        };
+        dialog.Controls.AddRange([caption, input, apply, cancel]);
+        dialog.AcceptButton = apply;
+        dialog.CancelButton = cancel;
+        return dialog.ShowDialog(owner) == DialogResult.OK ? input.Text : null;
     }
 
     private static string? EditLabel(Form owner, Entry entry, string? existing)

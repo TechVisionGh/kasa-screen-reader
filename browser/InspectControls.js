@@ -11,6 +11,8 @@
         && element.ownerDocument.defaultView.getComputedStyle(element).visibility === 'visible';
     const clean = (text, max) => (text || '').replace(/\s+/g, ' ').trim().slice(0, max);
     const controls = [];
+    const notes = new Set();
+    const steps = new Set();
     const results = [];
     const seen = new Set();
 
@@ -27,23 +29,41 @@
         return reference || explicitLabel || nativeLabel || text || image || title;
     }
 
+    function uploadTarget(element) {
+        if (element.matches('input[type="file"]')) return element;
+        if (!element.matches('button, [role="button"]')) return null;
+        const ids = (element.getAttribute('aria-controls') || '').trim().split(/\s+/).slice(0, 5);
+        return ids.map(id => element.ownerDocument.getElementById(id))
+            .find(target => target?.matches('input[type="file"]:not(:disabled)')) || null;
+    }
+
     function fieldInfo(element) {
-        const field = element.matches('textarea, select, input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), '
+        const upload = uploadTarget(element);
+        const field = upload || element.matches('textarea, select, input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), '
             + '[role="textbox"], [role="combobox"], [role="checkbox"], [role="radio"], [role="switch"], [role="spinbutton"]');
-        if (!field) return {Field:false, Required:false, Issue:''};
-        const required = element.required === true || element.getAttribute('aria-required') === 'true';
+        if (!field) return {Field:false, Required:false, Issue:'', Guidance:'', DateEditable:false};
+        const target = upload || element;
+        const required = target.required === true || element.getAttribute('aria-required') === 'true';
         const ariaInvalid = (element.getAttribute('aria-invalid') || '').toLowerCase();
         const invalid = (ariaInvalid && ariaInvalid !== 'false')
-            || (element.willValidate === true && element.validity?.valid === false);
+            || (target.willValidate === true && target.validity?.valid === false);
         let issue = '';
         if (invalid) {
             // Read only the site's explicit error reference or the browser's validation message.
             const doc = element.ownerDocument;
             const ids = (element.getAttribute('aria-errormessage') || '').trim().split(/\s+/);
             issue = clean(ids.slice(0, 4).map(id => doc.getElementById(id)?.textContent).filter(Boolean).join(' '), 120)
-                || clean(element.validationMessage, 120) || 'Marked invalid by the website';
+                || clean(target.validationMessage, 120) || 'Marked invalid by the website';
         }
-        return {Field:true, Required:required, Issue:issue};
+        let guidance = '';
+        if (upload) {
+            const types = clean(upload.getAttribute('accept'), 70);
+            guidance = 'File upload. ' + (upload.multiple ? 'Multiple files allowed. ' : '')
+                + (types ? 'Accepted types ' + types + '. ' : '')
+                + 'Move focus, then use the website file picker.';
+        }
+        return {Field:true, Required:required, Issue:issue, Guidance:guidance,
+            DateEditable:element.matches('input[type="date"]:not([readonly])')};
     }
 
     function describe(element) {
@@ -63,6 +83,18 @@
     function inventory(root, depth = 0) {
         if (!root || depth > 5 || seen.has(root)) return;
         seen.add(root);
+        if (formOnly) {
+            for (const element of root.querySelectorAll('[aria-current="step"]')) {
+                if (steps.size >= 3) break;
+                const words = clean(element.getAttribute('aria-label') || element.innerText, 90);
+                if (available(element) && words) steps.add(words);
+            }
+            for (const element of root.querySelectorAll('form [role="alert"], [role="form"] [role="alert"], [data-error-summary][role="alert"]')) {
+                if (notes.size >= 8) break;
+                const words = clean(element.innerText, 160);
+                if (available(element) && words) notes.add(words);
+            }
+        }
         for (const element of root.querySelectorAll(selector)) {
             if (results.length === 150) return;
             if (!available(element)) continue;
@@ -78,7 +110,7 @@
     }
 
     inventory(document);
-    Object.defineProperty(window, key, {configurable:true, value:(index, inspectOnly) => {
+    Object.defineProperty(window, key, {configurable:true, value:(index, inspectOnly, date) => {
         delete window[key];
         const element = controls[index];
         if (!element || !available(element) || !element.matches(selector)) return false;
@@ -86,9 +118,24 @@
         const now = describe(element);
         if (now.Role !== before.Role || now.Name !== before.Name || now.Context !== before.Context
                 || now.Id !== before.Id || now.Tag !== before.Tag || now.Type !== before.Type) return false;
+        if (date !== undefined) {
+            if (!now.DateEditable || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+            const view = element.ownerDocument.defaultView;
+            const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value').set;
+            const old = element.value;
+            setter.call(element, date);
+            if (element.value !== date || !element.validity.valid) {
+                const error = element.validationMessage || 'The website does not accept that date.';
+                setter.call(element, old);
+                return clean(error, 160);
+            }
+            element.dispatchEvent(new view.Event('input', {bubbles:true, composed:true}));
+            element.dispatchEvent(new view.Event('change', {bubbles:true}));
+            return true;
+        }
         if (inspectOnly) return Boolean(now.Id);
         element.focus();
         return element.ownerDocument.activeElement === element;
     }});
-    return results;
+    return formOnly ? {Entries:results, Steps:Array.from(steps), Notes:Array.from(notes)} : results;
 })(KASA_INSPECTION_KEY, KASA_FORM_MODE)

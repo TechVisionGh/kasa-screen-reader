@@ -546,8 +546,10 @@ frames. Protected inputs and disabled controls are skipped.
 Choose **Form fields** in the browser toolbar or press **Ctrl+F9**. Kasa lists visible fields, announces
 which are required, and reports validation messages supplied by the browser or the page. Check **Only
 fields needing attention** to review issues, then choose **Move focus** to go to a field without changing
-its value or submitting the form. Protected fields are excluded, and messages a site keeps outside its
-field accessibility information may require ordinary navigation.
+its value or submitting the form. The list includes the site's declared current step and visible form alerts.
+File upload entries describe allowed file types when available and let you reach the site's picker. For a
+standard date field, choose **Enter date** and type YYYY-MM-DD. Kasa checks the website's date constraints
+before applying the date. Protected fields are excluded. Custom date widgets still use their own controls.
 
 ### Save and share page labels
 
