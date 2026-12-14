@@ -16,6 +16,7 @@ internal sealed class BrowserWindow : Form
     private static readonly string Data = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
     private static readonly string AdsPreference = Path.Combine(Data, "allow-ads");
+    private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
     private static readonly string[] AdHosts =
         ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "amazon-adsystem.com",
          "adnxs.com", "rubiconproject.com", "pubmatic.com", "openx.net", "criteo.com"];
@@ -23,6 +24,7 @@ internal sealed class BrowserWindow : Form
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
     private readonly CheckBox blockAds = new() { Text = "Block ads and unwanted pop-ups", AutoSize = true, TabIndex = 5 };
+    private readonly CheckBox repairLabels = new() { Text = "Recover missing control labels", AutoSize = true, TabIndex = 8 };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
     private CoreWebView2Environment? environment;
     private WebView2? ActiveView => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
@@ -45,8 +47,11 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Focus page", 6, FocusPage));
         toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
         blockAds.Checked = !File.Exists(AdsPreference);
-        blockAds.CheckedChanged += (_, _) => PersistBlocking();
+        blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
+        repairLabels.Checked = !File.Exists(RepairPreference);
+        repairLabels.CheckedChanged += (_, _) => PersistPreference(RepairPreference, repairLabels.Checked);
+        toolbar.Controls.Add(repairLabels);
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
@@ -176,13 +181,27 @@ internal sealed class BrowserWindow : Form
                 if (tabs.SelectedTab == tab) status.Text = "The web page stopped responding. Press F5 to reload.";
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(YoutubeSkip);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript());
             blockAds.CheckedChanged += UpdateSkip;
-            tab.Disposed += (_, _) => blockAds.CheckedChanged -= UpdateSkip;
+            repairLabels.CheckedChanged += UpdateRepair;
+            tab.Disposed += (_, _) =>
+            {
+                blockAds.CheckedChanged -= UpdateSkip;
+                repairLabels.CheckedChanged -= UpdateRepair;
+            };
+            void UpdateRepair(object? sender, EventArgs args)
+            {
+                _ = core.ExecuteScriptAsync($"window.dispatchEvent(new CustomEvent('kasa-label-repair', {{ detail: {repairLabels.Checked.ToString().ToLowerInvariant()} }}))");
+            }
             void UpdateSkip(object? sender, EventArgs args)
             {
                 _ = core.ExecuteScriptAsync($"window.dispatchEvent(new CustomEvent('kasa-ad-option', {{ detail: {blockAds.Checked.ToString().ToLowerInvariant()} }}))");
             }
-            core.DOMContentLoaded += (_, _) => UpdateSkip(null, EventArgs.Empty);
+            core.DOMContentLoaded += (_, _) =>
+            {
+                UpdateSkip(null, EventArgs.Empty);
+                UpdateRepair(null, EventArgs.Empty);
+            };
             if (IsWebAddress(location)) core.Navigate(location!);
             address.Focus();
         }
@@ -194,6 +213,14 @@ internal sealed class BrowserWindow : Form
             status.Text = "Could not initialize a browser tab.";
             MessageBox.Show(this, status.Text, "Kasa Browser");
         }
+    }
+
+    private string LabelRepairScript()
+    {
+        using var stream = typeof(BrowserWindow).Assembly.GetManifestResourceStream("KasaBrowser.RepairLabels.js")
+            ?? throw new InvalidOperationException("The label repair script is missing.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Replace("INITIAL_REPAIR_STATE", repairLabels.Checked ? "true" : "false");
     }
 
     private const string YoutubeSkip = """
@@ -237,15 +264,15 @@ internal sealed class BrowserWindow : Form
         if (tabs.TabCount == 0) Close();
     }
 
-    private void PersistBlocking()
+    private void PersistPreference(string path, bool enabled)
     {
         try
         {
             Directory.CreateDirectory(Data);
-            if (blockAds.Checked) File.Delete(AdsPreference);
-            else File.WriteAllText(AdsPreference, "");
+            if (enabled) File.Delete(path);
+            else File.WriteAllText(path, "");
         }
-        catch (IOException) { status.Text = "Could not save the ad blocking setting."; }
-        catch (UnauthorizedAccessException) { status.Text = "Could not save the ad blocking setting."; }
+        catch (IOException) { status.Text = "Could not save the browser setting."; }
+        catch (UnauthorizedAccessException) { status.Text = "Could not save the browser setting."; }
     }
 }

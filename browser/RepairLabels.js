@@ -1,0 +1,102 @@
+// Recover author-supplied names on icon controls without changing their behavior.
+(() => {
+    if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
+
+    const selector = 'button, a[href], [role="button"], [role="link"]';
+    const candidates = `:is(${selector}):is([title], [data-tooltip], [data-tooltip-content], :has(img[alt], svg > title))`;
+    const repaired = new Map();
+    let enabled = INITIAL_REPAIR_STATE;
+    let scheduled = false;
+    let observer;
+    const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+
+    function suggestedName(control) {
+        // Standard naming wins, including references the page intends to populate later.
+        if (control.hasAttribute('aria-labelledby') || control.querySelector('[aria-label], [aria-labelledby]')
+                || hasText(control)) return '';
+        if (control.closest('[hidden],[inert],[aria-hidden="true"]')) return '';
+        const sources = [
+            control.getAttribute('title'),
+            control.querySelector('img[alt]:not([aria-hidden="true"])')?.getAttribute('alt'),
+            control.querySelector('svg:not([aria-hidden="true"]) > title')?.textContent,
+            control.getAttribute('data-tooltip'),
+            control.getAttribute('data-tooltip-content')
+        ];
+        const name = sources.map(clean).find(Boolean);
+        return name && name.length <= 100 ? name : '';
+    }
+
+    function hasText(control) {
+        // Ignore SVG titles here, and avoid layout or cloning a potentially large subtree.
+        const walker = document.createTreeWalker(control, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+                return node.matches('svg, [hidden], [aria-hidden="true"], script, style')
+                    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+            }
+        });
+        let remaining = 80;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (--remaining === 0 || (node.nodeType === Node.TEXT_NODE && clean(node.nodeValue))) return true;
+        }
+        return false;
+    }
+
+    function restore(control, previous) {
+        if (control.getAttribute('aria-label') !== previous.label) return;
+        if (previous.original === null) control.removeAttribute('aria-label');
+        else control.setAttribute('aria-label', previous.original);
+    }
+
+    function scan() {
+        scheduled = false;
+        if (!enabled) return;
+        for (const [control, previous] of repaired) {
+            if (!control.isConnected || !control.matches(selector)
+                    || control.getAttribute('aria-label') !== previous.label
+                    || suggestedName(control) !== previous.label) {
+                restore(control, previous);
+                repaired.delete(control);
+            }
+        }
+        for (const control of document.querySelectorAll(candidates)) {
+            if (repaired.size >= 250) break;
+            const original = control.getAttribute('aria-label');
+            if (clean(original)) continue;
+            const label = suggestedName(control);
+            if (!label) continue;
+            control.setAttribute('aria-label', label);
+            repaired.set(control, {label, original});
+        }
+    }
+
+    function schedule() {
+        if (!enabled || scheduled) return;
+        scheduled = true;
+        setTimeout(scan, 120);
+    }
+
+    function start() {
+        if (!document.documentElement) return;
+        if (enabled) {
+            observer ??= new MutationObserver(schedule);
+            observer.observe(document.documentElement, {
+                childList: true, subtree: true, characterData: true, attributes: true,
+                attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title',
+                    'alt', 'data-tooltip', 'data-tooltip-content', 'hidden', 'inert', 'href', 'role']
+            });
+            schedule();
+        } else {
+            observer?.disconnect();
+            for (const [control, previous] of repaired) restore(control, previous);
+            repaired.clear();
+        }
+    }
+
+    addEventListener('kasa-label-repair', event => {
+        enabled = event.detail === true;
+        start();
+    });
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start, {once: true});
+    else start();
+})();

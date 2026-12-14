@@ -501,6 +501,11 @@ using Microsoft Edge WebView2. **Ctrl+L** focuses the address and search field, 
 between the toolbar, tabs and web page. The toolbar also has **Focus page** and **Focus tabs** buttons. Kasa's regular browse mode and screen
 recognition are available in this browser.
 
+**Recover missing control labels** is on by default. When a top-level web page leaves a button or link
+unlabeled, Kasa Browser can use an icon title, image description, or tooltip already supplied by the page.
+Existing labels and visible text take priority. Clear the checkbox to remove the recovered labels.
+Controls with no useful source may still need **Scan the screen** or a manual Fixxme label.
+
 **Block ads and unwanted pop-ups** is on by default. It blocks requests to a starter list of advertising
 hosts, blocks automatic pop-ups, and attempts to press YouTube's visible Skip Ad button when available.
 Ads served in the same content feed, unskippable video ads, and sites with different ad controls can still appear.
