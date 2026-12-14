@@ -65,3 +65,39 @@ class TestAssistant(unittest.TestCase):
                                      input=base64.b64encode(script.encode("utf-8")) + b"\n",
                                      capture_output=True, timeout=20)
             self.assertEqual(checked.returncode, 0, checked.stderr.decode(errors="replace"))
+
+    def test_confirmed_send_rechecks_live_draft_and_recipient(self):
+        from queue import Queue
+        from time import monotonic
+        from kasa_sr.core.models import AccessibleNode, Role
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._assistant_cancel = Event()
+        runtime._focus_state = lambda: (False, True)
+        runtime.chat = SimpleNamespace(title="Ama")
+        runtime.hook = Mock()
+        runtime.log = Mock()
+        node = AccessibleNode("composer", "Type a message", Role.EDIT, app_name="WhatsApp")
+        element = SimpleNamespace(CurrentHasKeyboardFocus=True, CurrentIsPassword=False)
+        reader = Mock()
+        reader.focused_element.return_value = element
+        reader.element_to_node.return_value = node
+        reader.edit_text.return_value = "Hello"
+        target = EditTarget(1, "composer", 100, "Hello", "Ama")
+
+        def send():
+            reply = Queue()
+            with patch("kasa_sr.platform_win.voice_input.input_tick", return_value=100), \
+                    patch("kasa_sr.platform_win.winevents.foreground_window", return_value=1):
+                runtime._assistant_edit_now(reader, "send", "message", target, "", reply, monotonic() + 1)
+            return reply.get_nowait()
+
+        runtime.chat.title = "Yaw"
+        self.assertIsNone(send())
+        runtime.chat.title = "Ama"
+        reader.edit_text.return_value = "Changed draft"
+        self.assertIsNone(send())
+        runtime.hook.send_key.assert_not_called()
+        reader.edit_text.return_value = "Hello"
+        self.assertTrue(send())
+        runtime.hook.send_key.assert_called_once_with(13)
