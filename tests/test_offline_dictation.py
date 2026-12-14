@@ -31,6 +31,28 @@ class TestOfflineDictation(unittest.TestCase):
             self.assertEqual(offline_dictation.listen("", wake=True, canceled=lambda: True), "")
         start.assert_not_called()
 
+    def test_conversation_recovers_from_silence_and_continues_without_wake_phrase(self):
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._assistant_wake_canceled = Mock(return_value=False)
+        runtime._assistant_do_request = Mock(side_effect=["Downloads opened.", "Today is Monday."])
+        runtime.say = Mock()
+        listen = Mock(side_effect=["", "Open my Downloads", "What is the date?", "Cancel."])
+
+        runtime._assistant_conversation(listen)
+
+        prompts = [call.args[0] for call in listen.call_args_list]
+        self.assertEqual(prompts[0], "Yes. How may I help you?")
+        self.assertIn("didn't catch", prompts[1])
+        self.assertEqual(prompts[2:], ["Downloads opened. Anything else?", "Today is Monday. Anything else?"])
+        runtime.say.assert_called_once_with("Okay.")
+
+    def test_mute_during_voice_command_prevents_action(self):
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._assistant_wake_canceled = Mock(side_effect=[False, True])
+        runtime._assistant_do_request = Mock()
+        runtime._assistant_conversation(Mock(return_value="Open my Downloads"))
+        runtime._assistant_do_request.assert_not_called()
+
     def test_draft_is_copied_only_after_confirmation(self):
         for confirmation, copied in [("cancel", False), ("copy draft", True), ("yes", False)]:
             with self.subTest(confirmation=confirmation):

@@ -377,22 +377,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if self._assistant_wake_canceled():
                         continue
                     self.sr.speech.stop()
-                    prompt = "Yes. How may I help you?"
-                    for _ in range(2):
-                        request = listen(prompt, canceled=self._assistant_wake_canceled)
-                        if self._assistant_wake_canceled():
-                            break
-                        if not request:
-                            self.say("I did not catch a request. Say Hello Assistant to try again.")
-                            break
-                        reply = self._assistant_do_request(request)
-                        if reply is not None:
-                            self.say(reply)
-                            break
-                        prompt = "I can open Notepad, Calculator, or File Explorer, tell you the time, " \
-                                 "or help draft a WhatsApp message. What would you like?"
-                    else:
-                        self.say("I don't know how to do that yet.")
+                    self._assistant_conversation(listen)
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 self.log(f"assistant wake recognition unavailable: {type(exc).__name__}")
                 self.sr.settings.assistant_wake_phrase = False
@@ -401,14 +386,60 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             finally:
                 self._offline_assistant_lock.release()
 
+    def _assistant_conversation(self, listen) -> None:
+        from ..speech.assistant_commands import interpret_request
+
+        prompt = "Yes. How may I help you?"
+        retry = False
+        while not self._assistant_wake_canceled():
+            request = listen(prompt, canceled=self._assistant_wake_canceled)
+            if self._assistant_wake_canceled():
+                return
+            if not request:
+                if retry:
+                    self.say("I'll wait for Hello Assistant.")
+                    return
+                retry = True
+                prompt = "I didn't catch that. What would you like me to do?"
+                continue
+            intent = interpret_request(request)
+            if intent == "cancel":
+                self.say("Okay.")
+                return
+            reply = self._assistant_do_request(request)
+            if reply is None:
+                if retry:
+                    self.say("I don't know how to do that yet. Say Hello Assistant and ask what I can do.")
+                    return
+                retry = True
+                prompt = "I didn't recognize that request. Try another request or ask what I can do."
+                continue
+            if self._assistant_wake_canceled():
+                return
+            retry = False
+            prompt = f"{reply} Anything else?"
+
     def _assistant_do_request(self, request: str) -> str | None:
         import datetime
         from pathlib import Path
         from ..speech.assistant_commands import interpret_request
 
         intent = interpret_request(request)
-        if intent == "cancel":
-            return "Okay."
+        if intent == "help":
+            return ("I can read the focused control or window title, give the time or date, open Downloads, "
+                    "Documents, Windows Settings, Notepad, Calculator, or File Explorer, and help draft a WhatsApp message.")
+        if intent == "focus":
+            node = self._focus_node()
+            if self._focus_state()[0]:
+                return "The focused control is protected."
+            if node is None or not self._keyboard_focus_is_current():
+                return "I haven't found the focused control yet."
+            return node.to_summary()
+        if intent == "window":
+            return self._read_window_title()
+        if intent == "date":
+            today = datetime.date.today()
+            return f"Today is {today:%A, %B} {today.day}, {today.year}."
         if intent == "time":
             return datetime.datetime.now().strftime("It is %I:%M %p.").replace("is 0", "is ")
         if intent == "draft":
@@ -420,6 +451,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return self._assistant_make_draft(
                 lambda prompt, **kwargs: listen(prompt, canceled=self._assistant_wake_canceled, **kwargs)
             )
+        shell_locations = {"downloads": ("shell:Downloads", "Downloads"),
+                           "documents": ("shell:Personal", "Documents"),
+                           "settings": ("ms-settings:", "Windows Settings")}
+        if intent in shell_locations:
+            from subprocess import Popen
+            location, label = shell_locations[intent]
+            try:
+                if intent == "settings":
+                    os.startfile(location)
+                else:
+                    explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+                    Popen([str(explorer), location])
+            except OSError:
+                return f"I could not open {label}."
+            return f"Opening {label}."
         apps = {"notepad": ("System32/notepad.exe", "Notepad"),
                 "calculator": ("System32/calc.exe", "Calculator"),
                 "explorer": ("explorer.exe", "File Explorer")}

@@ -467,7 +467,10 @@ microphone and a compatible Windows speech language. It uses no account, API key
 Once microphone access is enabled, press **Kasa+Shift+F8** to turn on the **Hello Assistant** wake phrase.
 Say **Hello Assistant**, wait for **Yes. How may I help you?**, then say a request such as **Could you open
 Notepad?**, **Tell me the time**, or **Help me reply on WhatsApp**. You can also open Calculator or File
-Explorer. Say **cancel** after the greeting to end the conversation.
+Explorer. Ask **What can you do?** for supported requests. You can ask it to read the focused control
+or window title, tell you the date, or open Downloads, Documents, and Windows Settings. When it asks
+**Anything else?**, make another request without repeating the wake phrase. Say **cancel** to end the
+conversation.
 
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
