@@ -23,6 +23,7 @@ internal sealed class BrowserWindow : Form
 {
     private static readonly string Data = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
+    private static readonly string RepairDirectory = Path.Combine(Data, "page-labels");
     private static readonly string AdsPreference = Path.Combine(Data, "allow-ads");
     private static readonly string RestorePreference = Path.Combine(Data, "restore-tabs");
     private static readonly string MutePreference = Path.Combine(Data, "mute-youtube-ads");
@@ -169,7 +170,11 @@ internal sealed class BrowserWindow : Form
         if (inspectingControls || ActiveView is not { CoreWebView2: not null } view) return;
         inspectingControls = true;
         bool IsCurrent() => !IsDisposed && !view.IsDisposed && ActiveView == view;
-        try { await ControlInspector.InspectAsync(this, view, IsCurrent); }
+        try { await ControlInspector.InspectAsync(this, view, IsCurrent, RepairDirectory); }
+        catch (InvalidDataException error)
+        {
+            if (IsCurrent()) MessageBox.Show(this, error.Message, "Page controls");
+        }
         catch (Exception)
         {
             if (IsCurrent()) MessageBox.Show(this, "Kasa could not inspect this page.", "Page controls");
@@ -297,11 +302,12 @@ internal sealed class BrowserWindow : Form
                 tab.Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Web page" : core.DocumentTitle;
                 UpdateTitle();
             };
-            core.SourceChanged += (_, _) =>
+            core.SourceChanged += async (_, e) =>
             {
                 if (tabs.SelectedTab == tab) address.Text = view.Source?.AbsoluteUri ?? "";
+                if (!e.IsNewDocument) await ApplySavedLabels(core, tab);
             };
-            core.NavigationCompleted += (_, e) =>
+            core.NavigationCompleted += async (_, e) =>
             {
                 if (e.IsSuccess && IsWebAddress(core.Source))
                 {
@@ -310,6 +316,7 @@ internal sealed class BrowserWindow : Form
                     SaveSession();
                 }
                 if (tabs.SelectedTab == tab) status.Text = e.IsSuccess ? "Page loaded" : $"Page could not load: {e.WebErrorStatus}";
+                if (e.IsSuccess) await ApplySavedLabels(core, tab);
             };
             core.ProcessFailed += (_, e) =>
             {
@@ -381,6 +388,20 @@ internal sealed class BrowserWindow : Form
             }
             status.Text = "Could not initialize a browser tab.";
             MessageBox.Show(this, status.Text, "Kasa Browser");
+        }
+    }
+
+    private async Task ApplySavedLabels(CoreWebView2 core, TabPage tab)
+    {
+        try
+        {
+            string? page = RepairProfile.PageKey(core.Source);
+            var profile = page is null ? null : RepairProfile.Read(RepairDirectory, page);
+            await RepairProfile.Apply(core, profile);
+        }
+        catch (Exception)
+        {
+            if (!tab.IsDisposed && tabs.SelectedTab == tab) status.Text = "Kasa could not apply saved page labels.";
         }
     }
 

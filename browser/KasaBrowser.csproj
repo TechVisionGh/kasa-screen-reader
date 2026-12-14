@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="ApplyRepairProfile.js" LogicalName="KasaBrowser.ApplyRepairProfile.js" />
     <EmbeddedResource Include="InspectControls.js" LogicalName="KasaBrowser.InspectControls.js" />
     <EmbeddedResource Include="RepairLabels.js" LogicalName="KasaBrowser.RepairLabels.js" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />

@@ -22,6 +22,7 @@ internal static class BrowserSelfTest
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
+                Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 result = 0;
             }
             catch (Exception exception)
@@ -104,6 +105,8 @@ internal static class BrowserSelfTest
         if (snapshot.RootElement.GetArrayLength() != 2 || index != 1)
             throw new InvalidOperationException("The browser control list omitted a control or exposed a protected field.");
         await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'unknown' && !document.activeElement.dataset.activated");
+        await VerifyRepairProfile(core, directory);
+
 
         await Navigate(core, "https://www.facebook.com/facebook.html");
         await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:true}))");
@@ -116,6 +119,42 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('video').muted && document.querySelector('button').dataset.clicked === 'true'");
         await core.ExecuteScriptAsync("document.querySelector('.ad-showing').classList.remove('ad-showing')");
         await WaitUntil(core, "!document.querySelector('video').muted");
+    }
+
+    private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)
+    {
+        const string page = "https://kasa-test.invalid/controls.html";
+        string profilePath = Path.Combine(directory, "labels.json");
+        var profile = RepairProfile.Change(new RepairProfile.Profile(1, page, []),
+            new RepairProfile.Rule("unknown", "BUTTON", "", "Open file"));
+        RepairProfile.Export(profilePath, profile);
+        var imported = RepairProfile.Import(profilePath, page);
+        RepairProfile.Save(directory, imported);
+        if (RepairProfile.Read(directory, page).Rules.Single().Label != "Open file")
+            throw new InvalidDataException("The imported control label was not saved.");
+        await RepairProfile.Apply(core, imported);
+        await Expect(core, "document.querySelector('#unknown').getAttribute('aria-label') === 'Open file'");
+        await Navigate(core, page);
+        await RepairProfile.Apply(core, RepairProfile.Read(directory, page));
+        await Expect(core, "document.querySelector('#unknown').getAttribute('aria-label') === 'Open file'");
+        await RepairProfile.Apply(core, RepairProfile.Change(imported, imported.Rules[0] with { Label = "" }));
+        await Expect(core, "!document.querySelector('#unknown').hasAttribute('aria-label')");
+
+        try
+        {
+            RepairProfile.Import(profilePath, "https://other.invalid/controls.html");
+            throw new InvalidOperationException("A repair profile was accepted on another site.");
+        }
+        catch (InvalidDataException) { }
+        File.WriteAllText(profilePath, JsonSerializer.Serialize(new {
+            Version = 1, Page = page, Rules = profile.Rules, Script = "unexpected field"
+        }));
+        try
+        {
+            RepairProfile.Import(profilePath, page);
+            throw new InvalidOperationException("A repair profile accepted an unexpected field.");
+        }
+        catch (JsonException) { }
     }
 
     private static async Task Navigate(CoreWebView2 core, string address)

@@ -541,6 +541,16 @@ arrow keys to hear each control's role and nearby section heading. **Move focus*
 control without activating it. The list covers up to 150 visible controls in the page and its same-origin
 frames. Protected inputs and disabled controls are skipped.
 
+### Save and share page labels
+
+Open **Page controls**, select a control and choose **Edit label**. The option is available for eligible
+controls with a unique ID in the top-level HTTPS page. Leave the label empty to remove a saved label.
+Kasa reapplies saved labels when you return to the same site and page path.
+
+Choose **Export labels** to save a JSON profile or **Import labels** to replace the saved labels for that
+page. Kasa checks the page and validates every rule before importing. Profiles contain the page address
+and label corrections. They carry no executable rules. Review the address and labels before sharing.
+
 ### Downloads
 
 Use **Ctrl+J** or the **Downloads** button to open the browser's regular downloads list. For a page with a
