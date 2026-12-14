@@ -67,5 +67,40 @@ class TestCaret(unittest.TestCase):
         self.assertFalse(self.c.selecting)
 
 
+class TestBrowserCopy(unittest.TestCase):
+    def test_copy_uses_the_existing_selection_even_when_page_updates(self):
+        import time
+        from unittest.mock import Mock, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from kasa_sr.reading.browse_buffer import BrowseBuffer, BrowseItem
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.mode = "browse"
+        runtime.buffer = BrowseBuffer([BrowseItem("text", "Selected announcement"), BrowseItem("text", "Next")])
+        runtime.buffer.built_at = time.monotonic() - 10
+        runtime._page_changed = time.monotonic()
+        runtime.say = Mock()
+        runtime._request = Mock()
+        caret = runtime._browse_caret(runtime.buffer)
+        caret.line(1, select=True)
+        runtime.buffer.index = caret.pos[0]
+        with patch("kasa_sr.platform_win.runtime.set_clipboard_text", return_value=True) as write:
+            runtime._handle_browse("copy")
+        write.assert_called_once_with("Selected announcement\n")
+        runtime._request.assert_not_called()
+
+    def test_windows_clipboard_roundtrips_multiline_unicode(self):
+        import os
+        import sys
+
+        if sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true":
+            self.skipTest("requires the disposable Windows CI clipboard")
+        from kasa_sr.platform_win.runtime import get_clipboard_text, set_clipboard_text
+
+        text = "Kasa update — new features\nGa, Twi and English."
+        self.assertTrue(set_clipboard_text(text))
+        self.assertEqual(get_clipboard_text(), text)
+
+
 if __name__ == "__main__":
     unittest.main()

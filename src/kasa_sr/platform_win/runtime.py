@@ -1122,7 +1122,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._wake.set()
         caret = getattr(self, "_caret", None)
         if vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None \
-                and caret.selecting:
+                and getattr(self, "_caret_buffer", None) is self.buffer and caret.selecting:
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode == "ocr":
             return None
@@ -1354,6 +1354,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
+        if action == "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
+            node = self._focus_node()
+            if node is not None and node.role in (Role.EDIT, Role.COMBOBOX):
+                self._pending_paste = (node.runtime_id, node.value, self._last_key_time)
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time
         if action and action.startswith("nav:"):
@@ -2616,9 +2620,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return False
 
     def _read_notification(self, node) -> None:
-        from ..core.calm import notification_speech
+        from ..core.calm import is_notification_container_label, notification_speech
         text = notification_speech(node.name or node.window_title or "")
-        if not text:
+        if not text or is_notification_container_label(text):
             return
         speak = self.notice_history.add(text, node.app_name)
         if self.sr.settings.debug_log:
@@ -2779,8 +2783,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._request("refresh")
             self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
+        caret = self._browse_caret(b)
+        if cmd == "copy":
+            words = caret.selected_text()
+            if not words:
+                self.say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
+            elif set_clipboard_text(words):
+                lines = words.rstrip("\n").count("\n") + 1
+                self.say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                self.say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
+            return
         changed = getattr(self, "_page_changed", 0.0)
-        if self.mode == "browse" and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
+        if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
             # The page changed by itself (a new chat message, a reply streaming in, the text box emptied after
             # sending). Read it again, keep your place, then move, as NVDA updates its copy of a live page.
             self._rebuilding = True
@@ -2799,15 +2814,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
             return
         item, text = None, ""
-        caret = self._browse_caret(b)
-        if key == "copy":
-            words = caret.selected_text()
-            if words and set_clipboard_text(words):
-                lines = words.rstrip("\n").count("\n") + 1
-                self.say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
-            else:
-                self.say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
-            return
         if mods & {"ctrl", "shift"} and key in ("left", "right", "up", "down", "home", "end"):
             self._caret_move(b, caret, key, "ctrl" in mods, shift)
             return
@@ -2961,10 +2967,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
 
     def _rebuild(self, reader, keep_position: bool, announce_new: bool = False) -> None:
+        old = self.buffer
+        caret = getattr(self, "_caret", None)
+        if caret is not None and getattr(self, "_caret_buffer", None) is old and caret.selecting:
+            return
         doc, _ = reader.web_document_for_focus()
         if doc is None:
             return
-        old = self.buffer
         keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
         old_len = len(old.items) if old is not None else 0
         started = time.monotonic()
@@ -3244,6 +3253,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """
         if self._caret_requests or not self._uia_requests.empty() or getattr(self, "_live_events", None):
             return 0
+        if getattr(self, "_pending_paste", None):
+            return 0.08
         retry_at = getattr(getattr(self, "_uia_reader", None), "activation_retry_at", 0.0)
         if retry_at:
             return max(0.035, min(0.07, retry_at - time.monotonic()))
@@ -3500,6 +3511,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             request = None
             if entering_window:
                 self._caret_requests.clear()
+                self._pending_paste = None
             elif self._caret_requests:
                 time.sleep(0.03)  # allow the app to finish moving the caret
                 try:
@@ -3527,6 +3539,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if err and err != st.get("last_error") and self.sr.settings.debug_log:
                 st["last_error"] = err
                 self.log(f"focus note: {err}")
+            from ..core.calm import is_notification_container_label
+            if node is not None and (is_notification_container_label(node.name) or (
+                    not (node.name or "").strip() and any(is_notification_container_label(label)
+                                                          for label in (node.class_name, node.automation_id)))):
+                node = None  # presentation shell transient; keep the real application focus
             if node is not None and node.runtime_id != st["last_id"] and (is_notification_popup(
                     node.class_name, node.role.value, node.app_name, node.window_title)
                     or self._from_notification_host(reader, node)) \
@@ -3635,6 +3652,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
                 pipe.drain_ready(self._handle_event)
+                self._check_paste_feedback(node, previous_hwnd, hwnd)
                 if request is not None:
                     self._read_editing_key(reader, node, request)
             elif self.sr.settings.debug_log and not getattr(self, "_logged_no_focus", False) \
@@ -3645,10 +3663,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # read it, like NVDA. Windows Terminal's own announcements are then skipped to avoid hearing it twice.
             self._drain_live_regions(reader)
             now = time.monotonic()
+            pending_paste = getattr(self, "_pending_paste", None)
+            if node is None and pending_paste and now - pending_paste[2] >= 0.55:
+                self._pending_paste = None
             last_node = st["last_node"]
             if last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]:
                 st["next_terminal"] = now + 0.25
                 self._check_terminal(reader)
+
+    def _check_paste_feedback(self, node, previous_hwnd: int, hwnd: int) -> None:
+        request = getattr(self, "_pending_paste", None)
+        if request is None:
+            return
+        runtime_id, before, received = request
+        if (previous_hwnd != hwnd or node.runtime_id != runtime_id or node.is_protected
+                or node.role not in (Role.EDIT, Role.COMBOBOX) or self._focus_state()[0]):
+            self._pending_paste = None
+            return
+        if before is not None and node.value is not None and node.value != before:
+            self._pending_paste = None
+            self.say("Pasted.", SpeechPriority.KEYBOARD_NAV)
+        elif time.monotonic() - received >= 0.55:
+            self._pending_paste = None
+            self.say("The field did not report a text change after paste.", SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------ event sources
     @staticmethod
@@ -3662,11 +3699,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return pid.value
 
     def _on_uia_notification(self, pid: int, kind: int, processing: int, text: str, activity: str = "") -> None:
-        self._page_changed = time.monotonic()
         """Apps asking screen readers to announce something (Windows Terminal output, 'Saved', results)."""
+        from ..core.calm import is_notification_container_label
         from ..core.focus_context import is_task_switcher_label
-        if not text.strip() or is_task_switcher_label(text) or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid)):
+        if (not text.strip() or is_task_switcher_label(text) or is_notification_container_label(text)
+                or (pid and pid != self._foreground_pid() and not self._from_foreground_program(pid))):
             return
+        self._page_changed = time.monotonic()
         last_node = getattr(self, "_loop_state", {}).get("last_node")
         if self.sr.settings.debug_log:
             self.log(f"app notice: app={last_node.app_name if last_node else '?'} activity={activity[:60]} "
@@ -3688,8 +3727,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.terminal.append_output_lines(split_lines(text))
 
     def _on_live_region(self, pid: int, text: str, alert: bool, sender) -> None:
+        from ..core.calm import is_notification_container_label
         from ..core.focus_context import is_task_switcher_label
-        if text.strip() and not is_task_switcher_label(text):
+        if text.strip() and not is_task_switcher_label(text) and not is_notification_container_label(text):
             self._live_events.append((pid, text, alert, sender, time.monotonic()))
             self._wake.set()
 
@@ -4636,28 +4676,51 @@ def set_clipboard_text(text: str) -> bool:  # pragma: no cover - Windows only
     from ctypes import wintypes
     u32, k32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
     k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
     k32.GlobalLock.restype = ctypes.c_void_p
     k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
     k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
     k32.GlobalFree.argtypes = [wintypes.HGLOBAL]
     u32.OpenClipboard.argtypes = [wintypes.HWND]
     u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    u32.SetClipboardData.restype = wintypes.HANDLE
+    u32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                  ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                  wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p]
+    u32.CreateWindowExW.restype = wintypes.HWND
+    u32.DestroyWindow.argtypes = [wintypes.HWND]
     data = (text + "\0").encode("utf-16-le")
-    for _ in range(5):
-        if u32.OpenClipboard(None):
-            break
-        time.sleep(0.05)
-    else:
+    owner = u32.CreateWindowExW(0, "STATIC", "", 0, 0, 0, 0, 0, wintypes.HWND(-3), None, None, None)
+    if not owner:
         return False
+    handle = None
+    clipboard_open = False
     try:
-        u32.EmptyClipboard()
-        h = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
-        p = k32.GlobalLock(h)
-        ctypes.memmove(p, data, len(data))
-        k32.GlobalUnlock(h)
-        return bool(u32.SetClipboardData(13, h))  # CF_UNICODETEXT
+        handle = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        if not handle:
+            return False
+        pointer = k32.GlobalLock(handle)
+        if not pointer:
+            return False
+        try:
+            ctypes.memmove(pointer, data, len(data))
+        finally:
+            k32.GlobalUnlock(handle)
+        for _ in range(5):
+            if u32.OpenClipboard(owner):
+                clipboard_open = True
+                break
+            time.sleep(0.05)
+        if not clipboard_open or not u32.EmptyClipboard() or not u32.SetClipboardData(13, handle):
+            return False
+        handle = None  # Windows now owns the allocation.
+        return True
     finally:
-        u32.CloseClipboard()
+        if clipboard_open:
+            u32.CloseClipboard()
+        if handle:
+            k32.GlobalFree(handle)
+        u32.DestroyWindow(owner)
 
 
 def clipboard_sequence() -> int:  # pragma: no cover - Windows only

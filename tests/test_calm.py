@@ -214,6 +214,17 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
         self.assertFalse(rt._caret_requests)
         self.assertTrue(any("Recycle Bin" in text for text in self.spoken))
 
+    def test_notification_scroll_viewer_is_silent_and_keeps_focus(self):
+        rt = self.make_runtime()
+        edit = node("edit-1", "Message box")
+        rt._loop_state.update(last_id="edit-1", last_node=edit)
+        chrome = node("toast-container", "Post Center Scroll Viewer", role=Role.REGION,
+                      cls="ToastCenterScrollViewer", fw="XAML")
+        rt._focus_iteration(FakeReader([chrome]), rt.sr.event_pipeline)
+        self.assertEqual(self.spoken, [])
+        self.assertEqual(rt._loop_state["last_id"], "edit-1")
+        self.assertEqual(rt.notice_history.items, [])
+
     def test_notification_popup_keeps_browse_mode_page_and_place(self):
         rt = self.make_runtime()
         edit = node("edit-1", "Message box")

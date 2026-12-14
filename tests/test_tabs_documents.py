@@ -139,6 +139,25 @@ class TestTabFeedback(unittest.TestCase):
         reader.web_document_for_focus.assert_not_called()
         self.assertFalse(runtime._rebuilding)
 
+    def test_paste_is_not_swallowed_and_reports_only_a_verified_change(self):
+        from unittest.mock import Mock
+        from kasa_sr.core.models import AccessibleNode, Role
+        from kasa_sr.platform_win.keyboard_hook import ChordTracker, VK_LCONTROL
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+
+        keys = ChordTracker(lambda _: False, mode=lambda: "focus")
+        keys.on_key(VK_LCONTROL, True)
+        self.assertEqual(keys.on_key(0x56, True), (False, None, "paste"))
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime._pending_paste = ("editor", "", 0.0)
+        runtime._focus_state = Mock(return_value=(False, True))
+        runtime.say = Mock()
+        node = AccessibleNode("editor", "Message", Role.EDIT, "WhatsApp", value="Copied message")
+        runtime._check_paste_feedback(node, 23, 23)
+        self.assertEqual(runtime.say.call_args.args[0], "Pasted.")
+        self.assertIsNone(runtime._pending_paste)
+
     def test_first_keys_use_native_mode_after_foreground_window_changes(self):
         from unittest.mock import patch
         from kasa_sr.platform_win.runtime import WindowsRuntime

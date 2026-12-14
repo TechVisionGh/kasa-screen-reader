@@ -192,6 +192,9 @@ class ChordTracker:
         elif current_mode == "focus" and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
+        # A normal paste stays with the app. Kasa only observes the result.
+        if vk == 0x56 and mods == {"Ctrl"}:
+            return False, None, "paste"
         # Ordinary key: always reaches the app; report it for typing echo and caret reading.
         if vk in NAV_VKS and "Alt" not in mods:
             modifiers = "".join(f":{mod.lower()}" for mod in ("Ctrl", "Shift") if mod in mods)

@@ -39,6 +39,14 @@ def is_notification_popup(class_name: str, role: str = "", app_name: str = "", w
     return app in ("shellexperiencehost", "shellhost") and title in NOTIFICATION_TITLES
 
 
+def is_notification_container_label(text: str) -> bool:
+    """Internal shell class or label, rather than a notification's actual text."""
+    name = re.sub(r"[^a-z]", "", (text or "").casefold())
+    names = {"toastcenterscrollviewer", "postcenterscrollviewer", "notificationcenterscrollviewer",
+             "toastcenterscrollview", "notificationcenterscrollview"}
+    return name in names or any(name == item + "region" for item in names)
+
+
 def notification_speech(text: str, limit: int = 300) -> str:
     """The words of a notification, short enough to hear in passing (whole sentences up to ``limit``)."""
     text = re.sub(r"\s+", " ", text or "").strip()
