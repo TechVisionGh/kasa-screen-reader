@@ -94,7 +94,7 @@ Name: "{autodesktop}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"
 FinishedLabel=Kasa is installed. Press Control+Alt+K to start it later. Once Kasa is running, press your Kasa key with F1 to hear the keyboard commands.
 
 [Run]
-Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser
+Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser; Check: StartHotkeyLauncher
 Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent; Check: not LaunchRequested
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
@@ -252,6 +252,11 @@ end;
 function LaunchRequested(): Boolean;
 begin
   Result := HasSwitch('/LAUNCH');
+end;
+
+function StartHotkeyLauncher(): Boolean;
+begin
+  Result := LaunchRequested() or not WizardSilent();
 end;
 
 // Close a running Kasa before files are replaced (an update while Kasa is talking must still succeed).
