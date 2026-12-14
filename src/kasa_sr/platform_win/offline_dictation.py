@@ -28,18 +28,31 @@ try {
     $engine = if ($preferred.Count) { $preferred[0] } else { $english[0] }
     $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($engine)
     $stage = 'grammar'
-    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds(6)
+    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8)
     $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds(9)
     $recognizer.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(900)
-    if ($request.confirm -or $request.wake -or $request.activate) {
+    if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
         $phrases = if ($request.wake) { @('hello assistant', 'hello kasa') }
                    elseif ($request.activate) { @('activate control', 'cancel') }
-                   else { @('copy draft', 'cancel') }
+                   elseif ($request.confirm) { @('copy draft', 'cancel') }
+                   else { $request.commands }
         $choices = [System.Speech.Recognition.Choices]::new([string[]] $phrases)
         $builder = [System.Speech.Recognition.GrammarBuilder]::new()
         $builder.Culture = $recognizer.RecognizerInfo.Culture
         $builder.Append($choices)
-        $recognizer.LoadGrammar([System.Speech.Recognition.Grammar]::new($builder))
+        $grammar = [System.Speech.Recognition.Grammar]::new($builder)
+        $grammar.Name = 'Kasa phrases'
+        $recognizer.LoadGrammar($grammar)
+        if ($request.commands) {
+            # Some desktop recognizers expose command grammars but do not support dictation.
+            try {
+                $dictation = [System.Speech.Recognition.DictationGrammar]::new()
+                $dictation.Weight = 0.65
+                $recognizer.LoadGrammar($dictation)
+            } catch {
+                # Fixed commands remain available on this recognizer.
+            }
+        }
     } else {
         $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
     }
@@ -47,20 +60,20 @@ try {
         $stage = 'recognition'
         $result = $recognizer.EmulateRecognize([string] $request.emulate)
     } else {
-        $stage = 'microphone'
-        $recognizer.SetInputToDefaultAudioDevice()
         if ($request.prompt) {
             $stage = 'speech-output'
             $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
             $voice.Speak([string] $request.prompt)
         }
+        $stage = 'microphone'
+        $recognizer.SetInputToDefaultAudioDevice()
         $stage = 'recognition'
         # Wake words need a sure match. Free dictation is confirmed by the member afterwards ("copy draft") and
         # commands are matched loosely, so a lower bar keeps Windows from throwing away what it half heard.
         $threshold = if ($request.wake) { 0.60 } elseif ($request.confirm -or $request.activate) { 0.50 } else { 0.40 }
         $best = 0.0
         do {
-            $result = $recognizer.Recognize([TimeSpan]::FromSeconds(7))
+            $result = $recognizer.Recognize([TimeSpan]::FromSeconds(9))
             if ($result -and $result.Confidence -gt $best) { $best = [double] $result.Confidence }
         } while ($request.wake -and (-not $result -or $result.Confidence -lt $threshold))
         if ($result -and $result.Confidence -lt $threshold) { $result = $null }
@@ -135,7 +148,7 @@ class RecognitionUnavailable(OSError):
 
 
 def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: bool = False,
-           emulate: str | None = None, canceled: Callable[[], bool] | None = None) -> str:
+           command: bool = False, emulate: str | None = None, canceled: Callable[[], bool] | None = None) -> str:
     """Speak before listening. Wake mode waits silently until recognized or canceled."""
     last.update(heard=False, words=0, conf=None, unsure=False)
     if emulate is None:
@@ -152,6 +165,9 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         request["wake"] = True
     if activate:
         request["activate"] = True
+    if command:
+        from ..speech.assistant_commands import COMMAND_PHRASES
+        request["commands"] = sorted({phrase for aliases in COMMAND_PHRASES.values() for phrase in aliases})
     if emulate is not None:
         request["emulate"] = emulate
     payload = json.dumps(request)

@@ -95,18 +95,19 @@ class TestUnsureWords(unittest.TestCase):
             self.assertEqual(offline_dictation.listen("Hi"), "open the cart")
         self.assertEqual(offline_dictation.last["words"], 3)
 
-    def test_the_assistant_asks_to_speak_slower_when_unsure_and_logs_no_words(self):
+    def test_the_assistant_suggests_a_short_command_when_unsure_and_logs_no_words(self):
         rt = WindowsRuntime.__new__(WindowsRuntime)
         rt._assistant_wake_canceled = Mock(return_value=False)
         rt.say = Mock(); rt.log = Mock()
         prompts = []
 
-        def fake_listen(prompt, canceled=None):
+        def fake_listen(prompt, *, command, canceled=None):
+            self.assertTrue(command)
             prompts.append(prompt)
             offline_dictation.last.update(heard=False, words=0, conf=0.3, unsure=True)
             return ""
         rt._assistant_conversation(fake_listen)
-        self.assertIn("I heard you but could not make out the words", prompts[1])
+        self.assertIn("Try a short command", prompts[1])
         logged = " ".join(str(c.args[0]) for c in rt.log.call_args_list)
         self.assertIn("assistant heard: words=0 sure=0.3 unsure=True", logged)
 

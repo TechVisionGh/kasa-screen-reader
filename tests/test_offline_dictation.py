@@ -37,6 +37,16 @@ class TestOfflineDictation(unittest.TestCase):
             raise
         self.assertEqual(heard.casefold(), "hello kasa")
 
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows System.Speech")
+    def test_windows_conversation_recognizes_a_command_after_wake(self):
+        try:
+            heard = offline_dictation.listen("", command=True, emulate="what time is it")
+        except offline_dictation.RecognitionUnavailable as error:
+            if error.stage == "recognizer":
+                self.skipTest("no English desktop recognizer is installed on this Windows runner")
+            raise
+        self.assertEqual(heard.casefold(), "what time is it")
+
     def test_keyboard_summon_works_when_the_wake_phrase_is_turned_off(self):
         runtime = WindowsRuntime.__new__(WindowsRuntime)
         runtime.sr = SimpleNamespace(speech=Mock(), settings=SimpleNamespace(

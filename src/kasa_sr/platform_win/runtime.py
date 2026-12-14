@@ -462,7 +462,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
-            request = listen(prompt, canceled=self._assistant_wake_canceled)
+            request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
@@ -474,9 +474,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say("I'll wait for Hello Assistant.")
                     return
                 retry = True
-                prompt = ("I heard you but could not make out the words. Please speak a little slower and closer "
-                          "to the microphone." if heard_info.get("unsure")
-                          else "I didn't catch that. What would you like me to do?")
+                prompt = "I didn't catch the request. Try a short command like, what time is it?"
                 continue
             intent = interpret_request(request)
             if intent == "cancel":
@@ -3756,9 +3754,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     chat = getattr(self, "chat", None)
                     # Escape is Kasa's only in the chat's message box (not the chat-list search box).
                     self._wa_composer = self._wa_active and node.role == Role.EDIT
-                    if self._wa_active and chat is not None:
-                        chat.hint = getattr(reader, "last_focus_el", None)
-                        chat.wake()
                     self.echo.reset()
                     self._last_edit_selection = None
                     _steps = [("start", time.monotonic())]
@@ -3778,9 +3773,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     _steps.append(("enrich", time.monotonic()))
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
-                    if self._wa_active:
-                        self._watch_read_more(reader, node)
-                    _steps.append(("readmore", time.monotonic()))
                     if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
                         self._apply_app_profile(node.app_name)
                     try:
@@ -3816,6 +3808,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                        node.app_name, node.is_protected)
                         else:
                             self._pictures_in_focus(reader, node)
+                    if self._wa_active:
+                        if chat is not None:
+                            chat.hint = getattr(reader, "last_focus_el", None)
+                            chat.wake()
+                        self._watch_read_more(reader, node)
                 elif node.value != st["last_value"] and node.role in _VALUE_ROLES and not node.is_protected:
                     st["last_value"] = node.value
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
