@@ -36,6 +36,7 @@ internal sealed class BrowserWindow : Form
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
     private readonly CancellationTokenSource closing = new();
     private bool downloadingMedia;
+    private bool inspectingControls;
     private CoreWebView2Environment? environment;
     private WebView2? ActiveView => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
 
@@ -58,6 +59,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
+        toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -116,6 +118,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
+            case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -128,6 +131,19 @@ internal sealed class BrowserWindow : Form
     }
 
     private void ShowDownloads() => ActiveView?.CoreWebView2?.OpenDefaultDownloadDialog();
+
+    private async Task InspectControls()
+    {
+        if (inspectingControls || ActiveView is not { CoreWebView2: not null } view) return;
+        inspectingControls = true;
+        bool IsCurrent() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+        try { await ControlInspector.InspectAsync(this, view, IsCurrent); }
+        catch (Exception)
+        {
+            if (IsCurrent()) MessageBox.Show(this, "Kasa could not inspect this page.", "Page controls");
+        }
+        finally { inspectingControls = false; }
+    }
 
     private async Task DownloadMedia()
     {

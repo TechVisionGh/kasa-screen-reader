@@ -516,6 +516,14 @@ Clear the checkbox if a site needs a pop-up for sign-in or payment.
 Say **Hello Assistant**, then **Search the web for** or **Look up** followed by your search terms. Kasa
 checks whether it can reach web search, then opens the results in Kasa Browser when installed.
 
+### Explore page controls
+
+Press **F9**, choose **Page controls** in the toolbar, or ask the assistant to **Find unlabeled controls**.
+Use Tab to reach **Only controls without a label** and Space to toggle it. Return to the list and use the
+arrow keys to hear each control's role and nearby section heading. **Move focus** takes you to the selected
+control without activating it. The list covers up to 150 visible controls in the page and its same-origin
+frames. Protected inputs and disabled controls are skipped.
+
 ### Downloads
 
 Use **Ctrl+J** or the **Downloads** button to open the browser's regular downloads list. For a page with a
