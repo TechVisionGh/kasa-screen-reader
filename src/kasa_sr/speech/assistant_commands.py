@@ -33,6 +33,7 @@ def interpret_request(text: str) -> str | None:
         "nearby_text": {"read nearby text", "what is near this control", "inspect this control",
                         "help identify this control"},
         "time": {"what time is it", "tell me the time", "what is the time"},
+        "sound_recorder": {"open sound recorder", "open windows sound recorder", "open voice recorder"},
         "notepad": {"open notepad", "start notepad", "launch notepad"},
         "calculator": {"open calculator", "open the calculator", "start calculator"},
         "explorer": {"open file explorer", "open my files", "open explorer"},

@@ -103,6 +103,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("offline_assistant", self._offline_assistant_request)
         im.register_handler("assistant_wake_phrase", self._assistant_wake_toggle)
         im.register_handler("assistant_summon", self._assistant_summon)
+        im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -371,7 +372,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_microphone_allowed(self) -> bool:
         security = self.sr.security
-        return not (security.safe_mode or self._focus_state()[0] or
+        return not (security.safe_mode or self._focus_state()[0] or getattr(self, "_mic_test_active", False) or
                     (security.managed and not security.policy.allow_microphone_voice_control))
 
     def _assistant_wake_canceled(self) -> bool:
@@ -503,6 +504,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return node.to_summary()
         if intent == "window":
             return self._read_window_title()
+        if intent == "sound_recorder":
+            return self._open_sound_recorder()
         if intent == "date":
             today = datetime.date.today()
             return f"Today is {today:%A, %B} {today.day}, {today.year}."
@@ -543,6 +546,94 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return f"I could not open {label}."
             return f"Opening {label}."
         return None
+
+    @staticmethod
+    def _open_sound_recorder() -> str:
+        from ..apps.sound_recorder import APP_ID
+        try:
+            os.startfile(APP_ID)
+        except OSError:
+            return "Windows Sound Recorder could not open. Check whether it is installed."
+        return "Opening Windows Sound Recorder."
+
+    def _recorder_request(self) -> str:
+        if self._focus_state()[0] or getattr(self, "_mic_test_active", False):
+            return "Sound Recorder review is unavailable right now."
+        threading.Thread(target=self._recorder_dialog, name="kasa-recorder", daemon=True).start()
+        return ""
+
+    def _recorder_dialog(self) -> None:
+        from ..apps.sound_recorder import is_sound_recorder, recorder_label
+        from .uia_adapter import UIAReader, foreground_process_id, foreground_window_title, process_name
+        from .winevents import foreground_window
+
+        hwnd = foreground_window()
+        in_recorder = is_sound_recorder(process_name(foreground_process_id()), foreground_window_title())
+        open_app, test_mic, review = "Open Windows Sound Recorder", "Record and replay a microphone sample", "Review recording controls"
+        choices = [review, test_mic] if in_recorder else [open_app, test_mic]
+        choice = self._ask_user("Choose a recorder action.", "Kasa Sound Recorder", choices=choices)
+        if choice == open_app:
+            self._say_after_box(self._open_sound_recorder())
+        elif choice == test_mic:
+            self._recorder_microphone_test()
+        elif choice == review:
+            try:
+                if foreground_window() != hwnd:
+                    self._say_after_box("Return to Sound Recorder and try again.")
+                    return
+                reader = UIAReader()
+                root = reader._uia.ElementFromHandle(hwnd)
+                conditions = [reader._uia.CreatePropertyCondition(30003, kind) for kind in (50000, 50007, 50011)]
+                cond = reader._uia.CreateOrCondition(reader._uia.CreateOrCondition(*conditions[:2]), conditions[2])
+                found = root.FindAll(4, cond)
+                controls = {}
+                for index in range(min(found.Length if found else 0, 60)):
+                    element = found.GetElement(index)
+                    if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
+                        continue
+                    label = recorder_label(element.CurrentName, element.CurrentAutomationId)
+                    if label:
+                        controls[f"{len(controls) + 1}. {label}"] = element
+                if not controls:
+                    self._say_after_box("Windows exposed no named recording controls. Control R starts recording. "
+                                        "You can also use Kasa's microphone sample.")
+                    return
+                answer = self._ask_user("Choose a control to move focus to it.", "Sound Recorder controls",
+                                        choices=list(controls) + ["Cancel"])
+                if answer in controls and foreground_window() == hwnd:
+                    controls[answer].SetFocus()
+                    self._say_after_box(answer)
+            except Exception as exc:
+                self.log(f"Sound Recorder control review failed: {type(exc).__name__}")
+                self._say_after_box("Kasa could not read the recording controls. Control R starts recording.")
+
+    def _recorder_microphone_test(self) -> None:
+        from .microphone_check import record_and_play
+
+        if not self._assistant_microphone_allowed():
+            self._say_after_box("Microphone access is unavailable in this session.")
+            return
+        self._mic_test_active = True
+        acquired = False
+        try:
+            acquired = self._offline_assistant_lock.acquire(timeout=2.0)
+            if not acquired:
+                self._say_after_box("The microphone is busy. Try again in a moment.")
+                return
+            line = "Starting a four second microphone sample. Speak after this announcement."
+            self.sr.speech.stop(clear_pending=True)
+            self.say(line)
+            if not self._wait_spoken(getattr(self, "_say_all_run", 0), line):
+                return
+            if record_and_play(self._stop.wait):
+                self.say("Microphone sample finished.")
+        except (OSError, ValueError) as exc:
+            self.log(f"microphone sample failed: {type(exc).__name__}")
+            self.say("Could not record or play your sample. Check Windows microphone access and the default input.")
+        finally:
+            if acquired:
+                self._offline_assistant_lock.release()
+            self._mic_test_active = False
 
     def _assistant_confirm_activation(self, listen, target: tuple[str, str] | None) -> None:
         from ..speech.assistant_commands import matching_controls
@@ -4342,6 +4433,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         labeled = False
         if not self.sr.security.private_mode:
             labeled = apply_label(node, settings.accessibility_profiles, settings.custom_labels)
+        from ..apps.sound_recorder import is_sound_recorder, recorder_label
+        if not labeled and not node.is_protected and is_sound_recorder(node.app_name, node.window_title):
+            node.name = recorder_label(node.name, node.automation_id)
         if (not labeled and not node.name and settings.ai_auto_labels and not node.is_protected
                 and not self.sr.security.private_mode
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):

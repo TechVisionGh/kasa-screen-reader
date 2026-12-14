@@ -67,6 +67,18 @@ class TestOfflineDictation(unittest.TestCase):
         self.assertEqual(interpret_request("Find unlabeled controls."), "inspect_controls")
         self.assertIsNone(interpret_request("Open Notepad and delete all my files."))
 
+    def test_recorder_support_keeps_live_control_labels(self):
+        from kasa_sr.apps.sound_recorder import is_sound_recorder, recorder_label
+        from kasa_sr.speech.assistant_commands import interpret_request
+
+        self.assertEqual(interpret_request("Could you open Windows Sound Recorder?"), "sound_recorder")
+        self.assertTrue(is_sound_recorder("SoundRecorder.exe"))
+        self.assertTrue(is_sound_recorder("ApplicationFrameHost", "Voice Recorder"))
+        self.assertFalse(is_sound_recorder("Chrome", "Sound Recorder"))
+        self.assertEqual(recorder_label("Record button", "RecordButton"), "Record")
+        self.assertEqual(recorder_label("Stop recording", "RecordStopButton"), "Stop recording")
+        self.assertEqual(recorder_label("", "RecordStopButton"), "Record or stop recording")
+
     def test_muting_prevents_starting_the_recognizer(self):
         with patch.object(offline_dictation.subprocess, "Popen") as start:
             self.assertEqual(offline_dictation.listen("", wake=True, canceled=lambda: True), "")

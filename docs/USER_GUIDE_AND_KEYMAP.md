@@ -499,6 +499,16 @@ text** to hear visible words around it. The nearby words are context and may bel
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
 
+## Windows Sound Recorder and microphone check
+
+Press **Kasa+Ctrl+Shift+R** to open Windows Sound Recorder or record a four-second microphone sample.
+With Sound Recorder in front, the same shortcut can list recording controls and move focus to one.
+Kasa uses the names the app exposes and supplies readable names for supported automation IDs. The list
+depends on which controls your version of Sound Recorder exposes.
+
+The microphone sample is made only when you choose it. Kasa plays it back locally and deletes the
+temporary file. The assistant can also open the Windows app when you say **Open Sound Recorder**.
+
 ## Kasa Browser
 
 Open **Kasa Browser** from the Windows desktop or Start menu. It runs separately from the screen reader
