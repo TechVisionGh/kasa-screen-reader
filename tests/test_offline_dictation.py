@@ -53,6 +53,26 @@ class TestOfflineDictation(unittest.TestCase):
         runtime._assistant_conversation(Mock(return_value="Open my Downloads"))
         runtime._assistant_do_request.assert_not_called()
 
+    def test_named_control_navigation_only_scrolls_to_unique_match(self):
+        from kasa_sr.reading.browse_buffer import BrowseBuffer, BrowseItem, BUTTON, LINK
+        from kasa_sr.speech.assistant_commands import control_target
+
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.mode = "browse"
+        button = BrowseItem(BUTTON, "Enable")
+        runtime.buffer = BrowseBuffer([BrowseItem(LINK, "Enable"), button])
+        runtime._focus_state = Mock(return_value=(False, False))
+        runtime._keyboard_focus_is_current = Mock(return_value=True)
+        runtime._request = Mock()
+        target = control_target("Find the Enable button.")
+        self.assertEqual(runtime._assistant_screen_request(None, target), "At Enable button.")
+        self.assertEqual(runtime.buffer.index, 1)
+        runtime._request.assert_called_once_with("scroll", button)
+        runtime._request.reset_mock()
+        runtime.buffer.items.append(BrowseItem(BUTTON, "Enable"))
+        self.assertIn("2 controls", runtime._assistant_screen_request(None, target))
+        runtime._request.assert_not_called()
+
     def test_draft_is_copied_only_after_confirmation(self):
         for confirmation, copied in [("cancel", False), ("copy draft", True), ("yes", False)]:
             with self.subTest(confirmation=confirmation):

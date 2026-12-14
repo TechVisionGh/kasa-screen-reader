@@ -472,6 +472,12 @@ or window title, tell you the date, or open Downloads, Documents, and Windows Se
 **Anything else?**, make another request without repeating the wake phrase. Say **cancel** to end the
 conversation.
 
+On a web page, say **Describe this page**, **List buttons**, **Next heading**, or **Find the Enable button**.
+Locating a label moves the Kasa reading cursor without pressing anything. If the web page exposes little
+useful information, say **Scan the screen**. Kasa reads visible text locally, then you can say **Next line**
+or **Previous line**. Say **Close screen review** to return to normal navigation. Screen recognition reads
+visible text and cannot determine whether that text is a working button or identify an icon without text.
+
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
 

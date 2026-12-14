@@ -422,12 +422,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _assistant_do_request(self, request: str) -> str | None:
         import datetime
         from pathlib import Path
-        from ..speech.assistant_commands import interpret_request
+        from ..speech.assistant_commands import control_target, interpret_request
 
         intent = interpret_request(request)
+        target = control_target(request)
+        if target or intent in {"page_overview", "screen_ocr", "next_line", "previous_line",
+                                "next_heading", "previous_heading", "list_controls", "list_buttons", "close_review"}:
+            return self._assistant_screen_request(intent, target)
         if intent == "help":
             return ("I can read the focused control or window title, give the time or date, open Downloads, "
-                    "Documents, Windows Settings, Notepad, Calculator, or File Explorer, and help draft a WhatsApp message.")
+                    "Documents or Windows Settings, help draft a WhatsApp message, scan the screen, "
+                    "and find headings or named controls on a web page.")
         if intent == "focus":
             node = self._focus_node()
             if self._focus_state()[0]:
@@ -477,6 +482,68 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return f"I could not open {label}."
             return f"Opening {label}."
         return None
+
+    def _assistant_screen_request(self, intent: str | None, target: tuple[str, str] | None) -> str:
+        from ..speech.assistant_commands import matching_controls
+
+        if self._focus_state()[0]:
+            return "Screen review is unavailable in protected input."
+        if intent == "screen_ocr":
+            return self._capture_ocr_review()
+        if intent == "close_review":
+            if self.mode != "ocr":
+                return "Screen review is already closed."
+            self._leave_ocr()
+            return "Screen review closed."
+        if not self._keyboard_focus_is_current():
+            return "The active window changed. Ask again once Kasa has found focus."
+        buffer = self.buffer
+        if self.mode not in ("browse", "focus", "ocr") or buffer is None or not buffer.items:
+            if intent == "page_overview":
+                return self._capture_ocr_review()
+            return "I don't have a page to navigate. Ask me to scan the screen for visible text."
+        if self.mode == "ocr":
+            from .winevents import foreground_window
+            captured_buffer, captured_area = getattr(self, "_ocr_capture", (None, None))
+            if buffer is not captured_buffer or not captured_area or captured_area[0] != foreground_window():
+                return "This screen review is from another view. Ask me to scan the screen again."
+            if target or intent in ("next_heading", "previous_heading", "list_controls", "list_buttons"):
+                return "Screen recognition found text. It does not identify buttons or headings."
+        if target:
+            name, kind = target
+            matches = matching_controls(buffer.items, name, kind)
+            if not matches:
+                return f"I couldn't find a {kind} labeled {name}. You can ask me to list controls or scan the screen."
+            if len(matches) != 1:
+                return f"I found {len(matches)} controls labeled {name}. Ask for the next heading or move through the page."
+            buffer.index = matches[0]
+            self.mode = "browse"
+            self._char_pos = -1
+            self._request("scroll", buffer.current)
+            return f"At {buffer.current.speech()}."
+        if intent in ("list_controls", "list_buttons", "page_overview"):
+            if self.mode == "ocr":
+                return f"Screen recognition found {len(buffer.items)} lines. {buffer.current.speech()[:250]}"
+            kinds = {"button", "link", "edit", "checkbox", "combo box"}
+            if intent == "page_overview":
+                kinds.add("heading")
+            elif intent == "list_buttons":
+                kinds = {"button"}
+            found = [item for item in buffer.items if item.kind in kinds and not item.protected]
+            if not found:
+                return "The page exposes no matching controls. Ask me to scan the screen for visible text."
+            spoken = ", ".join(item.speech()[:75] for item in found[:6])
+            return f"I found {len(found)} matching items. {spoken}."
+        if intent in ("next_heading", "previous_heading"):
+            item, words = buffer.quick_nav("h", backwards=intent == "previous_heading")
+        else:
+            item, words = buffer.move(1 if intent == "next_line" else -1)
+        if item is not None:
+            self._char_pos = -1
+            if self.mode != "ocr":
+                self.mode = "browse"
+                self._request("scroll", item)
+        return words[:250]
 
     COMMUNITY_URL = "https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w"
 
@@ -1419,29 +1486,35 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Reading screen."
 
     def _ocr_review(self) -> None:
+        result = self._capture_ocr_review()
+        if result.startswith("Screen recognition,"):
+            result += " Press Enter to click the current line or Escape to finish."
+        self.say(result, SpeechPriority.DIRECT_REQUEST)
+
+    def _capture_ocr_review(self) -> str:
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.windows_ocr import foreground_window_rect
+        if self._focus_state()[0]:
+            return "Screen review is unavailable in protected input."
         try:
             target = foreground_window_rect()
             hwnd, x, y, w, h = target
             lines = self._get_ocr().recognize(x, y, w, h)
             if foreground_window_rect() != target or self._focus_state()[0]:
-                return  # the result no longer belongs to the window the user is reading
-        except Exception as exc:
+                return "The screen changed during recognition. Ask me to scan again."
+        except Exception:
             self.log("OCR failed:\n" + traceback.format_exc())
-            self.say(f"OCR failed: {exc}", SpeechPriority.DIRECT_REQUEST)
-            return
+            return "Screen recognition failed."
         if not lines:
-            self.say("No text found.", SpeechPriority.DIRECT_REQUEST)
-            return
+            return "No visible text found."
         items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center) for i, ln in enumerate(lines)]
         if self.mode != "ocr":
             self._before_ocr = (self.mode, self.buffer)
         self.buffer = BrowseBuffer(items, title="OCR")
         self._ocr_capture = (self.buffer, target)
         self.mode = "ocr"
-        self.say(f"OCR, {len(items)} lines. Arrows to read, Enter to click, Escape to finish. {items[0].name}",
-                 SpeechPriority.DIRECT_REQUEST)
+        return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
+                f"{items[0].name[:250]}")
 
     def _browse_caret(self, b):
         """The letter and word position inside browse mode's lines (for Ctrl+arrows and selecting)."""
