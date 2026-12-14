@@ -55,14 +55,21 @@ try {
             $voice.Speak([string] $request.prompt)
         }
         $stage = 'recognition'
-        $threshold = if ($request.wake) { 0.60 } else { 0.55 }
+        # Wake words need a sure match. Free dictation is confirmed by the member afterwards ("copy draft") and
+        # commands are matched loosely, so a lower bar keeps Windows from throwing away what it half heard.
+        $threshold = if ($request.wake) { 0.60 } elseif ($request.confirm -or $request.activate) { 0.50 } else { 0.40 }
+        $best = 0.0
         do {
             $result = $recognizer.Recognize([TimeSpan]::FromSeconds(7))
+            if ($result -and $result.Confidence -gt $best) { $best = [double] $result.Confidence }
         } while ($request.wake -and (-not $result -or $result.Confidence -lt $threshold))
         if ($result -and $result.Confidence -lt $threshold) { $result = $null }
     }
+    # The answer carries how sure Windows was, never any audio; "unsure" means words were heard but not clearly.
     if ($result) {
-        [Console]::WriteLine(([string] $result.Text | ConvertTo-Json -Compress))
+        [Console]::WriteLine((@{text = [string] $result.Text; conf = [math]::Round([double] $result.Confidence, 2)} | ConvertTo-Json -Compress))
+    } elseif ($best -gt 0) {
+        [Console]::WriteLine((@{text = ''; conf = [math]::Round($best, 2); unsure = $true} | ConvertTo-Json -Compress))
     } else {
         [Console]::WriteLine('""')
     }
@@ -73,6 +80,37 @@ try {
     if ($voice) { $voice.Dispose() }
 }
 """
+
+
+# What the last listen heard, for the log and for a helpful answer: never the words or any audio.
+last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}
+
+_CONSENT = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+
+
+def microphone_block() -> str | None:
+    """Why Windows will not give Kasa the microphone, read from its privacy settings, or None.
+
+    When the switch is off, the microphone opens without any error and only hears silence, so Kasa waited for
+    "Hello Kasa" forever and never said why (14 December 2026). These are the same switches as Settings, Privacy
+    and security, Microphone."""
+    if os.name != "nt":
+        return None
+    import winreg
+
+    def denied(root, path: str) -> bool:
+        try:
+            with winreg.OpenKey(root, path) as key:
+                return str(winreg.QueryValueEx(key, "Value")[0]).casefold() == "deny"
+        except OSError:
+            return False
+
+    if denied(winreg.HKEY_LOCAL_MACHINE, _CONSENT) or denied(winreg.HKEY_CURRENT_USER, _CONSENT):
+        return "microphone-off"
+    if denied(winreg.HKEY_CURRENT_USER, _CONSENT + r"\NonPackaged") or \
+            denied(winreg.HKEY_LOCAL_MACHINE, _CONSENT + r"\NonPackaged"):
+        return "microphone-desktop-apps"
+    return None
 
 
 class RecognitionUnavailable(OSError):
@@ -87,6 +125,11 @@ class RecognitionUnavailable(OSError):
         return {
             "recognizer": "Install an English desktop speech recognition language in Windows.",
             "microphone": "Check the default microphone and allow desktop apps to access it in Windows settings.",
+            "microphone-off": "Windows has the microphone turned off. Open Settings, Privacy and security, "
+                              "Microphone, and turn on Microphone access.",
+            "microphone-desktop-apps": "Windows does not let desktop apps use the microphone. Open Settings, "
+                                       "Privacy and security, Microphone, and turn on Let desktop apps access "
+                                       "your microphone.",
             "speech-output": "Check that a Windows system voice can speak.",
         }.get(self.stage, "Windows speech recognition could not start. Try opening Kasa Assistant again.")
 
@@ -94,6 +137,11 @@ class RecognitionUnavailable(OSError):
 def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: bool = False,
            emulate: str | None = None, canceled: Callable[[], bool] | None = None) -> str:
     """Speak before listening. Wake mode waits silently until recognized or canceled."""
+    last.update(heard=False, words=0, conf=None, unsure=False)
+    if emulate is None:
+        blocked = microphone_block()
+        if blocked:
+            raise RecognitionUnavailable(blocked)
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
         "System32/WindowsPowerShell/v1.0/powershell.exe"
     )
@@ -121,7 +169,13 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     text = json.loads(output.strip())
     if isinstance(text, dict) and isinstance(text.get("error"), str):
         raise RecognitionUnavailable(text["error"])
-    return " ".join(text.split()) if isinstance(text, str) else ""
+    if isinstance(text, dict):   # {"text": ..., "conf": ..., "unsure": ...}
+        conf = text.get("conf")
+        last.update(conf=conf if isinstance(conf, (int, float)) else None, unsure=bool(text.get("unsure")))
+        text = text.get("text") if isinstance(text.get("text"), str) else ""
+    heard = " ".join(text.split()) if isinstance(text, str) else ""
+    last.update(heard=bool(heard), words=len(heard.split()))
+    return heard
 
 
 def _listen_cancellable(args, payload, flags, canceled, wake) -> str | None:

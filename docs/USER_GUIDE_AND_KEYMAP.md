@@ -496,6 +496,12 @@ the current web page. Kasa reads the label and window, then waits for **Activate
 It checks the page and control again before acting. If a focused app control is unlabeled, say **Read nearby
 text** to hear visible words around it. The nearby words are context and may belong to another control.
 
+If Kasa cannot hear you, it now says why. When Windows keeps the microphone from desktop apps, Kasa tells you to
+open **Settings, Privacy and security, Microphone** and turn on **Microphone access** and **Let desktop apps access
+your microphone**; it does this as soon as you turn the wake phrase on, instead of waiting for silence. When Windows
+heard you but could not make out the words, Kasa asks you to speak a little slower and closer to the microphone.
+Kasa's log records each try (whether words came and how sure Windows was), never what you said.
+
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
 
