@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.44.30"
+  #define MyAppVersion "0.44.31"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -77,6 +77,7 @@ Type: filesandordirs; Name: "{app}\docs"
 Type: filesandordirs; Name: "{app}\Browser"
 
 [Files]
+Source: "..\build\setup-sounds\kasa-exit.wav"; Flags: dontcopy
 Source: "..\dist\KasaScreenReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 
@@ -101,7 +102,12 @@ var
   ListenPage: TWizardPage;
   QuickSetup, GuidedSetup: TNewRadioButton;
   SetupVoice: Variant;
-  PlayedIntroduction, PreserveChoices: Boolean;
+  PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished: Boolean;
+  LastSpokenProgress: Integer;
+
+function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
+  external 'PlaySoundW@winmm.dll stdcall';
+
 
 function ExistingInstall(): Boolean;
 begin
@@ -113,14 +119,43 @@ begin
   Result := not PreserveChoices;
 end;
 
-procedure SpeakSetup(Message: String);
+procedure SpeakSetupWithFlags(Message: String; Flags: Integer);
 begin
+  if UpdateInProgress and (Message <> '') then
+    Log('Kasa update speech: ' + Message);
   try
     if VarType(SetupVoice) = varEmpty then
       SetupVoice := CreateOleObject('SAPI.SpVoice');
-    SetupVoice.Speak(Message, 3);
+    SetupVoice.Speak(Message, Flags);
   except
     Log('Windows speech is unavailable during setup.');
+  end;
+end;
+
+procedure SpeakSetup(Message: String);
+begin
+  SpeakSetupWithFlags(Message, 3);
+end;
+
+function HasSwitch(SwitchName: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), SwitchName) = 0 then
+      Result := True;
+end;
+
+procedure PlayUpdateShutdownSound();
+begin
+  if HasSwitch('/KASAQUIETCHIME') then
+    Exit;
+  try
+    ExtractTemporaryFile('kasa-exit.wav');
+    PlayShutdownSound(ExpandConstant('{tmp}\kasa-exit.wav'), 0, $00020002);
+  except
+    Log('Kasa update shutdown tone could not be played.');
   end;
 end;
 
@@ -210,13 +245,8 @@ begin
 end;
 
 function LaunchRequested(): Boolean;
-var
-  I: Integer;
 begin
-  Result := False;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/LAUNCH') = 0 then
-      Result := True;
+  Result := HasSwitch('/LAUNCH');
 end;
 
 // Close a running Kasa before files are replaced (an update while Kasa is talking must still succeed).
@@ -225,8 +255,51 @@ var
   Code: Integer;
 begin
   PreserveChoices := ExistingInstall();
+  if PreserveChoices then
+  begin
+    UpdateInProgress := True;
+    LastSpokenProgress := 0;
+    PlayUpdateShutdownSound();
+  end;
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaScreenReader.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaConsole.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(400);
+  if UpdateInProgress then
+    SpeakSetup('Installing the Kasa update. Please wait.');
   Result := '';
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Percent, Bucket: Integer;
+  Progress64: Int64;
+begin
+  if not UpdateInProgress or (MaxProgress <= 0) then
+    Exit;
+  Progress64 := CurProgress;
+  Percent := (Progress64 * 100) div MaxProgress;
+  Bucket := (Percent div 10) * 10;
+  if (Bucket > LastSpokenProgress) and (Bucket < 100) then
+  begin
+    LastSpokenProgress := Bucket;
+    SpeakSetup('Installing. ' + IntToStr(Bucket) + ' percent.');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if UpdateInProgress and (CurStep = ssPostInstall) then
+  begin
+    UpdateFinished := True;
+    if LaunchRequested() then
+      SpeakSetupWithFlags('100 percent. Update installed. Restarting Kasa.', 2)
+    else
+      SpeakSetupWithFlags('100 percent. Kasa update installed.', 2);
+  end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if UpdateInProgress and not UpdateFinished then
+    SpeakSetupWithFlags('The Kasa update did not finish.', 2);
 end;

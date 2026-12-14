@@ -90,8 +90,31 @@ if (-not $SkipInstaller) {
     $Iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($Iscc) {
+        & $py -c "from pathlib import Path; from kasa_sr.speech.earcons import ensure_sound; folder=Path('build/setup-sounds'); ensure_sound(folder, 'exit').replace(folder/'kasa-exit.wav')"
+        if ($LASTEXITCODE -ne 0) { throw "Could not generate the installer shutdown tone." }
         & $Iscc /DMyAppVersion=$Version /DMyArch=$Arch "installer\kasa_sr.iss"
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
+
+        if ($env:GITHUB_ACTIONS -eq "true") {
+            $updateSmoke = Join-Path $env:RUNNER_TEMP ("kasa-update-" + [Guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Path $updateSmoke | Out-Null
+            try {
+                New-Item -ItemType File -Path (Join-Path $updateSmoke "KasaScreenReader.exe") | Out-Null
+                $updateLog = Join-Path $updateSmoke "installer.log"
+                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $updateLog
+                $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
+                if ($smoke.ExitCode -ne 0) { throw "Silent installer test returned $($smoke.ExitCode)." }
+                $output = Get-Content -LiteralPath $updateLog -Raw
+                if ($output -notmatch 'Kasa update speech: Installing the Kasa update' -or
+                    $output -notmatch 'Kasa update speech: Installing[.] [1-9]0 percent' -or
+                    $output -notmatch 'Kasa update speech: 100 percent') {
+                    throw "Silent installer test did not record start, progress and completion speech."
+                }
+                Write-Host "Silent installer verified the update speech events."
+            } finally {
+                Remove-Item -LiteralPath $updateSmoke -Recurse -Force
+            }
+        }
     } else {
         Write-Warning "Inno Setup 6 not found; skipping installer. Install with: winget install JRSoftware.InnoSetup"
     }

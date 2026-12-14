@@ -128,8 +128,10 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
         raise
 
 
-def install(path: str) -> None:  # pragma: no cover - Windows only
+def install(path: str, *, shutdown_chime: bool = True) -> None:  # pragma: no cover - Windows only
     """Run the installer silently over the old version; it closes Kasa and starts the new one."""
     import subprocess
-    subprocess.Popen([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", '/TASKS=desktopicon', "/LAUNCH"],
-                     close_fds=True, creationflags=0x00000008)  # DETACHED_PROCESS
+    args = [path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=desktopicon", "/LAUNCH"]
+    if not shutdown_chime:
+        args.append("/KASAQUIETCHIME")
+    subprocess.Popen(args, close_fds=True, creationflags=0x00000008)  # DETACHED_PROCESS

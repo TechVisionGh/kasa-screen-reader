@@ -1040,7 +1040,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Installing the update. Kasa will start again by itself.", SpeechPriority.DIRECT_REQUEST)
             self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
             time.sleep(2.5)
-            updater.install(path)  # the installer closes this Kasa and starts the new one
+            try:
+                updater.install(path, shutdown_chime=self.sr.settings.startup_sound)
+            except OSError as exc:
+                self.log(f"update installer launch failed: {type(exc).__name__}")
+                self.say("Kasa could not start the update installer.", SpeechPriority.URGENT_ALERT)
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
         return "Checking for updates."
 
@@ -1334,6 +1338,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._quit_asked = now
             return "Turn Kasa off? Press Kasa plus Q again to confirm."
         self._quit_asked = 0.0
+        if self.sr.settings.startup_sound:
+            from ..speech.earcons import play
+            self.sr.speech.stop(clear_pending=True)
+            self._exit_chime_played = play("exit", wait=True)
         self._stop.set()
         if self.hook is not None:
             self.hook.stop()
@@ -4608,9 +4616,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.places.save()
             if getattr(self, "chat", None) is not None:
                 self.chat.stop()
-            if sr.settings.startup_sound:
+            if sr.settings.startup_sound and not getattr(self, "_exit_chime_played", False):
                 from ..speech.earcons import play
-                play("exit")
+                play("exit", wait=True)
             time.sleep(1.2)  # let the goodbye message finish
             if sr.speech.worker:
                 sr.speech.worker.close()
