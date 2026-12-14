@@ -45,6 +45,13 @@ from ..core.calm import is_notification_popup
 
 URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech", "toggle_capslock"})
 
+
+def ps_quote(text: str) -> str:
+    """Text made safe inside PowerShell single quotes. PowerShell also ends such a string at the curly quotes
+    ‘ ’ ‚ ‛, so each of those is doubled too: "Manage this screen’s labels" broke the accessibility recovery
+    menu on 14 December 2026, before it could open."""
+    return re.sub("([\'\u2018\u2019\u201a\u201b])", r"\1\1", str(text))
+
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def __init__(self, sr: "KasaScreenReader", log=None) -> None:
         self.sr = sr
@@ -346,11 +353,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Draft copied. Paste it into the WhatsApp chat you want to use."
         return "Kasa could not copy your draft."
 
+    def _alog(self, message: str) -> None:
+        """An assistant line in Kasa's log (never what the member said); quiet when there is no log yet."""
+        log = getattr(self, "log", None)
+        if callable(log):
+            log(message)
+
+    def _assistant_mic_blocked(self) -> str:
+        """What to tell the member when Windows' privacy settings keep the microphone from Kasa, or ''."""
+        from .offline_dictation import RecognitionUnavailable, microphone_block
+        stage = microphone_block()
+        if stage:
+            self._alog(f"assistant microphone blocked by Windows privacy settings: {stage}")
+            return RecognitionUnavailable(stage).spoken
+        return ""
+
     def _assistant_summon(self) -> str:
         if not self.sr.settings.offline_assistant:
             return "Enable the Kasa Assistant microphone in Kasa settings first."
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
+        blocked = self._assistant_mic_blocked()
+        if blocked:
+            return blocked
         if self._assistant_busy:
             return "Kasa Assistant is already in a conversation."
         self._assistant_summoned.set()
@@ -366,6 +391,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Enable the Kasa Assistant microphone in Kasa settings first."
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
+        blocked = self._assistant_mic_blocked()
+        if blocked:   # say why now, instead of listening to silence for Hello Kasa
+            return blocked
         settings.assistant_wake_phrase = True
         self._save_settings_soon()
         return "Hello Assistant listening on."
@@ -399,6 +427,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     continue
                 if manual:
                     self._assistant_summoned.clear()
+                    self._alog("assistant opened from the keyboard")
                 else:
                     heard = listen("", wake=True, canceled=lambda: self._assistant_summoned.is_set()
                                    or self._assistant_wake_canceled())
@@ -406,6 +435,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         continue
                     if heard.casefold() not in ("hello assistant", "hello kasa"):
                         continue
+                    self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
                 self.sr.speech.stop()
                 self._assistant_conversation(listen)
@@ -426,10 +456,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _assistant_conversation(self, listen) -> None:
         from ..speech.assistant_commands import control_target, interpret_request
 
+        from .offline_dictation import last as heard_info
+
         prompt = "Yes. How may I help you?"
         retry = False
         while not self._assistant_wake_canceled():
+            heard_info.update(heard=False, words=0, conf=None, unsure=False)
             request = listen(prompt, canceled=self._assistant_wake_canceled)
+            # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
+            # was. Never the words themselves.
+            self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
+                     f"unsure={bool(heard_info.get('unsure'))}")
             if self._assistant_wake_canceled():
                 return
             if not request:
@@ -437,7 +474,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say("I'll wait for Hello Assistant.")
                     return
                 retry = True
-                prompt = "I didn't catch that. What would you like me to do?"
+                prompt = ("I heard you but could not make out the words. Please speak a little slower and closer "
+                          "to the microphone." if heard_info.get("unsure")
+                          else "I didn't catch that. What would you like me to do?")
                 continue
             intent = interpret_request(request)
             if intent == "cancel":
@@ -2318,7 +2357,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         Returns '' if cancelled."""
         import ctypes
         import subprocess
-        q = lambda t: t.replace("'", "''")  # PowerShell single-quoted text
+        q = ps_quote
         before = ctypes.windll.user32.GetForegroundWindow()
         if choices:
             items = ",".join(f"'{q(c)}'" for c in choices)
