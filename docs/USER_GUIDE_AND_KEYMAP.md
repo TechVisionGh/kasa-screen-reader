@@ -501,18 +501,29 @@ using Microsoft Edge WebView2. **Ctrl+L** focuses the address and search field, 
 between the toolbar, tabs and web page. The toolbar also has **Focus page** and **Focus tabs** buttons. Kasa's regular browse mode and screen
 recognition are available in this browser.
 
-**Recover missing control labels** is on by default. When a top-level web page leaves a button or link
-unlabeled, Kasa Browser can use an icon title, image description, or tooltip already supplied by the page.
+**Recover missing control labels** is on by default. When a web page leaves a button, link, form field, or supported custom control unlabeled, Kasa Browser can
+use an icon title, image description, or tooltip supplied by the page. Label recovery also runs in browser frames.
 Existing labels and visible text take priority. Clear the checkbox to remove the recovered labels.
 Controls with no useful source may still need **Scan the screen** or a manual Fixxme label.
 
 **Block ads and unwanted pop-ups** is on by default. It blocks requests to a starter list of advertising
 hosts, blocks automatic pop-ups, and attempts to press YouTube's visible Skip Ad button when available.
-Ads served in the same content feed, unskippable video ads, and sites with different ad controls can still appear.
+Kasa also hides Facebook feed articles when Facebook exposes a matching **Sponsored** label. Ads with other
+markup, unskippable video ads, and sites with different ad controls can still appear.
 Clear the checkbox if a site needs a pop-up for sign-in or payment.
 
 Say **Hello Assistant**, then **Search the web for** or **Look up** followed by your search terms. Kasa
 checks whether it can reach web search, then opens the results in Kasa Browser when installed.
+
+### Downloads
+
+Use **Ctrl+J** or the **Downloads** button to open the browser's regular downloads list. For a page with a
+direct audio or video file, press **F8** or choose **Download media**. Kasa lists available source files by
+format and includes quality labels when supplied by the page. Choose a source, then choose where to save it.
+You can also say **Hello Assistant**, then **Download this video** to open the same chooser.
+
+The media chooser saves direct files in their supplied format. It does not convert between formats or save
+streaming-only players, including the usual YouTube player. Use a download provided by the site for those.
 
 ## Problem reports and health summaries (0.28.0)
 

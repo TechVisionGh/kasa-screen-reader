@@ -26,6 +26,8 @@ internal sealed class BrowserWindow : Form
     private readonly CheckBox blockAds = new() { Text = "Block ads and unwanted pop-ups", AutoSize = true, TabIndex = 5 };
     private readonly CheckBox repairLabels = new() { Text = "Recover missing control labels", AutoSize = true, TabIndex = 8 };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
+    private readonly CancellationTokenSource closing = new();
+    private bool downloadingMedia;
     private CoreWebView2Environment? environment;
     private WebView2? ActiveView => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
 
@@ -46,6 +48,8 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("New tab", 4, () => _ = AddTab(null)));
         toolbar.Controls.Add(Button("Focus page", 6, FocusPage));
         toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
+        toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
+        toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -55,6 +59,7 @@ internal sealed class BrowserWindow : Form
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
+        FormClosed += (_, _) => closing.Cancel();
         tabs.SelectedIndexChanged += (_, _) =>
         {
             address.Text = ActiveView?.Source?.AbsoluteUri ?? "";
@@ -98,6 +103,8 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.L: address.Focus(); address.SelectAll(); return true;
             case Keys.Control | Keys.T: _ = AddTab(null); return true;
             case Keys.Control | Keys.W: CloseTab(); return true;
+            case Keys.Control | Keys.J: ShowDownloads(); return true;
+            case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -107,6 +114,25 @@ internal sealed class BrowserWindow : Form
             case Keys.Shift | Keys.F6: MoveFocusRegion(-1); return true;
         }
         return base.ProcessCmdKey(ref message, key);
+    }
+
+    private void ShowDownloads() => ActiveView?.CoreWebView2?.OpenDefaultDownloadDialog();
+
+    private async Task DownloadMedia()
+    {
+        if (downloadingMedia || ActiveView?.CoreWebView2 is not { } core) return;
+        downloadingMedia = true;
+        try
+        {
+            await MediaDownloads.SaveAsync(this, core, message => status.Text = message, closing.Token);
+        }
+        catch (Exception) when (closing.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            status.Text = "Could not download this media.";
+            MessageBox.Show(this, status.Text, "Download media");
+        }
+        finally { downloadingMedia = false; }
     }
 
     private void MoveTab(int step)
@@ -181,6 +207,7 @@ internal sealed class BrowserWindow : Form
                 if (tabs.SelectedTab == tab) status.Text = "The web page stopped responding. Press F5 to reload.";
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(YoutubeSkip);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(FacebookSponsored);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript());
             blockAds.CheckedChanged += UpdateSkip;
             repairLabels.CheckedChanged += UpdateRepair;
@@ -222,6 +249,50 @@ internal sealed class BrowserWindow : Form
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd().Replace("INITIAL_REPAIR_STATE", repairLabels.Checked ? "true" : "false");
     }
+
+    private const string FacebookSponsored = """
+        (() => {
+          if (top !== window || !['www.facebook.com', 'm.facebook.com'].includes(location.hostname)) return;
+          const marker = 'data-kasa-sponsored-hidden';
+          let enabled = false;
+          let scheduled = false;
+          function filter() {
+            scheduled = false;
+            const found = new Set();
+            if (enabled) {
+              // Require a site-provided English sponsorship label exposed as a link inside a feed article.
+              for (const label of document.querySelectorAll('[role="feed"] [role="article"] a[aria-label="Sponsored"]')) {
+                const article = label.closest('[role="article"]');
+                if (article && !article.contains(document.activeElement)) found.add(article);
+              }
+            }
+            for (const article of document.querySelectorAll('[' + marker + ']')) {
+              if (!found.has(article)) article.removeAttribute(marker);
+            }
+            for (const article of found) article.setAttribute(marker, '');
+          }
+          function schedule() {
+            if (!enabled || scheduled) return;
+            scheduled = true;
+            setTimeout(filter, 250);
+          }
+          addEventListener('kasa-ad-option', e => {
+            enabled = e.detail === true;
+            if (enabled && document.documentElement && !document.getElementById('kasa-sponsored-css')) {
+              const style = document.createElement('style');
+              style.id = 'kasa-sponsored-css';
+              style.textContent = '[' + marker + ']{display:none!important}';
+              document.documentElement.append(style);
+            }
+            filter();
+          });
+          addEventListener('DOMContentLoaded', () => {
+            new MutationObserver(schedule).observe(document.documentElement,
+              {subtree:true, childList:true, attributes:true, attributeFilter:['aria-label','role']});
+            document.addEventListener('focusout', schedule);
+          }, {once:true});
+        })();
+        """;
 
     private const string YoutubeSkip = """
         (() => {

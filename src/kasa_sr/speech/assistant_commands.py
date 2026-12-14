@@ -27,6 +27,8 @@ def interpret_request(text: str) -> str | None:
         "close_review": {"close screen review", "leave screen review", "stop screen review"},
         "activate_control": {"activate this control", "activate current control", "press this button",
                              "press the current button", "activate the current control"},
+        "download_media": {"download this media", "download this video", "download this audio",
+                           "save this video", "save this audio"},
         "nearby_text": {"read nearby text", "what is near this control", "inspect this control",
                         "help identify this control"},
         "time": {"what time is it", "tell me the time", "what is the time"},

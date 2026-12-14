@@ -406,6 +406,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if intent == "cancel":
                 self.say("Okay.")
                 return
+            if intent == "download_media":
+                from .uia_adapter import foreground_process_id, process_name
+                if process_name(foreground_process_id()).casefold() != "kasabrowser" or self.hook is None:
+                    self.say("Open the media page in Kasa Browser first.")
+                elif not self._assistant_wake_canceled():
+                    self.hook.send_key(0x77)  # F8 opens the browser's native media chooser.
+                return
             activation_target = control_target(request, activate=True)
             if intent == "activate_control" or activation_target:
                 self._assistant_confirm_activation(listen, activation_target)

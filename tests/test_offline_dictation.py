@@ -24,6 +24,7 @@ class TestOfflineDictation(unittest.TestCase):
         self.assertEqual(interpret_request("Could you please open Notepad?"), "notepad")
         self.assertEqual(interpret_request("Tell me the time, please."), "time")
         self.assertEqual(interpret_request("Help me reply on WhatsApp."), "draft")
+        self.assertEqual(interpret_request("Could you download this video?"), "download_media")
         self.assertIsNone(interpret_request("Open Notepad and delete all my files."))
 
     def test_muting_prevents_starting_the_recognizer(self):

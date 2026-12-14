@@ -1,8 +1,10 @@
 // Recover author-supplied names on icon controls without changing their behavior.
 (() => {
-    if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
 
-    const selector = 'button, a[href], [role="button"], [role="link"]';
+    const selector = 'button, a[href], select, textarea, input:not([type="hidden"]):not([type="password"]), '
+        + '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], '
+        + '[role="combobox"], [role="tab"], [role="dialog"]';
     const candidates = `:is(${selector}):is([title], [data-tooltip], [data-tooltip-content], :has(img[alt], svg > title))`;
     const repaired = new Map();
     let enabled = INITIAL_REPAIR_STATE;
@@ -13,7 +15,8 @@
     function suggestedName(control) {
         // Standard naming wins, including references the page intends to populate later.
         if (control.hasAttribute('aria-labelledby') || control.querySelector('[aria-label], [aria-labelledby]')
-                || hasText(control)) return '';
+                || control.labels?.length || hasText(control)) return '';
+        if (control.matches('input[type="submit"], input[type="reset"], input[type="button"]')) return '';
         if (control.closest('[hidden],[inert],[aria-hidden="true"]')) return '';
         const sources = [
             control.getAttribute('title'),
@@ -93,10 +96,28 @@
         }
     }
 
-    addEventListener('kasa-label-repair', event => {
-        enabled = event.detail === true;
+    function setEnabled(value) {
+        enabled = value;
         start();
+        for (let i = 0; i < window.frames.length; i++) {
+            window.frames[i].postMessage({kasaFrameLabelRepair: enabled}, '*');
+        }
+    }
+    addEventListener('message', event => {
+        if (window.parent !== window && event.source === window.parent
+                && typeof event.data?.kasaFrameLabelRepair === 'boolean')
+            setEnabled(event.data.kasaFrameLabelRepair);
+        if (event.data?.kasaFrameLabelReady === true) {
+            for (let i = 0; i < window.frames.length; i++) {
+                if (window.frames[i] === event.source)
+                    event.source.postMessage({kasaFrameLabelRepair: enabled}, '*');
+            }
+        }
     });
+    addEventListener('kasa-label-repair', event => {
+        if (window.top === window) setEnabled(event.detail === true);
+    });
+    if (window.parent !== window) window.parent.postMessage({kasaFrameLabelReady: true}, '*');
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start, {once: true});
     else start();
 })();
