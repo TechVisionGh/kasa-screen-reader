@@ -426,8 +426,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _assistant_do_request(self, request: str) -> str | None:
         import datetime
         from pathlib import Path
-        from ..speech.assistant_commands import control_target, interpret_request
+        from ..speech.assistant_commands import control_target, interpret_request, web_search_query
 
+        query = web_search_query(request)
+        if query:
+            from .web_search import open_search, search_reachable
+            if not search_reachable():
+                return "I couldn't reach web search. Check your Wi-Fi, wired connection, or mobile hotspot."
+            if self._assistant_wake_canceled():
+                return ""
+            try:
+                open_search(query)
+            except OSError:
+                return "I couldn't open the browser."
+            return "Opening your search results."
         intent = interpret_request(request)
         target = control_target(request)
         if target or intent in {"page_overview", "screen_ocr", "next_line", "previous_line",
@@ -436,7 +448,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if intent == "help":
             return ("I can read the focused control or window title, give the time or date, open Downloads, "
                     "Documents or Windows Settings, help draft a WhatsApp message, scan the screen, "
-                    "and find headings or named controls on a web page.")
+                    "find headings or named controls on a web page, and search the web.")
         if intent == "nearby_text":
             return self._assistant_nearby_text()
         if intent == "focus":
@@ -757,74 +769,82 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
     def _settings_menu(self) -> None:
-        from ..core import settings_menu as m
-        st = self.sr.settings
-        place, first = 0, True
-        while True:
-            ring = self.sr.speech
-            synthesizer = f"Speech synthesizer: {self._synthesizer_label(ring.backend_name)}"
-            voice = f"Speech voice: {ring.system_voice_override or 'default'}"
-            ls = [synthesizer, voice, *m.lines(st)]
-            answer = self._ask_user("Kasa settings. Enter changes the one you are on, Escape closes.",
-                                    "Kasa settings", choices=ls, selected=place,
-                                    intro=None if first else "", restore=False)
-            first = False
-            if answer in (synthesizer, voice):
-                self._choose_speech_setting(answer == synthesizer)
-                place = ls.index(answer)
-                continue
-            changed = m.choose(st, answer)
-            if changed is None:
-                break
-            if changed == "layout":
-                self._choose_kasa_modifier()
-            else:
-                self._apply_setting(changed)
-                self._save_settings_soon()
-            ls = m.lines(st)
-            setting_index = m.index_of(ls, changed)
-            place = setting_index + 2
-            self.say(ls[setting_index], SpeechPriority.DIRECT_REQUEST)  # the new value
-        self.say("Settings closed.", SpeechPriority.DIRECT_REQUEST)
-
-    @staticmethod
-    def _synthesizer_label(name: str) -> str:
-        return {"sapi5": "Windows voices", "eloquence": "Eloquence", "espeak-ng": "eSpeak NG"}.get(name, name)
-
-    def _choose_speech_setting(self, synthesizer: bool) -> None:
+        from ..core.settings_menu import LAYOUTS, SWITCHES, layout_of
         from ..speech.drivers import available_driver_names
+        from ..speech.eloquence import ELOQUENCE_VOICES
+        from .settings_dialog import open_settings
 
+        settings = self.sr.capture_settings()
         engine = self.sr.speech
-        if synthesizer:
-            choices = {self._synthesizer_label(name): name
-                       for name in available_driver_names(self.sr.settings) if name != "console"}
-            if not choices:
-                self.say("No speech synthesizers are available.")
-                return
-            current = self._synthesizer_label(engine.backend_name)
-            answer = self._ask_user("Choose an installed speech synthesizer.", "Speech synthesizer",
-                                    choices=list(choices), selected=list(choices).index(current) if current in choices else 0,
-                                    restore=False)
-            if answer not in choices:
-                return
-            started = self.sr.switch_driver(choices[answer])
-            label = self._synthesizer_label(started)
-            self.say(label if started == choices[answer] else f"{answer} could not start. Using {label}.")
-        else:
-            choices = engine.installed_voice_names()
-            if not choices:
-                self.say("No voices are available for this synthesizer.")
-                return
-            current = engine.system_voice_override
-            answer = self._ask_user("Choose a voice for this synthesizer.", "Speech voice",
-                                    choices=choices, selected=choices.index(current) if current in choices else 0,
-                                    restore=False)
-            if answer not in choices:
-                return
-            engine.system_voice_override = answer
+        drivers = []
+        for name in available_driver_names(settings):
+            voices = engine.installed_voice_names() if engine.backend_name == name else ()
+            if name == "eloquence":
+                voices = ELOQUENCE_VOICES
+            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence"}.get(name, name),
+                            "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
+        if not any(d["id"] == settings.speech_driver for d in drivers):
+            drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
+                               "voices": [], "selected": ""})
+        choices = tuple(LAYOUTS)
+        rate = round((settings.rate_multiplier or engine.studio.get_active_voice().default_rate) * 100)
+        preferred = next((d["label"] for d in drivers if d["id"] == settings.speech_driver), None)
+        data = {"drivers": drivers, "synth": preferred, "rate": rate, "volume": engine.volume,
+                "layouts": [LAYOUTS[key][0] for key in choices], "layout": LAYOUTS[layout_of(settings.kasa_keys)][0],
+                "switches": [{"label": label, "key": key, "checked": bool(getattr(settings, key))}
+                             for key, label in SWITCHES]}
+        if getattr(self, "_box_title", ""):
+            self.say("Close the current Kasa dialog first.")
+            return
+        self._box_title = "Kasa settings"
+        configure_virtualdj = False
+        try:
+            for draft in open_settings(data):
+                if draft.get("virtualdj"):
+                    configure_virtualdj = True
+                    break
+                self._apply_settings_draft(draft, choices, rate)
+                rate = draft["rate"]
+        except (OSError, ValueError) as exc:
+            self.log(f"settings dialog failed: {type(exc).__name__}")
+            self.say("Kasa could not open the settings dialog.")
+        finally:
+            self._box_title = ""
+        if configure_virtualdj:
+            self._vdj_setup()
+
+    def _apply_settings_draft(self, draft: dict, choices: tuple, previous_rate: int) -> None:
+        from ..core.settings_menu import LAYOUTS, SWITCHES
+
+        settings, engine = self.sr.settings, self.sr.speech
+        driver = draft["driver"]
+        result = "Settings applied."
+        if driver != settings.speech_driver:
+            if self.sr.switch_driver(driver) != driver:
+                result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
+        voice = draft["voice"]
+        if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
+            engine.system_voice_override = None if voice == "Default" else voice
             engine._apply_voice_to_backend()
-            self.say(answer)
+        if draft["rate"] != previous_rate:
+            engine.rate_multiplier = draft["rate"] / 100
+            base = getattr(self.sr, "_speech_profile_base", None)
+            if base is not None:
+                self.sr._speech_profile_base = (engine.rate_multiplier, base[1])
+        engine.adjust_volume(draft["volume"] - engine.volume)
+        layout = LAYOUTS[choices[draft["layout"]]][1]
+        if settings.kasa_keys != layout:
+            settings.kasa_keys = layout
+            self._apply_setting("layout")
+        for key, _ in SWITCHES:
+            value = draft["switches"][key]
+            if value != getattr(settings, key):
+                setattr(settings, key, value)
+                if key == "mouse_reading":
+                    settings.mouse_tracking = value
+                self._apply_setting(key)
         self._save_settings_soon()
+        self.say(result)
 
     def _kasa_modifier_request(self) -> str:
         threading.Thread(target=self._choose_kasa_modifier, name="kasa-modifier", daemon=True).start()
@@ -944,7 +964,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self.sr.settings
         st.share_diagnostics = not st.share_diagnostics
         self._save_settings_soon()
-        return ("Kasa will send a short health summary to the Kasa team when it starts. No screen content is sent."
+        return ("Kasa will share health summaries in the background. No screen content is sent."
                 if st.share_diagnostics else "Kasa will not send health summaries.")
 
     def _health_report_later(self) -> None:
@@ -953,11 +973,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             from .. import __version__
             from ..core import diagnostics
-            try:
-                diagnostics.send(self._diag_report("health"), __version__)
-                self.log("health summary sent")
-            except Exception as exc:
-                self.log(f"health summary not sent: {type(exc).__name__}")
+            while not self._stop.is_set():
+                if self.sr.settings.share_diagnostics and not self.sr.security.private_mode:
+                    try:
+                        diagnostics.send(self._diag_report("health"), __version__)
+                        self.log("health summary sent")
+                    except Exception as exc:
+                        self.log(f"health summary not sent: {type(exc).__name__}")
+                if self._stop.wait(900):
+                    break
         threading.Thread(target=run, name="kasa-health", daemon=True).start()
 
     def _start_at_sign_in_toggle(self) -> str:
@@ -4535,7 +4559,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._startup_done.set()  # the focus thread now says where you are, after this message
         self._ready_on_time()
         self._welcome_after_setup(installed_setup)
-        if sr.settings.share_diagnostics and not getattr(self, "safe_mode", False):
+        if not sr.security.safe_mode:
             self._health_report_later()
         if sr.settings.check_updates and not getattr(self, "safe_mode", False):
             self._update_check_later()

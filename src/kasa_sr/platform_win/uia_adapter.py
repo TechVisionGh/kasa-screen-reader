@@ -373,7 +373,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return False
         fg = foreground_process_id()
-        return pid == fg or process_name(pid).lower() in self.WEB_HOST_PROCESSES
+        return (pid == fg or (process_name(fg).lower() != "explorer"
+                             and process_name(pid).lower() in self.WEB_HOST_PROCESSES))
 
     def focused_element(self, poll: bool = False) -> Any:
         """The focused UIA element, looking inside hosts that hide the real focus. Raises like GetFocusedElement."""
@@ -417,10 +418,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pid = int(el.CurrentProcessId)
         except Exception:
             return False
-        if pid == foreground_process_id():
+        fg = foreground_process_id()
+        if pid == fg:
             return True
         name = process_name(pid).lower()
-        return name in self.WEB_HOST_PROCESSES or name in self.SHELL_PROCESSES
+        return (name in self.SHELL_PROCESSES
+                or (process_name(fg).lower() != "explorer" and name in self.WEB_HOST_PROCESSES))
 
     def _deep_focus(self, host: Any, poll: bool) -> Any:
         import time as _time
@@ -450,16 +453,23 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         wake = getattr(self, "_webview_needs_wake", False) and self._deep_el is None
         if wake:
             self._webview_needs_wake = False
-            try:
-                from .winevents import foreground_window, wake_web_accessibility
-                wake_web_accessibility(foreground_window())
-            except Exception:
-                pass
-            self._wake_webview(host)
+            from .winevents import foreground_window, wake_web_accessibility
             from ..apps.whatsapp import is_whatsapp
-            if is_whatsapp(process_name(foreground_process_id())):
-                # WebView2 can already have keyboard focus without raising a focus event on activation.
-                el = self._find_keyboard_focus()
+            import threading
+
+            app = process_name(foreground_process_id()).casefold()
+            if app == "explorer":
+                return None  # the desktop root is a transition state, never scan the shell.
+            thread = getattr(self, "_webview_wake_thread", None)
+            if thread is None or not thread.is_alive():
+                self._webview_wake_thread = threading.Thread(
+                    target=wake_web_accessibility, args=(foreground_window(),),
+                    name="kasa-wake-webview", daemon=True)
+                self._webview_wake_thread.start()
+            self._wake_webview(host)
+            if is_whatsapp(app):
+                # A full WinUI descendants scan can stall focus for seconds. Probe only the WebView.
+                el = self._find_keyboard_focus(scoped_only=True)
                 if el is not None:
                     self._deep_el, self.deep_source = el, "activation search"
                     return el
@@ -471,7 +481,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             nav = 0.0  # Ignore navigation from the previous window or already covered by a focus event.
         if nav and self._searches < 2 and now - nav >= (0.12 if self._searches == 0 else 0.6):
             self._searches += 1
-            el = self._find_keyboard_focus()
+            from ..apps.whatsapp import is_whatsapp
+            app = process_name(foreground_process_id()).casefold()
+            if app == "explorer":
+                return None
+            if is_whatsapp(app) and getattr(self, "_webview_el", None) is None:
+                self._wake_webview(host)
+            el = self._find_keyboard_focus(scoped_only=is_whatsapp(app))
             if el is not None and self.runtime_key(el) != self.runtime_key(getattr(self, "_deep_el", None) or host):
                 self._deep_el, self.deep_source = el, "search"
         return getattr(self, "_deep_el", None)
@@ -555,7 +571,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return None  # the old item is gone: fall back to the full search
 
-    def _find_keyboard_focus(self) -> Any:
+    def _find_keyboard_focus(self, *, scoped_only: bool = False) -> Any:
         try:
             import time as _time
             t0 = _time.monotonic()
@@ -567,7 +583,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 return near
             from .winevents import foreground_window
             # Search only inside the web view when there is one: the whole window took 2.7 s in WhatsApp.
-            top = getattr(self, "_webview_el", None) or self._uia.ElementFromHandle(foreground_window())
+            top = getattr(self, "_webview_el", None)
+            if not top:
+                if scoped_only:
+                    return None
+                top = self._uia.ElementFromHandle(foreground_window())
             found = top.FindAll(4, cond)  # TreeScope_Descendants
             best = None
             n = found.Length if found else 0

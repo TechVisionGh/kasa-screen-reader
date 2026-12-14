@@ -52,3 +52,14 @@ def matching_controls(items, name: str, kind: str) -> list[int]:
     return [index for index, item in enumerate(items)
             if item.kind == kind and not item.protected
             and " ".join(re.findall(r"[a-z0-9]+", (item.name or "").casefold())) == name]
+
+
+def web_search_query(text: str) -> str | None:
+    match = re.fullmatch(
+        r"(?:please\s+)?(?:(?:could|can|would) you\s+)?(?:please\s+)?"
+        r"(?:search(?: the (?:web|internet))? for|look up)\s+(.+)",
+        text.strip(), re.IGNORECASE,
+    )
+    if not match:
+        return None
+    return " ".join(match[1].split()).rstrip("?.!")[:300] or None

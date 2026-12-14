@@ -20,8 +20,10 @@
 - Change the key in `%APPDATA%\KasaScreenReader\settings.json` (`"kasa_keys": "insert"` or `"capslock"`).
 
 ## 3. Voices, speed, pitch and volume
-Press **Kasa+Ctrl+S** and choose **Speech synthesizer** to select an installed engine, or **Speech voice**
-to select a voice from the current engine. If an engine fails at startup, Kasa keeps the preferred engine
+Press **Kasa+Ctrl+S** for the native settings dialog. Tab and Shift+Tab move between the synthesizer,
+voice, rate, volume, and other options. Use arrows in dropdowns and number fields, and Space for checkboxes.
+**Apply** saves changes and leaves the dialog open. **OK** saves and closes. **Cancel** discards changes
+made since the last Apply. If an engine fails at startup, Kasa keeps the preferred engine
 saved and uses another engine for speech until it can restart the preferred one.
 The hands-free assistant's spoken prompts use the Windows system voice separately.
 
@@ -491,6 +493,21 @@ text** to hear visible words around it. The nearby words are context and may bel
 The wake phrase stays enabled across restarts until you press **Kasa+Shift+F8** again. Turning off assistant
 microphone access in settings also stops listening. Listening pauses in protected fields and Private Mode.
 
+## Kasa Browser
+
+Open **Kasa Browser** from the Windows desktop or Start menu. It runs separately from the screen reader
+using Microsoft Edge WebView2. **Ctrl+L** focuses the address and search field, **Ctrl+T** opens a tab, and
+**Ctrl+W** closes it. **F6** moves between the toolbar and page. Kasa's regular browse mode and screen
+recognition are available in this browser.
+
+**Block ads and unwanted pop-ups** is on by default. It blocks requests to a starter list of advertising
+hosts, blocks automatic pop-ups, and attempts to press YouTube's visible Skip Ad button when available.
+Ads served in the same content feed, unskippable video ads, and sites with different ad controls can still appear.
+Clear the checkbox if a site needs a pop-up for sign-in or payment.
+
+Say **Hello Assistant**, then **Search the web for** or **Look up** followed by your search terms. Kasa
+checks whether it can reach web search, then opens the results in Kasa Browser when installed.
+
 ## Problem reports and health summaries (0.28.0)
 
 To help the maker find and fix problems on real computers, Kasa can send two kinds of report to
@@ -502,9 +519,9 @@ kasa.netwavesolution.net. Both are your choice.
   Choose **Copy a report to the clipboard** to paste the report into a support chat yourself.
   For a window switch, the log measures from when Kasa observes the new window to when it queues focus speech.
   It also records the longest focus query during that interval.
-- **Kasa+Alt+F12** turns on or off a small health summary sent once each time Kasa starts. It is off unless you turn
-  it on (or tick it in the installer). It holds only the version, Windows version, settings and error places, and
-  whether Kasa closed by itself last time. It never holds the log.
+- **Kasa+Alt+F12** turns health summaries on or off. With sharing enabled, Kasa attempts an update after startup
+  and every 15 minutes. Summaries include the version, Windows version, error locations and numeric focus timings.
+  They omit raw logs and screen content. Sharing pauses in Private Mode.
 
 What is never sent: what you read or type, window and page titles, names, email addresses, web addresses, phone and
 account numbers, keys and passwords, or your Windows user name. Kasa removes these before anything leaves your

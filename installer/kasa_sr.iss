@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.44.23"
+  #define MyAppVersion "0.44.24"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -74,12 +74,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 ; Remove the previous version's program libraries before copying the new ones, so nothing old piles up.
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\docs"
+Type: filesandordirs; Name: "{app}\Browser"
 
 [Files]
 Source: "..\dist\KasaScreenReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 
 [Icons]
+Name: "{group}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
+Name: "{autodesktop}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
 Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: ctrl+alt+k; Comment: "Start Kasa (Ctrl+Alt+K)"
 Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReader.exe"; Parameters: "--safe-mode"
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""

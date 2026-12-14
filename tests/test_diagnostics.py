@@ -39,6 +39,15 @@ class TestDiagnostics(unittest.TestCase):
         self.assertTrue(r["log"])
         self.assertNotIn("Kofi", str(r))
 
+    def test_health_report_includes_numeric_timings_without_screen_text(self):
+        log = ["slow focus query: 601ms",
+               "window switch focus speech queued: app=whatsapp-desktop elapsed=1234ms max_query=567ms"]
+        report = d.build_report("health", "0.44.24", UserSettings(), log)
+        self.assertEqual(report["performance"], {
+            "slow_focus_queries": 1, "max_slow_focus_query_ms": 601, "max_whatsapp_focus_ms": 1234,
+        })
+        self.assertNotIn("log", report)
+
     def test_health_report_has_no_log(self):
         r = d.build_report("health", "0.27.0", UserSettings(), LOG, crashed=True)
         self.assertNotIn("log", r)

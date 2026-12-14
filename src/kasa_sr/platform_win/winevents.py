@@ -170,8 +170,11 @@ def wake_web_accessibility(top_hwnd: int) -> int:  # pragma: no cover - Windows 
     Returns how many windows were asked.
     """
     import ctypes
+    import time
     from ctypes import wintypes
 
+    if not top_hwnd:
+        return 0
     u32 = ctypes.WinDLL("user32")
     found: list = []
     enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -187,10 +190,16 @@ def wake_web_accessibility(top_hwnd: int) -> int:  # pragma: no cover - Windows 
     u32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_ssize_t,
                                         wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
     result = ctypes.c_size_t()
+    deadline = time.monotonic() + 0.25
+    attempts = 0
     for hwnd in found:
         for objid in (-4, -25):  # OBJID_CLIENT, UiaRootObjectId
-            u32.SendMessageTimeoutW(hwnd, 0x003D, 0, objid, 0x0002, 250, ctypes.byref(result))
-    return len(found)
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0 or foreground_window() != top_hwnd:
+                return attempts
+            u32.SendMessageTimeoutW(hwnd, 0x003D, 0, objid, 0x0002, min(remaining, 75), ctypes.byref(result))
+            attempts += 1
+    return attempts
 
 
 SHELL_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")

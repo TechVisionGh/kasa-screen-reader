@@ -102,6 +102,19 @@ class TestOfflineDictation(unittest.TestCase):
             runtime._assistant_activate_now(reader, 23, "Old page", runtime.buffer, Mock(), "Enable", "button", float("inf"))
         reader.web_document_for_focus.assert_not_called()
 
+    def test_web_search_waits_for_reachability_and_encodes_terms(self):
+        from kasa_sr.platform_win.web_search import search_url
+        from kasa_sr.speech.assistant_commands import web_search_query
+
+        query = web_search_query("Could you please search the web for weather & news?")
+        self.assertEqual(query, "weather & news")
+        self.assertTrue(search_url(query).endswith("?q=weather+%26+news"))
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        with patch("kasa_sr.platform_win.web_search.search_reachable", return_value=False), \
+             patch("kasa_sr.platform_win.web_search.open_search") as launch:
+            self.assertIn("couldn't reach", runtime._assistant_do_request("Look up weather"))
+        launch.assert_not_called()
+
     def test_draft_is_copied_only_after_confirmation(self):
         for confirmation, copied in [("cancel", False), ("copy draft", True), ("yes", False)]:
             with self.subTest(confirmation=confirmation):

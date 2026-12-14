@@ -71,4 +71,19 @@ class TestWhatsAppActivation(unittest.TestCase):
             self.assertIs(reader.focused_element(poll=True), chat)
             self.assertEqual(reader.deep_source, "activation search")
             self.assertIs(reader.focused_element(poll=True), chat)
-        reader._find_keyboard_focus.assert_called_once_with()
+        reader._find_keyboard_focus.assert_called_once_with(scoped_only=True)
+
+
+    def test_scoped_focus_lookup_does_not_scan_the_top_level_window(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        self.assertIsNone(reader._find_keyboard_focus(scoped_only=True))
+        reader._uia.ElementFromHandle.assert_not_called()
+
+    def test_desktop_ignores_delayed_browser_renderer_focus(self):
+        reader = UIAReader.__new__(UIAReader)
+        element = Mock(CurrentProcessId=32)
+        with patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.process_name",
+                   side_effect=lambda pid: {32: "chrome", 42: "explorer"}[pid]):
+            self.assertFalse(reader._accept_event(element))

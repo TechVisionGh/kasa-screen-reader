@@ -104,10 +104,27 @@ def build_report(kind: str, version: str, settings, log_lines: List[str], speech
     }
     if crashed is not None:
         report["last_run_crashed"] = crashed
+    if kind == "health":
+        report["performance"] = performance_summary(log_lines)
     if kind == "problem":
         report["description"] = redact(description.strip())[:1000]
         report["log"] = lines
     return report
+
+
+def performance_summary(lines: Iterable[str]) -> Dict[str, int]:
+    """Extract timing counters only, without including the diagnostic log."""
+    metrics: Dict[str, int] = {}
+    for line in lines:
+        query = re.search(r"slow focus query: (\d+)ms$", line)
+        switch = re.search(r"window switch focus speech queued: app=(whatsapp-desktop|other) elapsed=(\d+)ms", line)
+        if query:
+            metrics["slow_focus_queries"] = metrics.get("slow_focus_queries", 0) + 1
+            metrics["max_slow_focus_query_ms"] = max(metrics.get("max_slow_focus_query_ms", 0), int(query[1]))
+        if switch:
+            key = "max_whatsapp_focus_ms" if switch[1] == "whatsapp-desktop" else "max_other_focus_ms"
+            metrics[key] = max(metrics.get(key, 0), int(switch[2]))
+    return metrics
 
 
 def read_log_tail(path: Path, max_bytes: int = 200_000) -> List[str]:

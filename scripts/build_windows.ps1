@@ -68,6 +68,10 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller (windowed) failed." }
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller (console) failed." }
 Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReader\" -Force
 
+$browserRuntime = if ($Arch -eq "ARM64") { "win-arm64" } else { "win-x64" }
+& dotnet publish "browser/KasaBrowser.csproj" -c Release -r $browserRuntime --self-contained true -o "dist/KasaScreenReader/Browser"
+if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
+
 $ExePath = "dist\KasaScreenReader\KasaScreenReader.exe"
 $Hash = (Get-FileHash -Path $ExePath -Algorithm SHA256).Hash
 "$Hash  KasaScreenReader.exe ($Arch v$Version)" | Out-File -FilePath "dist\KasaScreenReader.sha256" -Encoding utf8

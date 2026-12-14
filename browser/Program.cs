@@ -1,0 +1,221 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new BrowserWindow(args.FirstOrDefault()));
+    }
+}
+
+internal sealed class BrowserWindow : Form
+{
+    private static readonly string Data = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
+    private static readonly string AdsPreference = Path.Combine(Data, "allow-ads");
+    private static readonly string[] AdHosts =
+        ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "amazon-adsystem.com",
+         "adnxs.com", "rubiconproject.com", "pubmatic.com", "openx.net", "criteo.com"];
+
+    private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
+    private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
+    private readonly CheckBox blockAds = new() { Text = "Block ads and unwanted pop-ups", AutoSize = true, TabIndex = 5 };
+    private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
+    private CoreWebView2Environment? environment;
+    private WebView2? ActiveView => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
+
+    public BrowserWindow(string? first)
+    {
+        Text = "Kasa Browser";
+        Width = 1060;
+        Height = 740;
+        KeyPreview = true;
+        var toolbar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4), TabIndex = 0
+        };
+        toolbar.Controls.Add(address);
+        toolbar.Controls.Add(Button("Go", 1, () => Navigate(address.Text)));
+        toolbar.Controls.Add(Button("Back", 2, () => { if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); }));
+        toolbar.Controls.Add(Button("Reload", 3, () => ActiveView?.Reload()));
+        toolbar.Controls.Add(Button("New tab", 4, () => _ = AddTab(null)));
+        blockAds.Checked = !File.Exists(AdsPreference);
+        blockAds.CheckedChanged += (_, _) => PersistBlocking();
+        toolbar.Controls.Add(blockAds);
+        Controls.Add(tabs);
+        Controls.Add(status);
+        Controls.Add(toolbar);
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            address.Text = ActiveView?.Source?.AbsoluteUri ?? "";
+            UpdateTitle();
+        };
+        address.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            Navigate(address.Text);
+            e.SuppressKeyPress = true;
+        };
+        Shown += async (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Data);
+                environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
+                await AddTab(first);
+                address.Focus();
+            }
+            catch (Exception)
+            {
+                MessageBox.Show(this, "Kasa Browser needs the Microsoft Edge WebView2 Runtime.",
+                    "Kasa Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Close();
+            }
+        };
+    }
+
+    private static Button Button(string text, int index, Action action)
+    {
+        var button = new Button { Text = text, AutoSize = true, TabIndex = index };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys key)
+    {
+        switch (key)
+        {
+            case Keys.Control | Keys.L: address.Focus(); address.SelectAll(); return true;
+            case Keys.Control | Keys.T: _ = AddTab(null); return true;
+            case Keys.Control | Keys.W: CloseTab(); return true;
+            case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
+            case Keys.Alt | Keys.Right: if (ActiveView?.CanGoForward == true) ActiveView.GoForward(); return true;
+            case Keys.F5: ActiveView?.Reload(); return true;
+            case Keys.F6: if (address.Focused) ActiveView?.Focus(); else address.Focus(); return true;
+        }
+        return base.ProcessCmdKey(ref message, key);
+    }
+
+    private async Task AddTab(string? location)
+    {
+        if (environment is null) return;
+        var tab = new TabPage("New tab");
+        var view = new WebView2 { Dock = DockStyle.Fill, AccessibleName = "Web page", TabStop = true };
+        tab.Controls.Add(view);
+        tabs.TabPages.Add(tab);
+        tabs.SelectedTab = tab;
+        try
+        {
+            await view.EnsureCoreWebView2Async(environment);
+            var core = view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsWebMessageEnabled = false;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, e) =>
+            {
+                if (!blockAds.Checked || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
+                if (AdHosts.Any(domain => uri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+                    uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)))
+                    e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked by Kasa", "");
+            };
+            core.NewWindowRequested += (_, e) =>
+            {
+                if (!blockAds.Checked) return;
+                e.Handled = true;
+                if (e.IsUserInitiated && IsWebAddress(e.Uri))
+                    BeginInvoke((Action)(() => _ = AddTab(e.Uri)));
+            };
+            core.DocumentTitleChanged += (_, _) =>
+            {
+                tab.Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Web page" : core.DocumentTitle;
+                UpdateTitle();
+            };
+            core.SourceChanged += (_, _) =>
+            {
+                if (tabs.SelectedTab == tab) address.Text = view.Source?.AbsoluteUri ?? "";
+            };
+            core.NavigationCompleted += (_, e) =>
+            {
+                if (tabs.SelectedTab == tab) status.Text = e.IsSuccess ? "Page loaded" : $"Page could not load: {e.WebErrorStatus}";
+            };
+            core.ProcessFailed += (_, _) =>
+            {
+                if (tabs.SelectedTab == tab) status.Text = "The web page stopped responding. Press F5 to reload.";
+            };
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(YoutubeSkip);
+            blockAds.CheckedChanged += UpdateSkip;
+            tab.Disposed += (_, _) => blockAds.CheckedChanged -= UpdateSkip;
+            void UpdateSkip(object? sender, EventArgs args)
+            {
+                _ = core.ExecuteScriptAsync($"window.dispatchEvent(new CustomEvent('kasa-ad-option', {{ detail: {blockAds.Checked.ToString().ToLowerInvariant()} }}))");
+            }
+            core.DOMContentLoaded += (_, _) => UpdateSkip(null, EventArgs.Empty);
+            if (IsWebAddress(location)) core.Navigate(location!);
+            address.Focus();
+        }
+        catch (Exception)
+        {
+            if (tab.IsDisposed) return;
+            tabs.TabPages.Remove(tab);
+            tab.Dispose();
+            status.Text = "Could not initialize a browser tab.";
+            MessageBox.Show(this, status.Text, "Kasa Browser");
+        }
+    }
+
+    private const string YoutubeSkip = """
+        (() => {
+          if (location.hostname !== 'www.youtube.com' && location.hostname !== 'm.youtube.com') return;
+          let enabled = false;
+          addEventListener('kasa-ad-option', e => { enabled = e.detail === true; });
+          setInterval(() => {
+            if (!enabled) return;
+            const player = document.querySelector('.ad-showing');
+            const skip = player?.querySelector('button.ytp-ad-skip-button, button.ytp-ad-skip-button-modern, button.ytp-skip-ad-button');
+            if (skip && !skip.disabled && skip.getClientRects().length) skip.click();
+          }, 750);
+        })();
+        """;
+
+    private static bool IsWebAddress(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    private void Navigate(string input)
+    {
+        var core = ActiveView?.CoreWebView2;
+        if (core is null) return;
+        input = input.Trim();
+        if (input.Length == 0) return;
+        if (!IsWebAddress(input))
+            input = !input.Any(char.IsWhiteSpace) && input.Contains('.') && !input.Contains(':')
+                ? "https://" + input
+                : "https://www.bing.com/search?q=" + Uri.EscapeDataString(input);
+        core.Navigate(input);
+        ActiveView?.Focus();
+    }
+
+    private void UpdateTitle() => Text = tabs.SelectedTab is { } tab ? $"{tab.Text} - Kasa Browser" : "Kasa Browser";
+
+    private void CloseTab()
+    {
+        if (tabs.SelectedTab is not { } tab) { Close(); return; }
+        tabs.TabPages.Remove(tab);
+        tab.Dispose();
+        if (tabs.TabCount == 0) Close();
+    }
+
+    private void PersistBlocking()
+    {
+        try
+        {
+            Directory.CreateDirectory(Data);
+            if (blockAds.Checked) File.Delete(AdsPreference);
+            else File.WriteAllText(AdsPreference, "");
+        }
+        catch (IOException) { status.Text = "Could not save the ad blocking setting."; }
+        catch (UnauthorizedAccessException) { status.Text = "Could not save the ad blocking setting."; }
+    }
+}

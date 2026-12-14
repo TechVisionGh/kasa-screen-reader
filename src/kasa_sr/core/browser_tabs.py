@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import FrozenSet, Optional, Tuple
 
-BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "arc"})
+BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "arc", "kasabrowser"})
 
 _TITLE_TAIL = re.compile(
     r"\s+[-–—]\s+(?:(?:Google Chrome|Microsoft​? Edge|Microsoft Edge|Mozilla Firefox|Firefox|Brave|"
