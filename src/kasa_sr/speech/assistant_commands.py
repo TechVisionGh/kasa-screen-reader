@@ -8,7 +8,19 @@ COMMAND_PHRASES = {
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},
     "window": {"read the window title", "what window am i in", "what window is open", "read window title"},
     "date": {"what is today s date", "what is the date", "tell me the date", "what day is it"},
-    "downloads": {"open downloads", "open my downloads", "open the downloads folder"},
+    "downloads": {"open downloads", "open my downloads", "open the downloads folder", "open my downloaded documents",
+                  "open my downloaded files"},
+    "form_needs": {"what does this form need", "what information is required", "what does this form ask for",
+                   "what fields are on this form", "read the form", "what information does this form need",
+                   "find the application form and tell me what information is required"},
+    "form_problems": {"what is stopping this form", "what is preventing this form from being submitted",
+                      "why will this form not submit", "why will the form not submit", "read the error message",
+                      "read the error and move me to the field", "what is wrong with this form", "find the error",
+                      "read the error message and move me to the affected field"},
+    "find_upload": {"locate the upload button", "find the upload button", "where is the upload button",
+                    "find the attach button", "where do i upload"},
+    "latest_message": {"find the latest message", "go to the latest message", "read the latest message",
+                       "find the latest message in this conversation", "last message"},
     "documents": {"open documents", "open my documents", "open the documents folder"},
     "settings": {"open windows settings", "open system settings"},
     "page_overview": {"what is on this page", "describe this page", "read this page", "scan this page"},
@@ -46,7 +58,9 @@ COMMAND_PHRASES = {
 #      download, draft a message) need a closer match, and nothing is matched when the request adds words like
 #      delete, send or pay that the command does not have: "open Notepad and delete my files" stays unknown.
 _CONTRACTIONS = {"what's": "what is", "whats": "what is", "where's": "where is", "i'm": "i am", "it's": "it is",
-                 "today's": "today s", "let's": "let us", "what're": "what are", "can't": "cannot"}
+                 "today's": "today s", "let's": "let us", "what're": "what are", "can't": "cannot",
+                 "won't": "will not", "doesn't": "does not", "isn't": "is not", "don't": "do not",
+                 "didn't": "did not", "wouldn't": "would not"}
 _LEADING = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|yes|so|now|um|uh|please|kindly|and)\s+)*"
                       r"(?:(?:kasa|assistant)\s+)?(?:please\s+)?"
                       r"(?:(?:could|can|would|will) you\s+(?:please\s+)?)?"
@@ -148,6 +162,17 @@ def matching_controls(items, name: str, kind: str) -> list[int]:
     return [index for index, item in enumerate(items)
             if item.kind == kind and not item.protected
             and " ".join(re.findall(r"[a-z0-9]+", (item.name or "").casefold())) == name]
+
+
+_SECTION = re.compile(r"^(?:find|go to|take me to|where is|locate|show me)\s+(?:the\s+)?"
+                      r"(registration|register|sign up|sign in|login|log in|contact|payment|checkout|search|application|"
+                      r"download|downloads)\s*(?:section|page|form|link|button|area|part)?(?:\s+on this (?:page|website|site))?$")
+
+
+def section_topic(text: str) -> str | None:
+    """"Find the registration section on this website" -> "registration"."""
+    match = _SECTION.match(normalize_request(text))
+    return match[1] if match else None
 
 
 def web_search_query(text: str) -> str | None:

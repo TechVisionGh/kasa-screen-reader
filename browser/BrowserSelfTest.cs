@@ -242,7 +242,7 @@ internal static class BrowserSelfTest
             player.Show();
             for (int i = 0; i < 150 && !player.Ready; i++) await Task.Delay(100);
             if (!player.Ready || Math.Abs(player.Duration - 4) > 0.3)
-                throw new InvalidOperationException($"The media player did not open the file (duration {player.Duration:0.00}).");
+                throw new InvalidOperationException($"The media player did not open the file (duration {player.Duration:0.00}): {player.Diagnostic}");
             if (player.CueCount != 1) throw new InvalidDataException("The media player did not read the subtitles.");
             player.SeekTo(2.5);
             await Task.Delay(1200);

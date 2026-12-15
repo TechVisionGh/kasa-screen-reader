@@ -648,6 +648,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return "I couldn't open the browser."
             return "Opening your search results."
         intent = interpret_request(request)
+        from ..speech.assistant_commands import section_topic
+        topic = section_topic(request)
+        if topic or intent in ("form_needs", "form_problems", "find_upload", "latest_message"):
+            return self._assistant_page_task(intent, topic)
         target = control_target(request)
         if target or intent in {"page_overview", "screen_ocr", "next_line", "previous_line",
                                 "next_heading", "previous_heading", "list_controls", "list_buttons", "close_review"}:
@@ -1057,6 +1061,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "I couldn't read the text near this control."
         words = " ".join(line.text for line in lines)[:300]
         return f"Visible text near the focused control. {words}" if words else "I found no visible text near this control."
+
+    def _assistant_page_task(self, intent: str | None, topic: str | None) -> str:
+        """Questions about the page: its form, what stops it being sent, a section, the upload button, the latest
+        message. Answers come from Kasa's copy of the page and move your reading place there; nothing is pressed."""
+        from ..reading import page_tasks
+        if self._focus_state()[0]:
+            return "I can't look at the page while you are in a protected field."
+        buffer = self.buffer
+        if self.mode not in ("browse", "focus") or buffer is None or not buffer.items:
+            return "I can only do that on a web page or web app. Open the page first."
+        if topic:
+            words, index = page_tasks.find_section(buffer.items, topic)
+        else:
+            task = {"form_needs": page_tasks.form_needs, "form_problems": page_tasks.form_problems,
+                    "find_upload": page_tasks.find_upload, "latest_message": page_tasks.latest_message}[intent]
+            words, index = task(buffer.items)
+        self._alog(f"assistant page task: {topic and 'section' or intent}, found={index is not None}")
+        if index is not None:
+            buffer.index = index
+            self.mode = "browse"
+            self._typing_field = False
+            self._char_pos = -1
+            self._request("scroll", buffer.current)
+            if buffer.current is not None and buffer.current.kind in ("edit", "combo box"):
+                words += " Press Enter to type there."
+        return words
 
     def _assistant_screen_request(self, intent: str | None, target: tuple[str, str] | None) -> str:
         from ..speech.assistant_commands import matching_controls

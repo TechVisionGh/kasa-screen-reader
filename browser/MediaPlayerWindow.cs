@@ -96,7 +96,9 @@ internal sealed class MediaPlayerWindow : Form
             // Served from Kasa's own folder, so the subtitles it loads are from the same site as the page.
             File.WriteAllText(Path.Combine(subtitleFolder, "player.html"), Page);
             core.Navigate($"https://{SubtitleHost}/player.html");
+            Diagnostic = "page loading";
             await WaitForPage(core);
+            Diagnostic = "page ready";
             ready = true;
             clock.Start();
             if (files.Count > 0) await Load(0, true);
@@ -124,7 +126,8 @@ internal sealed class MediaPlayerWindow : Form
             const t = m.textTracks[0];
             if (t) { t.mode = 'hidden'; if (t.activeCues && t.activeCues.length) cue = t.activeCues[0].text; }
             return JSON.stringify({ t: m.currentTime || 0, d: isFinite(m.duration) ? m.duration : 0, p: m.paused,
-                                    e: m.ended, err: m.error ? m.error.code : 0, cue });
+                                    e: m.ended, err: m.error ? m.error.code : 0, msg: m.error ? (m.error.message || '') : '',
+                                    rs: m.readyState, ns: m.networkState, src: m.currentSrc, cue });
           }
         };
         </script></body></html>
@@ -283,7 +286,9 @@ internal sealed class MediaPlayerWindow : Form
     private async Task Poll()
     {
         if (!ready || current < 0) return;
-        var s = Json.Object(Json.Parse(Json.StrOrNull(Json.Parse(await Js("window.kasa.state()"))) ?? "{}"));
+        string raw = await Js("window.kasa ? window.kasa.state() : 'no page: ' + location.href");
+        Diagnostic = raw;
+        var s = Json.Object(Json.Parse(Json.StrOrNull(Json.Parse(raw)) ?? "{}"));
         if (s is null) return;
         position = s["t"] is double t ? t : 0;
         duration = s["d"] is double d ? d : 0;
@@ -374,6 +379,7 @@ internal sealed class MediaPlayerWindow : Form
     internal double Position => position;
     internal double Duration => duration;
     internal int CueCount => cues.Count;
+    internal string Diagnostic = "not started";
     internal void SeekTo(double seconds) => Seek(seconds - position);
 
     private void AddBookmark()
