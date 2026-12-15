@@ -51,6 +51,8 @@ class BrowseItem:
     depth: int = 0
     handle: Any = None            # platform element (not used by the logic here)
     cell: Optional[Tuple[int, int, int]] = None  # (table number, row, column) for text inside a table cell
+    line: int = -1                # items with the same number form one line, as in NVDA ("text, link, text")
+    rect: Optional[Tuple[float, float, float, float]] = None  # left, top, width, height on screen (to form lines)
 
     def is_kind(self, kind: str, level: Optional[int] = None) -> bool:
         if kind == "form field":
@@ -104,31 +106,65 @@ class BrowseBuffer:
         self.index = i
         return True
 
+    # ----------------------------------------------------------- lines
+    def line_bounds(self, i: int) -> Tuple[int, int]:
+        """First and last item of the line holding item ``i`` (an item without a line number is a line alone)."""
+        line = self.items[i].line
+        if line < 0:
+            return i, i
+        start, end = i, i
+        while start > 0 and self.items[start - 1].line == line:
+            start -= 1
+        while end + 1 < len(self.items) and self.items[end + 1].line == line:
+            end += 1
+        return start, end
+
+    def line_speech(self, i: Optional[int] = None) -> str:
+        """The whole line, as NVDA reads it: "Read the docs at example.com link for more"."""
+        start, end = self.line_bounds(self.index if i is None else i)
+        return " ".join(it.speech() for it in self.items[start:end + 1])
+
+    def line_action_item(self) -> Optional[BrowseItem]:
+        """What Enter presses: the item you are on, or, on a line of text with one link or button in it, that one."""
+        item = self.current
+        if item is None or item.kind != TEXT:
+            return item
+        start, end = self.line_bounds(self.index)
+        actions = [it for it in self.items[start:end + 1] if it.kind in (LINK, BUTTON)]
+        return actions[0] if len(actions) == 1 else item
+
     # ----------------------------------------------------------- movement
     def move(self, step: int) -> Tuple[Optional[BrowseItem], str]:
+        """Up and Down: a line at a time (Page Up and Page Down ten lines)."""
         if not self.items:
             return None, "Page is empty."
-        new = self.index + step
-        if new < 0:
-            self.index = 0
-            return self.current, "Top. " + self.current.speech()
-        if new >= len(self.items):
-            self.index = len(self.items) - 1
-            return None, "Bottom."
-        self.index = new
-        return self.current, self.current.speech()
+        pos = self.index
+        for _ in range(abs(step)):
+            start, end = self.line_bounds(pos)
+            if step > 0:
+                if end + 1 >= len(self.items):
+                    self.index = self.line_bounds(pos)[0]
+                    return None, "Bottom."
+                pos = end + 1
+            else:
+                if start == 0:
+                    self.index = 0
+                    return self.current, "Top. " + self.line_speech(0)
+                pos = self.line_bounds(start - 1)[0]
+        self.index = self.line_bounds(pos)[0]
+        return self.current, self.line_speech()
 
     def top(self) -> Tuple[Optional[BrowseItem], str]:
         if not self.items:
             return None, "Page is empty."
         self.index = 0
-        return self.current, self.current.speech()
+        return self.current, self.line_speech()
 
     def bottom(self) -> Tuple[Optional[BrowseItem], str]:
         if not self.items:
             return None, "Page is empty."
-        self.index = len(self.items) - 1
-        return self.current, self.current.speech()
+        self.index = self.line_bounds(len(self.items) - 1)[0]
+        return self.current, self.line_speech()
 
     def quick_nav(self, letter: str, backwards: bool = False) -> Tuple[Optional[BrowseItem], str]:
         target = QUICK_NAV.get(letter.lower())
@@ -168,7 +204,40 @@ class BrowseBuffer:
         return None, "Edge of table."
 
     def say_all_from_here(self, limit: int = 40) -> List[str]:
-        return [it.speech() for it in self.items[self.index:self.index + limit]]
+        out, pos = [], self.line_bounds(self.index)[0] if self.items else 0
+        while pos < len(self.items) and len(out) < limit:
+            out.append(self.line_speech(pos))
+            pos = self.line_bounds(pos)[1] + 1
+        return out
+
+
+INLINE_KINDS = (TEXT, LINK)
+
+
+def group_lines(items: List[BrowseItem], line_length: int = 100) -> None:
+    """Number the lines of a page as NVDA forms them: text and the links inside it that sit on the same row of
+    the page make one line ("Read the docs at example.com link for more"), up to ``line_length`` characters.
+    Headings, buttons, fields, list items and table cells stay lines of their own. Items without a position on
+    screen are never joined."""
+    line, length, prev = 0, 0, None
+    for item in items:
+        joins = (prev is not None and item.kind in INLINE_KINDS and prev.kind in INLINE_KINDS and item.cell is None
+                 and _same_row(prev.rect, item.rect)
+                 and (line_length <= 0 or length + 1 + len(item.speech()) <= line_length))
+        if joins:
+            length += 1 + len(item.speech())
+        else:
+            line += 1
+            length = len(item.speech())
+        item.line = line
+        prev = item
+
+
+def _same_row(a, b) -> bool:
+    if not a or not b or a[3] <= 0 or b[3] <= 0:
+        return False
+    overlap = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return overlap >= 0.5 * min(a[3], b[3])
 
 
 def hint_for(item: BrowseItem) -> str:

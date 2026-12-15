@@ -1029,6 +1029,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
+                    30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
                     30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018):  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
@@ -1128,8 +1129,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if kind in (CHECKBOX, RADIO):
                 t = cached(e, self._P_TOGGLE, (int,))
                 item.states.append({1: "checked", 2: "half checked"}.get(t, "not checked"))
-            if kind == COMBO and cached(e, self._P_EXPAND, (int,)) == 1:
-                item.states.append("expanded")
+            expand = cached(e, self._P_EXPAND, (int,))  # 0 collapsed, 1 expanded, 2 partly, 3 no children
+            if kind in (COMBO, BUTTON, LINK, LIST_ITEM) and expand in (0, 1, 2):
+                # "Ran command, button, collapsed" (Claude's details, menus, accordions), as NVDA says it.
+                item.states.append("collapsed" if expand == 0 else "expanded")
+            if kind == BUTTON:
+                toggle = cached(e, self._P_TOGGLE, (int,))
+                if toggle in (0, 1):
+                    item.states.append("pressed" if toggle == 1 else "not pressed")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
             items.append(item)
             pending_control = None
@@ -1137,6 +1144,20 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 controls[item.key] = item
                 if not item.name:
                     pending_control = item
+        if line_length:
+            from ..reading.browse_buffer import group_lines
+            rects = {}
+            for item in items:
+                if item.handle is not None and item.kind in (TEXT, LINK):
+                    key = id(item.handle)
+                    if key not in rects:
+                        try:
+                            r = item.handle.GetCachedPropertyValue(30001)
+                            rects[key] = (float(r[0]), float(r[1]), float(r[2]), float(r[3])) if r and len(r) == 4 else None
+                        except Exception:
+                            rects[key] = None
+                    item.rect = rects[key]
+            group_lines(items, line_length)
         title = ""
         try:
             title = doc.CurrentName or ""
