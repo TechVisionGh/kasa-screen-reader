@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.49.3": "Collapsed buttons, like Claude's command details, open with Enter or Space even when the page ignores the usual press. Home and End in WhatsApp go to the first and last chat or message.",
     "0.49.2": "Kasa Assistant can edit what you type: delete the last word or line, undo, select all, copy, paste, new line and save. Backspace says what it deletes after the assistant types. Pasting a picture no longer gives a wrong warning.",
     "0.49.1": "Web pages read line by line like NVDA: text and its links on one line, and Enter follows the link. Buttons say collapsed or expanded, and pressing one says the change, as on Claude's command details.",
     "0.49.0": "Kasa Browser opens Word, Excel, EPUB and other documents as pages you read with H and T, on Control O, and has a file manager on Control Shift E with undo. Speech now stops at once even while Kasa is busy.",
