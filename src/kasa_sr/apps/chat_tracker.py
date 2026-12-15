@@ -35,6 +35,20 @@ class Tracker:
         # New announcements waiting to be copied into the lasting history.
         self.recorded = []
         self.received = []
+        # Every message seen in this chat, not only the rows on screen now: WhatsApp drops rows as you scroll
+        # and adds them back, and those came back as "new" and were read out (15 December, yesterday's chat).
+        self.ever_seen = set()
+        self.ever_order = deque()
+
+    SEEN_LIMIT = 3000
+
+    def _remember(self, keys):
+        for key in keys:
+            if key not in self.ever_seen:
+                self.ever_seen.add(key)
+                self.ever_order.append(key)
+        while len(self.ever_order) > self.SEEN_LIMIT:
+            self.ever_seen.discard(self.ever_order.popleft())
 
     def reset(self, context=None):
         self.context = context
@@ -49,9 +63,11 @@ class Tracker:
         self.received.clear()
         self.activity = None
         self.last_activity_at = 0.0
+        self.ever_seen = set()
+        self.ever_order = deque()
 
     def update(self, context, messages, now, *, assistant=False, generating=False,
-               streaming=False, media_announcement=None, text_announcement=None, outgoing_announcement=None, continuity="", recent_outgoing=None, recent_incoming=None):
+               streaming=False, media_announcement=None, text_announcement=None, outgoing_announcement=None, continuity="", recent_outgoing=None, recent_incoming=None, old_message=None):
         keys = tuple(message.key for message in messages)
         changed_chat = bool(continuity and self.continuity and continuity != self.continuity)
         if context != self.context or changed_chat:
@@ -59,6 +75,7 @@ class Tracker:
             self.known = keys
             self.previous_rows = tuple(messages)
             self.continuity = continuity
+            self._remember(keys)
             if messages:
                 self.recent_tails.append((messages[-1].incoming, messages[-1].text))
             return
@@ -100,6 +117,9 @@ class Tracker:
             for i, message in enumerate(messages):
                 if message.key not in waiting and (i <= anchor or message.key in old_keys):
                     continue
+                if not assistant and message.key not in waiting and (
+                        message.key in self.ever_seen or (old_message is not None and old_message(message))):
+                    continue  # scrolled back into view, or an old message loaded as you scroll: not news
                 if not message.incoming:
                     if not assistant and outgoing_announcement:
                         text = outgoing_announcement(message)
@@ -118,6 +138,7 @@ class Tracker:
                 else:
                     self.awaiting.add(message.key)
         self.known = keys
+        self._remember(keys)
         self.recent_tails.append((messages[-1].incoming, messages[-1].text))
         self.previous_rows = tuple(messages)
         if not assistant:

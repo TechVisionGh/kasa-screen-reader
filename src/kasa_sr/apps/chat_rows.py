@@ -166,6 +166,15 @@ def recent_message_time(message: Message, now: Optional[datetime] = None) -> boo
     return any(value == (now - timedelta(minutes=offset)).strftime(fmt) for offset in (0, 1))
 
 
+def old_message_time(message: Message, now: Optional[datetime] = None) -> bool:
+    """The row shows a time, and it is not this minute or the last: an older message that WhatsApp loaded
+    back as you scrolled, not one that just arrived."""
+    stamp = re.search(r"\b(\d{1,2}:[0-5]\d)(?:\s*([AP]M))?\s*$", message.text, re.IGNORECASE)
+    if stamp is None or not message.text[:stamp.start()].strip():
+        return False
+    return not recent_message_time(message, now)
+
+
 def recent_outgoing_text(message: Message, now: Optional[datetime] = None) -> bool:
     if message.incoming or message.voice_note or message.media_kind:
         return False
