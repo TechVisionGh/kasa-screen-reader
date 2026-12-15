@@ -241,3 +241,12 @@ class TestKeyWordsDecide(unittest.TestCase):
         from kasa_sr.speech.assistant_commands import interpret_request as ask
         self.assertEqual(ask("Graph to what's app message."), "draft")
         self.assertEqual(ask("open the calculater"), "calculator")
+
+
+class TestReadingMovesByKeyWords(unittest.TestCase):
+    def test_misheard_words_around_a_reading_move(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        self.assertEqual(ask("We're the next line."), "next_line")
+        self.assertEqual(ask("We the next line"), "next_line")
+        self.assertEqual(ask("go to the previous heading please"), "previous_heading")
+        self.assertIsNone(ask("delete the next line"))

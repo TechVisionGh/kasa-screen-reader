@@ -1,0 +1,201 @@
+"""What Kasa Assistant can do beyond its fixed answers: run Kasa's own commands by voice, open anything by
+name (folders, apps, websites, files) and type for you.
+
+Everything here only reads the request; the runtime does the work. Kept free of Windows calls so it is tested
+everywhere.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Iterable, List, Optional, Sequence, Tuple
+
+from .assistant_commands import _key_words_match, _RISKY, normalize_request
+
+# Kasa commands the assistant can run, by the name they are registered under (core/input_manager.py), with
+# ways people say them. The same command as its keyboard shortcut runs, so nothing is built twice.
+KASA_COMMANDS = {
+    "say_all": {"read from here", "read all", "read everything", "say all", "read continuously",
+                "read the whole page", "read the whole document", "keep reading", "continue reading"},
+    "read_edit_selection": {"read the selection", "read what is selected", "read selected text", "read my selection"},
+    "read_line": {"read this line", "read the current line", "repeat this line"},
+    "read_word": {"read this word", "read the current word"},
+    "read_char": {"read this letter", "read the current character", "what letter is this"},
+    "ocr_focused": {"read this with ocr", "read the text in this picture", "read text in this image",
+                    "recognize text here", "ocr this"},
+    "ai_describe": {"describe this", "describe this picture", "describe this image", "what is in this picture",
+                    "what is in this image", "what is this picture", "describe the photo"},
+    "ai_recognize": {"describe my screen", "describe the screen", "what does the screen look like"},
+    "describe_scene": {"describe this video", "what is happening in this video", "describe the video"},
+    "read_paper": {"read a document", "open the document reader", "read a paper", "read handwriting",
+                   "scan a page", "read a letter", "read a printed page"},
+    "read_pdf": {"read a pdf", "open a pdf", "read a pdf file"},
+    "notification_history": {"read my notifications", "notification history", "what notifications did i miss",
+                             "read notifications"},
+    "clipboard_history": {"clipboard history", "what did i copy", "read my clipboard", "read the clipboard"},
+    "find_text": {"find on this page", "search this page", "find text", "find a word"},
+    "elements_list": {"show the elements list", "list links", "list the links", "list headings", "list the headings"},
+    "open_speech_history": {"speech history", "what did you say", "repeat what you said", "say that again"},
+    "check_update": {"check for updates", "update kasa", "is there an update"},
+    "open_settings": {"open kasa settings", "kasa settings", "change kasa settings"},
+    "chat_latest": {"read the latest message", "read the last message", "read the newest message", "latest message"},
+    "review_chat_messages": {"read my whatsapp messages", "read my messages", "review my messages"},
+    "sound_recorder": {"start recording", "record my voice", "record audio", "make a recording", "record a voice note",
+                       "test my microphone"},
+    "restart_speech": {"restart speech", "fix speech", "speech is not working", "reset speech"},
+    "read_window_title": {"read the title", "what is the title"},
+}
+
+# Folders people ask for by name, opened through Windows' own names (they follow OneDrive and moved folders).
+FOLDERS = {
+    "desktop": ("shell:Desktop", "Desktop"), "documents": ("shell:Personal", "Documents"),
+    "downloads": ("shell:Downloads", "Downloads"), "music": ("shell:My Music", "Music"),
+    "pictures": ("shell:My Pictures", "Pictures"), "photos": ("shell:My Pictures", "Pictures"),
+    "videos": ("shell:My Video", "Videos"), "this pc": ("shell:MyComputerFolder", "This PC"),
+    "my computer": ("shell:MyComputerFolder", "This PC"), "recycle bin": ("shell:RecycleBinFolder", "Recycle Bin"),
+    "home": ("shell:Profile", "your home folder"), "onedrive": ("shell:OneDrive", "OneDrive"),
+    "recent files": ("shell:Recent", "Recent files"), "startup folder": ("shell:Startup", "Startup"),
+}
+
+# Websites people name without saying ".com". Anything that looks like an address also works.
+WEBSITES = {
+    "youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
+    "facebook": "https://www.facebook.com", "wikipedia": "https://www.wikipedia.org", "twitter": "https://x.com",
+    "x": "https://x.com", "instagram": "https://www.instagram.com", "linkedin": "https://www.linkedin.com",
+    "whatsapp web": "https://web.whatsapp.com", "chat gpt": "https://chatgpt.com", "chatgpt": "https://chatgpt.com",
+    "claude": "https://claude.ai", "github": "https://github.com", "jumia": "https://www.jumia.com.gh",
+    "bbc news": "https://www.bbc.com/news", "myjoyonline": "https://www.myjoyonline.com",
+    "netwave store": "https://store.netwavesolution.net", "filipika": "https://filipika.org",
+}
+
+# Files Kasa Assistant will not start: opening them runs a program. You can still open them yourself.
+PROGRAM_EXTENSIONS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+                      ".scr", ".pif", ".hta", ".cpl", ".msc", ".reg", ".jar", ".lnk", ".url", ".appref-ms"}
+
+_OPEN = re.compile(r"^(?:open|launch|start|run|show me|show|bring up|take me to|go to|visit|browse to|navigate to)"
+                   r"\s+(?:up\s+)?(.+)$")
+_TYPE = re.compile(r"^(?:type|write|enter|input|dictate)\s+(?:this\s+|the words?\s+|in\s+)?(.+)$", re.S)
+_ADDRESS = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?$")
+
+
+def kasa_command(text: str) -> Optional[str]:
+    """The Kasa command a request asks for, or None. Same tidying and safety rules as the fixed answers."""
+    words = normalize_request(text)
+    if not words:
+        return None
+    for command, phrases in KASA_COMMANDS.items():
+        if words in phrases:
+            return command
+    said = set(words.split())
+    if said & _RISKY:
+        return None
+    from difflib import SequenceMatcher
+    best, score = None, 0.0
+    for command, phrases in KASA_COMMANDS.items():
+        for phrase in phrases:
+            if not _key_words_match(said, phrase):
+                continue
+            ratio = SequenceMatcher(None, words, phrase).ratio()
+            if ratio > score:
+                best, score = command, ratio
+    return best if score >= 0.82 else None
+
+
+def open_target(text: str) -> Optional[Tuple[str, str]]:
+    """("kasa_browser", ""), ("folder", key), ("website", url) or ("name", what was named) for an open request."""
+    raw = text.strip().rstrip("?.!")
+    lowered = raw.casefold().replace("’", "'")
+    lowered = re.sub(r"\s+dot\s+", ".", lowered)  # "google dot com"
+    lowered = re.sub(r"^(?:(?:hey|ok|okay|please|kasa|assistant|could you|can you|would you)[ ,]+)+", "", lowered)
+    match = _OPEN.match(lowered)
+    if not match:
+        return None
+    going = lowered.split()[0] in ("go", "visit", "browse", "navigate", "take")
+    what = re.sub(r"(?:\s+(?:please|for me|now|in kasa browser|in the browser|website|web site|site))+$", "",
+                  match[1]).strip()
+    what = re.sub(r"^(?:the|my|a|an)\s+", "", what).strip()
+    if not what or set(what.split()) & (_RISKY - {"and"}):
+        return None
+    if what in ("kasa browser", "the kasa browser", "browser", "web browser", "kasa web browser"):
+        return ("kasa_browser", "")
+    if what.startswith(("http://", "https://")) or _ADDRESS.match(what.replace(" ", "")):
+        address = what.replace(" ", "")
+        return ("website", address if address.startswith("http") else "https://" + address)
+    folder = re.sub(r"\s+folder$", "", what)
+    if folder in FOLDERS:
+        return ("folder", folder)
+    if what in WEBSITES:
+        return ("website", WEBSITES[what])
+    if going:
+        return ("website", WEBSITES.get(what, "https://www.bing.com/search?q=" + re.sub(r"\s+", "+", what)))
+    return ("name", re.sub(r"\s+(?:file|document|app|application|program)$", "", what).strip())
+
+
+_SPOKEN_PUNCTUATION = (
+    (r"\s*\b(?:new paragraph)\b\s*", "\n\n"), (r"\s*\b(?:new line|next line)\b\s*", "\n"),
+    (r"\s*\b(?:full stop|period)\b", "."), (r"\s*\bcomma\b", ","), (r"\s*\bquestion mark\b", "?"),
+    (r"\s*\bexclamation (?:mark|point)\b", "!"), (r"\s*\bcolon\b", ":"), (r"\s*\bsemicolon\b", ";"),
+    (r"\bopen bracket\s*", "("), (r"\s*\bclose bracket\b", ")"), (r"\s*\bat sign\b\s*", "@"),
+    (r"\bdash\b", "-"), (r"\bhyphen\b", "-"),
+)
+
+
+def typed_text(text: str) -> Optional[str]:
+    """The words to type for "type ..." or "write ...", with spoken punctuation turned into marks."""
+    raw = text.strip()
+    lowered = re.sub(r"^(?:(?:hey|ok|okay|please|kasa|assistant|could you|can you)[ ,]+)+", "", raw,
+                     flags=re.IGNORECASE)
+    match = _TYPE.match(lowered.casefold())
+    if not match:
+        return None
+    words = lowered[len(lowered) - len(match[1]):].strip()
+    if re.match(r"^(?:a |an )?(?:whatsapp|what's app)\b", words, re.IGNORECASE):
+        return None  # "write a WhatsApp message" is the draft helper
+    for pattern, mark in _SPOKEN_PUNCTUATION:
+        words = re.sub(pattern, mark, words, flags=re.IGNORECASE)
+    words = re.sub(r"[ \t]+([,.?!:;)])", r"\1", words)
+    words = re.sub(r"([.?!]\s+|\n)([a-z])", lambda m: m[1] + m[2].upper(), words)
+    return words.strip(" ") or None
+
+
+def best_matches(name: str, candidates: Iterable[Tuple[str, object]], limit: int = 8) -> List[Tuple[str, object]]:
+    """Candidates (label, value) whose label best matches a spoken name: exact, then whole words, then close."""
+    from difflib import SequenceMatcher
+    wanted = " ".join(re.findall(r"[a-z0-9]+", name.casefold()))
+    scored = []
+    for label, value in candidates:
+        plain = " ".join(re.findall(r"[a-z0-9]+", label.casefold()))
+        if not plain:
+            continue
+        if plain == wanted:
+            score = 3.0
+        elif wanted and re.search(rf"\b{re.escape(wanted)}\b", plain):
+            score = 2.0 + len(wanted) / len(plain)
+        else:
+            # Whole name, or the same number of words anywhere in it ("excell" against "Microsoft Excel").
+            parts, size = plain.split(), max(1, len(wanted.split()))
+            windows = [" ".join(parts[i:i + size]) for i in range(max(1, len(parts) - size + 1))]
+            score = max([SequenceMatcher(None, wanted, plain).ratio()]
+                        + [0.97 * SequenceMatcher(None, wanted, w).ratio() for w in windows])
+            if score < 0.8:
+                continue
+        scored.append((score, label, value))
+    scored.sort(key=lambda item: (-item[0], len(item[1])))
+    return [(label, value) for _score, label, value in scored[:limit]]
+
+
+def is_program(path_name: str) -> bool:
+    lowered = path_name.casefold()
+    return any(lowered.endswith(ext) for ext in PROGRAM_EXTENSIONS)
+
+
+def help_text() -> str:
+    return ("You can ask me the time or date; to open any folder, app, website or file by name, like open Music, "
+            "open WhatsApp, go to YouTube or open my budget file; to type something, like type hello comma how are "
+            "you; to read from here, read the selection, read my notifications or describe this picture; to read "
+            "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
+            "and to help draft a WhatsApp message.")
+
+
+def all_phrases(groups: Sequence[dict]) -> List[str]:
+    return sorted({phrase for group in groups for phrases in group.values() for phrase in phrases})

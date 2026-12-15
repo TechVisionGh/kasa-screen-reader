@@ -62,6 +62,10 @@ _KEYWORD_RULES = (
     ("date", re.compile(r"\b(?:date|what day)\b")),
     ("focus", re.compile(r"^where am i\b|\bwhat is focused\b|\bwhat is selected\b")),
     ("help", re.compile(r"^(?:help|what (?:can|do) you do|what can i (?:ask|say))\b")),
+    # Reading moves only read, so their key words are enough even if a word around them is misheard
+    # ("we're the next line" for "read the next line").
+    ("next_line", re.compile(r"\bnext line\b")), ("previous_line", re.compile(r"\bprevious line\b")),
+    ("next_heading", re.compile(r"\bnext heading\b")), ("previous_heading", re.compile(r"\bprevious heading\b")),
 )
 
 

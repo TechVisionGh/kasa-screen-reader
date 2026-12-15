@@ -14,6 +14,7 @@ import os
 import queue
 import re
 import sys
+from pathlib import Path
 import threading
 import time
 import traceback
@@ -35,6 +36,9 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..__main__ import KasaScreenReader
 
 _VALUE_ROLES = {Role.SLIDER, Role.COMBOBOX, Role.PROGRESS, Role.EDIT}
+# Kasa Assistant replies with this when it has handed the request to a Kasa command or to typing: the
+# conversation ends at once, so the microphone is closed before the command speaks.
+ASSISTANT_DONE = "\x00assistant-done"
 _TEXT_ROLES = {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX, Role.TERMINAL} if hasattr(Role, "TERMINAL") else \
     {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX}
 
@@ -494,6 +498,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._assistant_confirm_activation(listen, activation_target)
                 return
             reply = self._assistant_do_request(request)
+            if reply == ASSISTANT_DONE:
+                return  # a Kasa command or typing runs now that the microphone is closed
             if reply is None:
                 if retry:
                     self.say("I don't know how to do that yet. Say Hello Assistant and ask what I can do.")
@@ -529,9 +535,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                 "next_heading", "previous_heading", "list_controls", "list_buttons", "close_review"}:
             return self._assistant_screen_request(intent, target)
         if intent == "help":
-            return ("I can read the focused control or window title, give the time or date, open Downloads, "
-                    "Documents or Windows Settings, help draft a WhatsApp message, scan the screen, "
-                    "find headings or named controls on a web page, and search the web.")
+            from ..speech.assistant_actions import help_text
+            return help_text()
         if intent == "nearby_text":
             return self._assistant_nearby_text()
         if intent == "focus":
@@ -584,7 +589,181 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except OSError:
                 return f"I could not open {label}."
             return f"Opening {label}."
+        return self._assistant_more(request)
+
+    # ------------------------------------------------------------------ assistant: commands, opening, typing
+    def _assistant_more(self, request: str) -> str | None:
+        """Kasa's own commands by voice, typing, and opening anything by name."""
+        from ..speech.assistant_actions import kasa_command, open_target, typed_text
+        command = kasa_command(request)
+        if command:
+            handler = self.sr.input_manager._handlers.get(command)
+            if handler is None:
+                return None
+            self._alog(f"assistant runs Kasa command {command}")
+            self._assistant_later(handler)
+            return ASSISTANT_DONE
+        text = typed_text(request)
+        if text is not None:
+            self._assistant_later(lambda: self._assistant_type(text))
+            return ASSISTANT_DONE
+        target = open_target(request)
+        if target:
+            return self._assistant_open(*target)
         return None
+
+    def _assistant_later(self, action) -> None:
+        """Run once the conversation has ended and the microphone is released, then say any answer."""
+        def run() -> None:
+            time.sleep(0.4)
+            try:
+                said = action()
+            except Exception:
+                self.log("assistant action failed:\n" + traceback.format_exc())
+                said = "That did not work."
+            if isinstance(said, str) and said:
+                self.say(said, SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
+
+    def _assistant_type(self, text: str) -> str:
+        protected, editable = self._focus_state()
+        if protected:
+            return "I won't type into a password or protected field. Please type it yourself."
+        if not editable:
+            return "Move to a text box first, then ask me to type."
+        if self.hook is None or not self.hook.send_text(text):
+            return "I could not type that."
+        self._alog(f"assistant typed {len(text)} characters")
+        words = len(text.split())
+        return f"Typed {words} word{'s' if words != 1 else ''}."
+
+    @staticmethod
+    def _kasa_browser() -> Path | None:
+        browser = Path(sys.executable).with_name("Browser") / "KasaBrowser.exe"
+        return browser if getattr(sys, "frozen", False) and browser.is_file() else None
+
+    def _assistant_open(self, kind: str, value: str) -> str:
+        import subprocess
+        from ..speech.assistant_actions import FOLDERS
+        try:
+            if kind == "kasa_browser":
+                browser = self._kasa_browser()
+                if browser is None:
+                    return "Kasa Browser is not installed with this copy of Kasa."
+                subprocess.Popen([str(browser)])
+                return "Opening Kasa Browser."
+            if kind == "website":
+                browser = self._kasa_browser()
+                if browser is not None:
+                    subprocess.Popen([str(browser), value])
+                else:
+                    os.startfile(value)
+                from urllib.parse import urlparse
+                host = urlparse(value).netloc.removeprefix("www.")
+                return "Searching the web." if host == "bing.com" else f"Opening {host} in Kasa Browser."
+            if kind == "folder":
+                location, label = FOLDERS[value]
+                explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+                subprocess.Popen([str(explorer), location])
+                return f"Opening {label}."
+        except OSError:
+            return "I could not open that."
+        return self._assistant_open_named(value)
+
+    def _start_apps(self) -> list:
+        """Every app in the Start menu (desktop and Store apps), from Windows itself. Cached for ten minutes."""
+        import json
+        import subprocess
+        cached = getattr(self, "_start_apps_cache", None)
+        if cached and time.monotonic() - cached[0] < 600:
+            return cached[1]
+        apps: list = []
+        try:
+            out = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | "
+                 "ConvertTo-Json -Compress"],
+                capture_output=True, encoding="utf-8", timeout=20,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            data = json.loads(out or "[]")
+            for item in data if isinstance(data, list) else [data]:
+                name, app_id = str(item.get("Name") or ""), str(item.get("AppID") or "")
+                if name and app_id and not name.casefold().startswith("uninstall"):
+                    apps.append((name, app_id))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        self._start_apps_cache = (time.monotonic(), apps)
+        return apps
+
+    @staticmethod
+    def _personal_files(limit_s: float = 3.0, limit_n: int = 20000) -> list:
+        """Files and folders in your own folders (Desktop, Documents, Downloads, Music, Pictures, Videos,
+        OneDrive), three levels deep, within a few seconds. Hidden and system folders are skipped."""
+        home = Path.home()
+        roots = [home / name for name in ("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos")]
+        onedrive = os.environ.get("OneDrive")
+        if onedrive:
+            roots += [Path(onedrive), Path(onedrive) / "Desktop", Path(onedrive) / "Documents"]
+        found, seen, deadline = [], set(), time.monotonic() + limit_s
+        for root in roots:
+            if not root.is_dir():
+                continue
+            stack = [(root, 0)]
+            while stack and len(found) < limit_n and time.monotonic() < deadline:
+                folder, depth = stack.pop()
+                try:
+                    entries = list(os.scandir(folder))
+                except OSError:
+                    continue
+                for entry in entries:
+                    if entry.name.startswith((".", "$", "~")) or entry.path in seen:
+                        continue
+                    seen.add(entry.path)
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                    stem = entry.name if is_dir else os.path.splitext(entry.name)[0]
+                    found.append((stem, entry.path))
+                    if is_dir and depth < 3 and entry.name.casefold() not in ("node_modules", "appdata"):
+                        stack.append((Path(entry.path), depth + 1))
+        return found
+
+    def _assistant_open_named(self, name: str) -> str:
+        """Open an app, or a file or folder of yours, by the name you said. Asks when several match."""
+        import subprocess
+        from ..speech.assistant_actions import best_matches, is_program
+        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+        apps = best_matches(name, self._start_apps(), limit=5)
+        exact_app = apps and " ".join(apps[0][0].casefold().split()) == " ".join(name.split())
+        if apps and (exact_app or len(apps) == 1):
+            subprocess.Popen([str(explorer), f"shell:AppsFolder\\{apps[0][1]}"])
+            return f"Opening {apps[0][0]}."
+        files = best_matches(name, self._personal_files(), limit=8)
+        choices = [(f"{label}, app", ("app", value)) for label, value in apps]
+        for label, path in files:
+            where = Path(path).parent.name
+            kind = "folder" if os.path.isdir(path) else (Path(path).suffix.lstrip(".").upper() + " file")
+            choices.append((f"{label}, {kind} in {where}", ("path", path)))
+        if not choices:
+            return f"I couldn't find an app, file or folder called {name}."
+        if len(choices) == 1:
+            picked = choices[0][1]
+        else:
+            labels = [label for label, _ in choices][:9]
+            answer = self._ask_user(f"Which one should I open for {name}?", "Kasa Assistant", choices=labels + ["Cancel"])
+            if answer not in labels:
+                return ""
+            picked = dict(choices)[answer]
+        kind, value = picked
+        if kind == "app":
+            subprocess.Popen([str(explorer), f"shell:AppsFolder\\{value}"])
+            return "Opening it."
+        if is_program(value):
+            return ("That is a program file. For your safety I don't start programs found on disk. "
+                    "Open it yourself if you trust it.")
+        try:
+            os.startfile(value)
+        except OSError:
+            return "I could not open that."
+        return f"Opening {Path(value).name}."
 
     @staticmethod
     def _open_sound_recorder() -> str:

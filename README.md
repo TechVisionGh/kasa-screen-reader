@@ -50,6 +50,12 @@ your permission, and checked against fixed fingerprints:
     the old Windows desktop recognizer. Turn on "Kasa Assistant understands speech with an accurate offline
     recognizer" in Kasa settings.
   Without the download, the assistant now uses a female Windows voice where one is installed.
+- **Kasa Assistant does everyday tasks by voice**: open any folder, app, website or file by name ("open Music",
+  "open WhatsApp", "go to YouTube", "open my budget file"; it asks when several match and never starts program
+  files found on disk); type for you into the focused text box with spoken punctuation ("type hello comma how
+  are you question mark"; never into password fields); and run Kasa's own commands, such as read from here,
+  read the selection, describe this picture, read a document, read my notifications, what did I copy, start
+  recording and restart speech. Say "what can you do" to hear the list.
 - **Kasa Assistant understands natural phrasing**: "Hey Kasa, what's the time now please" works like "what time
   is it", and small recognition slips are forgiven. Requests that add words like delete, send or pay are never
   matched to a different command, and commands that act need a close match.
