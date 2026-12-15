@@ -363,6 +363,8 @@ def _fallback_say(text: str) -> None:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    from .core import responsiveness
+    responsiveness.apply()  # speech must stop within 30 ms even while a big page is being read
     parser = argparse.ArgumentParser(prog="kasa-sr", description=f"{__app_name__} CLI & Windows Runner")
     parser.add_argument("--safe-mode", action="store_true", help="Start without third-party integrations")
     parser.add_argument("--diag", action="store_true", help="Print startup & platform diagnostics JSON")
