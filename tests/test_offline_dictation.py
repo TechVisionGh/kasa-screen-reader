@@ -285,7 +285,9 @@ class TestAccurateMicrophoneFallback(unittest.TestCase):
                 patch.object(natural_listen, "recognizer", return_value=object()), \
                 patch.object(natural_listen, "listen", side_effect=OSError("The microphone sent no sound")), \
                 patch.object(offline_dictation, "LOG", logged.append), \
-                patch.object(offline_dictation, "MIC_FAILED_AT", 0.0):
+                patch.object(offline_dictation, "MIC_FAILED_AT", 0.0), \
+                patch.object(offline_dictation, "MIC_PROBLEM", ""), \
+                patch("kasa_sr.platform_win.microphone_check.diagnose", return_value=""):
             self.assertIsNone(offline_dictation._listen_natural("", True, None))
             self.assertFalse(offline_dictation.accurate_mic_usable())
         self.assertIn("The microphone sent no sound", logged[0])

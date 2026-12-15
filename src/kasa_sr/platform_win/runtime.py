@@ -535,6 +535,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self._assistant_wake_canceled():
                 return
             if not request:
+                from . import offline_dictation as _od
+                if not heard_info.get("words") and (retry or _od.MIC_PROBLEM):
+                    # No words at all, twice, or the microphone already failed: say what is wrong, not "try again".
+                    problem = _od.MIC_PROBLEM
+                    if not problem:
+                        try:  # only sure causes here: staying quiet twice is not a broken microphone
+                            from . import microphone_check as _mc
+                            problem = _mc.diagnose()
+                            if problem not in (_mc.PRIVACY_ALL, _mc.PRIVACY_APPS, _mc.PRIVACY_DESKTOP, _mc.NO_DEVICE):
+                                problem = ""
+                        except Exception:
+                            problem = ""
+                    if problem:
+                        self._alog(f"assistant microphone problem: {problem}")
+                        self.say("I can't hear any sound from your microphone. " + problem)
+                        return
                 if retry:
                     self.say("I'll wait for Hello Assistant.")
                     return
@@ -4911,11 +4927,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------- batch 3: histories, clock, profiles
     def _open_pick(self, pick) -> str:
+        if self.mode == "pick" and getattr(self, "_pick", None) is not None and self._pick.title == pick.title:
+            # The same key again closes the list (on 15 December the notification list stayed open across
+            # windows and took every arrow key: "notification not available" wherever the user pressed).
+            self.mode = getattr(self, "_pick_back_mode", "app")
+            self._pick = None
+            return f"{pick.title} closed."
+        if not pick.entries:
+            return f"{pick.title}: none yet."  # nothing to arrow through, so the keys stay with the program
         self._pick = pick
         if self.mode != "pick":
             self._pick_back_mode = self.mode
         self.mode = "pick"
         return pick.opening()
+
+    def _close_transient_mode(self, why: str) -> None:
+        """Lists and object navigation belong to the window they were opened in: leave them when you switch
+        window, so arrow keys go back to the program."""
+        if self.mode not in ("pick", "elements", "explore"):
+            return
+        back = {"pick": "_pick_back_mode", "explore": "_explore_back_mode",
+                "elements": "_elements_back_mode"}[self.mode]
+        old, self.mode = self.mode, getattr(self, back, "app")
+        if self.mode in ("pick", "elements", "explore"):
+            self.mode = "app"
+        self._pick = None
+        self.log(f"left {old} mode: {why}")
 
     def _notification_history(self) -> str:
         from ..core.histories import PickList
@@ -5243,6 +5280,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          + (f" after_key={after}ms" if after < 5000 else ""))
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
+                self._close_transient_mode("window switch")
                 dialog = getattr(self, "_dialog_text", "")
                 if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
                     text = f"{dialog} {text}"

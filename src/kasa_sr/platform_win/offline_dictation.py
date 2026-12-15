@@ -120,11 +120,21 @@ def accurate_mic_usable() -> bool:
     return time.monotonic() - MIC_FAILED_AT > 600
 
 
+# Words saying why the microphone gives no sound (Windows privacy, no device, a silent device), or "".
+MIC_PROBLEM = ""
+
+
 def note_mic_failure(exc: BaseException) -> None:
-    global MIC_FAILED_AT
+    global MIC_FAILED_AT, MIC_PROBLEM
     MIC_FAILED_AT = time.monotonic()
+    try:
+        from .microphone_check import diagnose
+        MIC_PROBLEM = diagnose()
+    except Exception:
+        MIC_PROBLEM = ""
     if LOG is not None:
-        LOG(f"accurate recognizer could not use the microphone, Windows recognition used instead: {exc}")
+        LOG(f"accurate recognizer could not use the microphone, Windows recognition used instead: {exc}"
+            + (f" Diagnosis: {MIC_PROBLEM}" if MIC_PROBLEM else ""))
 
 # What the last listen heard, for the log and for a helpful answer: never the words or any audio.
 last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}

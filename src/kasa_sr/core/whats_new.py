@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.45.6": "Lists like notification history close when you switch windows or press their key again, and an empty list no longer takes your arrow keys. When the assistant hears no sound, it tells you why: Windows privacy, no device, or a silent microphone.",
     "0.45.5": "Keyboard mouse. Kasa plus left bracket clicks, right bracket right clicks, backslash moves the pointer to the focus. In object navigation, C clicks, R right clicks, D double clicks. You can also ask the assistant to left click or right click.",
     "0.45.4": "Arrow keys in an empty text box say blank, like NVDA. Kasa Assistant listens more reliably; if its accurate recognizer cannot hear the microphone, Windows recognition takes over.",
     "0.45.3": "Typing sounds like NVDA: the word is not repeated after space, capitals say cap, Backspace says what "

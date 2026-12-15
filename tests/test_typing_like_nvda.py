@@ -109,3 +109,31 @@ class TestArrowsInEmptyBox(unittest.TestCase):
         rt._focus_state = lambda: (True, True)
         rt._read_editing_key(reader, node, ("pin", 3, 0x28, False, False))
         rt.say.assert_not_called()
+
+
+class TestListsCloseWhenYouLeave(unittest.TestCase):
+    def make(self):
+        from kasa_sr.core.histories import PickList
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.log, rt.mode = Mock(), "app"
+        return rt, PickList
+
+    def test_empty_list_does_not_take_the_keys(self):
+        rt, PickList = self.make()
+        said = rt._open_pick(PickList("Notifications", [], str, str))
+        self.assertEqual(said, "Notifications: none yet.")
+        self.assertEqual(rt.mode, "app")
+
+    def test_same_key_again_closes(self):
+        rt, PickList = self.make()
+        rt._open_pick(PickList("Notifications", ["a"], str, str))
+        self.assertEqual(rt.mode, "pick")
+        self.assertEqual(rt._open_pick(PickList("Notifications", ["a"], str, str)), "Notifications closed.")
+        self.assertEqual(rt.mode, "app")
+
+    def test_window_switch_closes_the_list(self):
+        rt, PickList = self.make()
+        rt.mode = "browse"
+        rt._open_pick(PickList("Notifications", ["a"], str, str))
+        rt._close_transient_mode("window switch")
+        self.assertEqual(rt.mode, "browse")
