@@ -3990,6 +3990,51 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(new, SpeechPriority.KEYBOARD_NAV)
         elif result == "failed":
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
+        if result != "failed" and item.kind in ("button", "link", "list item", "other"):
+            threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
+                             name="kasa-after-press", daemon=True).start()
+
+    AFTER_PRESS_CHECKS = (0.7, 1.6, 3.0)  # seconds after a press: pages answer at once, or after a server call
+    AFTER_PRESS_MAX_ITEMS = 2500  # beyond this, reading the page again costs more than it tells
+
+    def _report_what_appeared(self, reader, before) -> None:
+        """After you press a button, say what the page showed in answer: "API key created", the key itself, an
+        error, a pop-up. Many sites show these without telling screen readers (no alert, no live region), so
+        on 15 December a generated API key sat silently above the button and was found only with Up Arrow.
+        Kasa compares the page before and after, reads what is new, and puts you on it, so Down reads on."""
+        if before is None or len(before.items) > self.AFTER_PRESS_MAX_ITEMS:
+            return
+        try:
+            import comtypes
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except Exception:
+            pass
+        from ..reading.page_news import new_items, news_speech
+        started = time.monotonic()
+        for at in self.AFTER_PRESS_CHECKS:
+            time.sleep(max(0.0, started + at - time.monotonic()))
+            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+                return  # you moved on, or the page changed into another page: that is announced already
+            try:
+                doc, _ = reader.web_document_for_focus()
+                if doc is None:
+                    return
+                after = reader.build_browse_buffer(doc)
+            except Exception:
+                return
+            fresh = new_items(before.items, after.items)
+            if not fresh:
+                continue
+            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+                return
+            after.doc_key = getattr(before, "doc_key", None)
+            after.index = fresh[0]
+            self.buffer = after
+            text = news_speech([after.items[i] for i in fresh])
+            if self.sr.settings.debug_log:
+                self.log(f"after press: {len(fresh)} new items, said {len(text)} chars")
+            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+            return
 
     def _start_background_rebuild(self, reader) -> None:
         """Read a changed page again on its own thread, so focus, keys and speech never wait for it (a 3,500-item

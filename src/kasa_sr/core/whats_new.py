@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.49.5": "When you press a button on a web page, Kasa reads what the page showed in answer, such as a new API key, a saved message or an error, even when the site does not announce it. You are placed on it, so Down Arrow reads on.",
     "0.49.4": "Faster: big pages like Claude conversations refresh in the background, so keys, tab switches and new messages no longer wait. Windows+D says Desktop. A new page says its title and waits for you. WhatsApp stickers and GIFs are described.",
     "0.49.3": "Collapsed buttons, like Claude's command details, open with Enter or Space even when the page ignores the usual press. Home and End in WhatsApp go to the first and last chat or message.",
     "0.49.2": "Kasa Assistant can edit what you type: delete the last word or line, undo, select all, copy, paste, new line and save. Backspace says what it deletes after the assistant types. Pasting a picture no longer gives a wrong warning.",
