@@ -85,3 +85,34 @@ class TestKeysWhilePageIsRead(unittest.TestCase):
         self.assertEqual(rt._keyboard_mode(), "app")
         rt.buffer = SimpleNamespace(items=[1])
         self.assertEqual(rt._keyboard_mode(), "browse")
+
+
+class TestActivateHarder(unittest.TestCase):
+    def test_refused_press_falls_back_to_a_click(self):
+        from unittest.mock import patch
+        from kasa_sr.reading.browse_buffer import BrowseItem
+        rt = bare()
+        rt.buffer = None
+        item = BrowseItem("text", "Open chat", handle=object())
+        reader = Mock()
+        rt._rect_on_screen = lambda el: (10, 10)
+        rt._click_element = Mock()
+        with patch.object(time, "sleep"):
+            self.assertEqual(rt._activate_harder(reader, item), "clicked")
+        rt._click_element.assert_called_once_with(item.handle)
+
+    def test_replaced_item_is_pressed_in_a_fresh_copy(self):
+        from types import SimpleNamespace
+        from kasa_sr.reading.browse_buffer import BrowseItem
+        rt = bare()
+        old = BrowseItem("button", "Send", handle=object())
+        fresh = BrowseItem("button", "Send", handle=object())
+        rt._rect_on_screen = lambda el: None if el is old.handle else (5, 5)
+
+        def rebuild(reader, keep_position):
+            rt.buffer = SimpleNamespace(current=fresh)
+        rt._rebuild = rebuild
+        reader = Mock()
+        reader.activate.return_value = "invoke"
+        self.assertEqual(rt._activate_harder(reader, old), "invoke")
+        reader.activate.assert_called_once_with(fresh)

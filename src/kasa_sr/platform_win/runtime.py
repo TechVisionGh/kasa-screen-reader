@@ -4081,6 +4081,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         before = self._button_state(item.handle)
         result = reader.activate(item)
+        if result == "failed":
+            result = self._activate_harder(reader, item)
         self._page_changed = time.monotonic()  # pressing things changes pages: read them fresh next key
         if item.kind not in ("checkbox", "radio button") and before is not None:
             threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
@@ -4094,6 +4096,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if result != "failed" and item.kind in ("button", "link", "list item", "other"):
             threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
                              name="kasa-after-press", daemon=True).start()
+
+    def _activate_harder(self, reader, item) -> str:
+        """The page refused the usual press (no Invoke, Toggle or Select, and no focus): text made clickable by
+        script, or an item the page had replaced since Kasa read it ("Could not activate", 15 December). Like
+        NVDA: read the page again and press the fresh copy, else click the middle of the item with the mouse."""
+        name, kind = item.name, item.kind
+        self.log(f"activate: usual press refused for a {kind}, trying harder")
+        if self._rect_on_screen(item.handle) is None:
+            try:  # the page replaced it: find the same thing in a fresh copy of the page
+                self._rebuild(reader, keep_position=True)
+            except Exception:
+                pass
+            fresh = self.buffer.current if self.buffer is not None else None
+            if fresh is not None and fresh is not item and (fresh.kind, fresh.name) == (kind, name):
+                result = reader.activate(fresh)
+                if result != "failed":
+                    return result
+                item = fresh
+        try:
+            reader.scroll_into_view(item)
+            time.sleep(0.15)
+        except Exception:
+            pass
+        if self._rect_on_screen(item.handle) is not None:
+            self._click_element(item.handle)
+            return "clicked"
+        return "failed"
+
+    @staticmethod
+    def _rect_on_screen(el):
+        try:
+            from . import mouse
+            r = el.CurrentBoundingRectangle
+            if r.right - r.left <= 0 or r.bottom - r.top <= 0:
+                return None
+            point = mouse.centre((r.left, r.top, r.right, r.bottom))
+            return point if point is not None and mouse.on_screen(point) else None
+        except Exception:
+            return None
 
     AFTER_PRESS_CHECKS = (0.7, 1.6, 3.0)  # seconds after a press: pages answer at once, or after a server call
     AFTER_PRESS_MAX_ITEMS = 2500  # beyond this, reading the page again costs more than it tells
