@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.50.9"
+  #define MyAppVersion "0.51.0"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -85,6 +85,8 @@ Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
 Name: "{autodesktop}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
+Name: "{group}\Kasa Player"; Filename: "{app}\Browser\KasaBrowser.exe"; Parameters: "--player"; Comment: "Kasa's accessible media player"
+Name: "{autodesktop}\Kasa Player"; Filename: "{app}\Browser\KasaBrowser.exe"; Parameters: "--player"; Comment: "Kasa's accessible media player"
 Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: "ctrl+alt+k"; Comment: "Start Kasa (Ctrl+Alt+K)"
 Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReader.exe"; Parameters: "--safe-mode"
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""

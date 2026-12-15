@@ -19,6 +19,7 @@ internal static class BrowserSelfTest
             {
                 VerifySession(directory);
                 VerifySafety();
+                VerifyAdFilters(directory);
                 VerifyFiles(directory);
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
@@ -67,6 +68,42 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("Restoring tabs did not preserve the selected page or protect URL details.");
         if (!writer.Clear() || writer.Read().Addresses.Length != 0)
             throw new InvalidOperationException("Turning off session storage did not clear saved URLs.");
+    }
+
+    private static void VerifyAdFilters(string directory)
+    {
+        var filters = new AdFilters();
+        filters.Load(string.Join("\n",
+            "! a comment", "[Adblock Plus 2.0]",
+            "||doubleclick.net^", "||adserver.example^$third-party", "||tracker.example^$domain=only.example",
+            "@@||safe.doubleclick.net^", "||example.org/ads/banner.js",
+            "##.ad-banner", "kasa-news.example##.sponsored-box", "kasa-news.example#@#.ad-banner",
+            "example.com#%#window.evil()", "example.com##+js(nobab)", "##div[class*=\"ad\"]{color:red}",
+            "x.example##div:has-text(Ad)"));
+        bool ok = filters.Blocks("securepubads.g.doubleclick.net") && filters.Blocks("adserver.example")
+            && !filters.Blocks("safe.doubleclick.net") && !filters.Blocks("tracker.example")
+            && !filters.Blocks("example.org") && !filters.Blocks("claude.ai");
+        if (!ok) throw new InvalidDataException("Ad filters blocked the wrong hosts.");
+        string news = filters.HidingCss("www.kasa-news.example");
+        string other = filters.HidingCss("www.other.example");
+        if (!news.Contains(".sponsored-box") || news.Contains(".ad-banner") || !other.Contains(".ad-banner")
+            || other.Contains("evil") || other.Contains("color:red") || other.Contains("has-text"))
+            throw new InvalidDataException("Ad filters hid the wrong boxes: " + news + " | " + other);
+        if (BrowserWindow.JsString("a\"b</style>") != "\"a\\\"b\\u003c/style>\"")
+            throw new InvalidDataException("Hiding rules were not passed to the page safely.");
+        // The real lists, where the build machine can reach them (a network problem is not a Kasa fault).
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KasaBrowser/1.0");
+            // On a worker thread: waiting here on the window's own thread would block the download forever.
+            var real = Task.Run(() => AdFilters.LoadAsync(Path.Combine(directory, "filters"), http, CancellationToken.None))
+                .GetAwaiter().GetResult();
+            Console.WriteLine($"Ad filters: {real.NetworkRules} network rules, {real.ElementRules} element rules");
+            if (real.NetworkRules > 0 && !real.Blocks("doubleclick.net"))
+                throw new InvalidDataException("The real filter lists do not block doubleclick.net.");
+        }
+        catch (HttpRequestException) { Console.WriteLine("Ad filters: lists not reachable from this machine"); }
     }
 
     private static void VerifySafety()
