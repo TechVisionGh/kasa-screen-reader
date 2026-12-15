@@ -13,7 +13,17 @@ def sample_data():
             "categories": [{"name": n, "items": [{"label": l, "key": k, "checked": bool(getattr(s, k))}
                                                  for k, l in pairs]} for n, pairs in CATEGORIES],
             "punctuation_levels": ["none", "some", "most", "all"], "punctuation": "some",
-            "line_length": 100, "category": "General", "selftest": True}
+            "line_length": 100, "category": "General", "selftest": True,
+            "profiles": [{"id": "standard", "layout": "desktop", "modifier": "capslock,insert",
+                          "defaults": {"desktop": "capslock,insert", "laptop": "capslock,insert"}},
+                         {"id": "classic", "layout": "desktop", "modifier": "insert",
+                          "defaults": {"desktop": "insert", "laptop": "capslock"}},
+                         {"id": "navigator", "layout": "laptop", "modifier": "capslock",
+                          "defaults": {"desktop": "insert", "laptop": "capslock"}}],
+            "profile": 0, "profile_labels": ["Kasa Standard", "Kasa Classic", "Kasa Navigator"],
+            "layout_ids": ["desktop", "laptop"], "layout_labels": ["Desktop", "Laptop"],
+            "key_ids": ["insert", "capslock", "capslock,insert"],
+            "key_labels": ["Insert", "Caps Lock", "Caps Lock and Insert"], "focus": ""}
 
 
 class TestCategories(unittest.TestCase):
@@ -44,3 +54,46 @@ class TestSettingsWindow(unittest.TestCase):
             self.assertEqual(got, expected[page["category"]], page["category"])
             for c in page["checks"] or []:
                 self.assertEqual(c["name"], c["text"])  # every check box has its label as its name
+
+
+class TestKeyboardPage(unittest.TestCase):
+    """Kasa+Ctrl+Shift+K and the Keyboard page: one window, arrows choose, Tab moves, OK saves (like NVDA)."""
+
+    def runtime(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr = SimpleNamespace(settings=UserSettings(), input_manager=Mock())
+        rt.log = Mock()
+        rt._apply_keyboard_profile = Mock()
+        return rt
+
+    def test_page_offers_each_profile_with_its_own_layout_and_key(self):
+        rt = self.runtime()
+        rt.sr.settings.navigator_layout = "laptop"
+        rt.sr.settings.navigator_modifier = "capslock"
+        data = rt._keyboard_choices_data()
+        self.assertEqual([p["id"] for p in data["profiles"]], ["standard", "classic", "navigator"])
+        self.assertEqual(data["profile"], 0)
+        nav = data["profiles"][2]
+        self.assertEqual((nav["layout"], nav["modifier"]), ("laptop", "capslock"))
+        self.assertEqual(nav["defaults"], {"desktop": "insert", "laptop": "capslock"})
+
+    def test_ok_applies_profile_layout_and_key_at_once(self):
+        rt = self.runtime()
+        said = rt._apply_keyboard_draft({"profile": "classic", "profile_layout": "laptop", "modifier": "capslock"})
+        st = rt.sr.settings
+        self.assertEqual((st.keyboard_profile, st.classic_layout, st.classic_modifier), ("classic", "laptop", "capslock"))
+        rt._apply_keyboard_profile.assert_called_once()
+        self.assertIn("Kasa Classic, Laptop layout", said)
+
+    def test_nothing_changed_says_nothing_extra(self):
+        rt = self.runtime()
+        self.assertEqual(rt._apply_keyboard_draft({"profile": "standard", "profile_layout": "desktop",
+                                                   "modifier": rt.sr.settings.kasa_keys}), "")
+
+    def test_standard_profile_sets_kasa_keys(self):
+        rt = self.runtime()
+        rt._apply_keyboard_draft({"profile": "standard", "profile_layout": "desktop", "modifier": "insert"})
+        self.assertEqual(rt.sr.settings.kasa_keys, "insert")

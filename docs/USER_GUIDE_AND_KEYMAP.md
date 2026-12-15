@@ -68,7 +68,7 @@ and start NVDA again with Ctrl+Alt+N.
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+Ctrl+Shift+K | Choose a keyboard profile: Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users), then Desktop or Laptop layout and the screen reader key. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart and you go back where you were. |
+| Kasa+Ctrl+Shift+K | Opens Kasa settings on the Keyboard page, on "Keyboard profile". Use the arrows to choose Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users); your choice is already selected, there is nothing to press. Tab to "Layout" and arrow to Desktop or Laptop, Tab to "Screen reader key" and arrow to Insert, Caps Lock or both. Then press Enter for OK. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart. |
 
 This key, Kasa+Q and Kasa+Ctrl+K work the same in every profile. In Kasa Classic and Kasa Navigator, "Kasa"
 means the screen reader key you chose. Their first shortcuts:
@@ -485,7 +485,7 @@ Reading never changes what the audience hears.
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+Ctrl+S | Kasa settings. Categories are on the left (General, Speech, Keyboard, Browse mode, WhatsApp and more); Ctrl+Tab moves between them; Space ticks or unticks a checkbox; OK saves. |
+| Kasa+Ctrl+S | Kasa settings, arranged like NVDA's. Categories are on the left (General, Speech, Keyboard, Browse mode, WhatsApp and more): Up and Down choose one, Tab goes into its settings. In a list such as Synthesizer, Voice or Keyboard profile, the arrows change the choice at once. Space ticks or unticks a checkbox. Tab moves to the next setting; Ctrl+Tab moves between categories from anywhere. Enter (OK) saves everything and closes, Apply saves and stays, Escape (Cancel) closes without saving. |
 | Kasa+U | Check for a Kasa update and install it. |
 | Kasa+Alt+S | Start Kasa by itself when you sign in to Windows (on or off). |
 | Kasa+Ctrl+I | Choose Caps Lock, Insert, or both as the Kasa key. |
