@@ -467,12 +467,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 first = None
                 if not manual:
                     stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
-                    if self._accurate_listening():
+                    from . import offline_dictation as _od
+                    if self._accurate_listening() and _od.accurate_mic_usable():
                         # The accurate recognizer hears "Hello Kasa" far better than Windows' desktop recognizer
                         # (which heard 1 to 8 percent of requests on 14 December 2026), and takes a request said in
                         # the same breath: "Hey Kasa, what time is it?"
                         from ..speech import natural_listen
-                        first = natural_listen.listen_for_wake(stop_waiting)
+                        try:
+                            first = natural_listen.listen_for_wake(stop_waiting)
+                        except OSError as exc:
+                            _od.note_mic_failure(exc)  # Windows recognition listens for the wake phrase meanwhile
+                            continue
                         if first is None or stop_waiting():
                             continue
                     else:
@@ -492,7 +497,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 retry_at = 0.0
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 stage = exc.stage if isinstance(exc, RecognitionUnavailable) else type(exc).__name__
-                self.log(f"assistant recognition unavailable: {stage}")
+                self.log(f"assistant recognition unavailable: {stage}"
+                         + ("" if isinstance(exc, RecognitionUnavailable) else f" ({exc})"))
                 retry_at = time.monotonic() + 30
                 if manual or stage != last_error:
                     self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
@@ -1356,6 +1362,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self.sr.settings
         on = st.natural_assistant_voice and self._natural_installed("assistant")
         offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
+        offline_dictation.LOG = self.log
         listening = st.natural_listening and self._natural_installed("listening")
         offline_dictation.NATURAL_LISTEN = listening
 
@@ -2096,6 +2103,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._last_edit_selection = selection
         else:
             text = speakable_text(reader.read_caret(unit))
+            if not text and node.role in (Role.EDIT, Role.DOCUMENT, Role.COMBOBOX):
+                # The program gave no text at the caret. An empty box: say "blank", as NVDA does (Claude's
+                # message box was silent on every arrow). A short single line: say it, rather than nothing.
+                value = (node.value or "") if not node.is_protected else ""
+                if not value.strip():
+                    text = "blank"
+                elif "\n" not in value and len(value) <= 300:
+                    text = speakable_text(value)
             if text and vk in (VK_HOME, VK_END):
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"

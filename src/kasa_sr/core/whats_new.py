@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.45.4": "Arrow keys in an empty text box say blank, like NVDA. Kasa Assistant listens more reliably; if its accurate recognizer cannot hear the microphone, Windows recognition takes over.",
     "0.45.3": "Typing sounds like NVDA: the word is not repeated after space, capitals say cap, Backspace says what "
               "it deleted, and symbols have NVDA's names. Each of these can be changed in Kasa settings.",
     "0.45.2": "Press Kasa A to talk to Kasa Assistant; the first time, Kasa offers its accurate speech recognizer. "

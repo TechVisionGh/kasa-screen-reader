@@ -78,3 +78,34 @@ class TestTypingLikeNvda(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArrowsInEmptyBox(unittest.TestCase):
+    def make(self):
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.say = Mock()
+        rt._focus_state = lambda: (False, True)
+        rt._describe_caret_pictures = Mock()
+        reader = Mock()
+        reader.read_caret.return_value = None  # the program gives no text at the caret
+        reader.char_before_caret.return_value = None
+        return rt, reader
+
+    def test_empty_message_box_says_blank(self):
+        rt, reader = self.make()
+        node = AccessibleNode("box", "Write your prompt", Role.EDIT)
+        rt._read_editing_key(reader, node, ("box", 3, 0x28, False, False))
+        self.assertEqual(rt.say.call_args.args[0], "blank")
+
+    def test_short_text_is_read_when_the_line_is_not_given(self):
+        rt, reader = self.make()
+        node = AccessibleNode("box", "Search", Role.EDIT, value="hello there")
+        rt._read_editing_key(reader, node, ("box", 3, 0x28, False, False))
+        self.assertEqual(rt.say.call_args.args[0], "hello there")
+
+    def test_password_box_is_never_read(self):
+        rt, reader = self.make()
+        node = AccessibleNode("pin", "PIN", Role.PASSWORD_EDIT, value="1234")
+        rt._focus_state = lambda: (True, True)
+        rt._read_editing_key(reader, node, ("pin", 3, 0x28, False, False))
+        rt.say.assert_not_called()
