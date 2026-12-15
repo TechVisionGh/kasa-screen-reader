@@ -19,6 +19,9 @@
 #include <thread>
 #include <atomic>
 #include <cstring>
+#include <mutex>
+#include <vector>
+#include <algorithm>
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "bcrypt.lib")
@@ -60,8 +63,22 @@ public:
     VdjCallbacks8 *cb = nullptr;
 };
 
+// A sound effect (vdjDsp8.h): VirtualDJ's free edition loads plugins only from SoundEffect, and loads the ones in
+// its master effect slots when it starts. Kasa Bridge passes the sound through untouched.
+class VdjPluginDsp8 : public VdjPlugin8
+{
+public:
+    virtual HRESULT __stdcall OnStart() { return S_OK; }
+    virtual HRESULT __stdcall OnStop() { return S_OK; }
+    virtual HRESULT __stdcall OnProcessSamples(float *buffer, int nb) = 0;
+    int SampleRate = 0;
+    int SongBpm = 0;
+    double SongPosBeats = 0;
+};
+
 static const GUID CLSID_VdjPlugin8 = {0xED8A8D87, 0xF4F9, 0x4DCD, {0xBD, 0x24, 0x29, 0x14, 0x12, 0xE9, 0x3B, 0x60}};
 static const GUID IID_IVdjPluginBasic8 = {0xa1d90ea1, 0x4d0d, 0x42dd, {0xa4, 0xd0, 0xb8, 0xf3, 0x37, 0xb3, 0x21, 0xf1}};
+static const GUID IID_IVdjPluginDsp8 = {0x7cfcf3f5, 0x6fb9, 0x434c, {0xb6, 0x03, 0xd7, 0x3a, 0x88, 0xf6, 0x72, 0x26}};
 
 // ---------------------------------------------------------------- helpers
 static const unsigned short kFirstPort = 47810;  // the first free port from here is used, and written down
@@ -127,30 +144,144 @@ static void Reply(SOCKET s, int code, const std::string &body)
     SendAll(s, head + body);
 }
 
+// ---------------------------------------------------------------- one server for the whole program
+// VirtualDJ can create the plugin more than once (an effect slot, a master slot, AutoStart in Pro). One server runs
+// while any copy is loaded, and it asks VirtualDJ through the callbacks of a loaded copy.
+class KasaBridge;
+namespace server
+{
+    std::mutex lock;
+    std::vector<KasaBridge *> loaded;
+    SOCKET listener = INVALID_SOCKET;
+    unsigned short port = 0;
+    std::string token;
+    std::atomic<bool> running{false};
+    std::thread thread;
+    VdjCallbacks8 *cb = nullptr;
+}
+
+static void WriteInfo()
+{
+    std::wstring file = InfoFile();
+    if (file.empty()) return;
+    std::string text = "port=" + std::to_string(server::port) + "\r\ntoken=" + server::token + "\r\n";
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
+    CloseHandle(h);
+}
+
+static void Handle(SOCKET client)
+{
+    std::string request;
+    char buf[2048];
+    while (request.find("\r\n\r\n") == std::string::npos && request.size() < 16384)
+    {
+        int n = recv(client, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        request.append(buf, n);
+    }
+    size_t lineEnd = request.find("\r\n");
+    if (lineEnd == std::string::npos) return Reply(client, 400, "bad request");
+    std::string line = request.substr(0, lineEnd);
+    if (line.rfind("GET ", 0) != 0) return Reply(client, 400, "only GET");
+    std::string target = line.substr(4, line.find(' ', 4) - 4);
+
+    // The password, as Network Control takes it: "Authorization: Bearer <token>".
+    std::string lower = request;
+    for (auto &c : lower) c = (char)tolower((unsigned char)c);
+    size_t auth = lower.find("\r\nauthorization: bearer ");
+    std::string given = auth == std::string::npos ? "" :
+        request.substr(auth + 24, request.find("\r\n", auth + 2) - (auth + 24));
+    if (given != server::token) return Reply(client, 401, "password");
+
+    size_t q = target.find('?');
+    std::string path = target.substr(0, q);
+    std::string script;
+    if (q != std::string::npos)
+    {
+        std::string query = target.substr(q + 1);
+        size_t at = query.find("script=");
+        if (at != std::string::npos)
+            script = UrlDecode(query.substr(at + 7, query.find('&', at) - (at + 7)));
+    }
+    std::lock_guard<std::mutex> guard(server::lock);  // a copy being unloaded waits for this answer
+    if (script.empty() || !server::cb) return Reply(client, 400, "no script");
+    if (path == "/query")
+    {
+        char result[4096] = {0};
+        if (server::cb->GetStringInfo(script.c_str(), result, sizeof(result) - 1) != S_OK) result[0] = 0;
+        return Reply(client, 200, result);
+    }
+    if (path == "/execute")
+        return Reply(client, 200, server::cb->SendCommand(script.c_str()) == S_OK ? "true" : "false");
+    Reply(client, 404, "unknown");
+}
+
+static void Serve()
+{
+    while (server::running)
+    {
+        SOCKET client = accept(server::listener, nullptr, nullptr);
+        if (client == INVALID_SOCKET) { if (!server::running) break; Sleep(50); continue; }
+        DWORD timeout = 2000;
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
+        Handle(client);
+        closesocket(client);
+    }
+}
+
+static void StartServer()  // called with server::lock held
+{
+    if (server::running) return;
+    server::token = RandomToken();
+    if (server::token.empty()) return;
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    server::listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (server::listener == INVALID_SOCKET) { WSACleanup(); return; }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // this computer only, never the network
+    server::port = 0;
+    for (unsigned short p = kFirstPort; p < kFirstPort + 20; ++p)
+    {
+        addr.sin_port = htons(p);
+        if (bind(server::listener, (sockaddr *)&addr, sizeof(addr)) == 0) { server::port = p; break; }
+    }
+    if (!server::port || listen(server::listener, 8) != 0)
+    {
+        closesocket(server::listener);
+        server::listener = INVALID_SOCKET;
+        WSACleanup();
+        return;
+    }
+    WriteInfo();
+    server::running = true;
+    server::thread = std::thread(Serve);
+}
+
+static void StopServer()  // called without server::lock
+{
+    server::running = false;
+    if (server::listener != INVALID_SOCKET) { closesocket(server::listener); server::listener = INVALID_SOCKET; }
+    if (server::thread.joinable()) server::thread.join();
+    std::wstring file = InfoFile();
+    if (!file.empty()) DeleteFileW(file.c_str());
+    WSACleanup();
+}
+
 // ---------------------------------------------------------------- the plugin
-class KasaBridge : public VdjPlugin8
+class KasaBridge : public VdjPluginDsp8
 {
 public:
     HRESULT __stdcall OnLoad() override
     {
-        token = RandomToken();
-        if (token.empty()) return S_OK;
-        WSADATA wsa;
-        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return S_OK;
-        listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (listener == INVALID_SOCKET) return S_OK;
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // this computer only, never the network
-        for (unsigned short p = kFirstPort; p < kFirstPort + 20; ++p)
-        {
-            addr.sin_port = htons(p);
-            if (bind(listener, (sockaddr *)&addr, sizeof(addr)) == 0) { port = p; break; }
-        }
-        if (!port || listen(listener, 8) != 0) { closesocket(listener); listener = INVALID_SOCKET; return S_OK; }
-        WriteInfo();
-        running = true;
-        server = std::thread([this] { Serve(); });
+        std::lock_guard<std::mutex> guard(server::lock);
+        server::loaded.push_back(this);
+        if (!server::cb) server::cb = cb;
+        StartServer();
         return S_OK;
     }
 
@@ -159,100 +290,27 @@ public:
         info->PluginName = "Kasa Bridge";
         info->Author = "Tech Vision GH";
         info->Description = "Lets Kasa Screen Reader read VirtualDJ's decks and browser for blind DJs";
-        info->Version = "1.0";
+        info->Version = "1.1";
         info->Flags = 0;
         info->Bitmap = nullptr;
         return S_OK;
     }
 
+    HRESULT __stdcall OnProcessSamples(float *, int) override { return S_OK; }  // the sound passes unchanged
+
     ULONG __stdcall Release() override
     {
-        running = false;
-        if (listener != INVALID_SOCKET) { closesocket(listener); listener = INVALID_SOCKET; }
-        if (server.joinable()) server.join();
-        std::wstring file = InfoFile();
-        if (!file.empty()) DeleteFileW(file.c_str());
-        WSACleanup();
+        bool last = false;
+        {
+            std::lock_guard<std::mutex> guard(server::lock);
+            auto it = std::find(server::loaded.begin(), server::loaded.end(), this);
+            if (it != server::loaded.end()) server::loaded.erase(it);
+            if (server::cb == cb) server::cb = server::loaded.empty() ? nullptr : server::loaded.front()->cb;
+            last = server::loaded.empty() && server::running;
+        }
+        if (last) StopServer();
         delete this;
         return S_OK;
-    }
-
-private:
-    SOCKET listener = INVALID_SOCKET;
-    unsigned short port = 0;
-    std::string token;
-    std::atomic<bool> running{false};
-    std::thread server;
-
-    void WriteInfo()
-    {
-        std::wstring file = InfoFile();
-        if (file.empty()) return;
-        std::string text = "port=" + std::to_string(port) + "\r\ntoken=" + token + "\r\n";
-        HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return;
-        DWORD written = 0;
-        WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
-        CloseHandle(h);
-    }
-
-    void Serve()
-    {
-        while (running)
-        {
-            SOCKET client = accept(listener, nullptr, nullptr);
-            if (client == INVALID_SOCKET) { if (!running) break; Sleep(50); continue; }
-            DWORD timeout = 2000;
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
-            Handle(client);
-            closesocket(client);
-        }
-    }
-
-    void Handle(SOCKET client)
-    {
-        std::string request;
-        char buf[2048];
-        while (request.find("\r\n\r\n") == std::string::npos && request.size() < 16384)
-        {
-            int n = recv(client, buf, sizeof(buf), 0);
-            if (n <= 0) break;
-            request.append(buf, n);
-        }
-        size_t lineEnd = request.find("\r\n");
-        if (lineEnd == std::string::npos) return Reply(client, 400, "bad request");
-        std::string line = request.substr(0, lineEnd);
-        if (line.rfind("GET ", 0) != 0) return Reply(client, 400, "only GET");
-        std::string target = line.substr(4, line.find(' ', 4) - 4);
-
-        // The password, as Network Control takes it: "Authorization: Bearer <token>".
-        std::string lower = request;
-        for (auto &c : lower) c = (char)tolower((unsigned char)c);
-        size_t auth = lower.find("\r\nauthorization: bearer ");
-        std::string given = auth == std::string::npos ? "" :
-            request.substr(auth + 24, request.find("\r\n", auth + 2) - (auth + 24));
-        if (given != token) return Reply(client, 401, "password");
-
-        size_t q = target.find('?');
-        std::string path = target.substr(0, q);
-        std::string script;
-        if (q != std::string::npos)
-        {
-            std::string query = target.substr(q + 1);
-            size_t at = query.find("script=");
-            if (at != std::string::npos)
-                script = UrlDecode(query.substr(at + 7, query.find('&', at) - (at + 7)));
-        }
-        if (script.empty() || !cb) return Reply(client, 400, "no script");
-        if (path == "/query")
-        {
-            char result[4096] = {0};
-            if (cb->GetStringInfo(script.c_str(), result, sizeof(result) - 1) != S_OK) result[0] = 0;
-            return Reply(client, 200, result);
-        }
-        if (path == "/execute")
-            return Reply(client, 200, cb->SendCommand(script.c_str()) == S_OK ? "true" : "false");
-        Reply(client, 404, "unknown");
     }
 };
 
@@ -261,7 +319,8 @@ extern "C" HRESULT __stdcall DllGetClassObject(const GUID &rclsid, const GUID &r
                                                                     void **ppObject)
 {
     if (memcmp(&rclsid, &CLSID_VdjPlugin8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
-    if (memcmp(&riid, &IID_IVdjPluginBasic8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+    if (memcmp(&riid, &IID_IVdjPluginBasic8, sizeof(GUID)) != 0 &&
+        memcmp(&riid, &IID_IVdjPluginDsp8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
     *ppObject = new KasaBridge();
     return NO_ERROR;
 }

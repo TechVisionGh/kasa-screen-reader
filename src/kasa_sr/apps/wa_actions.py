@@ -55,6 +55,11 @@ COPY_SENDER = re.compile(r"^(?:~[ \t]*)?(?P<name>[^:\r\n]{1,80}):[ \t]+")
 EXPLICIT_SENDER = re.compile(r"^(?:message )?(?:sent by|from)[ \t]+[^:\r\n]{1,80}:[ \t]+", re.IGNORECASE)
 
 
+# A reply names the message it answers after its own text: "https://www.vmix.com/ to quoted message from
+# @TechVissionGh: drop that link please" (15 December). Copying a reply keeps only the reply.
+QUOTED_REPLY = re.compile(r"[\s,;.]*\b(?:reply )?to quoted message from\b.*$", re.IGNORECASE | re.DOTALL)
+
+
 def message_text(label: str) -> str:
     """Copy the body from a WhatsApp accessibility label, preserving line breaks and punctuation."""
     text = (label or "").strip()
@@ -74,6 +79,9 @@ def message_text(label: str) -> str:
         if prefix:
             text = text[prefix.end():]
         text = READ_MORE_TAIL.sub("", text)
+    quoted = QUOTED_REPLY.search(text)
+    if quoted and text[:quoted.start()].strip():
+        text = text[:quoted.start()]
     return text.strip()
 
 

@@ -88,3 +88,50 @@ class TestKasaBridge(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFreeEdition(unittest.TestCase):
+    """VirtualDJ's free edition loads plugins only from SoundEffect, and its master effects at every start."""
+
+    def vdj(self, root, master="<masterEffects />"):
+        folder = os.path.join(root, "VirtualDJ")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "settings.xml"), "w", encoding="utf-8") as f:
+            f.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<settings>\n\t\t" + master + "\n</settings>\n")
+        source = os.path.join(root, "KasaBridge.dll")
+        with open(source, "wb") as f:
+            f.write(b"MZ")
+        return folder, source
+
+    def test_installed_as_sound_effect_and_master_effect(self):
+        from kasa_sr.apps.virtualdj import BRIDGE_EFFECT
+        with tempfile.TemporaryDirectory() as root:
+            folder, source = self.vdj(root)
+            self.assertEqual(install_bridge(source, [folder]), "installed")
+            for sub in ("SoundEffect", "AutoStart"):
+                self.assertTrue(os.path.isfile(os.path.join(folder, "Plugins64", sub, "KasaBridge.dll")))
+            text = open(os.path.join(folder, "settings.xml"), encoding="utf-8").read()
+            self.assertIn(f"<masterEffects>{BRIDGE_EFFECT}</masterEffects>", text)
+            self.assertTrue(os.path.isfile(os.path.join(folder, "settings.xml.kasa-backup")))
+            self.assertEqual(install_bridge(source, [folder]), "current")
+
+    def test_keeps_the_users_master_effects(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder, source = self.vdj(root, "<masterEffects>Echo</masterEffects>")
+            install_bridge(source, [folder])
+            self.assertIn("<masterEffects>Echo,Kasa Bridge</masterEffects>",
+                          open(os.path.join(folder, "settings.xml"), encoding="utf-8").read())
+
+    def test_waits_for_virtualdj_to_close_before_touching_its_settings(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder, source = self.vdj(root)
+            self.assertEqual(install_bridge(source, [folder], vdj_running=True), "close virtualdj")
+            self.assertIn("<masterEffects />", open(os.path.join(folder, "settings.xml"), encoding="utf-8").read())
+            self.assertIn("Close VirtualDJ", install_message("close virtualdj"))
+            self.assertEqual(install_bridge(source, [folder]), "installed")
+
+    def test_full_master_slots_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder, source = self.vdj(root, "<masterEffects>Echo,Flanger,Reverb</masterEffects>")
+            self.assertEqual(install_bridge(source, [folder]), "full")
+            self.assertIn("full", install_message("full"))

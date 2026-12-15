@@ -43,3 +43,22 @@ class TestWhatsAppActions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQuotedReplyCopy(unittest.TestCase):
+    def test_copying_a_reply_keeps_only_the_reply(self):
+        from kasa_sr.apps.wa_actions import message_text
+        self.assertEqual(message_text("https://www.vmix.com/ to quoted message from @TechVissionGh: drop that link please"),
+                         "https://www.vmix.com/")
+        self.assertEqual(message_text("Kofi: Yes I will come to quoted message from Ama: are you coming? 12:37 "
+                                      "For more options, press Enter"), "Yes I will come")
+
+
+class TestLinkNames(unittest.TestCase):
+    def test_raw_addresses_and_hash_links(self):
+        from kasa_sr.core.names import link_name
+        self.assertEqual(link_name("https://www.facebook.com/vMixHD/"), "facebook.com vMixHD")
+        self.assertEqual(link_name("https://blog.vmix.com/"), "blog.vmix.com")
+        self.assertEqual(link_name("#"), "")
+        self.assertEqual(link_name("Download"), "Download")
+        self.assertEqual(link_name("Version 2.0"), "Version 2.0")

@@ -842,14 +842,37 @@ internal sealed class BrowserWindow : Form
         })();
         """;
 
-    private static bool IsWebAddress(string? value) =>
+    internal static bool IsWebAddress(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    /// <summary>A link pasted with words around it, such as a chat message ("https://www.vmix.com/ to quoted
+    /// message from ..."), opens the link alone, not the whole message as one address.</summary>
+    internal static string AddressFrom(string input)
+    {
+        input = (input ?? "").Trim();
+        if (!input.Any(char.IsWhiteSpace)) return input;
+        var words = input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var word in words)
+        {
+            string w = word.Trim('<', '>', '"', '\'', '(').TrimEnd('.', ',', ';', ':', ')', '!', '?');
+            if ((w.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 w.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) && IsWebAddress(w))
+                return w;
+        }
+        foreach (var word in words)
+        {
+            string w = word.Trim('<', '>', '"', '\'', '(').TrimEnd('.', ',', ';', ':', ')', '!', '?');
+            if (w.StartsWith("www.", StringComparison.OrdinalIgnoreCase) && w.IndexOf('.', 4) > 4)
+                return "https://" + w;
+        }
+        return input;
+    }
 
     private void Navigate(string input)
     {
         var core = ActiveView?.CoreWebView2;
         if (core is null) return;
-        input = input.Trim();
+        input = AddressFrom(input);
         if (input.Length == 0) return;
         if (!IsWebAddress(input))
             input = !input.Any(char.IsWhiteSpace) && input.Contains(".") && !input.Contains(":")

@@ -25,3 +25,19 @@ def fallback_name(help_text: str = "", legacy_name: str = "", automation_id: str
     readable = humanize_id(automation_id)
     return "" if readable.casefold() in {"icon", "button", "graphic", "image", "control", "unnamed", "unlabelled",
                                          "unlabeled", "svg", "path"} else readable
+
+
+def link_name(name: str) -> str:
+    """A link whose text is its own web address reads as the site and page ("facebook.com vMixHD"), not the whole
+    address; a link named only "#" (a menu or slider control on many sites, such as vmix.com) reads as nothing,
+    so its role alone is said."""
+    import re
+    text = (name or "").strip()
+    if text in ("#", "javascript:void(0)", "javascript:;"):
+        return ""
+    m = re.fullmatch(r"(?:https?://)?(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})(/[^\s?#]*)?(?:[?#]\S*)?", text, re.IGNORECASE)
+    if not m or (not text.lower().startswith(("http://", "https://", "www.")) and "/" not in text):
+        return text
+    parts = [p for p in (m.group(2) or "").split("/") if p]
+    page = " ".join(parts[-1:]).replace("-", " ").replace("_", " ")
+    return f"{m.group(1).lower()} {page}".strip()
