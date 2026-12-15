@@ -55,7 +55,12 @@ class TestSettingsMenu(unittest.TestCase):
                         {"id": "windows", "label": "Windows voices", "voices": ["David"], "selected": "David"}],
             "synth": "Eloquence", "rate": 100, "volume": 75,
             "layouts": ["Caps Lock and Insert", "Insert"], "layout": "Caps Lock and Insert",
-            "switches": [{"label": "Speak emoji", "checked": True, "key": "speak_emoji"}],
+            "categories": [{"name": "General", "items": []},
+                           {"name": "Speech", "items": [{"label": "Speak emoji", "checked": True,
+                                                         "key": "speak_emoji"}]},
+                           {"name": "Keyboard", "items": []}, {"name": "Browse mode", "items": []}],
+            "punctuation_levels": ["none", "some", "most", "all"], "punctuation": "most", "line_length": 100,
+            "category": "Speech",
         }
         # Build the same native controls as the app without opening a modal window in CI.
         script = _SCRIPT.replace("[void] $f.ShowDialog()", """
@@ -77,7 +82,7 @@ class TestSettingsMenu(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
             "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "layout": 0,
-            "switches": {"speak_emoji": False},
+            "switches": {"speak_emoji": False}, "punctuation": "most", "line_length": 100, "category": "Speech",
         })
 
     def test_close(self):
