@@ -348,6 +348,13 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.u32.keybd_event(vk, 0, 0, 0)
         self.u32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
 
+    def send_chord(self, vks) -> None:
+        """Press keys together (Ctrl+Backspace, Shift+End): down in order, up in reverse."""
+        for vk in vks:
+            self.u32.keybd_event(vk, 0, 0, 0)
+        for vk in reversed(vks):
+            self.u32.keybd_event(vk, 0, 0x0002, 0)
+
     def send_text(self, text: str) -> bool:
         """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press
         Enter. Kasa's own hook ignores these injected keys, so they are not echoed letter by letter."""
