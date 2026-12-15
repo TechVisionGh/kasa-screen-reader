@@ -41,8 +41,16 @@ for _i in range(24):
     _KEY_NAMES[0x70 + _i] = f"F{_i + 1}"
 _KEY_NAMES.update({0x6A: "NumpadStar", 0x6B: "NumpadPlus", 0x6D: "NumpadMinus", 0x6E: "NumpadDecimal",
                    0x6F: "NumpadSlash"})
-#: Numpad keys a profile may take without the Kasa key (Kasa Classic desktop: Numpad Plus and Minus switch cursors).
-NUMPAD_COMMAND_KEYS = {"numpadplus", "numpadminus"}
+#: With Num Lock off, the number pad sends the same keys as the arrows, Home, End, Insert and Delete, but without
+#: Windows' "extended" mark. Profiles that use the number pad (NVDA's and JAWS' desktop layouts) see them by name.
+NUMPAD_NAV = {0x24: "Numpad7", 0x26: "Numpad8", 0x21: "Numpad9", 0x25: "Numpad4", 0x0C: "Numpad5", 0x27: "Numpad6",
+              0x23: "Numpad1", 0x28: "Numpad2", 0x22: "Numpad3", 0x2D: "Numpad0", 0x2E: "NumpadDecimal"}
+_KEY_NAMES.update({0x0C: "Numpad5"})
+
+
+def is_numpad_gesture(gesture: str) -> bool:
+    """A number pad key, with or without Shift or Ctrl (with the Kasa key it is a Kasa chord instead)."""
+    return gesture.split("+")[-1].startswith("numpad") and not gesture.startswith("kasa+")
 
 VK_NUMLOCK, VK_SCROLL = 0x90, 0x91
 LOCK_KEY_NAMES = {VK_CAPITAL: "Caps Lock", VK_NUMLOCK: "Num Lock", VK_SCROLL: "Scroll Lock"}
@@ -93,8 +101,8 @@ class ChordTracker:
         # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
         self.mask_menu = False
 
-    def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None
-               ) -> Tuple[bool, Optional[str], Optional[str]]:
+    def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
+               extended: bool = True) -> Tuple[bool, Optional[str], Optional[str]]:
         """Return (swallow, gesture, action). gesture -> InputManager; action -> runtime built-ins."""
         now = time.monotonic() if now is None else now
         if injected:
@@ -167,6 +175,14 @@ class ChordTracker:
             mods.add("Kasa")
         gesture = canonical_gesture("+".join([m for m in _MOD_ORDER if m in mods] + [key_name(vk)])) \
             if mods else key_name(vk).lower()
+        # Windows marks the number pad's Enter as extended, and the number pad's arrows, Home... as not extended.
+        pad = ("NumpadEnter" if extended else None) if vk == VK_RETURN else (None if extended else NUMPAD_NAV.get(vk))
+        if pad:
+            # Only when the profile gives the number pad key a command: otherwise it stays an arrow, Home, Enter...
+            pad_gesture = canonical_gesture("+".join([m for m in _MOD_ORDER if m in mods] + [pad])) \
+                if mods else pad.lower()
+            if self.is_bound(pad_gesture):
+                gesture = pad_gesture
 
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
@@ -174,7 +190,9 @@ class ChordTracker:
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
             self._swallowed_down.add(vk)
             return True, gesture, None
-        if gesture in NUMPAD_COMMAND_KEYS and self.is_bound(gesture) and self.numpad_free():
+        # With Num Lock on, the number pad types digits: those stay digits (Kasa+digit is still a Kasa chord).
+        typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
+        if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
             self._swallowed_down.add(vk)
             return True, gesture, None
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
@@ -327,7 +345,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 kb = self.ctypes.cast(l_param, self.ctypes.POINTER(self.KBD)).contents
                 down = w_param in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN)
                 swallow, gesture, action = self.tracker.on_key(
-                    int(kb.vkCode), down, bool(kb.flags & self.LLKHF_INJECTED))
+                    int(kb.vkCode), down, bool(kb.flags & self.LLKHF_INJECTED), extended=bool(kb.flags & 0x01))
                 if action and action.startswith("key:"):
                     action = self._translate(int(kb.vkCode), int(kb.scanCode), action)
                 if self.tracker.mask_menu:

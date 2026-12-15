@@ -190,6 +190,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("report_navigator_object", self._report_navigator_object)
         im.register_handler("elements_headings", lambda: self._elements_of("heading"))
         im.register_handler("elements_links", lambda: self._elements_of("link"))
+        im.register_handler("elements_buttons", lambda: self._elements_of("button"))
+        im.register_handler("elements_fields", lambda: self._elements_of("form field"))
+        im.register_handler("nav_parent", lambda: (self._request("navigator", "up"), "")[1])
+        im.register_handler("nav_child", lambda: (self._request("navigator", "down"), "")[1])
+        im.register_handler("nav_next", lambda: (self._request("navigator", "right"), "")[1])
+        im.register_handler("nav_previous", lambda: (self._request("navigator", "left"), "")[1])
+        im.register_handler("nav_activate", lambda: (self._request("navigator", "enter"), "")[1])
+        im.register_handler("read_clipboard", self._read_clipboard)
+        im.register_handler("copy_last_spoken", self._copy_last_spoken)
+        im.register_handler("read_window", lambda: (self._request("read_window"), "")[1])
+        im.register_handler("refresh_browse", self._refresh_browse)
         im.register_handler("pc_cursor", self._pc_cursor)
         im.register_handler("review_cursor", self._review_cursor)
         im.register_handler("vdj_mapper", lambda: (threading.Thread(
@@ -4144,6 +4155,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say(reader.describe(self._explore_el), SpeechPriority.DIRECT_REQUEST)
                 elif op == "explore":
                     self._explore_key(reader, req[1])
+                elif op == "navigator":
+                    self._navigator_key(reader, req[1])
+                elif op == "read_window":
+                    self._read_window(reader)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
                 elif op == "mouse_key":
@@ -6290,6 +6305,55 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return ""
         handler = self.sr.input_manager._handlers.get("say_focus")  # the navigator follows focus
         return handler() if handler else ""
+
+    def _navigator_key(self, reader, key: str) -> None:
+        """Kasa Navigator's object keys outside object navigation: the navigator starts on the focus and follows it
+        when the focus moves, like the reference; it never changes the reading mode."""
+        focus = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        try:
+            focus_key = reader.runtime_key(focus) if focus is not None else None
+        except Exception:
+            focus_key = None
+        if self.mode != "explore" and (getattr(self, "_explore_el", None) is None or
+                                       focus_key != getattr(self, "_navigator_from", None)):
+            if focus is None:
+                self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self._explore_el = focus
+        self._navigator_from = focus_key
+        self._explore_key(reader, key)
+
+    def _read_window(self, reader) -> None:
+        """Read the window from the top: a page reads all from its start, a dialog reads its text."""
+        title = self._read_window_title()
+        if self.mode == "browse" and self.buffer is not None and self.buffer.items:
+            self.buffer.index = 0
+            self.say(title, SpeechPriority.DIRECT_REQUEST)
+            self._say_all_request()
+            return
+        text = reader.dialog_text(max_lines=60)
+        self.say(". ".join(p for p in (title, text) if p) or "Nothing more to read in this window.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _read_clipboard(self) -> str:
+        text = (get_clipboard_text() or "").strip()
+        if not text:
+            return "Clipboard is empty, or holds no text."
+        if len(text) > 600:
+            return f"{text[:600]}. And {len(text) - 600} more characters."
+        return text
+
+    def _copy_last_spoken(self) -> str:
+        last = getattr(self.sr.speech, "last_spoken", None)
+        if last is None or not last.original_text:
+            return "Nothing spoken yet."
+        return "Copied what Kasa said." if set_clipboard_text(last.original_text) else "Could not copy."
+
+    def _refresh_browse(self) -> str:
+        if self.mode not in ("browse", "focus"):
+            return "Refresh works on web pages in browse mode."
+        self._request("refresh")
+        return "Refreshing the page view."
 
     def _elements_of(self, kind: str) -> str:
         said = self._elements_request()

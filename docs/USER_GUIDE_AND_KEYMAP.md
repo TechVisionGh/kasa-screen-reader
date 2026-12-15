@@ -85,6 +85,16 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Z | Virtual cursor on or off on web pages. |
 | Kasa+F6, Kasa+F7 | List the page's headings, or its links. |
 | A, R (browse mode) | Next radio button, next region. |
+| Kasa+Up Arrow; Kasa+I | Read the current line. |
+| Kasa+Numpad 5; Kasa+K | Read the current word. |
+| Numpad 5; Kasa+Comma | Read the current character. |
+| Kasa+B | Read the window from the top. |
+| Kasa+F5; Kasa+F5 | List the page's form fields. Laptop: Kasa+Ctrl+B lists buttons. |
+| Kasa+F12 | Say the time. |
+| Kasa+F | Say the font and formatting. |
+| Numpad Slash, Numpad Star; Kasa+8, Kasa+9 | Left click, right click. |
+| Kasa+Space then O then A, F, D, S or C | Text recognition: camera, picture file, PDF, whole screen, or the item you are on. |
+| Kasa+Space then P then C | Describe the item you are on with AI. |
 
 | Kasa Navigator keys (Desktop, then Laptop) | What it does |
 | --- | --- |
@@ -95,6 +105,23 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+R | Read the item you are on with text recognition. |
 | Kasa+F2 | Send the next key straight to the program. |
 | Kasa+Space | Switch between browse mode and focus mode. |
+| Kasa+X; Kasa+Ctrl+X | Repeat what Kasa just said; copy it to the clipboard (Ctrl key added). |
+| Kasa+C | Say the text on the clipboard. |
+| Kasa+B | Read the window from the top. |
+| Kasa+F12; Kasa+Shift+B | Say the time; say the time and the battery. |
+| Kasa+Numpad 8, 2, 4, 6; Kasa+Shift+Up, Down, Left, Right | Review the object that holds this one, the first one inside, the previous one, the next one. |
+| Kasa+Numpad Enter; Kasa+Enter | Activate the object you are reviewing. |
+| Kasa+Numpad Minus; Kasa+Backspace | Go back to the focus. |
+| Numpad 8, 5, 2; Kasa+Shift+Period, Kasa+Ctrl+Period, Kasa+Period | Read the current line, word, character. |
+| Numpad Plus; Kasa+Shift+A | Read continuously. |
+| Numpad Slash, Numpad Star; Kasa+Left Bracket, Kasa+Right Bracket | Left click, right click. |
+| Kasa+F9, Kasa+F10 | Mark the start of text to copy; copy up to here. |
+| Kasa+F5 | Build the page view again. |
+| Kasa+Ctrl+Arrows; Kasa+Ctrl+Shift+Arrows | Settings ring: choose a speech setting, then change it. |
+
+Number pad keys without the Kasa key work only with Num Lock off, and never while you type in a text box. With
+Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Ctrl+A in both profiles,
+because Kasa+A reads continuously there.
 
 Kasa+T, Kasa+Tab, Kasa+1, Kasa+F7 and Kasa+Ctrl+F work in both, as in the rest of this guide. The full list,
 with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
