@@ -26,6 +26,21 @@ def media_kind(label: Optional[str]) -> str:
     return _TITLE[m.group(1).lower()] if m else ""
 
 
+_TIME = re.compile(r"\b\d{1,2}:\d{2}(\s?[ap]\.?m\.?)?\b", re.IGNORECASE)
+_STATUS = re.compile(r"\b(read|delivered|sent|seen|edited|forwarded|today|yesterday|you)\b", re.IGNORECASE)
+
+
+def unlabelled_media(app: str, label: Optional[str], bounds: Optional[Rect]) -> str:
+    """WhatsApp shows stickers and GIFs as pictures with no words at all: the message's name is only who sent it
+    and when ("Kofi, 11:49"), and the picture is hidden from screen readers. A tall message with almost no words
+    holds a picture, so Kasa looks at it. Returns 'Sticker or picture', or '' when the message has words."""
+    if "whatsapp" not in (app or "").lower() or not bounds or bounds[3] < 140:
+        return ""
+    words = _STATUS.sub(" ", _TIME.sub(" ", label or ""))
+    words = re.sub(r"[^\w]+", " ", words).split()
+    return "Sticker or picture" if len(words) <= 4 else ""
+
+
 def worth_looking(role: str, bounds: Optional[Rect], screen: Rect = (0, 0, 1920, 1080)) -> bool:
     """Only items that can hold a picture, and never something nearly the size of the screen."""
     if role not in HOLDERS or not bounds:
