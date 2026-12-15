@@ -926,6 +926,55 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             depth += 1
         return doc, el
 
+    def foreground_root(self) -> Any:
+        """The window in front, as an automation element (for desktop programs such as Telegram)."""
+        try:
+            import ctypes
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            return self._uia.ElementFromHandle(hwnd) if hwnd else None
+        except Exception:
+            return None
+
+    def layout_of(self, root: Any, limit: int = 600) -> List[str]:
+        """The layout of a chat screen, without any of its words: one line per part, indented by depth, with its
+        kind, ARIA role, live setting, class, whether it takes focus, and how many letters its name has. Used to
+        build support for an app (Telegram, Messenger...) from the user's real screen, never reading content."""
+        out: List[str] = []
+        try:
+            cr = self._uia.CreateCacheRequest()
+            for pid in (30003, UIA_ARIA_ROLE, 30135, 30012, 30009, 30005, 30001):
+                cr.AddProperty(pid)
+            cr.TreeScope = 7  # the element, its children and everything below
+            top = root.BuildUpdatedCache(cr)
+        except Exception as exc:
+            return [f"layout unavailable: {type(exc).__name__}"]
+
+        def get(e, pid):
+            try:
+                return e.GetCachedPropertyValue(pid)
+            except Exception:
+                return None
+
+        def visit(e, depth):
+            if len(out) >= limit:
+                return
+            name = get(e, 30005) or ""
+            rect = get(e, 30001)
+            height = int(rect[3]) if rect is not None and len(rect) == 4 else -1
+            cls = str(get(e, 30012) or "")[:40]
+            out.append(f"{'  ' * min(depth, 30)}{get(e, 30003)} role={get(e, UIA_ARIA_ROLE) or '-'} "
+                       f"live={get(e, 30135) or 0} focusable={int(bool(get(e, 30009)))} name={len(str(name))} "
+                       f"h={height} class={cls or '-'}")
+            try:
+                kids = e.GetCachedChildren()
+            except Exception:
+                kids = None
+            for i in range(kids.Length if kids else 0):
+                visit(kids.GetElement(i), depth + 1)
+
+        visit(top, 0)
+        return out
+
     def _web_document_cached(self, el: Any, walker: Any):
         """The outermost web document above ``el``, fetching each parent with its control type, framework and
         ARIA role in one call (a UI Automation cache request). The plain walk asks four times per level, which

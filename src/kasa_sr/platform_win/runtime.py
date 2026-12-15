@@ -5078,6 +5078,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                        node.app_name, node.is_protected)
                         else:
                             self._pictures_in_focus(reader, node)
+                    self._record_social_layout(reader, node)
                     if self._wa_active:
                         if chat is not None:
                             chat.hint = getattr(reader, "last_focus_el", None)
@@ -5719,6 +5720,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             speech.punctuation = PunctuationLevel(profile.get("punctuation", base[1]))
         except ValueError:
             speech.punctuation = base[1]
+
+    def _record_social_layout(self, reader, node) -> None:
+        """In Telegram, Messenger, Facebook, Instagram, X or TikTok: save the layout of the screen (no words, no
+        names) once in a while, in the Kasa folder's "layouts", so their message reading can be built from real
+        screens. Only with the debug log on."""
+        if not self.sr.settings.debug_log or node.is_protected or self.sr.security.private_mode:
+            return
+        from ..apps.social import which_app
+        from .uia_adapter import foreground_process_id, process_name
+        app = which_app(process_name(foreground_process_id()), node.window_title)
+        if not app:
+            return
+        done = self.__dict__.setdefault("_layouts_saved", {})
+        if time.monotonic() - done.get(app, -1e9) < 300 or getattr(self, "_layout_busy", False):
+            return
+        done[app] = time.monotonic()
+        self._layout_busy = True
+        el = getattr(reader, "last_focus_el", None)
+
+        def run():
+            try:
+                try:
+                    import comtypes
+                    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+                except Exception:
+                    pass
+                doc, _ = reader.web_document_for_focus()
+                root = doc if doc is not None else reader.foreground_root()  # a web page, or the whole program
+                if root is None:
+                    return
+                lines = reader.layout_of(root)
+                from datetime import datetime
+                from ..core.settings import default_config_dir
+                folder = default_config_dir() / "layouts"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"{app} {datetime.now():%Y-%m-%d %H-%M-%S}.txt"
+                path.write_text("\n".join(lines), encoding="utf-8")
+                self.log(f"layout of {app} saved: {len(lines)} parts")
+            except Exception:
+                self.log("layout save failed:\n" + traceback.format_exc())
+            finally:
+                self._layout_busy = False
+        threading.Thread(target=run, name="kasa-layout", daemon=True).start()
 
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
