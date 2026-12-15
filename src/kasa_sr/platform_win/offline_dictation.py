@@ -108,6 +108,20 @@ try {
 
 # The assistant's natural voice (a Kasa setting, set by the runtime), or None for the Windows voice.
 NATURAL_VOICE: str | None = None
+# The opening prompt: a tone instead of words, so the microphone opens at once. On 15 December the spoken
+# "Yes. How may I help you?" took seconds to start and people spoke before Kasa was listening (0 words heard).
+ATTENTION = "Yes. How may I help you?"
+
+
+def listening_tone(first: bool = False) -> None:
+    """A short rising tone that means "talk now". Played right before the microphone opens."""
+    try:
+        import winsound
+        if first:
+            winsound.Beep(880, 70)
+        winsound.Beep(1320, 90)
+    except Exception:
+        pass
 # Requests and dictation are recognized by the downloaded accurate recognizer (natural_listen.py) when True.
 NATURAL_LISTEN: bool = False
 # Kasa's log (set by the runtime): why the accurate recognizer could not use the microphone, never any audio.
@@ -198,6 +212,12 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         blocked = microphone_block()
         if blocked:
             raise RecognitionUnavailable(blocked)
+    accurate = NATURAL_LISTEN and accurate_mic_usable() and emulate is None and not (wake or confirm or activate)
+    # The tone only when the accurate recognizer listens: it opens at once. Windows recognition needs seconds
+    # to start, so there the prompt is still spoken by the same PowerShell that then listens.
+    attention = prompt == ATTENTION and accurate
+    if attention:
+        prompt = ""
     if prompt and emulate is None and NATURAL_VOICE:
         # Speak with the natural voice first and wait until it has been heard, so the microphone (opened
         # next) never hears the assistant itself. If that voice cannot speak, Windows speaks as before.
@@ -205,9 +225,13 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         stop = canceled or (lambda: False)
         if say_and_wait(prompt, stop, NATURAL_VOICE):
             prompt = ""
+            time.sleep(0.15)  # the voice's last sound leaves the speakers
+            attention = attention or accurate
         elif stop():
             return ""
-    if NATURAL_LISTEN and accurate_mic_usable() and emulate is None and not (wake or confirm or activate):
+    if attention:
+        listening_tone(first=True)
+    if accurate:
         heard = _listen_natural(prompt, command, canceled)
         if heard is not None:
             return heard
@@ -276,7 +300,8 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
         return None
     if prompt:
         _say_with_windows(prompt)
-        time.sleep(0.35)  # let the prompt's sound die away in the speakers before the microphone opens
+        time.sleep(0.2)  # let the prompt's sound die away in the speakers before the microphone opens
+        listening_tone()
     if stop():
         return ""
     try:

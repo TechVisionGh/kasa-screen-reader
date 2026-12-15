@@ -519,7 +519,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         from .offline_dictation import last as heard_info
 
-        prompt = "Yes. How may I help you?"
+        from .offline_dictation import ATTENTION
+        prompt = ATTENTION  # a "talk now" tone with the accurate recognizer, these words with Windows'
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
