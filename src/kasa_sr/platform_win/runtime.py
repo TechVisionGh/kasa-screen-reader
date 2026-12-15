@@ -2050,7 +2050,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
-            text = describe_selection(getattr(self, "_last_edit_selection", None), selection, vk in (VK_LEFT, VK_UP, VK_HOME))
+            if selection is None:
+                # The program does not tell screen readers what is selected: at least say what the caret moved
+                # over, instead of nothing.
+                text = speakable_text(reader.read_caret(unit))
+            else:
+                text = describe_selection(getattr(self, "_last_edit_selection", None), selection,
+                                          vk in (VK_LEFT, VK_UP, VK_HOME))
             self._last_edit_selection = selection
         else:
             text = speakable_text(reader.read_caret(unit))
@@ -3640,6 +3646,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         started = time.monotonic()
         self.log(f"browse buffer: reading page '{title[:40]}'")
         try:
+            reader.line_length = int(getattr(self.sr.settings, "browse_line_length", 100) or 0)
             buffer = reader.build_browse_buffer(doc)
         except Exception as exc:
             self.log(f"browse buffer failed after {int((time.monotonic() - started) * 1000)} ms: {exc}")

@@ -107,11 +107,11 @@ class TestEditingKeys(unittest.TestCase):
 
     def test_selection_announces_growth_and_shrink_on_either_side(self):
         from kasa_sr.core.typing_echo import describe_selection
-        self.assertEqual(describe_selection("one", "one two", False), "Selected, two")
-        self.assertEqual(describe_selection("one two", "one", True), "Unselected, two")
-        self.assertEqual(describe_selection("two", "one two", True), "Selected, one")
-        self.assertEqual(describe_selection("one two", "two", False), "Unselected, one")
-        self.assertEqual(describe_selection("one", "", True), "Selection cleared.")
+        self.assertEqual(describe_selection("one", "one two", False), "two selected")
+        self.assertEqual(describe_selection("one two", "one", True), "two unselected")
+        self.assertEqual(describe_selection("two", "one two", True), "one selected")
+        self.assertEqual(describe_selection("one two", "two", False), "one unselected")
+        self.assertEqual(describe_selection("one", "", True), "one unselected")
 
     def test_selection_request_does_not_read_another_or_protected_control(self):
         from unittest.mock import Mock
@@ -127,7 +127,7 @@ class TestEditingKeys(unittest.TestCase):
         self.assertFalse(reader.read_selection.called)
         node = AccessibleNode("composer", "", Role.EDIT)
         runtime._read_editing_key(reader, node, request)
-        self.assertEqual(runtime.say.call_args.args[0], "Selected, word")
+        self.assertEqual(runtime.say.call_args.args[0], "word selected")
         reader.read_selection.reset_mock()
         runtime._focus_state.return_value = (True, True)
         runtime._read_editing_key(reader, node, request)
@@ -149,3 +149,17 @@ class TestEditingKeys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLineLength(unittest.TestCase):
+    def test_long_paragraphs_become_nvda_length_lines(self):
+        from kasa_sr.reading.browse_buffer import wrap_line
+        text = ("Kasa is a free screen reader made in Ghana for blind and low vision people at home and at work, "
+                "and it reads the web, WhatsApp and documents.")
+        lines = wrap_line(text, 100)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(len(line) <= 100 for line in lines))
+        self.assertEqual(" ".join(lines), text)
+        self.assertEqual(wrap_line("short line"), ["short line"])
+        self.assertEqual(wrap_line(text, 0), [text])
+        self.assertEqual(wrap_line("x" * 150, 100), ["x" * 150])  # one very long word stays whole

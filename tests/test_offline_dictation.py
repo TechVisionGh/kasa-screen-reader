@@ -59,6 +59,7 @@ class TestOfflineDictation(unittest.TestCase):
         runtime._stop = Mock()
         runtime._stop.wait.side_effect = [False, True]
         runtime._stop.is_set.return_value = False
+        runtime._accurate_offered = True  # the one-time offer of the accurate recognizer was already made
 
         self.assertEqual(runtime._assistant_summon(), "")
         with patch.object(offline_dictation, "listen") as listen:
@@ -250,3 +251,27 @@ class TestReadingMovesByKeyWords(unittest.TestCase):
         self.assertEqual(ask("We the next line"), "next_line")
         self.assertEqual(ask("go to the previous heading please"), "previous_heading")
         self.assertIsNone(ask("delete the next line"))
+
+
+class TestFirstAssistantKey(unittest.TestCase):
+    def test_first_kasa_a_offers_the_accurate_recognizer_then_listens(self):
+        runtime = WindowsRuntime.__new__(WindowsRuntime)
+        runtime.sr = SimpleNamespace(speech=Mock(), settings=SimpleNamespace(
+            offline_assistant=False, assistant_wake_phrase=False, natural_listening=False))
+        runtime._assistant_summoned = threading.Event()
+        runtime._assistant_busy = False
+        runtime._assistant_microphone_allowed = Mock(return_value=True)
+        runtime._assistant_mic_blocked = Mock(return_value="")
+        runtime._save_settings_soon = Mock()
+        runtime._natural_installed = Mock(return_value=False)
+        offered = threading.Event()
+        runtime._offer_accurate_then_summon = lambda: (offered.set(), runtime._assistant_summoned.set())
+        with patch("kasa_sr.speech.natural_voices.unsupported_reason", return_value=""):
+            self.assertEqual(runtime._assistant_summon(), "")
+        self.assertTrue(offered.wait(2))
+        self.assertTrue(runtime.sr.settings.offline_assistant)  # pressing the key allowed the microphone
+        self.assertTrue(runtime._assistant_summoned.is_set())
+        runtime._assistant_summoned.clear()
+        with patch("kasa_sr.speech.natural_voices.unsupported_reason", return_value=""):
+            runtime._assistant_summon()  # second press: straight to listening, no second offer
+        self.assertTrue(runtime._assistant_summoned.is_set())

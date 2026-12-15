@@ -38,6 +38,7 @@ class UserSettings:
     record_control_names_in_barrier_log: bool = True
     echo_characters: bool = True
     echo_words: bool = True
+    browse_line_length: int = 100       # like NVDA: browse mode lines hold at most this many characters (0: no limit)
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
     volume: int = 100       # 0..100

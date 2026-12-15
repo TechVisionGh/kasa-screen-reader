@@ -178,3 +178,22 @@ def hint_for(item: BrowseItem) -> str:
     if item.kind == COMBO:
         return "Press Enter to choose."
     return ""
+
+
+def wrap_line(text: str, width: int = 100) -> list:
+    """Split a long paragraph into lines of at most ``width`` characters, between words, as NVDA's browse
+    mode does ("Maximum number of characters on one line", 100 by default). A single word longer than the
+    line (a long link address) stays whole. ``width`` 0 keeps the paragraph on one line."""
+    text = " ".join(text.split())
+    if width <= 0 or len(text) <= width:
+        return [text]
+    lines, line = [], ""
+    for word in text.split(" "):
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}" if line else word
+    if line:
+        lines.append(line)
+    return lines
