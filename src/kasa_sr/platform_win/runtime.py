@@ -1922,6 +1922,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         mode = self.mode
         if mode in ("browse", "focus") and not self._keyboard_focus_is_current():
             return "app"
+        buf = getattr(self, "buffer", None)
+        if mode == "browse" and (buf is None or not buf.items):
+            return "app"  # still reading the page: keys work in the page as usual, never "still loading"
         return mode
 
     def _keyboard_focus_is_current(self) -> bool:
@@ -4138,6 +4141,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if remembered in ("browse", "focus"):
             mode = remembered
         self._typing_field = mode == "focus" and editable
+        if getattr(self, "_last_key_time", 0.0) > started:
+            # You were already working while Kasa read the page (a long Claude conversation takes seconds,
+            # after a restart above all). Join you where you are, silently, rather than talk over you.
+            _, el = reader.web_document_for_focus()
+            if el is not None:
+                buffer.sync_to_key(reader.runtime_key(el))
+            self.buffer, self.mode = buffer, mode
+            self.log("browse buffer: ready while you were busy, not announced")
+            return
         self.buffer, self.mode = buffer, mode
         sounded = self._announce_input_mode(mode == "focus")
         first = buffer.current.speech() if buffer.current else "empty page"

@@ -74,3 +74,14 @@ class TestUnlabelledStickers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestKeysWhilePageIsRead(unittest.TestCase):
+    def test_keys_go_to_the_page_until_kasa_has_read_it(self):
+        from types import SimpleNamespace
+        rt = bare()
+        rt._keyboard_focus_is_current = lambda: True
+        rt.mode, rt.buffer = "browse", None
+        self.assertEqual(rt._keyboard_mode(), "app")
+        rt.buffer = SimpleNamespace(items=[1])
+        self.assertEqual(rt._keyboard_mode(), "browse")
