@@ -22,7 +22,7 @@ from ..core.addons import (PackCanceled, PackFile, add_site, addons_dir, default
                            extract_wheel, megabytes, remove_tree, sha256_of)
 
 # Change PACK_SET whenever a pin below changes, so old copies are replaced instead of mixed.
-PACK_SET = "vision-1-cp312"
+PACK_SET = "vision-2-cp312"
 PYTHON = (3, 12)
 
 
@@ -30,7 +30,7 @@ PYTHON = (3, 12)
 _PYPI = "https://files.pythonhosted.org/packages"
 _MODEL = "https://huggingface.co/Xenova/trocr-small-handwritten/resolve/9ef961fec33b56615026fbe77b9da68d6237cddb"
 
-# The same versions Kasa 0.44.44 shipped and tested inside the installer (x64).
+# The versions Kasa 0.44.44 shipped and tested inside the installer (x64), except ONNX Runtime (see below).
 FILES_X64 = (
     PackFile("numpy", f"{_PYPI}/d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/"
              "numpy-2.5.5-cp312-cp312-win_amd64.whl",
@@ -38,9 +38,11 @@ FILES_X64 = (
     PackFile("OpenCV", f"{_PYPI}/ad/8d/db8673846ee53cbb5de4c2b4decc11cf733e203eb7d5146297869f69bd48/"
              "opencv_python_headless-4.14.0.94-cp37-abi3-win_amd64.whl",
              "cbed65415b8f6a9541c705afe3e64795840524d0ff3bc58f507826284a1dc64b", 41_028_030, "wheel"),
-    PackFile("ONNX Runtime", f"{_PYPI}/a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/"
-             "onnxruntime-1.32.0-cp312-cp312-win_amd64.whl",
-             "efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40", 16_698_767, "wheel"),
+    # 1.28, the same ONNX Runtime the natural voices' engine carries: Windows loads only one onnxruntime.dll per
+    # program, and a newer Python package cannot use an older DLL that the voices loaded first.
+    PackFile("ONNX Runtime", f"{_PYPI}/3e/3b/986ca67c274932ba9ac5332fb10de56f643dfd433c74e33f8ae8f847cf24/"
+             "onnxruntime-1.28.0-cp312-cp312-win_amd64.whl",
+             "c35064f9b3c43c81c5d5d282091401d0f1ff22796d93ccade4ea2ece5e137ab8", 13_755_036, "wheel"),
     PackFile("tokenizers", f"{_PYPI}/d1/6c/24f074c9a0efb98e61b20aafe6b2641922d5db24e447d5d6daffd9e17555/"
              "tokenizers-0.23.3-cp310-abi3-win_amd64.whl",
              "1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3", 2_872_101, "wheel"),

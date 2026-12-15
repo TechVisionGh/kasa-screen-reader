@@ -409,6 +409,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         ok = speaker.wait(timeout=30)
         speaker.close()
         print("Natural voice speaker verified." if ok else "The natural voice speaker did not finish.")
+        from .vision_comm import vision_pack
+        if ok and vision_pack.installed():
+            # The voices' engine is loaded now. Read handwriting in the same program: both use ONNX Runtime,
+            # and Windows keeps only the first onnxruntime.dll it loads.
+            from .vision_comm.handwriting import smoke_handwriting
+            print("Handwriting with the voices loaded:", " / ".join(smoke_handwriting()))
         return 0 if ok else 1
 
     if args.natural_listen_self_test:
