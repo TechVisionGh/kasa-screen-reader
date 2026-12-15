@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.49.1": "Web pages read line by line like NVDA: text and its links on one line, and Enter follows the link. Buttons say collapsed or expanded, and pressing one says the change, as on Claude's command details.",
     "0.49.0": "Kasa Browser opens Word, Excel, EPUB and other documents as pages you read with H and T, on Control O, and has a file manager on Control Shift E with undo. Speech now stops at once even while Kasa is busy.",
     "0.48.0": "Kasa Browser has a media player on Control Shift P, with bookmarks, speed and subtitles, and warns you about fake bank and mobile money sites. Ask the assistant what a form needs, or what is stopping it from submitting.",
     "0.47.0": "Kasa Browser has its own downloads list on Control J, with pause, resume and history, and a media converter on Control Shift M: MP3, WAV, trimming, compressing, normalizing, subtitles and more. Focus in web apps like Claude is faster.",

@@ -3712,7 +3712,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key in ("home", "end"):
             item, text = b.current, b.current.speech()
         elif key in ("enter", "space"):
-            self._request("activate", b.current)
+            self._request("activate", b.line_action_item())  # on a line with one link: that link
             return
         elif len(key) == 1:
             item, text = b.quick_nav(key, backwards=shift)
@@ -4056,14 +4056,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if el is None:
             return None
         try:
-            pressed = None
+            pressed = expanded = None
             try:
                 pressed = int(el.GetCurrentPropertyValue(30086))  # ToggleToggleState: 0 off, 1 on, 2 mixed
             except Exception:
                 pass
-            return (el.CurrentName or "", pressed)
+            try:
+                expanded = int(el.GetCurrentPropertyValue(30070))  # ExpandCollapseState: 0 collapsed, 1 expanded
+            except Exception:
+                pass
+            return (el.CurrentName or "", pressed, expanded)
         except Exception:
             return None
+
+    def _mark_expanded(self, el, expanded: bool) -> None:
+        """The copy says the new state at once; the refresh that follows brings in what was revealed."""
+        buffer = self.buffer
+        if buffer is None:
+            return
+        for item in buffer.items:
+            if item.handle is el:
+                item.states = [s for s in item.states if s not in ("expanded", "collapsed")] + \
+                              ["expanded" if expanded else "collapsed"]
+        self._page_changed = time.monotonic()
 
     def _say_button_change(self, el, before) -> None:
         """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does."""
@@ -4077,8 +4092,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             after = self._button_state(el)
             if after is None or after == before:
                 continue
-            name, pressed = after
-            if pressed is not None and pressed != before[1]:
+            name, pressed, expanded = after
+            if expanded in (0, 1) and expanded != before[2]:
+                # Claude's "Ran command" details, menus, accordions: "expanded" or "collapsed", as NVDA says.
+                self.say("expanded" if expanded == 1 else "collapsed", SpeechPriority.KEYBOARD_NAV)
+                self._mark_expanded(el, expanded == 1)
+            elif pressed is not None and pressed != before[1]:
                 self.say(f"{name}, {'pressed' if pressed == 1 else 'not pressed'}", SpeechPriority.KEYBOARD_NAV)
             elif name and name != before[0]:
                 self.say(name, SpeechPriority.KEYBOARD_NAV)  # "Like" became "Unlike", "Remove Love"
