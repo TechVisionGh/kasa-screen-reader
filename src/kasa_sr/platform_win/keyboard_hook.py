@@ -348,6 +348,43 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.u32.keybd_event(vk, 0, 0, 0)
         self.u32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
 
+    def send_text(self, text: str) -> bool:
+        """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press
+        Enter. Kasa's own hook ignores these injected keys, so they are not echoed letter by letter."""
+        ctypes, wintypes = self.ctypes, self.wintypes
+
+        class KeyboardInput(ctypes.Structure):
+            _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class MouseInput(ctypes.Structure):
+            _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG), ("mouse_data", wintypes.DWORD),
+                        ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class InputEvent(ctypes.Union):
+            _fields_ = [("keyboard", KeyboardInput), ("mouse", MouseInput)]
+
+        class Input(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("event", InputEvent)]
+
+        events = []
+        for ch in text.replace("\r\n", "\n"):
+            if ch == "\n":
+                events += [Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0, 0, 0))),
+                           Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0x0002, 0, 0)))]
+                continue
+            units = ch.encode("utf-16-le")
+            for i in range(0, len(units), 2):
+                unit = int.from_bytes(units[i:i + 2], "little")
+                events += [Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004, 0, 0))),
+                           Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004 | 0x0002, 0, 0)))]
+        sent = 0
+        for start in range(0, len(events), 200):  # in batches, so a long message does not flood the queue
+            batch = events[start:start + 200]
+            sent += self.u32.SendInput(len(batch), (Input * len(batch))(*batch), ctypes.sizeof(Input))
+            time.sleep(0.01)
+        return sent == len(events)
+
     def lock_key_is_on(self, vk: int) -> bool:
         return bool(self.u32.GetKeyState(vk) & 1)
 

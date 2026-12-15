@@ -196,8 +196,9 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     if activate:
         request["activate"] = True
     if command:
+        from ..speech.assistant_actions import KASA_COMMANDS, all_phrases
         from ..speech.assistant_commands import COMMAND_PHRASES
-        request["commands"] = sorted({phrase for aliases in COMMAND_PHRASES.values() for phrase in aliases})
+        request["commands"] = all_phrases([COMMAND_PHRASES, KASA_COMMANDS])
     if emulate is not None:
         request["emulate"] = emulate
     payload = json.dumps(request)
