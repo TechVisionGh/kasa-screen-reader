@@ -1,0 +1,3 @@
+LIBRARY KasaBridge
+EXPORTS
+    DllGetClassObject PRIVATE

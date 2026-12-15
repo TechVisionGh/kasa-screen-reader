@@ -4701,7 +4701,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------- VirtualDJ
     def _vdj_client(self):
-        from ..apps.virtualdj import VdjClient
+        from ..apps.virtualdj import VdjClient, bridge_info
+        bridge = bridge_info(os.environ.get("LOCALAPPDATA", ""))
+        if bridge is not None:  # Kasa Bridge inside VirtualDJ: every edition, its own password
+            return VdjClient(port=bridge[0], password=bridge[1])
         try:
             from ..ai.providers import load_key
             password = load_key("virtualdj") or ""
@@ -4725,7 +4728,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..apps.virtualdj import not_connected_message
         self.say(not_connected_message(client.last_error, client.port), SpeechPriority.DIRECT_REQUEST)
 
+    def _vdj_install_bridge(self) -> None:
+        """Put Kasa Bridge into VirtualDJ's plugins folder (also when VirtualDJ was installed after Kasa)."""
+        from ..apps.virtualdj import install_bridge, virtualdj_folders
+        source = os.path.join(os.path.dirname(sys.executable), "VirtualDJ", "KasaBridge.dll")
+        documents = os.path.join(os.path.expanduser("~"), "Documents")
+        result = install_bridge(source, virtualdj_folders(documents, os.environ.get("OneDrive", "")))
+        if result == "installed":
+            self.log("virtualdj: Kasa Bridge put in VirtualDJ's AutoStart plugins")
+        self._vdj_bridge_state = result
+
     def _vdj_greet(self) -> None:
+        self._vdj_install_bridge()
         client = self._vdj_client()
         if client.query("deck 1 loaded") is None:
             self._vdj_unreachable(client)
@@ -6255,6 +6269,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._health_report_later()
         if sr.settings.check_updates and not getattr(self, "safe_mode", False):
             self._update_check_later()
+        # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
+        threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
         if not boundary.has_ui_access:
             self.log(boundary.note)
         previous_flag = self._set_screen_reader_flag(True)

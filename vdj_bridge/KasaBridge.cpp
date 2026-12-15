@@ -1,0 +1,267 @@
+// Kasa Bridge for VirtualDJ
+//
+// VirtualDJ draws its whole screen itself, so no screen reader can read it. VirtualDJ's own Network Control
+// plugin lets a screen reader ask it questions, but it needs a Pro licence. This small plugin does the same for
+// every edition: VirtualDJ loads it from Plugins64\AutoStart, and it answers Kasa's VDJScript queries
+// ("deck 1 get_title") on 127.0.0.1 only, with a random password that only programs of this Windows user can read
+// (it is written to %LOCALAPPDATA%\KasaScreenReader\vdj-bridge.txt). It uses the same /query and /execute
+// addresses as Network Control, so Kasa talks to both the same way.
+//
+// Only the plugin interface that VirtualDJ calls is declared here (the layout of its plugin ABI, version 8).
+
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <bcrypt.h>
+#include <shlobj.h>
+#include <string>
+#include <thread>
+#include <atomic>
+#include <cstring>
+
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
+
+// ---------------------------------------------------------------- VirtualDJ plugin ABI (v8)
+struct VdjCallbacks8
+{
+    virtual HRESULT SendCommand(const char *command) = 0;
+    virtual HRESULT GetInfo(const char *command, double *result) = 0;
+    virtual HRESULT GetStringInfo(const char *command, void *result, int size) = 0;
+    virtual HRESULT DeclareParameter(void *parameter, int type, int id, const char *name, const char *shortName,
+                                     float defaultValue) = 0;
+    virtual HRESULT GetSongBuffer(int pos, int nb, short **buffer) = 0;
+};
+
+struct VdjPluginInfo8
+{
+    const char *PluginName;
+    const char *Author;
+    const char *Description;
+    const char *Version;
+    HBITMAP Bitmap;
+    DWORD Flags;
+};
+
+class VdjPlugin8
+{
+public:
+    virtual HRESULT __stdcall OnLoad() { return S_OK; }
+    virtual HRESULT __stdcall OnGetPluginInfo(VdjPluginInfo8 *) { return E_NOTIMPL; }
+    virtual ULONG __stdcall Release() { delete this; return S_OK; }
+    virtual ~VdjPlugin8() {}
+    virtual HRESULT __stdcall OnParameter(int) { return S_OK; }
+    virtual HRESULT __stdcall OnGetParameterString(int, char *, int) { return E_NOTIMPL; }
+    virtual HRESULT __stdcall OnGetUserInterface(void *) { return E_NOTIMPL; }
+    HINSTANCE hInstance = nullptr;
+    VdjCallbacks8 *cb = nullptr;
+};
+
+static const GUID CLSID_VdjPlugin8 = {0xED8A8D87, 0xF4F9, 0x4DCD, {0xBD, 0x24, 0x29, 0x14, 0x12, 0xE9, 0x3B, 0x60}};
+static const GUID IID_IVdjPluginBasic8 = {0xa1d90ea1, 0x4d0d, 0x42dd, {0xa4, 0xd0, 0xb8, 0xf3, 0x37, 0xb3, 0x21, 0xf1}};
+
+// ---------------------------------------------------------------- helpers
+static const unsigned short kFirstPort = 47810;  // the first free port from here is used, and written down
+
+static std::string UrlDecode(const std::string &s)
+{
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i)
+    {
+        if (s[i] == '+') out += ' ';
+        else if (s[i] == '%' && i + 2 < s.size() && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2]))
+        {
+            out += (char)strtol(s.substr(i + 1, 2).c_str(), nullptr, 16);
+            i += 2;
+        }
+        else out += s[i];
+    }
+    return out;
+}
+
+static std::string RandomToken()
+{
+    unsigned char bytes[24];
+    if (BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return "";
+    static const char *hex = "0123456789abcdef";
+    std::string t;
+    for (unsigned char b : bytes) { t += hex[b >> 4]; t += hex[b & 15]; }
+    return t;
+}
+
+static std::wstring InfoFile()
+{
+    wchar_t *base = nullptr;
+    std::wstring path;
+    if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base) == S_OK)
+    {
+        path = std::wstring(base) + L"\\KasaScreenReader";
+        CreateDirectoryW(path.c_str(), nullptr);
+        path += L"\\vdj-bridge.txt";
+    }
+    if (base) CoTaskMemFree(base);
+    return path;
+}
+
+static bool SendAll(SOCKET s, const std::string &data)
+{
+    size_t sent = 0;
+    while (sent < data.size())
+    {
+        int n = send(s, data.data() + sent, (int)(data.size() - sent), 0);
+        if (n <= 0) return false;
+        sent += (size_t)n;
+    }
+    return true;
+}
+
+static void Reply(SOCKET s, int code, const std::string &body)
+{
+    const char *status = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 404 ? "Not Found" : "Bad Request";
+    std::string head = "HTTP/1.1 " + std::to_string(code) + " " + status +
+                       "\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n"
+                       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+    SendAll(s, head + body);
+}
+
+// ---------------------------------------------------------------- the plugin
+class KasaBridge : public VdjPlugin8
+{
+public:
+    HRESULT __stdcall OnLoad() override
+    {
+        token = RandomToken();
+        if (token.empty()) return S_OK;
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return S_OK;
+        listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listener == INVALID_SOCKET) return S_OK;
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // this computer only, never the network
+        for (unsigned short p = kFirstPort; p < kFirstPort + 20; ++p)
+        {
+            addr.sin_port = htons(p);
+            if (bind(listener, (sockaddr *)&addr, sizeof(addr)) == 0) { port = p; break; }
+        }
+        if (!port || listen(listener, 8) != 0) { closesocket(listener); listener = INVALID_SOCKET; return S_OK; }
+        WriteInfo();
+        running = true;
+        server = std::thread([this] { Serve(); });
+        return S_OK;
+    }
+
+    HRESULT __stdcall OnGetPluginInfo(VdjPluginInfo8 *info) override
+    {
+        info->PluginName = "Kasa Bridge";
+        info->Author = "Tech Vision GH";
+        info->Description = "Lets Kasa Screen Reader read VirtualDJ's decks and browser for blind DJs";
+        info->Version = "1.0";
+        info->Flags = 0;
+        info->Bitmap = nullptr;
+        return S_OK;
+    }
+
+    ULONG __stdcall Release() override
+    {
+        running = false;
+        if (listener != INVALID_SOCKET) { closesocket(listener); listener = INVALID_SOCKET; }
+        if (server.joinable()) server.join();
+        std::wstring file = InfoFile();
+        if (!file.empty()) DeleteFileW(file.c_str());
+        WSACleanup();
+        delete this;
+        return S_OK;
+    }
+
+private:
+    SOCKET listener = INVALID_SOCKET;
+    unsigned short port = 0;
+    std::string token;
+    std::atomic<bool> running{false};
+    std::thread server;
+
+    void WriteInfo()
+    {
+        std::wstring file = InfoFile();
+        if (file.empty()) return;
+        std::string text = "port=" + std::to_string(port) + "\r\ntoken=" + token + "\r\n";
+        HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return;
+        DWORD written = 0;
+        WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
+        CloseHandle(h);
+    }
+
+    void Serve()
+    {
+        while (running)
+        {
+            SOCKET client = accept(listener, nullptr, nullptr);
+            if (client == INVALID_SOCKET) { if (!running) break; Sleep(50); continue; }
+            DWORD timeout = 2000;
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout));
+            Handle(client);
+            closesocket(client);
+        }
+    }
+
+    void Handle(SOCKET client)
+    {
+        std::string request;
+        char buf[2048];
+        while (request.find("\r\n\r\n") == std::string::npos && request.size() < 16384)
+        {
+            int n = recv(client, buf, sizeof(buf), 0);
+            if (n <= 0) break;
+            request.append(buf, n);
+        }
+        size_t lineEnd = request.find("\r\n");
+        if (lineEnd == std::string::npos) return Reply(client, 400, "bad request");
+        std::string line = request.substr(0, lineEnd);
+        if (line.rfind("GET ", 0) != 0) return Reply(client, 400, "only GET");
+        std::string target = line.substr(4, line.find(' ', 4) - 4);
+
+        // The password, as Network Control takes it: "Authorization: Bearer <token>".
+        std::string lower = request;
+        for (auto &c : lower) c = (char)tolower((unsigned char)c);
+        size_t auth = lower.find("\r\nauthorization: bearer ");
+        std::string given = auth == std::string::npos ? "" :
+            request.substr(auth + 24, request.find("\r\n", auth + 2) - (auth + 24));
+        if (given != token) return Reply(client, 401, "password");
+
+        size_t q = target.find('?');
+        std::string path = target.substr(0, q);
+        std::string script;
+        if (q != std::string::npos)
+        {
+            std::string query = target.substr(q + 1);
+            size_t at = query.find("script=");
+            if (at != std::string::npos)
+                script = UrlDecode(query.substr(at + 7, query.find('&', at) - (at + 7)));
+        }
+        if (script.empty() || !cb) return Reply(client, 400, "no script");
+        if (path == "/query")
+        {
+            char result[4096] = {0};
+            if (cb->GetStringInfo(script.c_str(), result, sizeof(result) - 1) != S_OK) result[0] = 0;
+            return Reply(client, 200, result);
+        }
+        if (path == "/execute")
+            return Reply(client, 200, cb->SendCommand(script.c_str()) == S_OK ? "true" : "false");
+        Reply(client, 404, "unknown");
+    }
+};
+
+// Exported by name through KasaBridge.def (Windows already declares this function for COM).
+extern "C" HRESULT __stdcall DllGetClassObject(const GUID &rclsid, const GUID &riid,
+                                                                    void **ppObject)
+{
+    if (memcmp(&rclsid, &CLSID_VdjPlugin8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+    if (memcmp(&riid, &IID_IVdjPluginBasic8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+    *ppObject = new KasaBridge();
+    return NO_ERROR;
+}

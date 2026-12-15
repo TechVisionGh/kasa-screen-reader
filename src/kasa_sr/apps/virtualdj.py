@@ -229,13 +229,64 @@ def recording_summary(q: Query) -> str:
     return "Recording" + (f", {t}" if t else "") + (f". {msg}" if msg else "") + "."
 
 
+# ------------------------------------------------------------------ Kasa Bridge (every VirtualDJ edition)
+BRIDGE_NAME = "KasaBridge.dll"
+
+
+def bridge_info(local_appdata: str) -> Optional[tuple]:
+    """(port, password) that Kasa Bridge wrote when VirtualDJ loaded it, or None when it is not running."""
+    import os
+    path = os.path.join(local_appdata or "", "KasaScreenReader", "vdj-bridge.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            values = dict(line.strip().split("=", 1) for line in f if "=" in line)
+        port, token = int(values.get("port", "0")), values.get("token", "")
+        return (port, token) if port and len(token) == 48 else None
+    except (OSError, ValueError):
+        return None
+
+
+def virtualdj_folders(documents: str, onedrive: str = "") -> List[str]:
+    """VirtualDJ's home folders on this computer (it keeps its plugins there), found by their settings file."""
+    import os
+    found = []
+    for base in (documents, os.path.join(onedrive, "Documents") if onedrive else ""):
+        folder = os.path.join(base, "VirtualDJ") if base else ""
+        if folder and os.path.isfile(os.path.join(folder, "settings.xml")) and folder not in found:
+            found.append(folder)
+    return found
+
+
+def install_bridge(source: str, vdj_folders: List[str]) -> str:
+    """Put Kasa Bridge in each VirtualDJ's Plugins64\\AutoStart folder. 'installed' when a copy was added or
+    updated (VirtualDJ loads it at its next start), 'current' when it was already there, 'none' otherwise."""
+    import filecmp
+    import os
+    import shutil
+    if not os.path.isfile(source) or not vdj_folders:
+        return "none"
+    result = "current"
+    for folder in vdj_folders:
+        target_dir = os.path.join(folder, "Plugins64", "AutoStart")
+        target = os.path.join(target_dir, BRIDGE_NAME)
+        try:
+            if os.path.isfile(target) and filecmp.cmp(source, target, shallow=False):
+                continue
+            os.makedirs(target_dir, exist_ok=True)
+            shutil.copyfile(source, target)
+            result = "installed"
+        except OSError:
+            continue  # VirtualDJ is running and holds the old copy: tried again next time
+    return result
+
+
 def not_connected_message(error: str, port: int) -> str:
     if error == "password":
         return ("VirtualDJ refused Kasa's password. Press Kasa plus Control plus S, choose VirtualDJ connection, "
                 "and type the password you set in the Network Control plugin.")
-    return (f"Kasa cannot reach VirtualDJ on port {port}. VirtualDJ draws its own screen, so Kasa reads it through "
-            "its Network Control plugin. In VirtualDJ open Settings, Extensions, Effects, Other, and install "
-            "Network Control. It needs a VirtualDJ Pro licence. Then press Kasa plus Control plus S to set the port.")
+    return ("Kasa cannot reach VirtualDJ yet. VirtualDJ draws its own screen, so Kasa reads it through Kasa Bridge, "
+            "a small helper Kasa puts in VirtualDJ's plugins folder. Close VirtualDJ and open it again once, so it "
+            "loads Kasa Bridge. This works in the free and Pro editions.")
 
 
 # Keys in the VirtualDJ layer: work only while VirtualDJ is in front; elsewhere the usual Kasa keys apply.
