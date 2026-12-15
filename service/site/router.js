@@ -14,8 +14,20 @@ async function latest() {
   const r = await fetch(VERSION_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
   if (!r.ok) throw new Error("version " + r.status);
   const v = await r.json();
-  if (!/^https:\/\/raw\.githubusercontent\.com\/TechVisionGh\/kasa-screen-reader\/[0-9a-f]{40}\//.test(v.url)) throw new Error("bad url");
+  // Updates are GitHub release assets since Kasa 0.45 (pinned raw files before). Only Kasa's own addresses.
+  const RELEASE = /^https:\/\/github\.com\/TechVisionGh\/kasa-screen-reader\/releases\/download\/v[0-9][0-9.]*\/KasaSetup-[0-9][0-9.]*-x64\.exe$/;
+  const PINNED = /^https:\/\/raw\.githubusercontent\.com\/TechVisionGh\/kasa-screen-reader\/[0-9a-f]{40}\//;
+  if (!RELEASE.test(v.url) && !PINNED.test(v.url)) throw new Error("bad url");
   return v;
+}
+
+const RELEASES_PAGE = "https://github.com/TechVisionGh/kasa-screen-reader/releases/latest";
+function downloadProblem() {
+  // Never Cloudflare's "Worker threw exception": say what happened and give a way that works.
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Download Kasa Screen Reader</title></head>
+<body><main><h1>The download could not start</h1><p>The Kasa download is briefly unavailable from this address.</p>
+<p><a href="${RELEASES_PAGE}">Download Kasa Screen Reader from its release page</a>, or try again in a few minutes.</p>
+</main></body></html>`, { status: 503, headers: { ...HEADERS, "cache-control": "no-store", "retry-after": "120" } });
 }
 
 // Problem reports and health summaries from Kasa (already cleaned on the computer: see core/diagnostics.py).
@@ -59,16 +71,21 @@ export default {
     let path = url.pathname.replace(/\/+$/, "") || "/";
     if (path.endsWith(".html")) path = path.slice(0, -5) || "/";
     if (path === "/version.json") {
-      const v = await latest();
+      let v;
+      try { v = await latest(); } catch (e) { return new Response('{"error":"unavailable"}', { status: 503, headers: { "content-type": "application/json" } }); }
       return new Response(JSON.stringify(v), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } });
     }
     if (path === "/download") {
       if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-      const v = await latest();
+      let v;
+      try { v = await latest(); } catch (e) { return downloadProblem(); }
       const h = {};
       const range = request.headers.get("range");
       if (range && /^bytes=\d*-\d*$/.test(range)) h.range = range;   // a broken download carries on
-      const r = await fetch(v.url, { headers: h, cf: { cacheTtl: 86400, cacheEverything: true } });
+      let r;
+      try { r = await fetch(v.url, { headers: h, redirect: "follow", cf: { cacheTtl: 86400, cacheEverything: true } }); }
+      catch (e) { return downloadProblem(); }
+      if (r.status !== 200 && r.status !== 206) return downloadProblem();
       const out = new Headers();
       for (const k of ["content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
         if (r.headers.get(k)) out.set(k, r.headers.get(k));

@@ -200,7 +200,8 @@ def help_text() -> str:
             "open WhatsApp, go to YouTube or open my budget file; to type something, like type hello comma how are "
             "you; to read from here, read the selection, read my notifications or describe this picture; to read "
             "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
-            "to left click, right click or move the mouse here; and to help draft a WhatsApp message.")
+            "to left click, right click or move the mouse here; to edit what you type, like delete the last word, undo, "
+            "select all, copy, paste or save; and to help draft a WhatsApp message.")
 
 
 def all_phrases(groups: Sequence[dict]) -> List[str]:
