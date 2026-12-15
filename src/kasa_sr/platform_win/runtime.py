@@ -532,21 +532,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
                      f"unsure={bool(heard_info.get('unsure'))}")
+            if heard_info.get("words"):
+                from . import offline_dictation as _odw
+                _odw.MIC_FAILED_AT, _odw.MIC_PROBLEM = 0.0, ""  # sound arrives again: the accurate recognizer may try
             if self._assistant_wake_canceled():
                 return
             if not request:
                 from . import offline_dictation as _od
-                if not heard_info.get("words") and (retry or _od.MIC_PROBLEM):
-                    # No words at all, twice, or the microphone already failed: say what is wrong, not "try again".
-                    problem = _od.MIC_PROBLEM
-                    if not problem:
-                        try:  # only sure causes here: staying quiet twice is not a broken microphone
-                            from . import microphone_check as _mc
-                            problem = _mc.diagnose()
-                            if problem not in (_mc.PRIVACY_ALL, _mc.PRIVACY_APPS, _mc.PRIVACY_DESKTOP, _mc.NO_DEVICE):
-                                problem = ""
-                        except Exception:
-                            problem = ""
+                mic_failed = not _od.accurate_mic_usable()
+                if not heard_info.get("words") and (retry or mic_failed):
+                    # No words at all, twice, or the microphone just failed: say what is wrong, not "try again".
+                    # Checked afresh each time: on 15 December Kasa kept naming the USB microphone after the user
+                    # had switched Windows to the laptop's own microphone.
+                    try:
+                        from . import microphone_check as _mc
+                        problem = _mc.diagnose()
+                        if not mic_failed and problem not in (_mc.PRIVACY_ALL, _mc.PRIVACY_APPS, _mc.PRIVACY_DESKTOP,
+                                                              _mc.NO_DEVICE):
+                            problem = ""  # only sure causes here: staying quiet twice is not a broken microphone
+                    except Exception:
+                        problem = ""
                     if problem:
                         self._alog(f"assistant microphone problem: {problem}")
                         self.say("I can't hear any sound from your microphone. " + problem)
@@ -558,6 +563,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 prompt = "I didn't catch the request. Try a short command like, what time is it?"
                 continue
             intent = interpret_request(request)
+            self._alog(f"assistant understood: {intent or 'no built-in intent'}")  # the intent's name, never words
             if intent == "cancel":
                 self.say("Okay.")
                 return
