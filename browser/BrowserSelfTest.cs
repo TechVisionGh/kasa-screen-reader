@@ -24,6 +24,7 @@ internal static class BrowserSelfTest
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
+                Record("Media player verified playback, subtitles, seeking, and the position and bookmark kept between sessions.");
                 result = 0;
             }
             catch (Exception exception)
@@ -157,6 +158,7 @@ internal static class BrowserSelfTest
         await core.ExecuteScriptAsync("document.querySelector('.ad-showing').classList.remove('ad-showing')");
         await WaitUntil(core, "!document.querySelector('video').muted");
         await VerifyDownloads(core, directory);
+        await VerifyPlayer(environment, directory);
     }
 
     private static async Task VerifyDownloads(CoreWebView2 core, string directory)
@@ -200,6 +202,55 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("The downloads history was not kept between sessions.");
         if (reopened.ClearFinished() != 1 || new DownloadManager(history).Entries.Count != 0)
             throw new InvalidDataException("Clear finished did not remove the finished download.");
+    }
+
+    private static async Task VerifyPlayer(CoreWebView2Environment environment, string directory)
+    {
+        string media = Path.Combine(directory, "player");
+        Directory.CreateDirectory(media);
+        string wav = Path.Combine(media, "lesson.wav");
+        WriteTone(wav, seconds: 4);
+        File.WriteAllText(Path.Combine(media, "lesson.srt"), "1\r\n00:00:00,500 --> 00:00:03,000\r\nWelcome to the lesson\r\n");
+        string data = Path.Combine(directory, "player-data");
+        Directory.CreateDirectory(data);
+        using (var player = new MediaPlayerWindow(environment, data, [wav]))
+        {
+            player.Show();
+            for (int i = 0; i < 150 && !player.Ready; i++) await Task.Delay(100);
+            if (!player.Ready || Math.Abs(player.Duration - 4) > 0.3)
+                throw new InvalidOperationException($"The media player did not open the file (duration {player.Duration:0.00}).");
+            if (player.CueCount != 1) throw new InvalidDataException("The media player did not read the subtitles.");
+            player.SeekTo(2.5);
+            await Task.Delay(1200);
+            if (player.Position < 2.0 || player.Position > 4.0)
+                throw new InvalidOperationException($"Seeking went to {player.Position:0.00} seconds instead of 2.5.");
+            player.BookmarkHere("key point");
+            player.Close();
+        }
+        var state = Json.Array(Json.Parse(File.ReadAllText(Path.Combine(data, "player.json")))) ?? [];
+        var saved = state.Select(Json.Object).FirstOrDefault(o => o is not null && Json.Str(o["File"]) == wav);
+        var marks = Json.Array(saved?["Marks"]) ?? [];
+        if (saved is null || saved["Position"] is not double where || where < 2.0
+            || marks.Count != 1 || Json.Str(Json.Object(marks[0])!["Label"]) != "key point")
+            throw new InvalidDataException("The media player did not keep the position and bookmark.");
+        var cues = MediaPlayerWindow.ParseCues("WEBVTT\n\n00:01.000 --> 00:02.500\n<i>Hello</i> there\n\n1\n00:00:03,000 --> 00:00:04,000\nBye\n");
+        if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001)
+            throw new InvalidDataException("Subtitle reading failed.");
+    }
+
+    private static void WriteTone(string path, int seconds)
+    {
+        const int rate = 22050;
+        int samples = rate * seconds;
+        using var file = new BinaryWriter(File.Create(path));
+        file.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+        file.Write(36 + samples * 2);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+        file.Write(16); file.Write((short)1); file.Write((short)1); file.Write(rate); file.Write(rate * 2);
+        file.Write((short)2); file.Write((short)16);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+        file.Write(samples * 2);
+        for (int i = 0; i < samples; i++) file.Write((short)(Math.Sin(2 * Math.PI * 440 * i / rate) * 6000));
     }
 
     private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)

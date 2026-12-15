@@ -607,6 +607,33 @@ The estimated size is shown before you start. Files are converted one after anot
 the way and the result, and every result stays in the Results list. New files are saved beside the original
 (or in a folder you choose) and never replace an existing file. Stop removes the unfinished file.
 
+### Media player
+
+Press **Ctrl+Shift+P**, choose **Media player**, or choose **Play** on a finished download. It plays MP3, MP4,
+M4A, AAC, WAV, WebM, OGG, Opus and FLAC (convert other files with Convert media first). Each file starts again
+where you stopped. Keys, said back in words:
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left, Right | Back or forward 5 seconds |
+| Ctrl+Left, Ctrl+Right | Back or forward 30 seconds |
+| [ and ] | Slower or faster (the voice keeps its pitch) |
+| Ctrl+Up, Ctrl+Down | Volume up or down |
+| Ctrl+G | Go to a time, like 1:30 |
+| T | Say the time |
+| Ctrl+B | Bookmark this moment (with an optional name) |
+| Ctrl+Shift+B | Bookmarks: Enter goes there, Delete removes |
+| Ctrl+T | Transcript: arrow through the subtitles, Enter plays from that line |
+| N, P | Next or previous track |
+| R, H | Repeat, shuffle |
+| S | Read subtitles aloud |
+| Escape | Close the player |
+
+Subtitles are read from an SRT or VTT file with the same name beside the media file (Convert media can extract
+them from a video). While you press keys the volume dips for a moment so Kasa's speech stays clear; switch this
+off with the check box in the player.
+
 For a page with a
 direct audio or video file, press **F8** or choose **Download media**. Kasa lists available source files by
 format and includes quality labels when supplied by the page. Choose a source, then choose where to save it.

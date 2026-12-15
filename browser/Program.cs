@@ -77,6 +77,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
         toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
+        toolbar.Controls.Add(Button("Media player", 10, () => ShowPlayer(null)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
@@ -174,6 +175,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
+            case Keys.Control | Keys.Shift | Keys.P: ShowPlayer(null); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
@@ -196,11 +198,25 @@ internal sealed class BrowserWindow : Form
             return;
         }
         downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri),
-                                              path => ShowConverter(path));
+                                              path => ShowConverter(path), path => ShowPlayer(path));
         downloadsWindow.Show(this);
     }
 
     private ConvertWindow? converter;
+    private MediaPlayerWindow? player;
+
+    private void ShowPlayer(string? file)
+    {
+        if (environment is null) return;
+        if (player is { IsDisposed: false })
+        {
+            if (file is not null) player.AddFiles([file]);
+            player.Activate();
+            return;
+        }
+        player = new MediaPlayerWindow(environment, Data, file is null ? null : [file]);
+        player.Show(this);
+    }
 
     private void ShowConverter(string? file)
     {

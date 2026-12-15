@@ -12,14 +12,17 @@ internal sealed class DownloadsWindow : Form
     private readonly DownloadManager manager;
     private readonly Action<string> downloadAgain;
     private readonly Action<string> convertFile;
+    private readonly Action<string> playFile;
     private readonly ListBox list = new() { AccessibleName = "Downloads", IntegralHeight = false, TabIndex = 0 };
     private readonly Label empty = new() { Text = "No downloads yet.", AutoSize = true, Visible = false };
-    private readonly Button open, folder, pause, cancel, again, convert, remove, clear, close;
+    private readonly Button open, play, folder, pause, cancel, again, convert, remove, clear, close;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private bool dirty;
 
-    internal DownloadsWindow(DownloadManager manager, Action<string> downloadAgain, Action<string> convertFile)
+    internal DownloadsWindow(DownloadManager manager, Action<string> downloadAgain, Action<string> convertFile,
+                             Action<string> playFile)
     {
+        this.playFile = playFile;
         this.manager = manager;
         this.downloadAgain = downloadAgain;
         this.convertFile = convertFile;
@@ -37,6 +40,7 @@ internal sealed class DownloadsWindow : Form
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
         open = Add(buttons, "&Open", OpenSelected);
+        play = Add(buttons, "Pla&y", () => { if (Selected is { } e && DownloadManager.CanOpen(e)) playFile(e.FilePath); });
         folder = Add(buttons, "Show in &folder", ShowInFolder);
         pause = Add(buttons, "&Pause", PauseOrResume);
         cancel = Add(buttons, "&Cancel download", CancelSelected);
@@ -119,6 +123,8 @@ internal sealed class DownloadsWindow : Form
         again.Enabled = e is not null && !active && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)
                         && u.Scheme is "http" or "https";
         convert.Enabled = e is not null && DownloadManager.CanOpen(e);
+        play.Enabled = e is not null && DownloadManager.CanOpen(e)
+                       && MediaPlayerWindow.Playable.Contains(Path.GetExtension(e.FilePath).ToLowerInvariant());
         remove.Enabled = e is not null;
         clear.Enabled = manager.Entries.Any(x => x.State is DownloadManager.Status.Done or DownloadManager.Status.Failed
                                                    or DownloadManager.Status.Cancelled);
