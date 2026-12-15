@@ -57,6 +57,15 @@ def ps_quote(text: str) -> str:
     return re.sub("([\'\u2018\u2019\u201a\u201b])", r"\1\1", str(text))
 
 
+def clipboard_has_text() -> bool:  # pragma: no cover - Windows only
+    """Whether Ctrl+V will paste text (not a picture or a file)."""
+    try:
+        import ctypes
+        return bool(ctypes.WinDLL("user32").IsClipboardFormatAvailable(13))  # CF_UNICODETEXT
+    except Exception:
+        return True
+
+
 def state_change_words(before, after) -> str:
     """What changed when a control was pressed, in NVDA's words: "checked", "not checked", "partially checked",
     "pressed" / "not pressed" for toggle buttons, "expanded", "collapsed", "selected"."""
@@ -604,6 +613,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if intent == "cancel":
                 self.say("Okay.")
                 return
+            if intent and intent.startswith("edit_"):
+                problem = self._assistant_edit_problem(intent)
+                if problem:
+                    self.say(problem)
+                    return
+                if intent == "edit_delete_all":
+                    answer = listen("Delete all the text in this box? Say yes to delete, or no.", confirm=True,
+                                    canceled=self._assistant_wake_canceled)
+                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "delete", "ok")):
+                        self.say("Okay, nothing was deleted.")
+                        return
+                self._assistant_later(lambda: self._assistant_edit(intent))
+                return
             if intent in ("download_media", "inspect_controls"):
                 from .uia_adapter import foreground_process_id, process_name
                 if process_name(foreground_process_id()).casefold() != "kasabrowser" or self.hook is None:
@@ -747,6 +769,54 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say(said, SpeechPriority.DIRECT_REQUEST)
         threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
 
+    _EDIT_KEYS = {  # what each editing request presses: a list of chords
+        "edit_delete_letter": [[0x08]], "edit_delete_word": [[0x11, 0x08]],
+        "edit_delete_line": [[0x24], [0x10, 0x23], [0x2E]], "edit_delete_all": [[0x11, 0x41], [0x2E]],
+        "edit_undo": [[0x11, 0x5A]], "edit_redo": [[0x11, 0x59]], "edit_select_all": [[0x11, 0x41]],
+        "edit_copy": [[0x11, 0x43]], "edit_cut": [[0x11, 0x58]], "edit_paste": [[0x11, 0x56]],
+        "edit_new_line": [[0x0D]], "edit_new_paragraph": [[0x0D], [0x0D]], "edit_end": [[0x11, 0x23]],
+        "edit_start": [[0x11, 0x24]], "edit_tab": [[0x09]], "edit_escape": [[0x1B]], "edit_save": [[0x11, 0x53]],
+    }
+    _EDIT_DONE = {
+        "edit_delete_letter": "Deleted the last letter.", "edit_delete_word": "Deleted the last word.",
+        "edit_delete_line": "Deleted the line.", "edit_delete_all": "Deleted all the text. Say undo to bring it back.",
+        "edit_undo": "Undone.", "edit_redo": "Redone.", "edit_select_all": "Selected all.", "edit_copy": "Copied.",
+        "edit_cut": "Cut.", "edit_paste": "Pasted.", "edit_new_line": "New line.", "edit_new_paragraph": "New paragraph.",
+        "edit_end": "At the end.", "edit_start": "At the start.", "edit_tab": "", "edit_escape": "", "edit_save": "Saved.",
+    }
+
+    def _assistant_edit_problem(self, intent: str) -> str:
+        if intent in ("edit_tab", "edit_escape", "edit_save"):
+            return "" if self.hook is not None else "I can't press keys right now."
+        protected, editable = self._focus_state()
+        if protected:
+            return "I won't change a password or protected field. Please do it yourself."
+        if not editable:
+            return "Move to a text box first, then ask me again."
+        return "" if self.hook is not None else "I can't press keys right now."
+
+    def _assistant_edit(self, intent: str) -> str:
+        """Press the keys for an editing request, then read what is left on the line, as you would hear it."""
+        problem = self._assistant_edit_problem(intent)
+        if problem:
+            return problem
+        node = self._focus_node()
+        for chord in self._EDIT_KEYS[intent]:
+            self.hook.send_chord(chord)
+            time.sleep(0.03)
+        typed = getattr(self.echo, "_typed", None)
+        if intent == "edit_delete_letter" and typed:
+            typed.pop()
+        elif typed is not None and intent not in ("edit_copy", "edit_select_all", "edit_save", "edit_escape"):
+            typed.clear()
+        self._alog(f"assistant edited: {intent}")
+        if node is not None and intent.startswith(("edit_delete", "edit_undo", "edit_redo", "edit_paste", "edit_cut")):
+            def read_line_after():
+                self._caret_requests.append((node.runtime_id, UNIT_LINE, 0, False, False))
+                self._wake.set()
+            threading.Timer(0.35, read_line_after).start()  # what is left on the line, after the words below
+        return self._EDIT_DONE[intent]
+
     def _assistant_type(self, text: str) -> str:
         protected, editable = self._focus_state()
         if protected:
@@ -755,6 +825,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Move to a text box first, then ask me to type."
         if self.hook is None or not self.hook.send_text(text):
             return "I could not type that."
+        if getattr(self, "echo", None) is not None:
+            self.echo.note_typed(text)  # Backspace then says what it deletes, as for your own typing
+        try:
+            node = self._focus_node()
+        except Exception:
+            node = None
+        if node is not None:
+            def look_again():
+                self._caret_requests.append((node.runtime_id, None, 0, False, False))
+                self._wake.set()
+            threading.Timer(0.3, look_again).start()  # and Kasa knows the character before the caret again
         self._alog(f"assistant typed {len(text)} characters")
         words = len(text.split())
         return f"Typed {words} word{'s' if words != 1 else ''}."
@@ -2092,7 +2173,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action == "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
             node = self._focus_node()
-            if node is not None and node.role in (Role.EDIT, Role.COMBOBOX):
+            if node is not None and node.role in (Role.EDIT, Role.COMBOBOX) and clipboard_has_text():
+                # Only text changes the field's text: a pasted picture or file becomes an attachment, and the app
+                # says so itself ("Pasted screenshot"); 'did not report a change' was wrong there (15 December).
                 self._pending_paste = (node.runtime_id, node.value, self._last_key_time)
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time

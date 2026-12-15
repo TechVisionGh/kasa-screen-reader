@@ -68,6 +68,16 @@ class TypingEcho:
         if not hasattr(self, "_secret_len"):
             self._secret_len = self._secret_pos = 0
 
+    def note_typed(self, text: str) -> None:
+        """Text typed for you (Kasa Assistant): Backspace then says what it deletes, as for your own typing."""
+        for c in text:
+            if c in "\r\n":
+                self._typed.clear()
+            else:
+                self._typed.append(c)
+        if len(self._typed) > 256:
+            del self._typed[:-256]
+
     def on_char(self, c: str, protected: bool = False) -> EchoResult:
         if protected:  # like NVDA: "star" for each character, never the character
             self._secret()

@@ -45,6 +45,28 @@ COMMAND_PHRASES = {
     "notepad": {"open notepad", "start notepad", "launch notepad"},
     "calculator": {"open calculator", "open the calculator", "start calculator"},
     "explorer": {"open file explorer", "open my files", "open explorer"},
+    # Editing the text box you are in (run once the microphone is released; never in a password box).
+    "edit_delete_letter": {"delete the last letter", "delete the last character", "backspace", "delete a letter",
+                           "remove the last letter"},
+    "edit_delete_word": {"delete the last word", "delete a word", "remove the last word", "delete the word",
+                         "delete that word", "delete the previous word"},
+    "edit_delete_line": {"delete this line", "delete the line", "clear this line", "remove this line",
+                         "delete the current line"},
+    "edit_delete_all": {"delete everything", "delete all the text", "clear everything", "clear the text box",
+                        "delete all", "erase everything", "clear the box"},
+    "edit_undo": {"undo", "undo that", "undo the last change", "take that back"},
+    "edit_redo": {"redo", "redo that"},
+    "edit_select_all": {"select all", "select everything", "select all the text"},
+    "edit_copy": {"copy", "copy that", "copy the selection", "copy it"},
+    "edit_cut": {"cut", "cut that", "cut the selection"},
+    "edit_paste": {"paste", "paste it", "paste here", "paste the clipboard"},
+    "edit_new_line": {"new line", "press enter", "next line please", "go to a new line"},
+    "edit_new_paragraph": {"new paragraph", "start a new paragraph"},
+    "edit_end": {"go to the end", "go to the end of the text", "move to the end"},
+    "edit_start": {"go to the start", "go to the beginning", "go to the top of the text", "move to the start"},
+    "edit_tab": {"press tab", "tab"},
+    "edit_escape": {"press escape", "escape"},
+    "edit_save": {"save", "save the file", "save this", "save my work", "save it"},
     "draft": {"draft a whatsapp message", "write a whatsapp message", "reply on whatsapp",
               "help me reply on whatsapp", "help me write a whatsapp message"},
 }
@@ -70,7 +92,7 @@ _RISKY = {"delete", "remove", "erase", "format", "send", "pay", "buy", "uninstal
           "submit", "and", "then"}
 # Commands that act at once need a closer match. Drafting is not one: it only prepares words that you hear and
 # confirm ("copy draft") before anything is used.
-_ACTING = {"activate_control", "download_media"}
+_ACTING = {"activate_control", "download_media", "edit_delete_all", "edit_delete_line"}
 _KEYWORD_RULES = (
     ("time", re.compile(r"^(?:what|tell me|say)\b.*\btime\b|^time$")),
     ("date", re.compile(r"\b(?:date|what day)\b")),
