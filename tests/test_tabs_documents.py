@@ -164,6 +164,8 @@ class TestTabFeedback(unittest.TestCase):
 
         runtime = WindowsRuntime.__new__(WindowsRuntime)
         runtime.mode, runtime._focused_hwnd = "browse", 123
+        from types import SimpleNamespace
+        runtime.buffer = SimpleNamespace(items=[1])
         with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=456):
             self.assertEqual(runtime._keyboard_mode(), "app")
             runtime._focused_hwnd = 456
