@@ -62,6 +62,9 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
                    for x in _walk(n))
 
     header = children[0] if children and not has_rows(children[0]) else None
+    # A header with many parts is not the open chat's header but a list of chats (the pane found was wider than
+    # the chat). Its "Kofi is typing…" belongs to another chat and is not announced (15 December, other groups).
+    header_is_list = header is not None and sum(1 for _ in _walk(header)) > 60
     rest = children[1:] if header is not None else children
     header_items: List[Tuple[str, str]] = []
     if header is not None:
@@ -72,7 +75,9 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
         if not header_items and header.name:
             header_items.append(("text", header.name))
     title, activity = header_title_and_activity(header_items)
-    if activity is None and header is not None:
+    if header_is_list:
+        activity = None
+    if activity is None and header is not None and not header_is_list:
         # "typing…" can sit in a node of any kind (a span, a group with a child): look at every name.
         for n in _walk(header):
             status = activity_from_text(n.name) if n.name and len(n.name) < 80 else None
@@ -105,8 +110,10 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
             if msg is not None:
                 rows.append((msg, node.el))
                 return
-        if node.name and len(node.name) < 80:
-            status = activity_from_text(node.name)  # group chats can show "Ama is typing…" below the messages
+        if rows and node.name and len(node.name) < 80 and node.ctype not in (T_DATAITEM, 50007):
+            # Group chats show "Ama is typing…" below the messages, so only after them; a chat list is before
+            # the open chat, and its rows (list items) say who is typing in other chats.
+            status = activity_from_text(node.name)
             if status and (loose_activity is None or status[1]):
                 loose_activity = status
         for child in node.children:

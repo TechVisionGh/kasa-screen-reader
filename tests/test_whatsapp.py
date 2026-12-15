@@ -80,3 +80,24 @@ def test_intercept_keys_in_chord_tracker():
 def test_tidy_keeps_rows_that_are_only_the_hint():
     assert tidy_row_for_speech("Photo, for more options press Enter") == "Photo"
     assert tidy_row_for_speech("For more options, press Enter. Sticker 10:20") != ""
+
+
+def test_typing_in_other_chats_is_not_announced():
+    # The pane Kasa found also holds the list of chats: "Kofi is typing…" there is another group's.
+    chat_list = n(children=[n(f"Group {i}", T_TEXT) for i in range(70)] + [n("Kofi is typing…", T_TEXT)])
+    pane = n(children=[
+        chat_list,
+        n(children=[n("Ama: hello 10:15 AM", T_LIST, "focusable-list-item")]),
+        n(children=[n("Type a message", T_EDIT)]),
+    ])
+    _title, activity, rows, _composer = parse_pane(pane)
+    assert activity is None and len(rows) == 1
+
+
+def test_typing_below_the_messages_of_the_open_group_is_announced():
+    pane = n(children=[
+        n(children=[n("Accra Team", T_TEXT)]),
+        n(children=[n("Ama: hello 10:15 AM", T_LIST, "focusable-list-item"), n("Kofi is typing…", T_TEXT)]),
+        n(children=[n("Type a message", T_EDIT)]),
+    ])
+    assert parse_pane(pane)[1] == ("typing", "Kofi")
