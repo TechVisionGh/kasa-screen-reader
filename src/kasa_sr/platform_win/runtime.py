@@ -56,6 +56,34 @@ def ps_quote(text: str) -> str:
     menu on 14 December 2026, before it could open."""
     return re.sub("([\'\u2018\u2019\u201a\u201b])", r"\1\1", str(text))
 
+
+def state_change_words(before, after) -> str:
+    """What changed when a control was pressed, in NVDA's words: "checked", "not checked", "partially checked",
+    "pressed" / "not pressed" for toggle buttons, "expanded", "collapsed", "selected"."""
+    from ..core.models import Role as _Role, State as _State
+    words = []
+    on = lambda node, flag: bool(node.states & flag)  # noqa: E731
+    if (on(before, _State.CHECKED), on(before, _State.MIXED)) != (on(after, _State.CHECKED), on(after, _State.MIXED)):
+        if after.role == _Role.BUTTON:
+            words.append("pressed" if on(after, _State.CHECKED) else "not pressed")
+        elif on(after, _State.MIXED):
+            words.append("partially checked")
+        else:
+            words.append("checked" if on(after, _State.CHECKED) else "not checked")
+    if on(before, _State.SELECTED) != on(after, _State.SELECTED):
+        if after.role == _Role.RADIO:
+            words.append("checked" if on(after, _State.SELECTED) else "not checked")
+        elif on(after, _State.SELECTED):
+            words.append("selected")
+    if on(before, _State.EXPANDED) != on(after, _State.EXPANDED) or \
+            on(before, _State.COLLAPSED) != on(after, _State.COLLAPSED):
+        if on(after, _State.EXPANDED):
+            words.append("expanded")
+        elif on(after, _State.COLLAPSED):
+            words.append("collapsed")
+    return " ".join(words)
+
+
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def __init__(self, sr: "KasaScreenReader", log=None) -> None:
         self.sr = sr
@@ -2049,11 +2077,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         editable = bool(node and node.role in _TEXT_ROLES)
         return protected, editable
 
+    STATE_ROLES = (Role.CHECKBOX, Role.RADIO, Role.BUTTON, Role.TREE_ITEM, Role.MENU_ITEM, Role.LIST_ITEM,
+                   Role.COMBOBOX, Role.TAB)
+
     def _handle_typing(self, action: str) -> None:
         if action == "nav:13" and getattr(self, "_read_more_button", None) is not None:
             self._read_more_pressed()
         protected, editable = self._focus_state()
         node = self._focus_node()
+        if (action in ("char: ", "nav:13") and node is not None and not editable and self.mode not in
+                ("browse", "ocr", "explore", "elements", "pick") and node.role in self.STATE_ROLES):
+            # Space or Enter on a check box, radio button, toggle or expandable item: say what changed
+            # ("checked", "not checked", "expanded"), as NVDA does. Many programs send no event for it.
+            threading.Timer(0.15, self._request, args=("state_check", node)).start()
         if action.startswith("char:"):
             self._last_edit_selection = None
             self._last_char_time = time.monotonic()
@@ -2779,7 +2815,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if text and kind:
                     text = f"{kind} with text: {text[len('Image contains text: '):]}"
             text = with_kind(text, kind)
-            if not text and provider is None and not getattr(self, "_told_ai_setup", False):
+            if not text and provider is None and self.sr.settings.usage_hints \
+                    and not getattr(self, "_told_ai_setup", False):
                 self._told_ai_setup = True  # once per run: how to hear what pictures without words show
                 text = ("To hear what pictures show, set up a free AI key with Kasa plus Shift plus K, "
                         "or install a local AI model.")
@@ -2806,6 +2843,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Once per document: a PDF made of scanned pages is read best whole, every page, with Kasa+Alt+P."""
         from .uia_adapter import foreground_window_title
         title = foreground_window_title()
+        if not self.sr.settings.usage_hints:
+            return  # a tip nobody asked for: only with usage hints on
         if ".pdf" not in title.lower() or title == getattr(self, "_pdf_tip_for", None):
             return
         self._pdf_tip_for = title
@@ -3405,11 +3444,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True,
                                  pitch_delta=self.sr.settings.notification_pitch)
 
+    BUFFER_CACHE_SECONDS = 1800
+    BUFFER_CACHE_SIZE = 8
+
     def _remember_place(self) -> None:
         buf = self.buffer
         if buf is None or buf.current is None or not self._buffer_page or self.mode not in ("browse", "focus"):
             return
         self.places.remember(self._buffer_page, buf.index, buf.current.name, self._buffer_focus_key)
+        # Keep this page's copy, as NVDA keeps each document's virtual buffer: coming back from another window
+        # reuses it at once, at the same place (15 December: back in Claude Desktop from WhatsApp, Kasa read the
+        # page again for 750 ms and started near the top).
+        key = getattr(buf, "doc_key", None)
+        if key:
+            cache = self.__dict__.setdefault("_buffer_cache", {})
+            cache[key] = (buf, self.mode, time.monotonic(), self._buffer_page, self._buffer_focus_key)
+            while len(cache) > self.BUFFER_CACHE_SIZE:
+                cache.pop(min(cache, key=lambda k: cache[k][2]))
+
+    def _cached_buffer(self, doc_key: str):
+        cache = getattr(self, "_buffer_cache", {})
+        hit = cache.pop(doc_key, None)
+        if hit is None or time.monotonic() - hit[2] > self.BUFFER_CACHE_SECONDS or hit[0].current is None:
+            return None
+        return hit
 
     def _ai_cloud_toggle(self) -> str:
         node = self._focus_node()
@@ -3571,9 +3629,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
             # The page changed by itself (a new chat message, a reply streaming in, the text box emptied after
             # sending). Read it again, keep your place, then move, as NVDA updates its copy of a live page.
+            # Move at once on the copy you have and refresh it in the background, keeping your place, as NVDA
+            # does. Rebuilding first delayed every arrow key by about half a second on live pages (Claude while
+            # a reply streams in: 291 items in 500 ms, on each key).
             self._rebuilding = True
-            self._request("rebuild_move", cmd)
-            return
+            self._request("refresh_bg")
         mods = set(cmd.split("+")[:-1])
         shift = "shift" in mods
         key = cmd.split("+")[-1]
@@ -3654,6 +3714,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._activate(reader, req[1])
                 elif op == "voice_activate":
                     self._assistant_activate_now(reader, *req[1:])
+                elif op == "refresh_bg":
+                    try:
+                        if self.buffer is not None and self.mode in ("browse", "focus"):
+                            self._rebuild(reader, keep_position=True)
+                    finally:
+                        self._rebuilding = False
                 elif op in ("refresh", "refresh_more"):
                     self._rebuild(reader, keep_position=True, announce_new=(op == "refresh_more"))
                 elif op in ("rebuild_move", "rebuild_sync"):
@@ -3676,6 +3742,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._explore_start(reader)
                 elif op == "explore":
                     self._explore_key(reader, req[1])
+                elif op == "state_check":
+                    self._state_check(reader, req[1])
                 elif op == "mouse_key":
                     self._mouse_key(reader, req[1])
                 elif op == "mouse_point":
@@ -3749,10 +3817,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         doc, _ = reader.web_document_for_focus()
         if doc is None:
             return
-        keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
         old_len = len(old.items) if old is not None else 0
         started = time.monotonic()
         new = reader.build_browse_buffer(doc)
+        if self.buffer is not old:
+            return  # you moved to another page meanwhile
+        # Where you are now, not where you were when the rebuild began: keys move the old copy meanwhile.
+        keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
+        new.doc_key = getattr(old, "doc_key", None)
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -3868,6 +3940,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.buffer is None or self.buffer.doc_key != doc_key:
             if getattr(self, "_building_key", None) == doc_key:
                 return  # already being read in the background
+            cached = self._cached_buffer(doc_key)
+            if cached is not None:
+                self._remember_place()  # the page you are leaving, if any
+                buffer, mode, _, page, focus_key = cached
+                self.buffer, self.mode = buffer, mode
+                self._buffer_page, self._buffer_focus_key = page, focus_key
+                self._typing_field = mode == "focus"
+                self._building_key = None
+                self._page_changed = time.monotonic()  # refreshed in the background, keeping your place
+                self._override_text = f"{title or 'Page'}. {buffer.current.speech()}"
+                if self.sr.settings.debug_log:
+                    self.log(f"browse buffer: back to a remembered page, {len(buffer.items)} items, "
+                             f"item {buffer.index + 1}, {mode} mode")
+                self._request("refresh_bg")
+                return
             # Read the page in the background: a big page must never stop Kasa from speaking.
             # Keep reading mode while the buffer loads so autofocus cannot open typing mode.
             self._remember_place()
@@ -4604,7 +4691,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             told = self.__dict__.setdefault("_terminal_tips", set())
             self._ocr_watch_toggle()
             self._auto_ocr = True
-            if node.app_name.lower() not in told:
+            if node.app_name.lower() not in told:  # says why Kasa started reading by itself
                 told.add(node.app_name.lower())
                 self.sr.speech.speak(terminal_tip(node.app_name), priority=SpeechPriority.BACKGROUND,
                                      defer_if_busy=True)
@@ -4842,6 +4929,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
+    def _state_check(self, reader, before) -> None:
+        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        if el is None:
+            return
+        try:
+            after = reader.element_to_node(el)
+        except Exception:
+            return
+        if after.runtime_id != before.runtime_id:
+            return  # focus moved (a dialog opened): the focus announcement says what matters
+        words = state_change_words(before, after)
+        if words:
+            before.states = after.states  # so the next press compares with what is true now
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
+
     def _click_object(self, reader, el, button: str, count: int) -> str:
         """Click (count 1 or 2) or just move the pointer (count 0) to the middle of an object."""
         from . import mouse
@@ -5313,7 +5415,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     first = re.split(r"(?<=[.!?\n])\s", node.name.strip(), maxsplit=1)[0][:160]
                     text = f"{first}… {node.role.value}"
-            if self.mode == "browse" and node.role in (Role.EDIT, Role.COMBOBOX):
+            if self.mode == "browse" and node.role in (Role.EDIT, Role.COMBOBOX) and sr.settings.usage_hints:
                 text += ". Press Enter to " + ("type." if node.role == Role.EDIT else "choose.")
             override, self._override_text = self._override_text, None
             if override:

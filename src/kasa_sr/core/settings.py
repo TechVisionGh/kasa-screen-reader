@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 6
+SETTINGS_VERSION = 7
 
 
 def default_config_dir() -> Path:
@@ -64,7 +64,7 @@ class UserSettings:
     ai_claude_model: str = "claude-haiku-5-5"
     ai_gemini_model: str = "gemini-flash-latest"
     ai_ollama_model: str = ""           # empty = first vision model found in Ollama
-    ai_auto_labels: bool = True         # suggest a label when focus lands on an unlabelled control
+    ai_auto_labels: bool = False        # suggest a label when focus lands on an unlabelled control
     community_ai: bool = True           # describe pictures with Kasa's shared service when you have no key of your own
     community_ai_url: str = "https://kasa-ai.netwavesolution.net/v1/describe"
     ai_cloud_for_pictures: bool = False  # set when a key is entered: describe pictures in every app (picture only)
@@ -115,7 +115,7 @@ class UserSettings:
     whatsapp_enter_replies: bool = True  # Enter on a WhatsApp message replies; Shift+Enter opens its options
     speak_on_unlock: bool = True        # after you unlock the computer: speech restarted, "Kasa ready"
     vdj_port: int = 80                  # VirtualDJ Network Control plugin port (password kept in Credential Manager)
-    usage_hints: bool = True            # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
+    usage_hints: bool = False           # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
@@ -149,6 +149,12 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         # on in Kasa settings).
         data["echo_words"] = False
         data["version"] = 6
+    if int(data.get("version", 6)) < 7:
+        # v7: like NVDA, Kasa speaks only what you do or ask for: no usage hints after each item and no AI label
+        # guesses on unlabelled controls (both still available: Kasa+Shift+H, Kasa+Ctrl+L).
+        data["usage_hints"] = False
+        data["ai_auto_labels"] = False
+        data["version"] = 7
     return data
 
 
