@@ -25,6 +25,8 @@ internal sealed class BrowserWindow : Form
     private static readonly string Data = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
     private static readonly string RepairDirectory = Path.Combine(Data, "page-labels");
+    private static readonly string DocumentFolder = Path.Combine(Data, "documents");
+    internal const string DocumentsHost = "kasa-documents.invalid";
     private static readonly string AdsPreference = Path.Combine(Data, "allow-ads");
     private static readonly string RestorePreference = Path.Combine(Data, "restore-tabs");
     private static readonly string MutePreference = Path.Combine(Data, "mute-youtube-ads");
@@ -75,6 +77,10 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
         toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
         toolbar.Controls.Add(Button("Media player", 10, () => ShowPlayer(null)));
+        toolbar.Controls.Add(Button("Open document", 10, () => _ = OpenDocument(null)));
+        toolbar.Controls.Add(Button("Files", 10, () => ShowFiles(null)));
+        toolbar.Controls.Add(Button("Save accessible copy", 10, () => SaveDocumentCopy(text: false)));
+        toolbar.Controls.Add(Button("Export text", 10, () => SaveDocumentCopy(text: true)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
@@ -173,6 +179,8 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
             case Keys.Control | Keys.Shift | Keys.P: ShowPlayer(null); return true;
+            case Keys.Control | Keys.O: _ = OpenDocument(null); return true;
+            case Keys.Control | Keys.Shift | Keys.E: ShowFiles(null); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
@@ -276,6 +284,94 @@ internal sealed class BrowserWindow : Form
         downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri),
                                               path => ShowConverter(path), path => ShowPlayer(path));
         downloadsWindow.Show(this);
+    }
+
+    /// <summary>The document workspace: a document becomes a plain accessible page in a new tab, read with browse mode
+    /// (H headings, T tables, Ctrl+Alt+arrows in cells). PDF opens in Edge's own reader.</summary>
+    internal async Task OpenDocument(string? path)
+    {
+        if (path is null)
+        {
+            using var open = new OpenFileDialog
+            {
+                Title = "Open a document",
+                Filter = "Documents|" + string.Join(";", DocumentConverter.Supported.Append(".pdf").Select(e => "*" + e))
+                         + "|All files|*.*",
+            };
+            if (open.ShowDialog(this) != DialogResult.OK) return;
+            path = open.FileName;
+        }
+        string name = Path.GetFileName(path);
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        Announce($"Opening {name}.");
+        try
+        {
+            string stem = $"{SafeName(Path.GetFileNameWithoutExtension(path))}-{DateTime.Now:HHmmss}";
+            Directory.CreateDirectory(DocumentFolder);
+            string page;
+            if (ext == ".pdf")
+            {
+                page = stem + ".pdf";
+                File.Copy(path, Path.Combine(DocumentFolder, page), overwrite: true);
+                await AddTab($"https://{DocumentsHost}/{Uri.EscapeDataString(page)}");
+                Announce($"{name} opened in the PDF reader. For scanned pages, press Kasa plus Alt plus P.");
+                return;
+            }
+            var result = await Task.Run(() => DocumentConverter.Convert(path));
+            page = stem + ".html";
+            File.WriteAllText(Path.Combine(DocumentFolder, page), result.Html, System.Text.Encoding.UTF8);
+            File.WriteAllText(Path.Combine(DocumentFolder, stem + ".txt"), result.Text, System.Text.Encoding.UTF8);
+            await AddTab($"https://{DocumentsHost}/{Uri.EscapeDataString(page)}");
+            Announce($"{name}: {result.Summary}. Press H for headings and T for tables.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                                          or System.Xml.XmlException or NotSupportedException)
+        {
+            Announce($"{name} could not be opened: {error.Message}");
+        }
+    }
+
+    private static string SafeName(string name)
+    {
+        var clean = new string(name.Select(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' ? c : '_').ToArray()).Trim();
+        return clean.Length == 0 ? "document" : clean.Length > 60 ? clean.Substring(0, 60) : clean;
+    }
+
+    private void SaveDocumentCopy(bool text)
+    {
+        if (ActiveView?.CoreWebView2?.Source is not { } source || !Uri.TryCreate(source, UriKind.Absolute, out var uri)
+            || uri.Host != DocumentsHost || !uri.AbsolutePath.EndsWith(".html"))
+        {
+            Announce("Open a document first with Control O.");
+            return;
+        }
+        string file = Path.Combine(DocumentFolder, Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')));
+        if (text) file = Path.ChangeExtension(file, ".txt");
+        using var save = new SaveFileDialog
+        {
+            Title = text ? "Export the text" : "Save the accessible copy",
+            FileName = Path.GetFileNameWithoutExtension(file).Split('-')[0] + (text ? ".txt" : " (accessible).html"),
+            Filter = text ? "Text|*.txt" : "Web page|*.html",
+        };
+        if (save.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            File.Copy(file, save.FileName, overwrite: true);
+            Announce($"Saved {Path.GetFileName(save.FileName)}.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Announce("Could not save: " + error.Message);
+        }
+    }
+
+    private FilesWindow? files;
+
+    private void ShowFiles(string? folder)
+    {
+        if (files is { IsDisposed: false }) { files.Activate(); return; }
+        files = new FilesWindow(folder, path => { Activate(); _ = OpenDocument(path); }, path => ShowPlayer(path));
+        files.Show(this);
     }
 
     private ConvertWindow? converter;
@@ -427,6 +523,8 @@ internal sealed class BrowserWindow : Form
             try { core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Balanced; }
             catch (Exception) { }  // older WebView2 runtimes
             AddSafety(core);
+            Directory.CreateDirectory(DocumentFolder);
+            core.SetVirtualHostNameToFolderMapping(DocumentsHost, DocumentFolder, CoreWebView2HostResourceAccessKind.Deny);
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
             {

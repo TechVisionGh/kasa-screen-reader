@@ -19,6 +19,7 @@ internal static class BrowserSelfTest
             {
                 VerifySession(directory);
                 VerifySafety();
+                VerifyFiles(directory);
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
@@ -27,6 +28,8 @@ internal static class BrowserSelfTest
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
                 Record("Media player verified playback, subtitles, seeking, and the position and bookmark kept between sessions.");
                 Record("Site safety verified look-alike, number-address, disguised-name and insecure-password warnings, program-file and ad-server lists.");
+                Record("Document workspace verified Word, Excel, EPUB, CSV, RTF and HTML: headings, lists, table headers, text export, and no scripts, frames, links or handlers.");
+                Record("File manager verified listing, descriptions, names, search, ZIP and tar extraction, and refusal of archives that write outside their folder.");
                 result = 0;
             }
             catch (Exception exception)
@@ -183,6 +186,7 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "!document.querySelector('video').muted");
         await VerifyDownloads(core, directory);
         await VerifyPlayer(environment, directory);
+        await VerifyDocuments(core, directory);
     }
 
     private static async Task VerifyDownloads(CoreWebView2 core, string directory)
@@ -276,6 +280,138 @@ internal static class BrowserSelfTest
         file.Write(System.Text.Encoding.ASCII.GetBytes("data"));
         file.Write(samples * 2);
         for (int i = 0; i < samples; i++) file.Write((short)(Math.Sin(2 * Math.PI * 440 * i / rate) * 6000));
+    }
+
+    private static void Zip(string path, params (string Name, string Content)[] entries)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        foreach (var (name, content) in entries)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(content);
+        }
+    }
+
+    private static async Task VerifyDocuments(CoreWebView2 core, string directory)
+    {
+        const string w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        string docx = Path.Combine(directory, "report.docx");
+        Zip(docx,
+            ("word/styles.xml", $"<w:styles {w}><w:style w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/></w:style>"
+                                + $"<w:style w:styleId=\"Heading2\"><w:name w:val=\"heading 2\"/></w:style></w:styles>"),
+            ("word/document.xml", $"<w:document {w}><w:body>"
+                + "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Annual report</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>Kasa served </w:t></w:r><w:r><w:t>500 learners.</w:t></w:r></w:p>"
+                + "<w:p><w:pPr><w:numPr/></w:pPr><w:r><w:t>Braille</w:t></w:r></w:p>"
+                + "<w:p><w:pPr><w:numPr/></w:pPr><w:r><w:t>Screen readers</w:t></w:r></w:p>"
+                + "<w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:t>Figures</w:t></w:r></w:p>"
+                + "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Region</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Learners</w:t></w:r></w:p></w:tc></w:tr>"
+                + "<w:tr><w:tc><w:p><w:r><w:t>Ashanti</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>210</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+                + "</w:body></w:document>"));
+        const string s = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"";
+        string xlsx = Path.Combine(directory, "budget.xlsx");
+        Zip(xlsx,
+            ("xl/workbook.xml", $"<workbook {s} xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+                + "<sheets><sheet name=\"January\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                + "<Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>"),
+            ("xl/sharedStrings.xml", $"<sst {s}><si><t>Item</t></si><si><t>Cost</t></si><si><t>Data bundle</t></si></sst>"),
+            ("xl/worksheets/sheet1.xml", $"<worksheet {s}><sheetData>"
+                + "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>"
+                + "<row r=\"2\"><c r=\"A2\" t=\"s\"><v>2</v></c><c r=\"C2\"><v>45</v></c></row></sheetData></worksheet>"));
+        string epub = Path.Combine(directory, "book.epub");
+        Zip(epub,
+            ("META-INF/container.xml", "<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\"/></rootfiles></container>"),
+            ("OEBPS/content.opf", "<package xmlns=\"http://www.idpf.org/2007/opf\"><manifest><item id=\"c1\" href=\"one.xhtml\"/></manifest>"
+                + "<spine><itemref idref=\"c1\"/></spine></package>"),
+            ("OEBPS/one.xhtml", "<html><body><h1>Chapter one</h1><p>It began in Akropong.</p>"
+                + "<script>document.title='hacked'</script></body></html>"));
+        string csv = Path.Combine(directory, "list.csv");
+        File.WriteAllText(csv, "Name,Phone\r\n\"Mensah, Ama\",0240000000\r\nKofi,0500000000\r\n");
+        string rtf = Path.Combine(directory, "letter.rtf");
+        File.WriteAllText(rtf, "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0 Dear Ofori,\\par Caf\\'e9 at 10.\\par}");
+        string html = Path.Combine(directory, "page.html");
+        File.WriteAllText(html, "<html><head><script>alert(1)</script></head><body onload=\"steal()\"><h2>Notice</h2>"
+            + "<p style=\"color:red\" onclick=\"x()\">Read <a href=\"javascript:bad()\">this</a>.</p>"
+            + "<img src=\"x\" onerror=\"bad()\" alt=\"Logo\"><iframe src=\"https://evil.invalid\"></iframe></body></html>");
+
+        var expect = new (string File, string Check)[]
+        {
+            (docx, "document.querySelector('h1').textContent === 'Annual report' && document.querySelector('h2').textContent === 'Figures' "
+                   + "&& document.querySelectorAll('li').length === 2 && document.querySelector('th').textContent === 'Region' "
+                   + "&& document.querySelector('td').textContent === 'Ashanti' && document.body.innerText.includes('Kasa served 500 learners.')"),
+            (xlsx, "document.querySelector('h2').textContent === 'January' && document.querySelectorAll('th')[1].textContent === 'Cost' "
+                   + "&& document.querySelectorAll('td')[0].textContent === 'Data bundle' && document.querySelectorAll('td')[2].textContent === '45'"),
+            (epub, "document.querySelector('h1').textContent === 'Chapter one' && document.title !== 'hacked' && !document.querySelector('script')"),
+            (csv, "document.querySelectorAll('th')[0].textContent === 'Name' && document.querySelector('td').textContent === 'Mensah, Ama'"),
+            (rtf, "document.querySelectorAll('p')[1].textContent === 'Café at 10.' && !document.body.innerText.includes('Arial')"),
+            (html, "document.querySelector('h2').textContent === 'Notice' && !document.querySelector('script,iframe,img,a,[onclick],[onerror],[style]') "
+                   + "&& document.body.innerText.includes('[Logo]')"),
+        };
+        string folder = Path.Combine(directory, "docs");
+        Directory.CreateDirectory(folder);
+        core.SetVirtualHostNameToFolderMapping("kasa-docs-test.invalid", folder, CoreWebView2HostResourceAccessKind.Deny);
+        foreach (var (file, check) in expect)
+        {
+            var result = DocumentConverter.Convert(file);
+            string page = Path.GetFileName(file) + ".html";
+            File.WriteAllText(Path.Combine(folder, page), result.Html, System.Text.Encoding.UTF8);
+            await Navigate(core, "https://kasa-docs-test.invalid/" + page);
+            if (await core.ExecuteScriptAsync(check) != "true")
+                throw new InvalidDataException($"Document workspace: {Path.GetFileName(file)} was not converted as expected: "
+                    + await core.ExecuteScriptAsync("document.body.innerHTML.slice(0, 400)"));
+        }
+        if (!DocumentConverter.Convert(docx).Summary.StartsWith("2 headings, 1 table"))
+            throw new InvalidDataException("Document summary: " + DocumentConverter.Convert(docx).Summary);
+        if (!DocumentConverter.Convert(docx).Text.Contains("Ashanti\t210"))
+            throw new InvalidDataException("Document text export lost the table.");
+    }
+
+    private static void VerifyFiles(string directory)
+    {
+        string root = Path.Combine(directory, "files");
+        Directory.CreateDirectory(Path.Combine(root, "Lessons", "Week 1"));
+        File.WriteAllText(Path.Combine(root, "notes.txt"), "Bring the braille slate.");
+        File.WriteAllText(Path.Combine(root, "Lessons", "Week 1", "braille notes.txt"), "Dots one to six.");
+        void Check(bool ok, string what) { if (!ok) throw new InvalidDataException("File manager: " + what); }
+        var entries = FilesWindow.Entries(root);
+        Check(entries.Count == 2 && Directory.Exists(entries[0]), "folders come first");
+        Check(FilesWindow.Describe(entries[0]) == "Lessons, folder, 1 item", FilesWindow.Describe(entries[0]));
+        Check(FilesWindow.Describe(entries[1]).StartsWith("notes.txt, text file, 24 bytes, changed today at "), FilesWindow.Describe(entries[1]));
+        Check(FilesWindow.NameProblem("a:b") is not null && FilesWindow.NameProblem("") is not null && FilesWindow.NameProblem("Report 2026") is null, "names");
+        Check(Path.GetFileName(FilesWindow.FreeName(root, "notes.txt")) == "notes (2).txt", "never overwrites");
+        var found = FilesWindow.Find(root, "braille", 50, CancellationToken.None);
+        Check(found.Count == 1 && found[0].EndsWith("braille notes.txt"), "search finds files in sub-folders");
+
+        string zip = Path.Combine(root, "lesson.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(root, "Lessons"), zip);
+        string outFolder = Path.Combine(root, "lesson");
+        FilesWindow.ExtractTo(zip, outFolder);
+        Check(File.Exists(Path.Combine(outFolder, "Week 1", "braille notes.txt")), "ZIP extraction");
+        string evil = Path.Combine(root, "evil.zip");
+        using (var z = System.IO.Compression.ZipFile.Open(evil, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry("../../escaped.txt").Open())) w.Write("x");
+        try
+        {
+            FilesWindow.ExtractTo(evil, Path.Combine(root, "evil"));
+            throw new InvalidDataException("File manager: an archive wrote outside its folder.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("outside its folder")) { }
+        Check(!File.Exists(Path.Combine(directory, "escaped.txt")), "nothing escaped");
+
+        string tar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe");
+        if (File.Exists(tar))
+        {
+            string tgz = Path.Combine(root, "lesson.tar.gz");
+            var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tar,
+                Compat.CommandLine(["-czf", tgz, "-C", Path.Combine(root, "Lessons"), "Week 1"])) { UseShellExecute = false, CreateNoWindow = true })!;
+            make.WaitForExit();
+            string tarOut = Path.Combine(root, "from-tar");
+            FilesWindow.ExtractTo(tgz, tarOut);
+            Check(File.Exists(Path.Combine(tarOut, "Week 1", "braille notes.txt")), "tar.gz extraction with Windows' tar");
+        }
+        Check(FilesWindow.Kind("a.docx") == "Word document" && FilesWindow.Kind("b.MP3") == "audio" && FilesWindow.IsArchive("c.7z"), "kinds");
     }
 
     private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)
