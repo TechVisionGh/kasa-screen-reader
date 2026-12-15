@@ -276,6 +276,7 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
         return None
     if prompt:
         _say_with_windows(prompt)
+        time.sleep(0.35)  # let the prompt's sound die away in the speakers before the microphone opens
     if stop():
         return ""
     try:

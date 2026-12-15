@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.45.9": "Kasa Assistant no longer hears its own question through your speakers, so short commands like what time is it are understood.",
     "0.45.8": "Kasa Assistant keeps the conversation going after it answers: a pause with nothing said no longer stops it. When it cannot hear you, it checks your microphone again each time.",
     "0.45.7": "With a Gemini key saved, asking about a screen Kasa cannot read now asks whether to send it, this time or always for that app, instead of saying no AI is available. Unlabelled buttons are named by Gemini from a small picture of the button.",
     "0.45.6": "Lists like notification history close when you switch windows or press their key again, and an empty list no longer takes your arrow keys. When the assistant hears no sound, it tells you why: Windows privacy, no device, or a silent microphone.",
