@@ -1,6 +1,6 @@
 {
-  "version": "0.50.1",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.50.1/KasaSetup-0.50.1-x64.exe",
-  "sha256": "ab01ff6e3e1e93405f226131b0084d15cb207a54448bf5dfa8a7407285f259c6",
-  "notes": "Kasa Screen Reader 0.50.1. Release notes: https://github.com/TechVisionGh/kasa-screen-reader/releases/tag/v0.50.1"
+  "version": "0.50.2",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.50.2/KasaSetup-0.50.2-x64.exe",
+  "sha256": "8a78d92e8b08fd40a34ce5fbff260c6f5b4942037a53e9ba029be5ca16322209",
+  "notes": "Kasa Screen Reader 0.50.2. Release notes: https://github.com/TechVisionGh/kasa-screen-reader/releases/tag/v0.50.2"
 }
