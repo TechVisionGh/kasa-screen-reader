@@ -11,16 +11,18 @@ internal sealed class DownloadsWindow : Form
 {
     private readonly DownloadManager manager;
     private readonly Action<string> downloadAgain;
+    private readonly Action<string> convertFile;
     private readonly ListBox list = new() { AccessibleName = "Downloads", IntegralHeight = false, TabIndex = 0 };
     private readonly Label empty = new() { Text = "No downloads yet.", AutoSize = true, Visible = false };
-    private readonly Button open, folder, pause, cancel, again, remove, clear, close;
+    private readonly Button open, folder, pause, cancel, again, convert, remove, clear, close;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private bool dirty;
 
-    internal DownloadsWindow(DownloadManager manager, Action<string> downloadAgain)
+    internal DownloadsWindow(DownloadManager manager, Action<string> downloadAgain, Action<string> convertFile)
     {
         this.manager = manager;
         this.downloadAgain = downloadAgain;
+        this.convertFile = convertFile;
         Text = "Downloads - Kasa Browser";
         ClientSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterParent;
@@ -39,6 +41,7 @@ internal sealed class DownloadsWindow : Form
         pause = Add(buttons, "&Pause", PauseOrResume);
         cancel = Add(buttons, "&Cancel download", CancelSelected);
         again = Add(buttons, "Download &again", DownloadAgain);
+        convert = Add(buttons, "Con&vert...", () => { if (Selected is { } e && DownloadManager.CanOpen(e)) convertFile(e.FilePath); });
         remove = Add(buttons, "&Remove from list", RemoveSelected);
         clear = Add(buttons, "C&lear finished", ClearFinished);
         close = Add(buttons, "Close", Close);
@@ -115,6 +118,7 @@ internal sealed class DownloadsWindow : Form
         cancel.Enabled = active;
         again.Enabled = e is not null && !active && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)
                         && u.Scheme is "http" or "https";
+        convert.Enabled = e is not null && DownloadManager.CanOpen(e);
         remove.Enabled = e is not null;
         clear.Enabled = manager.Entries.Any(x => x.State is DownloadManager.Status.Done or DownloadManager.Status.Failed
                                                    or DownloadManager.Status.Cancelled);

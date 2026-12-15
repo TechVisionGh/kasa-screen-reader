@@ -76,6 +76,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
+        toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
@@ -172,6 +173,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.T: _ = AddTab(null); return true;
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
+            case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
@@ -193,8 +195,23 @@ internal sealed class BrowserWindow : Form
             downloadsWindow.Activate();
             return;
         }
-        downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri));
+        downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri),
+                                              path => ShowConverter(path));
         downloadsWindow.Show(this);
+    }
+
+    private ConvertWindow? converter;
+
+    private void ShowConverter(string? file)
+    {
+        if (converter is { IsDisposed: false })
+        {
+            if (file is not null) converter.AddFromOutside(file);
+            converter.Activate();
+            return;
+        }
+        converter = new ConvertWindow(file is null ? null : [file], closing.Token);
+        converter.Show(this);
     }
 
     private async Task InspectControls(bool formOnly = false)

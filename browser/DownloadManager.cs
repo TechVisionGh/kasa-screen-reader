@@ -85,13 +85,13 @@ internal sealed class DownloadManager
             Uri = operation.Uri,
             FilePath = operation.ResultFilePath,
             Name = Path.GetFileName(operation.ResultFilePath),
-            Total = operation.TotalBytesToReceive,
+            Total = (long?)operation.TotalBytesToReceive,
         };
         if (string.IsNullOrEmpty(entry.Name)) entry.Name = "Download";
         operation.BytesReceivedChanged += (_, _) =>
         {
             entry.Received = operation.BytesReceived;
-            entry.Total = operation.TotalBytesToReceive ?? entry.Total;
+            entry.Total = (long?)operation.TotalBytesToReceive ?? entry.Total;
             Changed?.Invoke(entry, null);
         };
         operation.StateChanged += (_, _) => Update(entry, operation);
