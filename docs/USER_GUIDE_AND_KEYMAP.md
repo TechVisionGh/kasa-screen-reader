@@ -501,6 +501,28 @@ else does it, and when recording or streaming starts or stops. These keys work w
 vMix's own windows (Registration, Settings, Add Input) are ordinary Windows windows: Tab and the arrows work there
 as usual.
 
+**Adobe Premiere Pro (video editing)**
+
+Premiere draws its timeline, clips and monitors as pictures, so screen readers get almost nothing from them. Kasa
+reads them through the Kasa plugin for Premiere, which Premiere's own plugin system allows (Premiere 25.6 or
+later). The plugin only reads the project and moves the playhead when you ask; it changes nothing else.
+
+To set it up once: in Premiere, press Kasa+Alt+I. Creative Cloud installs the plugin. Restart Premiere, open the
+Window menu, UXP Plugins, and choose Kasa Bridge. Kasa says "Premiere is connected to Kasa".
+
+| Keys (while Premiere is in front) | What it does |
+| --- | --- |
+| Kasa+L | The sequence, the playhead time, and the clip on each track at the playhead. |
+| Kasa+T | The playhead time only, and the sequence's length. |
+| Kasa+S | The selected clips, with where each starts and ends. |
+| Kasa+M | The markers, in a list: Enter moves the playhead to that marker. |
+| Kasa+K | The tracks, in a list: each with its clips and whether it is muted. |
+| Kasa+Alt+I | Install the Kasa plugin for Premiere. |
+| Kasa+J | List the Premiere keys. |
+
+Premiere's own keys still work and Kasa leaves them alone: Space plays, J, K and L shuttle, Up and Down arrow jump
+between edits, I and O set in and out, C is the razor, V the selection tool.
+
 ---
 
 ## 17. Settings, updates and starting with Windows

@@ -6,8 +6,8 @@ import re
 from typing import Optional
 
 #: Desktop programs (process names, lower case).
-PROCESSES = {"telegram": "telegram", "messenger": "messenger", "instagram": "instagram", "tiktok": "tiktok",
-             "x": "x", "facebook": "facebook"}
+PROCESSES = {"telegram": "telegram", "unigram": "telegram", "ayugram": "telegram", "kotatogram": "telegram",
+             "messenger": "messenger", "instagram": "instagram", "tiktok": "tiktok", "x": "x", "facebook": "facebook"}
 #: Words in a browser tab's title. X titles end "/ X"; Messenger's chats say "Messenger".
 TITLES = (
     ("telegram", re.compile(r"\btelegram\b", re.IGNORECASE)),

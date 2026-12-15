@@ -2620,6 +2620,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._vdj_command(self._vdj_key_of(gesture))
                 elif gesture and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
                     self._vmix_command(self._vmix_key_of(gesture))
+                elif gesture and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
+                    entry = self._premiere_key_of(gesture)
+                    threading.Thread(target=self._premiere_run, args=(entry[0],), name="kasa-premiere",
+                                     daemon=True).start()
                 elif gesture:
                     result = self.sr.input_manager.process_gesture(gesture)
                     self._speak_result(result)
@@ -4880,6 +4884,112 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             password = ""
         return VdjClient(port=self.sr.settings.vdj_port, password=password)
 
+    # ------------------------------------------------------------------ Premiere Pro (the Kasa plugin, Kasa Link)
+    def _start_app_link(self) -> None:
+        from ..apps.app_link import Server
+
+        def on_event(app, msg):
+            if msg.get("event") == "connected":
+                self.log(f"kasa link: {app} connected, version {msg.get('version', '')}")
+                if getattr(self, "_premiere_active", False):
+                    self.say("Premiere is connected to Kasa.", SpeechPriority.BACKGROUND)
+            elif msg.get("event") == "disconnected":
+                self.log(f"kasa link: {app} disconnected")
+        self._app_link = Server(on_event=on_event)
+        if not self._app_link.start():
+            self.log("kasa link: no free port (47830 to 47833)")
+
+    def _premiere_key_of(self, gesture: str):
+        from ..apps.app_link import KEYS
+        from ..core.input_manager import canonical_gesture
+        table = getattr(self, "_premiere_keys", None)
+        if table is None:
+            table = self._premiere_keys = {canonical_gesture(k): v for k, v in KEYS.items()}
+        return table.get(canonical_gesture(gesture))
+
+    def _premiere_run(self, kind: str) -> None:
+        from ..apps import app_link
+        from ..core.histories import PickList
+        if kind == "help":
+            self.say(app_link.HELP, SpeechPriority.DIRECT_REQUEST)
+            return
+        if kind == "install":
+            self.say(self._premiere_install(), SpeechPriority.DIRECT_REQUEST)
+            return
+        server = getattr(self, "_app_link", None)
+        link = server.link("premiere") if server is not None else None
+        if link is None:
+            self.say(app_link.NOT_CONNECTED, SpeechPriority.DIRECT_REQUEST)
+            return
+
+        def answer(question, **args):
+            reply = link.ask(question, **args)
+            if reply is None:
+                return None
+            if "error" in reply:
+                self.log(f"premiere: {question} failed")  # never the project's content
+                return None
+            return reply.get("result")
+        st = answer("status") or {}
+        said = ""
+        if kind == "time":
+            said = app_link.status_words(st)
+        elif kind == "location":
+            at = answer("at_playhead") or {}
+            said = app_link.location_words(st, at.get("clips", []))
+        elif kind == "selection":
+            sel = answer("selection") or {}
+            said = app_link.selection_words(st, sel.get("clips", []))
+        elif kind == "tracks":
+            tracks = (answer("tracks") or {}).get("tracks", [])
+            if not tracks:
+                said = "No tracks." if st.get("sequence") else "No sequence is open in Premiere."
+            else:
+                said = self._open_pick(PickList("Tracks", tracks, app_link.track_words, lambda t: "",
+                                                help_text="Up and Down to hear each track, Escape closes."))
+        elif kind == "markers":
+            markers = (answer("markers") or {}).get("markers", [])
+            if not markers:
+                said = "No markers in this sequence." if st.get("sequence") else "No sequence is open in Premiere."
+            else:
+                fps = app_link.fps_of(st.get("timebase"))
+
+                def go(m):
+                    ok = (answer("seek", seconds=m.get("start", 0)) or {}).get("ok")
+                    return f"Playhead at {m.get('name') or 'the marker'}." if ok else "Premiere did not move."
+                said = self._open_pick(PickList("Markers", markers, lambda m: app_link.marker_words(m, fps), go,
+                                                help_text="Enter moves the playhead to the marker, Escape closes."))
+        if said:
+            self.say(said, SpeechPriority.DIRECT_REQUEST)
+
+    def _premiere_install(self) -> str:
+        """Install the Kasa plugin for Premiere with Adobe's own installer (Creative Cloud), as Adobe documents for
+        plugins shared outside its marketplace."""
+        import subprocess
+        ccx = os.path.join(os.path.dirname(sys.executable), "Premiere", "KasaBridge.ccx")
+        if not os.path.isfile(ccx):
+            return "The Kasa plugin for Premiere is missing from Kasa's folder. Reinstall Kasa, then try again."
+        upia = os.path.join(os.environ.get("CommonProgramFiles", r"C:\Program Files\Common Files"), "Adobe",
+                            "Adobe Desktop Common", "RemoteComponents", "UPI", "UnifiedPluginInstallerAgent",
+                            "UnifiedPluginInstallerAgent.exe")
+        if os.path.isfile(upia):
+            try:
+                done = subprocess.run([upia, "/install", ccx], capture_output=True, text=True, timeout=120,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                out = (done.stdout or "") + (done.stderr or "")
+                self.log(f"premiere: plugin install exit {done.returncode}")
+                if done.returncode == 0 or "successful" in out.lower():
+                    return ("The Kasa plugin is installed. Restart Premiere, then open the Window menu, UXP Plugins, "
+                            "Kasa Bridge, once. Kasa says when Premiere connects.")
+            except (OSError, subprocess.SubprocessError):
+                self.log("premiere: plugin installer did not run")
+        try:
+            os.startfile(ccx)  # Creative Cloud installs it, as when you double-click the file
+        except OSError:
+            return "Creative Cloud is needed to install Premiere plugins, and it was not found."
+        return ("Creative Cloud is installing the Kasa plugin and may ask you to confirm. Then restart Premiere and "
+                "open the Window menu, UXP Plugins, Kasa Bridge, once.")
+
     # ------------------------------------------------------------------ vMix (its TCP API on this computer)
     def _vmix_key_of(self, gesture: str):
         from ..apps.vmix import KEYS
@@ -5338,6 +5448,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._vdj_active = is_virtualdj(node.app_name)
                     from ..apps.vmix import is_vmix
                     self._vmix_active = is_vmix(node.app_name)
+                    from ..apps.app_link import is_premiere
+                    self._premiere_active = is_premiere(node.app_name)
                     if self._vdj_active and not getattr(self, "_vdj_greeted", False):
                         self._vdj_greeted = True
                         threading.Thread(target=self._vdj_greet, name="kasa-vdj", daemon=True).start()
@@ -6048,8 +6160,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _record_social_layout(self, reader, node) -> None:
         """In Telegram, Messenger, Facebook, Instagram, X or TikTok: save the layout of the screen (no words, no
         names) once in a while, in the Kasa folder's "layouts", so their message reading can be built from real
-        screens. Only with the debug log on."""
-        if not self.sr.settings.debug_log or node.is_protected or self.sr.security.private_mode:
+        screens. A layout holds roles, sizes and positions only, never words or names; never in private mode."""
+        if node.is_protected or self.sr.security.private_mode:
             return
         from ..apps.social import which_app
         from .uia_adapter import foreground_process_id, process_name
@@ -7007,6 +7119,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
         threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
         threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
+        self._start_app_link()
         if not boundary.has_ui_access:
             self.log(boundary.note)
         previous_flag = self._set_screen_reader_flag(True)

@@ -116,6 +116,14 @@ if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ did not build." }
 Remove-Item "dist\KasaScreenReader\VirtualDJ\KasaBridge.lib", "dist\KasaScreenReader\VirtualDJ\KasaBridge.exp" -ErrorAction SilentlyContinue
 & "build\vdj\BridgeTest.exe" "dist\KasaScreenReader\VirtualDJ\KasaBridge.dll"
 if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ failed its self-test." }
+
+# Kasa Bridge for Premiere Pro: a UXP plugin, shipped as a .ccx (a zip with manifest.json at its top), which
+# Adobe's installer (Creative Cloud) installs. Kasa+Alt+I in Premiere runs that installer.
+New-Item -ItemType Directory -Force -Path "dist\KasaScreenReader\Premiere" | Out-Null
+Remove-Item "build\KasaBridge-premiere.zip" -ErrorAction SilentlyContinue
+Compress-Archive -Path "premiere_bridge\*" -DestinationPath "build\KasaBridge-premiere.zip" -Force
+Copy-Item "build\KasaBridge-premiere.zip" "dist\KasaScreenReader\Premiere\KasaBridge.ccx" -Force
+if (-not (Test-Path "dist\KasaScreenReader\Premiere\KasaBridge.ccx")) { throw "Kasa Bridge for Premiere was not packaged." }
 $hotkeyTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaHotkey.exe" -ArgumentList "--self-test" -Wait -PassThru
 if ($hotkeyTest.ExitCode -ne 0) { throw "The packaged Kasa launcher could not register Ctrl+Alt+K or locate Kasa." }
 # yt-dlp, Deno and FFmpeg are no longer bundled (they were over 500 MB): Kasa Browser downloads the pinned,

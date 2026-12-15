@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 5,
+  "id": "com.techvisiongh.kasabridge",
+  "name": "Kasa Bridge",
+  "version": "1.0.0",
+  "main": "index.html",
+  "host": [{ "app": "premierepro", "minVersion": "25.6.0" }],
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "kasaBridge",
+      "label": { "default": "Kasa Bridge" },
+      "minimumSize": { "width": 200, "height": 60 },
+      "preferredDockedSize": { "width": 240, "height": 80 },
+      "icons": [{ "width": 23, "height": 23, "path": "icons/icon.png", "scale": [1, 2], "theme": ["all"], "species": ["chrome"] }]
+    }
+  ],
+  "icons": [{ "width": 48, "height": 48, "path": "icons/plugin.png", "scale": [1, 2], "theme": ["all"], "species": ["pluginList"] }],
+  "requiredPermissions": {
+    "network": {
+      "domains": ["ws://localhost:47830", "ws://localhost:47831", "ws://localhost:47832", "ws://localhost:47833"]
+    }
+  }
+}
