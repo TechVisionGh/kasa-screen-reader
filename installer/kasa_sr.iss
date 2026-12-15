@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.50.6"
+  #define MyAppVersion "0.50.7"
 #endif
 #ifndef MyArch
   #define MyArch "x64"

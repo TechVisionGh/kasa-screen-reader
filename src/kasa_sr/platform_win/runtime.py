@@ -4294,6 +4294,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log(f"browse buffer: reading page '{title[:40]}'")
         try:
             reader.line_length = int(getattr(self.sr.settings, "browse_line_length", 100) or 0)
+            reader.skip_sponsored = bool(getattr(self.sr.settings, "skip_sponsored_posts", True))
             buffer = reader.build_browse_buffer(doc)
         except Exception as exc:
             self.log(f"browse buffer failed after {int((time.monotonic() - started) * 1000)} ms: {exc}")
@@ -4306,6 +4307,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         kinds = {}
         for i in buffer.items:
             kinds[i.kind] = kinds.get(i.kind, 0) + 1
+        if getattr(reader, "ads_skipped", 0):
+            self.log(f"browse buffer: {reader.ads_skipped} sponsored posts left out")
         self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms, long={long_items} "
                  + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
         if self._building_key != doc_key:
@@ -5727,9 +5730,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if node.role == Role.BUTTON and is_read_more_button(node.name):
             self._read_more_button = (reader, el)
-        elif is_marked_row(node.class_name) and has_read_more(node.name) and self.sr.settings.whatsapp_auto_read_more:
-            threading.Thread(target=self._expand_and_read, args=(reader, el, node.name, True, False),
-                             name="kasa-read-more", daemon=True).start()
+        elif is_marked_row(node.class_name) and self.sr.settings.whatsapp_auto_read_more and (
+                has_read_more(node.name) or len(node.name or "") > 250):
+            # The Read more button is often not in the message's name (15 December: only one long message was
+            # opened all day), so every long message is checked for one, once you stay on it for a moment.
+            threading.Thread(target=self._expand_when_settled, args=(reader, el, node), name="kasa-read-more",
+                             daemon=True).start()
+
+    def _expand_when_settled(self, reader, el, node) -> None:
+        time.sleep(0.35)  # arrowing past messages quickly: do nothing for the ones you only passed
+        last = getattr(self, "_loop_state", {}).get("last_node")
+        if last is not None and last.runtime_id != node.runtime_id:
+            return
+        self._expand_and_read(reader, el, node.name, True, False)
 
     def _read_more_pressed(self) -> None:
         reader, button = self._read_more_button

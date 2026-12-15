@@ -38,6 +38,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("auto_browse_when_leaving_field", "Back to browse mode when you leave a text box"),
         ("focus_mode_sounds", "Play sounds for typing and browse modes"),
         ("remember_place", "Open a page again where you were reading"),
+        ("skip_sponsored_posts", "Skip adverts: leave out posts marked Sponsored, Promoted or Ad"),
     ]),
     ("Object presentation", [
         ("announce_window_changes", "Say the window title when you switch windows"),
