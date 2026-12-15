@@ -100,8 +100,8 @@ Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
 
 [UninstallDelete]
-; Downloaded only when asked for, after installation: the vision pack (camera and handwriting reading)
-; and Kasa Browser's media tools. Kasa updates keep them; uninstalling removes them.
+; Downloaded only when asked for, after installation: the vision pack (camera and handwriting reading),
+; the natural voices, and Kasa Browser's media tools. Kasa updates keep them; uninstalling removes them.
 Type: filesandordirs; Name: "{localappdata}\KasaScreenReader\addons"
 Type: filesandordirs; Name: "{localappdata}\KasaBrowser\MediaTools"
 

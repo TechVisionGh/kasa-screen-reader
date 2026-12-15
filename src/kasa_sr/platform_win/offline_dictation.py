@@ -63,6 +63,8 @@ try {
         if ($request.prompt) {
             $stage = 'speech-output'
             $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+            # The assistant has a female voice when Windows has one (Zira, or a natural voice).
+            try { $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female) } catch { }
             $voice.Speak([string] $request.prompt)
         }
         $stage = 'microphone'
@@ -94,6 +96,9 @@ try {
 }
 """
 
+
+# The assistant's natural voice (a Kasa setting, set by the runtime), or None for the Windows voice.
+NATURAL_VOICE: str | None = None
 
 # What the last listen heard, for the log and for a helpful answer: never the words or any audio.
 last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}
@@ -155,6 +160,15 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         blocked = microphone_block()
         if blocked:
             raise RecognitionUnavailable(blocked)
+    if prompt and emulate is None and NATURAL_VOICE:
+        # Speak with the natural voice first and wait until it has been heard, so the microphone (opened
+        # next) never hears the assistant itself. If that voice cannot speak, Windows speaks as before.
+        from ..speech.natural_backend import say_and_wait
+        stop = canceled or (lambda: False)
+        if say_and_wait(prompt, stop, NATURAL_VOICE):
+            prompt = ""
+        elif stop():
+            return ""
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
         "System32/WindowsPowerShell/v1.0/powershell.exe"
     )

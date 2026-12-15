@@ -39,6 +39,14 @@ your permission, and checked against fixed fingerprints:
 - **Media tools** (about 150 MB): yt-dlp, Deno and FFmpeg for saving YouTube videos or converting audio in
   Kasa Browser. Saving a file in its original format does not need them.
 
+- **Natural voices** (offline neural voices that run on your computer, nothing is sent anywhere):
+  - *Reading voice* (about 86 MB): "Natural Linda", a clear US English female voice, fast enough for everyday
+    screen reading. Choose **Natural voices** as the synthesizer in Kasa settings (Kasa+Ctrl+S); Kasa then
+    offers the download. Eloquence and Windows voices stay available.
+  - *Assistant voices* (about 122 MB): Bella, Sarah, Nicole and Sky (US) and Emma and Isabella (British), plus
+    four male voices. Turn on "Kasa Assistant speaks with a natural female voice" in Kasa settings and pick one.
+  Without the download, the assistant now uses a female Windows voice where one is installed.
+
 Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that is part of Windows 10 and 11.
 Kasa updates keep these downloads; uninstalling Kasa removes them.
 

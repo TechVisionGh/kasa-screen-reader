@@ -977,7 +977,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
     def _settings_menu(self) -> None:
         from ..core.settings_menu import LAYOUTS, SWITCHES, layout_of
-        from ..speech.drivers import available_driver_names
+        from ..speech.drivers import NATURAL_LABEL, available_driver_names
         from ..speech.eloquence import ELOQUENCE_VOICES
         from .settings_dialog import open_settings
 
@@ -988,7 +988,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             voices = engine.installed_voice_names() if engine.backend_name == name else ()
             if name == "eloquence":
                 voices = ELOQUENCE_VOICES
-            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence"}.get(name, name),
+            if name == "natural":
+                from ..speech.natural_voices import VOICES, voices_installed
+                voices = [v.name for v in (voices_installed() or VOICES)]
+            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
             drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
@@ -1026,6 +1029,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         settings, engine = self.sr.settings, self.sr.speech
         driver = draft["driver"]
         result = "Settings applied."
+        if driver != settings.speech_driver and driver == "natural" and not self._natural_installed("reading"):
+            # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
+            threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
+                             name="kasa-natural-download", daemon=True).start()
+            driver = settings.speech_driver
+            result = "Settings applied. Kasa will offer to download the natural voice next."
         if driver != settings.speech_driver:
             if self.sr.switch_driver(driver) != driver:
                 result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
@@ -1086,8 +1095,105 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
+            elif changed == "natural_assistant_voice":
+                if st.natural_assistant_voice:
+                    threading.Thread(target=self._natural_assistant_setup, name="kasa-natural-download",
+                                     daemon=True).start()
+                else:
+                    self._sync_assistant_voice()
         except Exception:
             self.log(f"setting {changed} not applied:\n" + traceback.format_exc())
+
+    # ------------------------------------------------------------------ natural voices (downloaded on request)
+    @staticmethod
+    def _natural_installed(part: str) -> bool:
+        from ..speech.natural_voices import installed
+        try:
+            return installed(part)
+        except Exception:
+            return False
+
+    def _sync_assistant_voice(self) -> None:
+        """The assistant speaks with its natural voice when that is switched on and downloaded."""
+        from . import offline_dictation
+        st = self.sr.settings
+        on = st.natural_assistant_voice and self._natural_installed("assistant")
+        offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
+
+    def _wait_for_boxes(self) -> bool:
+        """Wait (up to 10 minutes) until no Kasa dialog is open, so a question never lands behind one."""
+        for _ in range(6000):
+            if not getattr(self, "_box_title", "") or self._stop.is_set():
+                break
+            time.sleep(0.1)
+        return not self._stop.is_set() and not getattr(self, "_box_title", "")
+
+    def _offer_natural(self, part: str, what: str) -> bool:
+        """Ask, then download one part of the natural voices with spoken progress. True when installed."""
+        from ..speech import natural_voices as nv
+        if self._natural_installed(part):
+            return True
+        reason = nv.unsupported_reason()
+        if reason:
+            self.say(reason)
+            return False
+        size = nv.download_megabytes(part)
+        yes, no = f"Download now, about {size} megabytes", "Not now"
+        answer = self._ask_user(f"{what} is a one-time download of about {size} megabytes, kept on this computer. "
+                                "The voice runs on this computer; nothing you read is sent anywhere.",
+                                "Kasa natural voice", choices=[yes, no])
+        if answer != yes:
+            self._say_after_box("The natural voice was not downloaded.")
+            return False
+        self._say_after_box(f"Downloading the natural voice, about {size} megabytes. Kasa will tell you when it is ready.")
+        self.log(f"natural voice: download of {part} started")
+        try:
+            nv.install(part, progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
+                       canceled=self._stop.is_set)
+        except Exception as exc:
+            self.log(f"natural voice: download failed: {type(exc).__name__}")
+            self.say("Kasa could not download the natural voice. Check your internet connection and try again.")
+            return False
+        self.log(f"natural voice: {part} installed")
+        return True
+
+    def _natural_driver_download(self, voice: str) -> None:
+        if not self._wait_for_boxes():
+            return
+        if not self._offer_natural("reading", "The natural reading voice"):
+            return
+        if self.sr.switch_driver("natural") != "natural":
+            self.say("The natural voice could not start. Kasa keeps your current voice.")
+            return
+        engine = self.sr.speech
+        if voice and voice != "Default" and voice in engine.installed_voice_names():
+            engine.system_voice_override = voice
+            engine._apply_voice_to_backend()
+        self._save_settings_soon()
+        self.say("Kasa now speaks with the natural voice.")
+
+    def _natural_assistant_setup(self) -> None:
+        from ..speech import natural_voices as nv
+        st = self.sr.settings
+        if not self._wait_for_boxes():
+            return
+        names = [v.name for v in nv.VOICES if v.model == "kokoro"]
+        current = names.index(st.assistant_voice) if st.assistant_voice in names else 0
+        chosen = self._ask_user("Which voice should Kasa Assistant use?", "Kasa Assistant voice",
+                                choices=names, selected=current)
+        if chosen in names:
+            st.assistant_voice = chosen
+        if not self._offer_natural("assistant", "The natural assistant voice"):
+            st.natural_assistant_voice = False
+            self._save_settings_soon()
+            self._sync_assistant_voice()
+            return
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        from ..speech.natural_backend import say_and_wait
+        if not say_and_wait(f"Hello. I am {st.assistant_voice.split(',')[0].replace('Natural ', '')}, "
+                            "your Kasa Assistant.", voice_name=st.assistant_voice):
+            self.say("The assistant voice is ready.")
 
     def _first_run_questions(self) -> None:
         """Like NVDA's welcome: which keyboard you have, and whether Kasa starts when you sign in."""
@@ -4930,6 +5036,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
+        self._sync_assistant_voice()
         self._ready_on_time()
         self._welcome_after_setup(installed_setup)
         if not sr.security.safe_mode:

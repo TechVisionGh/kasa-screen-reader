@@ -1,0 +1,208 @@
+"""The "natural" speech driver: neural voices that run on this computer (see natural_voices.py).
+
+Speech is made one sentence at a time on a background thread and queued for playback, so the first words
+start quickly and Kasa's speech thread is never blocked. Every request carries a generation number: a stop
+(Ctrl) or a newer phrase bumps it, the audio queue is emptied at once, and any sentence still being made for
+the old request is thrown away instead of being played late.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+import time
+from typing import Callable, List, Optional, Sequence
+
+from . import natural_voices as nv
+from .backends import SpeechBackend
+
+
+class NaturalSpeaker:
+    """Speaks with one natural voice. Thread safe: speak, stop and busy may be called from any thread."""
+
+    def __init__(self, voice: nv.Voice, output_factory: Optional[Callable[[int], object]] = None,
+                 synthesize: Optional[Callable] = None) -> None:
+        from ..platform_win.wave_out import open_output
+        self.voice = voice
+        self.volume = 100
+        self._open_output = output_factory or open_output
+        self._synthesize = synthesize or self._generate
+        self._outputs: dict = {}
+        self._jobs: "queue.Queue" = queue.Queue()
+        self._generation = 0
+        self._pending = 0  # jobs queued or being made; counted under the lock, so busy() never blinks
+        self._making: Optional[int] = None  # generation of the job being made
+        self._lock = threading.Lock()
+        self._thread = threading.Thread(target=self._run, name="kasa-natural-voice", daemon=True)
+        self._thread.start()
+
+    # ------------------------------------------------------------------ public
+    def speak(self, text: str, rate: int = 0, *, after: bool = False) -> int:
+        with self._lock:
+            if not after:
+                self._generation += 1
+                self._drain()
+                for out in self._outputs.values():
+                    out.stop()
+            generation = self._generation
+            self._pending += 1
+            self._jobs.put((generation, text, rate, self.voice))
+        return generation
+
+    def stop(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._drain()
+            for out in self._outputs.values():
+                out.stop()
+
+    def busy(self) -> bool:
+        with self._lock:
+            # A job still being made for a stopped request does not count: it will be thrown away.
+            waiting = self._pending - (1 if self._making is not None and self._making != self._generation else 0)
+        return waiting > 0 or any(out.busy() for out in list(self._outputs.values()))
+
+    def wait(self, canceled: Callable[[], bool] = lambda: False, timeout: float = 60.0) -> bool:
+        """Block until everything queued has been heard. False if canceled or timed out (speech is stopped)."""
+        end = time.monotonic() + timeout
+        time.sleep(0.05)
+        while self.busy():
+            if canceled() or time.monotonic() > end:
+                self.stop()
+                return False
+            time.sleep(0.05)
+        return True
+
+    def close(self) -> None:
+        self.stop()
+        self._jobs.put(None)
+        for out in self._outputs.values():
+            try:
+                out.close()
+            except Exception:
+                pass
+
+    # ----------------------------------------------------------------- worker
+    def _drain(self) -> None:  # called with the lock held
+        try:
+            while True:
+                if self._jobs.get_nowait() is not None:
+                    self._pending -= 1
+        except queue.Empty:
+            pass
+
+    @staticmethod
+    def _generate(voice: nv.Voice, text: str, speed: float):
+        audio = nv.engine(voice.model).generate(text, sid=voice.speaker, speed=speed)
+        return audio.samples, audio.sample_rate
+
+    def _output(self, rate: int):
+        out = self._outputs.get(rate)
+        if out is None:
+            out = self._outputs[rate] = self._open_output(rate)
+        return out
+
+    def _run(self) -> None:
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                return
+            generation, text, rate, voice = job
+            with self._lock:
+                self._making = generation
+            try:
+                for piece in nv.sentences(text):
+                    if generation != self._generation:
+                        break
+                    samples, sample_rate = self._synthesize(voice, piece, nv.rate_to_speed(rate))
+                    if generation != self._generation:
+                        break  # stopped while this sentence was being made: never play it late
+                    pcm = nv.to_pcm16(samples, self.volume)
+                    with self._lock:
+                        if generation == self._generation:
+                            self._output(sample_rate).play(pcm)
+            except Exception as exc:  # a voice problem must never stop Kasa
+                from .backends import _trace
+                _trace(f"natural voice: could not speak ({type(exc).__name__}: {exc})")
+            finally:
+                with self._lock:
+                    self._pending = max(0, self._pending - 1)
+                    self._making = None
+
+
+class NaturalVoiceBackend(SpeechBackend):
+    """Kasa speech driver "natural"."""
+
+    name = "natural"
+
+    def __init__(self) -> None:
+        voices = nv.voices_installed()
+        if not voices:
+            raise RuntimeError("No natural voice is installed.")
+        self._voices = voices
+        self._speaker = NaturalSpeaker(voices[0])
+        # Load the model now, not on the first key press.
+        nv.engine(voices[0].model)
+
+    def speak(self, text: str, rate: int, pitch: int) -> None:
+        self._speaker.speak(text, rate)
+
+    def speak_after(self, text: str, rate: int, pitch: int) -> None:
+        self._speaker.speak(text, rate, after=True)
+
+    def cancel(self) -> None:
+        self._speaker.stop()
+
+    def is_speaking(self) -> bool:
+        return self._speaker.busy()
+
+    def set_volume(self, volume: int) -> None:
+        self._speaker.volume = max(0, min(100, int(volume)))
+
+    def list_voices(self) -> List[str]:
+        return [v.name for v in self._voices]
+
+    def select_voice(self, hints: Sequence[str]) -> Optional[str]:
+        for hint in hints:
+            voice = nv.find_voice(hint)
+            if voice is not None and voice in self._voices:
+                self._speaker.stop()
+                self._speaker.voice = voice
+                return voice.name
+        return None
+
+    def close(self) -> None:
+        self._speaker.close()
+
+
+# ------------------------------------------------------------------ the assistant's own voice
+_assistant: Optional[NaturalSpeaker] = None
+
+
+def assistant_speaker(voice_name: str = nv.DEFAULT_ASSISTANT) -> Optional[NaturalSpeaker]:
+    """The assistant's natural voice, or None when the assistant voices are not installed."""
+    global _assistant
+    if not nv.installed("assistant"):
+        return None
+    voice = nv.find_voice(voice_name) or nv.find_voice(nv.DEFAULT_ASSISTANT)
+    if voice is None or voice.model != "kokoro":
+        voice = nv.find_voice(nv.DEFAULT_ASSISTANT)
+    if _assistant is None:
+        _assistant = NaturalSpeaker(voice)
+    else:
+        _assistant.voice = voice
+    return _assistant
+
+
+def say_and_wait(text: str, canceled: Callable[[], bool] = lambda: False, voice_name: str = nv.DEFAULT_ASSISTANT,
+                 rate: int = 0) -> bool:
+    """Speak with the assistant's natural voice and wait until it is heard (so the microphone, opened next,
+    does not hear the assistant). False when no natural assistant voice is installed or it could not speak."""
+    try:
+        speaker = assistant_speaker(voice_name)
+    except Exception:
+        return False
+    if speaker is None:
+        return False
+    speaker.speak(text, rate)
+    return speaker.wait(canceled)

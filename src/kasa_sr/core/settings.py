@@ -77,6 +77,8 @@ class UserSettings:
     welcomed: bool = False              # the first-start welcome was said
     offline_assistant: bool = False
     assistant_wake_phrase: bool = False
+    natural_assistant_voice: bool = False  # the assistant speaks with a downloaded natural voice (Kokoro)
+    assistant_voice: str = "Natural Bella, US female"
     share_diagnostics: bool = False     # send a short health summary when Kasa starts (no screen content); opt in
     diagnostics_id: str = ""            # random number for this installation, so its reports can be read together
     speech_gaps: bool = True            # pause between name, role and state, like NVDA

@@ -10,29 +10,21 @@ Printed image files do not need the pack: Windows' own OCR helper decodes and sh
 
 from __future__ import annotations
 
-import hashlib
 import os
 import platform
 import shutil
 import sys
 import uuid
-import zipfile
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable
+
+from ..core.addons import (PackCanceled, PackFile, add_site, addons_dir, default_downloader,  # noqa: F401
+                           extract_wheel, megabytes, remove_tree, sha256_of)
 
 # Change PACK_SET whenever a pin below changes, so old copies are replaced instead of mixed.
 PACK_SET = "vision-1-cp312"
 PYTHON = (3, 12)
 
-
-@dataclass(frozen=True)
-class PackFile:
-    name: str
-    url: str
-    sha256: str
-    size: int
-    kind: str  # "wheel" or "model"
 
 
 _PYPI = "https://files.pythonhosted.org/packages"
@@ -64,23 +56,8 @@ MODEL_FILES = tuple(f.name for f in FILES_X64 if f.kind == "model")
 MODULES = ("numpy", "cv2", "onnxruntime", "tokenizers")
 
 
-class PackCanceled(Exception):
-    pass
-
-
 def download_megabytes() -> int:
-    return round(sum(f.size for f in FILES_X64) / 1_000_000)
-
-
-def addons_dir() -> Path:
-    override = os.environ.get("KASA_ADDONS_DIR")
-    if override:
-        return Path(override)
-    if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "KasaScreenReader" / "addons"
-    from ..core.settings import default_config_dir
-    return default_config_dir() / "addons"
+    return megabytes(FILES_X64)
 
 
 def pack_dir() -> Path:
@@ -126,17 +103,7 @@ def activate() -> bool:
     if _activated:
         return True
     if installed():
-        site = str(site_dir())
-        if site not in sys.path:
-            sys.path.insert(0, site)
-        if sys.platform == "win32":
-            for sub in ("", "numpy.libs", "cv2", os.path.join("onnxruntime", "capi")):
-                folder = os.path.join(site, sub)
-                if os.path.isdir(folder):
-                    try:
-                        os.add_dll_directory(folder)
-                    except OSError:
-                        pass
+        add_site(site_dir(), ("numpy.libs", "cv2", os.path.join("onnxruntime", "capi")))
         _activated = True
         return True
     # Developers and tests may have the packages installed normally.
@@ -168,30 +135,6 @@ def ready() -> bool:
     return activate() and all((handwriting_model_dir() / name).is_file() for name in MODEL_FILES)
 
 
-def _safe_member(name: str) -> Optional[str]:
-    """The path to extract a wheel entry to, or None to skip it. Refuses anything that could leave the folder."""
-    parts = name.replace("\\", "/").split("/")
-    if not name or name.endswith("/") or name.startswith("/") or ":" in parts[0] or ".." in parts or "" in parts[:-1]:
-        return None
-    if parts[0].endswith(".data"):  # scripts and headers: not needed to import the package
-        return None
-    return "/".join(parts)
-
-
-def _extract_wheel(wheel: str, site: Path) -> None:
-    with zipfile.ZipFile(wheel) as archive:
-        for info in archive.infolist():
-            member = _safe_member(info.filename)
-            if member is None:
-                continue
-            target = site / member
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info) as source, open(target, "wb") as out:
-                shutil.copyfileobj(source, out, 1 << 20)
-
-
-def _remove(path: Path) -> None:
-    shutil.rmtree(path, ignore_errors=True)
 
 
 def install(progress: Callable[[str], None] = lambda message: None,
@@ -202,11 +145,7 @@ def install(progress: Callable[[str], None] = lambda message: None,
     reason = unsupported_reason()
     if reason and downloader is None:
         raise RuntimeError(reason)
-    if downloader is None:
-        from ..core.updater import UpdateInfo, download
-
-        def downloader(item: PackFile) -> str:
-            return download(UpdateInfo(item.name, item.url, item.sha256, ""), timeout=45.0)
+    downloader = downloader or default_downloader
 
     root = addons_dir()
     root.mkdir(parents=True, exist_ok=True)
@@ -220,14 +159,10 @@ def install(progress: Callable[[str], None] = lambda message: None,
             progress(f"Downloading the vision pack, part {number} of {len(FILES_X64)}.")
             path = downloader(item)
             try:
-                digest = hashlib.sha256()
-                with open(path, "rb") as source:
-                    for chunk in iter(lambda: source.read(1 << 20), b""):
-                        digest.update(chunk)
-                if digest.hexdigest() != item.sha256:
+                if sha256_of(path) != item.sha256:
                     raise ValueError(f"{item.name} did not match its fingerprint. Nothing was installed.")
                 if item.kind == "wheel":
-                    _extract_wheel(path, staging / "site")
+                    extract_wheel(path, staging / "site")
                 else:
                     shutil.copyfile(path, staging / "model" / item.name)
             finally:
@@ -237,11 +172,11 @@ def install(progress: Callable[[str], None] = lambda message: None,
                     pass
         (staging / "ready.txt").write_text(PACK_SET, encoding="utf-8")
         target = pack_dir()
-        _remove(target)
+        remove_tree(target)
         os.replace(staging, target)
         for old in root.iterdir():
             if old.is_dir() and old.name != PACK_SET and old.name.startswith(("vision-", ".staging-")):
-                _remove(old)
+                remove_tree(old)
         progress("The vision pack is ready.")
     finally:
-        _remove(staging)
+        remove_tree(staging)
