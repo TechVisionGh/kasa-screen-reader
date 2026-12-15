@@ -2591,7 +2591,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"Scan {datetime.now():%Y-%m-%d %H-%M-%S}.txt"
         text = "\r\n".join(lines)
-        path.write_text(text, encoding="utf-8-sig")
+        path.write_bytes(text.encode("utf-8-sig"))  # exact Windows line ends, never translated twice
         subprocess.Popen(["notepad.exe", str(path)], creationflags=0x08000000)
         self.log("document reader: scan saved and opened in Notepad")
         self.say("Opened in Notepad and saved in Documents, Kasa Scans. Reading.", SpeechPriority.DIRECT_REQUEST)
