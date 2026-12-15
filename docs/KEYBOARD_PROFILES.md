@@ -17,10 +17,10 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 | Profile | Layout | Implemented | App owned | Needs capability | Product specific |
 | --- | --- | --- | --- | --- | --- |
-| Kasa Classic | Desktop | 94 | 16 | 51 | 10 |
-| Kasa Classic | Laptop | 88 | 12 | 65 | 10 |
-| Kasa Navigator | Desktop | 117 | 16 | 22 | 10 |
-| Kasa Navigator | Laptop | 118 | 16 | 22 | 10 |
+| Kasa Classic | Desktop | 97 | 16 | 48 | 10 |
+| Kasa Classic | Laptop | 90 | 12 | 63 | 10 |
+| Kasa Navigator | Desktop | 121 | 16 | 18 | 10 |
+| Kasa Navigator | Laptop | 122 | 16 | 18 | 10 |
 
 ## Kasa Classic, Desktop layout
 
@@ -135,8 +135,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+End | Top line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
-| Kasa+PageDown | Bottom line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
+| Kasa+End | Read the title of the window in front. | anywhere | - | jaws-keystrokes: Informational | implemented |
+| Kasa+PageDown | Bottom line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+Down | Read the text selected in the program you are in. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Shift+NumpadPlus | Touch cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
@@ -187,7 +187,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Space, then O, then Q | Cancel recognition: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: OCR | needs capability |
 | Kasa+Space, then P, then A | From camera or scanner: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
 | Kasa+Space, then P, then F | Selected image file: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
-| Kasa+Space, then P, then B | Clipboard image: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
+| Kasa+Space, then P, then B | Clipboard image. | anywhere | - | jaws-keystrokes: Picture Smart | implemented |
 | Kasa+Space, then P, then C | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Picture Smart | implemented |
 | Kasa+Space, then E, then O | Mouse reading: what is under the pointer is read as it moves (on/off). | anywhere | - | jaws-keystrokes: Mouse echo | implemented |
 | Kasa+Space, then E, then C | Echo character, word, line, paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Mouse echo | needs capability |
@@ -312,8 +312,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+Shift+Y | Top line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
-| Kasa+Shift+N | Bottom line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
+| Kasa+Shift+Y | Read the title of the window in front. | anywhere | - | jaws-keystrokes: Informational | implemented |
+| Kasa+Shift+N | Bottom line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+A | Read the text selected in the program you are in. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+; | Touch cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
@@ -367,7 +367,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | CAPS, then LOCK+SPACEBAR, then O, then Q | Cancel recognition: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: OCR | needs capability |
 | CAPS, then LOCK+SPACEBAR, then P, then A | From camera or scanner: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
 | CAPS, then LOCK+SPACEBAR, then P, then F | Selected image file: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
-| CAPS, then LOCK+SPACEBAR, then P, then B | Clipboard image: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
+| CAPS, then LOCK+SPACEBAR, then P, then B | Clipboard image: Kasa does this with its own key (describe clipboard image); this key is not taken. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
 | CAPS, then LOCK+SPACEBAR, then P, then C | Current control: Kasa does this with its own key (ai describe); this key is not taken. | anywhere | - | jaws-keystrokes: Picture Smart | needs capability |
 | CAPS, then LOCK+SPACEBAR, then E, then O | Mouse echo on or off: Kasa does this with its own key (mouse tracking); this key is not taken. | anywhere | - | jaws-keystrokes: Mouse echo | needs capability |
 | CAPS, then LOCK+SPACEBAR, then E, then C | Echo character, word, line, paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Mouse echo | needs capability |
@@ -411,7 +411,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Shift+Numpad2 | Shortcut key. | anywhere | - | nvda-userguide: Focus | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | nvda-userguide: Caret | implemented |
 | Kasa+K | Link destination. | anywhere | - | nvda-userguide: Caret | implemented |
-| Kasa+NumpadDecimal | Caret location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
+| Kasa+NumpadDecimal | Caret location. | anywhere | - | nvda-userguide: Caret | implemented |
 | Alt+Down | Next sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Alt+Up | Previous sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Ctrl+Alt+Left | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
@@ -435,7 +435,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+NumpadMinus | Follow Windows focus again. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+NumpadEnter | Activate the object you are reviewing. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+NumpadMinus | Focus to navigator object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+NumpadDecimal | Review cursor location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+NumpadDecimal | Review cursor location. | anywhere | - | nvda-userguide: Objects | implemented |
 | Shift+Numpad7 | Top line. | anywhere | - | nvda-userguide: Review | implemented |
 | Numpad7 | Previous line. | anywhere | - | nvda-userguide: Review | implemented |
 | Numpad8 | Read the current line (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
@@ -472,8 +472,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Shift+F3 | Find the previous match. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+Ctrl+Space | Containing document: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
 | Kasa+Shift+F10 | Native selection mode: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
-| Shift+, | Start of container: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
-| , | Past end of container: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
+| Shift+, | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Browse mode | implemented |
+| , | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Browse mode | implemented |
 | H | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | L | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | I | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
@@ -582,7 +582,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Shift+. | Shortcut key. | anywhere | - | nvda-userguide: Focus | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | nvda-userguide: Caret | implemented |
 | Kasa+K | Link destination. | anywhere | - | nvda-userguide: Caret | implemented |
-| Kasa+Delete | Caret location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
+| Kasa+Delete | Caret location. | anywhere | - | nvda-userguide: Caret | implemented |
 | Alt+Down | Next sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Alt+Up | Previous sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Ctrl+Alt+Left | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
@@ -606,7 +606,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Backspace | Follow Windows focus again. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Enter | Activate the object you are reviewing. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+Backspace | Focus to navigator object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+Delete | Review cursor location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+Delete | Review cursor location. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Ctrl+Home | Top line. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Up | Previous line. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Shift+. | Read the current line (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
@@ -643,8 +643,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Shift+F3 | Find the previous match. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+Ctrl+Space | Containing document: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
 | Kasa+Shift+F10 | Native selection mode: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
-| Shift+, | Start of container: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
-| , | Past end of container: Kasa cannot do this yet. | web page | - | nvda-userguide: Browse mode | needs capability |
+| Shift+, | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Browse mode | implemented |
+| , | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Browse mode | implemented |
 | H | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | L | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | I | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
@@ -723,5 +723,5 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 - `classic.space`: J = open_help_search, H = open_speech_history, O = layer:classic.space.o, S = cycle_speech_mode, F11 = toggle_screen_curtain, P = layer:classic.space.p, E = layer:classic.space.e
 - `classic.space.o`: W = ocr_focused, A = read_paper, F = read_paper, D = read_pdf, S = ai_recognize, C = ocr_focused
-- `classic.space.p`: C = ai_describe
+- `classic.space.p`: B = describe_clipboard_image, C = ai_describe
 - `classic.space.e`: O = mouse_tracking

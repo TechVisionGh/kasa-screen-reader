@@ -113,6 +113,14 @@ UIA_CLASS_NAME = 30012
 UIA_FRAMEWORK_ID = 30024
 UIA_ARIA_ROLE = 30101
 
+def line_and_column(text_before: str) -> str:
+    """'Line 3, column 5' for the text from the start of a document up to the caret."""
+    text = (text_before or "").replace("\r\n", "\n").replace("\r", "\n")
+    line = text.count("\n") + 1
+    column = len(text) - (text.rfind("\n") + 1) + 1
+    return f"Line {line}, column {column}"
+
+
 # Page containers found by their ARIA role, for browse mode's quick keys (Q block quote, O article or embedded...).
 _START_ROLES = {"article": "article", "blockquote": "block quote", "paragraph": "paragraph", "main": "main",
                 "application": "embedded object", "dialog": "embedded object", "alertdialog": "embedded object",
@@ -1628,6 +1636,31 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return shown.GetText(400)
         except Exception as exc:
             self.last_error = f"review: {exc}"
+            return None
+
+    def caret_location(self, review: bool = False) -> Optional[str]:
+        """Line and column of the caret (NVDA+Numpad Delete), or of the review cursor (with Shift)."""
+        from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+        el = getattr(self, "last_focus_el", None) or self.focused_element()
+        try:
+            if el is None or el.CurrentIsPassword:
+                return None
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            pat = pat.QueryInterface(IUIAutomationTextPattern)
+            if review and getattr(self, "_review_range", None) is not None and \
+                    getattr(self, "_review_key", None) == self.runtime_key(el):
+                point = self._review_range
+            else:
+                point = self._active_caret_range(el)
+            if not point:
+                return None
+            before = pat.DocumentRange.Clone()
+            before.MoveEndpointByRange(1, point, 0)  # from the start of the text to the caret
+            return line_and_column(before.GetText(500000))
+        except Exception as exc:
+            self.last_error = f"caret location: {exc}"
             return None
 
     def status_bar_text(self) -> Optional[str]:

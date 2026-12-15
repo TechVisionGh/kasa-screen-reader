@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.2": "New keys: caret line and column, Comma to leave a list or table, and describe a copied picture. Kasa Link now also answers on IPv6, so the Premiere plugin connects on every PC.",
     "0.55.1": "Steadier keyboard: Kasa no longer mistakes mouse clicks and scrolling for a lost keyboard, so keys are not dropped or handled twice. After Tab, Kasa no longer repeats the item you just left before the new one.",
     "0.55.0": "Adobe Premiere Pro: with the Kasa plugin, Kasa plus L says the playhead time and the clips under it, Kasa plus M lists markers, Kasa plus S the selection. In Premiere, press Kasa plus Alt plus I to install the plugin. Telegram's Unigram app is now recognised.",
     "0.54.0": "vMix support: Kasa says what goes live and into preview as it happens. Kasa plus L for live and preview, Kasa plus I for the inputs, Kasa plus C to cut, Kasa plus F to fade, Kasa plus J for all the vMix keys.",

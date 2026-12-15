@@ -3386,6 +3386,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.mode = "ocr"
         self.say(text, SpeechPriority.DIRECT_REQUEST)
 
+    def _describe_clipboard_image(self) -> None:
+        """JAWS Picture Smart for the clipboard: describe the picture you copied."""
+        from ..ai.providers import PROMPT_DESCRIBE
+        from ..core.clipboard_image import clipboard_png
+        png = clipboard_png()
+        if png is None:
+            self.say("No picture on the clipboard.", SpeechPriority.DIRECT_REQUEST)
+            return
+        provider, _ = self._ai_provider(picture=True)
+        if provider is None:
+            self.say("Describing pictures needs a local AI model or cloud AI allowed in Kasa settings.",
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        answer = provider.ask(PROMPT_DESCRIBE, png)
+        self._show_text_for_review("Description", f"{answer} (from {provider.name})")
+
     def _ai_describe(self) -> None:
         from ..ai.providers import PROMPT_DESCRIBE
         provider, _ = self._ai_provider(picture=True)  # you asked for this picture: describe it
@@ -6647,6 +6663,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("review_line_start", lambda: self._review("char", 0, "start"))
         im.register_handler("review_line_end", lambda: self._review("char", 0, "end"))
         im.register_handler("say_paragraph", lambda: self._reader_info("paragraph"))
+        im.register_handler("caret_location", lambda: self._reader_info("caret"))
+        im.register_handler("review_location", lambda: self._reader_info("review caret"))
+        im.register_handler("describe_clipboard_image",
+                            lambda: self._ai_start(self._describe_clipboard_image, "Describing the copied picture."))
         im.register_handler("say_to_cursor", lambda: self._reader_info("to"))
         im.register_handler("say_from_cursor", lambda: self._reader_info("from"))
         im.register_handler("status_bar", lambda: self._reader_info("status"))
@@ -6730,6 +6750,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if what in ("paragraph", "to", "from"):
             text = reader.text_around_caret(what)
             said = text.strip() if text and text.strip() else "blank" if text is not None else "No text here."
+        elif what in ("caret", "review caret"):
+            text = reader.caret_location(review=what == "review caret")
+            said = text or "No text here."
         elif what == "status":
             text = reader.status_bar_text()
             said = text or "No status bar in this window."
