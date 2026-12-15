@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.50.1": "The document camera opens full screen with the live picture, the page outlined in green, and finds pages more easily. WhatsApp typing and recording are found in more places in the chat header.",
     "0.50.0": "Calmer WhatsApp groups: senders not in your contacts are read by name only, without their phone number (Kasa+Shift+U turns numbers back on). Rows of emoji are counted, such as 4 smiling face, and long mixed rows are shortened. Skin tones are no longer read.",
     "0.49.9": "Document camera: the camera opens and Kasa tells you how the page sits, then beeps when it is ready. Press Enter on Capture to take the picture. Nothing is captured before you choose.",
     "0.49.8": "Ctrl+C on a WhatsApp message copies only the message: no sender, phone number, time or options hint, also in groups and with the newer WhatsApp wording.",

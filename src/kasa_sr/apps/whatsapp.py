@@ -72,6 +72,12 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
         if not header_items and header.name:
             header_items.append(("text", header.name))
     title, activity = header_title_and_activity(header_items)
+    if activity is None and header is not None:
+        # "typing…" can sit in a node of any kind (a span, a group with a child): look at every name.
+        for n in _walk(header):
+            status = activity_from_text(n.name) if n.name and len(n.name) < 80 else None
+            if status and (activity is None or status[1]):
+                activity = status
 
     rows: List[Tuple[Message, Any]] = []
     has_composer = False
@@ -99,7 +105,7 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
             if msg is not None:
                 rows.append((msg, node.el))
                 return
-        if not node.children and node.ctype == T_TEXT and node.name:
+        if node.name and len(node.name) < 80:
             status = activity_from_text(node.name)  # group chats can show "Ama is typing…" below the messages
             if status and (loose_activity is None or status[1]):
                 loose_activity = status
@@ -226,6 +232,9 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             self.pane = None
             return
         title, activity, rows, composer = parse_pane(snap)
+        if activity != getattr(self, "_logged_activity", None):  # kind only, never who or what
+            self._logged_activity = activity
+            self.log(f"whatsapp: activity {activity[0] if activity else 'none'}")
         state = (self.pane_key, bool(rows), bool(title), composer)
         if state != getattr(self, "_logged_state", None):  # diagnostics only when something changes; no content
             self._logged_state = state

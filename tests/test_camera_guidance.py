@@ -59,3 +59,42 @@ class TestFindPage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFullScreenCameraBox(unittest.TestCase):
+    def script(self):
+        import io
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr = SimpleNamespace(speech=Mock())
+        rt.say, rt.log, rt._bring_to_front, rt._front_hwnd = Mock(), Mock(), Mock(), Mock()
+        seen = {}
+
+        def popen(args, **kw):
+            seen["script"] = args[-1]
+            return SimpleNamespace(stdout=io.BytesIO(b"TEXT Capture\n"), stderr=None, returncode=0,
+                                   wait=lambda timeout=None: 0, kill=lambda: None)
+        with patch("subprocess.Popen", popen), patch("ctypes.windll", create=True):
+            answer = rt._ask_user("Camera on", "Kasa camera", choices=["Capture", "Cancel"],
+                                  preview=r"C:\Temp\kasa-camera-1.jpg", restore=False)
+        return answer, seen["script"]
+
+    def test_box_is_full_screen_with_the_live_picture(self):
+        answer, script = self.script()
+        self.assertEqual(answer, "Capture")
+        self.assertIn("$f.WindowState='Maximized'", script)
+        self.assertIn("PictureBox", script)
+        self.assertIn("kasa-camera-1.jpg", script)
+        self.assertNotIn("$f.AcceptButton=$ok", script)  # Enter goes to the list's own handler
+
+    @unittest.skipUnless(__import__("sys").platform == "win32", "PowerShell syntax check runs on Windows")
+    def test_script_parses_in_powershell(self):
+        import subprocess
+        _, script = self.script()
+        check = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "$e=$null; [void][Management.Automation.PSParser]::Tokenize($env:KASA_S,[ref]$e); "
+                                "if ($e.Count) { $e | % { $_.Message }; exit 1 }"],
+                               env={**__import__("os").environ, "KASA_S": script}, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
