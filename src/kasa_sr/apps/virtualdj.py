@@ -266,11 +266,20 @@ def install_bridge(source: str, vdj_folders: List[str]) -> str:
     'installed': a copy was added or updated (VirtualDJ loads it at its next start); 'current': already there;
     'not found': no VirtualDJ folder; 'missing': Kasa's own copy of the bridge is missing; 'failed': could not copy
     (VirtualDJ holds the old copy, or the folder is read-only)."""
-    import filecmp
     import os
     import shutil
     if not os.path.isfile(source):
         return "missing"
+    with open(source, "rb") as f:
+        wanted = f.read()
+
+    def same(target: str) -> bool:
+        # Compare the bytes: filecmp caches by size and time, so a new bridge of the same size could look current.
+        try:
+            with open(target, "rb") as f:
+                return f.read() == wanted
+        except OSError:
+            return False
     if not vdj_folders:
         return "not found"
     result, failed = "current", 0
@@ -278,7 +287,7 @@ def install_bridge(source: str, vdj_folders: List[str]) -> str:
         target_dir = os.path.join(folder, "Plugins64", "AutoStart")
         target = os.path.join(target_dir, BRIDGE_NAME)
         try:
-            if os.path.isfile(target) and filecmp.cmp(source, target, shallow=False):
+            if os.path.isfile(target) and same(target):
                 continue
             os.makedirs(target_dir, exist_ok=True)
             shutil.copyfile(source, target)
