@@ -350,10 +350,14 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
 
     def send_chord(self, vks) -> None:
         """Press keys together (Ctrl+Backspace, Shift+End): down in order, up in reverse."""
+        # Arrows, the Windows key, Print Screen and the media and volume keys are "extended" keys: without the
+        # flag, Windows+Down Arrow or the volume keys can arrive as something else.
+        extended = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C,
+                    0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3}
         for vk in vks:
-            self.u32.keybd_event(vk, 0, 0, 0)
+            self.u32.keybd_event(vk, 0, 0x0001 if vk in extended else 0, 0)
         for vk in reversed(vks):
-            self.u32.keybd_event(vk, 0, 0x0002, 0)
+            self.u32.keybd_event(vk, 0, 0x0002 | (0x0001 if vk in extended else 0), 0)
 
     def send_text(self, text: str) -> bool:
         """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press

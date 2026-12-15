@@ -30,7 +30,8 @@ class TestKasaCommandsByVoice(unittest.TestCase):
 
     def test_every_command_name_is_a_real_kasa_handler(self):
         from pathlib import Path
-        runtime = (Path(__file__).resolve().parent.parent / "src" / "kasa_sr" / "platform_win" / "runtime.py").read_text()
+        src = Path(__file__).resolve().parent.parent / "src" / "kasa_sr"
+        runtime = (src / "platform_win" / "runtime.py").read_text() + (src / "__main__.py").read_text()
         for name in KASA_COMMANDS:
             self.assertIn(f'register_handler("{name}"', runtime, name)
 

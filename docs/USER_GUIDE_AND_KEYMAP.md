@@ -324,6 +324,12 @@ YouTube", "type hello comma how are you", "delete the last word", "undo", "selec
 "read my notifications", "describe this picture", "read from here", "search the web for Ghana news",
 "click", "right click", "start recording", "what can you do".
 
+Everyday computer tasks: "turn up the volume", "mute the sound", "pause the music", "next song", "minimise
+this window", "switch window", "go to the desktop", "take a screenshot" (saved in Pictures, Screenshots),
+"open a new tab", "close this tab", "refresh the page", "go back", "connect to Wi-Fi", "connect my
+headphones", "check for Windows updates", "how much battery", "speak faster", "slow down". Kasa asks before
+it closes a window or locks the computer.
+
 ---
 
 ## 14. Mouse and exploring the screen

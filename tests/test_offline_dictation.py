@@ -234,9 +234,11 @@ class TestLooserRequests(unittest.TestCase):
 class TestKeyWordsDecide(unittest.TestCase):
     def test_similar_sounding_questions_with_other_key_words_stay_unknown(self):
         from kasa_sr.speech.assistant_commands import interpret_request as ask
-        for said in ("what is the weather", "what is the news", "open the door", "read my email",
-                     "close the window", "next song"):
+        for said in ("what is the weather", "what is the news", "open the door", "read my email"):
             self.assertIsNone(ask(said), said)
+        # Since 0.51.2 these are everyday tasks of their own, never "close review" or "next line".
+        self.assertEqual(ask("close the window"), "pc_close_window")
+        self.assertEqual(ask("next song"), "pc_next_track")
         self.assertEqual(ask("delete this line"), "edit_delete_line")  # an editing request, never "next line"
 
     def test_recognition_slips_on_long_commands_still_work(self):
