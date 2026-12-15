@@ -113,6 +113,37 @@ class TestFocusAndCaret(unittest.TestCase):
         self.assertEqual([item.speech() for item in reader.build_browse_buffer(doc).items],
                          ["Copy button", "Share button", "graphic unlabelled", "graphic Photo of the venue", "More actions button"])
 
+    def test_link_wrapped_around_a_button_is_one_link(self):
+        from types import SimpleNamespace as NS
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+
+        reader = UIAReader.__new__(UIAReader)
+        reader.line_length = 0
+        parents = {}
+        reader._uia = NS(CreateCacheRequest=lambda: NS(AddProperty=lambda prop: None),
+                         ContentViewCondition=object(),
+                         ControlViewWalker=NS(GetParentElement=lambda node: parents.get(node.GetRuntimeId())))
+
+        def element(index, control_type, name=""):
+            props = {30003: control_type, 30005: name}
+            return NS(GetRuntimeId=lambda: (index,), GetCachedPropertyValue=props.get,
+                      CurrentControlType=control_type)
+
+        link = element(1, 50005)
+        login = element(2, 50000, "Log in")
+        signup = element(3, 50000, "Get started")  # a real button, not inside the link
+        heading = element(4, 50020, "Buy data at the lowest prices in Ghana")
+        heading.GetCachedPropertyValue = {30003: 50020, 30005: heading.GetCachedPropertyValue(30005),
+                                          30173: 80051}.get
+        styled = element(5, 50020, "lowest prices")
+        parents.update({(2,): link})
+        nodes = [link, login, signup, heading, styled]
+        doc = NS(FindAllBuildCache=lambda *args: NS(Length=len(nodes), GetElement=nodes.__getitem__),
+                 GetRuntimeId=lambda: (10,), CurrentName="Netwave")
+        items = reader.build_browse_buffer(doc).items
+        self.assertEqual([(i.kind, i.name) for i in items], [("link", "Log in"), ("button", "Get started"),
+                                                             ("heading", "Buy data at the lowest prices in Ghana")])
+
     def test_kasa_secret_dialog_masks_typing_before_focus_updates(self):
         from types import SimpleNamespace
         from kasa_sr.core.models import AccessibleNode, Role

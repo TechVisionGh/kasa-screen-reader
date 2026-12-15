@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.50.6": "Web pages read more cleanly: a button inside a link is read once as one link, such as Log in on netwavesolution.net, and words styled inside a heading are no longer read twice.",
     "0.50.5": "A new, clear user guide: every Kasa key from start to finish with a short note on what it does, grouped by task. Open it from the Start menu, Kasa Screen Reader, Keyboard Reference and User Guide. Kasa+1 and Kasa+F1 use the same plain words.",
     "0.50.4": "Backspace says what it deletes in more places, including text you did not just type and Backspace held down: Kasa compares the text before and after.",
     "0.50.3": "Fewer \"Could not activate\": when a page refuses the usual press, Kasa reads the page again and presses the fresh item, or clicks it with the mouse, as NVDA does.",
