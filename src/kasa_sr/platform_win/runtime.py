@@ -2618,6 +2618,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._handle_browse(gesture[7:])
                 elif gesture and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
                     self._vdj_command(self._vdj_key_of(gesture))
+                elif gesture and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
+                    self._vmix_command(self._vmix_key_of(gesture))
                 elif gesture:
                     result = self.sr.input_manager.process_gesture(gesture)
                     self._speak_result(result)
@@ -4878,6 +4880,130 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             password = ""
         return VdjClient(port=self.sr.settings.vdj_port, password=password)
 
+    # ------------------------------------------------------------------ vMix (its TCP API on this computer)
+    def _vmix_key_of(self, gesture: str):
+        from ..apps.vmix import KEYS
+        from ..core.input_manager import canonical_gesture
+        table = getattr(self, "_vmix_keys", None)
+        if table is None:
+            table = self._vmix_keys = {canonical_gesture(k): v for k, v in KEYS.items()}
+        return table.get(canonical_gesture(gesture))
+
+    def _vmix_client(self):
+        from ..apps.vmix import Client
+        if getattr(self, "_vmix", None) is None:
+            self._vmix = Client()
+        return self._vmix
+
+    def _vmix_command(self, entry) -> None:
+        threading.Thread(target=self._vmix_run, args=(entry[0],), name="kasa-vmix", daemon=True).start()
+
+    def _vmix_run(self, kind: str) -> None:
+        from ..apps import vmix
+        if kind == "help":
+            self.say(vmix.HELP, SpeechPriority.DIRECT_REQUEST)
+            return
+        client = self._vmix_client()
+        st = client.state()
+        if st is None:
+            self.say(vmix.NOT_CONNECTED, SpeechPriority.DIRECT_REQUEST)
+            return
+        self._vmix_state = st
+        said = ""
+        if kind == "live":
+            said = vmix.live_summary(st)
+        elif kind == "outputs":
+            said = vmix.output_summary(st)
+        elif kind == "inputs":
+            said = self._vmix_inputs(st)
+        elif kind in ("cut", "fade"):
+            ok = client.function("Cut") if kind == "cut" else client.function("Fade", Duration=1000)
+            said = "" if ok else "vMix did not take that."  # the event says what went live
+        elif kind == "record":
+            said = "" if client.function("StartStopRecording") else "vMix did not take that."
+        elif kind == "black":
+            said = "" if client.function("FadeToBlack") else "vMix did not take that."
+        elif kind == "stream":
+            if st.streaming:
+                answer = self._ask_user("Stop streaming? Viewers will see the stream end.", "vMix",
+                                        choices=["Stop streaming", "Keep streaming"], restore=True)
+                if answer == "Stop streaming":
+                    said = "" if client.function("StopStreaming") else "vMix did not take that."
+                else:
+                    said = "Still streaming."
+            else:
+                answer = self._ask_user("Start streaming? What is live will go out to your viewers.", "vMix",
+                                        choices=["Start streaming", "Do not stream"], restore=True)
+                if answer == "Start streaming":
+                    said = "" if client.function("StartStreaming") else "vMix did not take that."
+                else:
+                    said = "Not streaming."
+        if said:
+            self.say(said, SpeechPriority.DIRECT_REQUEST)
+
+    def _vmix_inputs(self, st) -> str:
+        from ..apps import vmix
+        from ..core.histories import PickList
+        client = self._vmix_client()
+
+        def preview(inp):
+            return f"Preview: {inp.title}." if client.function("PreviewInput", Input=inp.number) else "vMix did not take that."
+
+        def letter(key, inp):
+            if key == "c":
+                return "" if client.function("CutDirect", Input=inp.number) else "vMix did not take that."
+            if key == "f":
+                return "" if client.function("Fade", Input=inp.number, Duration=1000) else "vMix did not take that."
+            return None
+        said = self._open_pick(PickList("vMix inputs", st.inputs, lambda inp: vmix.input_words(st, inp), preview,
+                                        letter, help_text="Enter puts it in preview, C cuts it live, F fades it live, "
+                                                          "Escape closes."))
+        return said
+
+    def _vmix_watch(self) -> None:
+        """Say what goes live, what goes into preview, and recording or streaming starting or stopping, as vMix
+        reports it (also when a controller or another person did it). Several events of one cut are said together."""
+        from ..apps import vmix
+        pending: list = []
+        lock = threading.Lock()
+
+        def flush():
+            with lock:
+                words, pending[:] = " ".join(pending), []
+            if words:
+                priority = SpeechPriority.DIRECT_REQUEST if getattr(self, "_vmix_active", False) \
+                    else SpeechPriority.BACKGROUND
+                self.say(words, priority)
+
+        def on_line(line):
+            if not line.startswith("ACTS OK Input") and not line.startswith(("ACTS OK Recording", "ACTS OK Streaming",
+                                                                              "ACTS OK External", "ACTS OK Overlay",
+                                                                              "ACTS OK FadeToBlack")):
+                return
+            st = getattr(self, "_vmix_state", None)
+            if line.startswith("ACTS OK Input") and (st is None or not st.inputs):
+                st = self._vmix_client().state() or st  # input names, so Kasa says the name, not a number
+                self._vmix_state = st
+            words = vmix.event_words(line, st)
+            if not words:
+                return
+            with lock:
+                first = not pending
+                if words not in pending:
+                    pending.append(words)
+            if first:
+                threading.Timer(0.15, flush).start()
+
+        def refresh_names(line):
+            # A new input added or renamed: read the names again before the next announcement.
+            if line.startswith("ACTS OK Input "):
+                st = getattr(self, "_vmix_state", None)
+                parts = line.split()
+                if st is not None and len(parts) > 3 and parts[3].isdigit() and int(parts[3]) > len(st.inputs):
+                    self._vmix_state = None
+            on_line(line)
+        vmix.watch(refresh_names, self._stop)
+
     def _vdj_key_of(self, gesture: str):
         from ..apps.virtualdj import KEYS
         from ..core.input_manager import canonical_gesture
@@ -5210,6 +5336,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._wa_active = is_whatsapp(node.app_name)
                     from ..apps.virtualdj import is_virtualdj
                     self._vdj_active = is_virtualdj(node.app_name)
+                    from ..apps.vmix import is_vmix
+                    self._vmix_active = is_vmix(node.app_name)
                     if self._vdj_active and not getattr(self, "_vdj_greeted", False):
                         self._vdj_greeted = True
                         threading.Thread(target=self._vdj_greet, name="kasa-vdj", daemon=True).start()
@@ -6878,6 +7006,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._update_check_later()
         # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
         threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
+        threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
         if not boundary.has_ui_access:
             self.log(boundary.note)
         previous_flag = self._set_screen_reader_flag(True)

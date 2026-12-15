@@ -479,6 +479,28 @@ loads Kasa Bridge; after that Kasa reads VirtualDJ every time. These keys work w
 
 Reading never changes what the audience hears.
 
+**vMix (live video production and streaming)**
+
+vMix draws its inputs and its preview and live pictures itself, so screen readers cannot read them. Kasa asks
+vMix directly, through vMix's own TCP API on this computer (port 8099, on by default in vMix). Nothing needs
+installing. Kasa says what goes live and what goes into preview as it happens, even when a controller or someone
+else does it, and when recording or streaming starts or stops. These keys work while vMix is in front:
+
+| Keys | What it does |
+| --- | --- |
+| Kasa+L | What is live, what is in preview, the overlays, and anything on air. |
+| Kasa+I | The inputs, in a list: Up and Down choose, Enter puts the input in preview, C cuts it live, F fades it live, Escape closes. Each input says its number, name, kind, and whether it is live, in preview, an overlay, muted, or how far a video has played. |
+| Kasa+C | Cut: preview goes live at once. |
+| Kasa+F | Fade: preview fades live over one second. |
+| Kasa+R | Recording, streaming and external output on or off, and the master volume. |
+| Kasa+Alt+R | Start or stop recording. |
+| Kasa+Alt+S | Start or stop streaming. Kasa asks first, because viewers see it. |
+| Kasa+Alt+B | Fade to black, or back. |
+| Kasa+J | List the vMix keys. |
+
+vMix's own windows (Registration, Settings, Add Input) are ordinary Windows windows: Tab and the arrows work there
+as usual.
+
 ---
 
 ## 17. Settings, updates and starting with Windows
