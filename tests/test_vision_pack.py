@@ -104,5 +104,19 @@ class TestVisionPack(unittest.TestCase):
         self.assertLess(sum(item.size for item in REAL_PINS) / 1e6, 200)
 
 
+class TestVisionPackBuild(unittest.TestCase):
+    def test_build_ships_the_dlls_and_modules_the_pack_needs(self):
+        root = Path(__file__).resolve().parent.parent
+        script = (root / "scripts" / "build_windows.ps1").read_text(encoding="utf-8")
+        for dll in ("python3.dll", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140_1.dll"):
+            self.assertIn(f'"{dll}"' if dll != "python3.dll" else '"python3.dll"', script)
+        for module in ("numpy", "cv2", "onnxruntime", "tokenizers"):
+            self.assertIn(f'"--exclude-module", "{module}"', script)
+        listed = [line.strip() for line in (root / "packaging" / "vision_pack_stdlib.txt").read_text().splitlines()
+                  if line.strip() and not line.startswith("#")]
+        self.assertTrue({"ctypes", "pickle", "json", "importlib.metadata", "uuid"} <= set(listed))
+        self.assertEqual(len(listed), len(set(listed)))
+
+
 if __name__ == "__main__":
     unittest.main()

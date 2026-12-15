@@ -67,6 +67,20 @@ $common = @(
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
     "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech"
 )
+# DLLs the vision pack's native modules load from the program folder. PyInstaller only adds them when a bundled
+# module needs them, and nothing bundled does any more: OpenCV and tokenizers are abi3 builds (python3.dll),
+# ONNX Runtime needs the C++ runtime. Checked against the pinned wheels' import tables.
+$pyHome = (& $py -c "import sys; print(sys.base_prefix)")
+$runtimeDlls = @(Join-Path $pyHome "python3.dll")
+foreach ($dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+    $runtimeDlls += Join-Path $env:SystemRoot "System32\$dll"
+}
+foreach ($dll in $runtimeDlls) {
+    if (-not (Test-Path -LiteralPath $dll)) {
+        throw "$dll is missing. Install the Microsoft Visual C++ Redistributable (x64) and rebuild."
+    }
+    $common += @("--add-binary", "$dll;.")
+}
 foreach ($module in Get-Content "packaging\vision_pack_stdlib.txt") {
     if ($module -and -not $module.StartsWith("#")) { $common += @("--hidden-import", $module.Trim()) }
 }
