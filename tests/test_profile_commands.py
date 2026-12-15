@@ -146,3 +146,56 @@ class Coverage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Containers(unittest.TestCase):
+    def test_comma_leaves_a_list_and_shift_comma_goes_to_its_start(self):
+        items = [BrowseItem("heading", "News", level=2), BrowseItem("list", "3 items"),
+                 BrowseItem("list item", "One"), BrowseItem("list item", "Two"), BrowseItem("list item", "Three"),
+                 BrowseItem("text", "After the list, some words.")]
+        b = BrowseBuffer(items)
+        b.index = 3
+        item, said = b.quick_nav(",")
+        self.assertEqual(item.name, "After the list, some words.")
+        self.assertTrue(said.startswith("After the list."))
+        b.index = 4
+        self.assertEqual(b.quick_nav(",", backwards=True)[0].kind, "list")
+
+    def test_comma_leaves_a_table(self):
+        b = table()
+        b.items.append(BrowseItem("text", "Below the table"))
+        b.items[-1].line = 99
+        for n, it in enumerate(b.items[:-1]):
+            it.line = n
+        b.index = 4
+        self.assertEqual(b.quick_nav(",")[0].name, "Below the table")
+        b.index = 4
+        self.assertEqual(b.quick_nav(",", backwards=True)[0].name, "r0c0")
+
+    def test_not_in_a_container(self):
+        self.assertEqual(page().quick_nav(",")[1], "Not in a list or table.")
+
+
+class Locations(unittest.TestCase):
+    def test_line_and_column(self):
+        from kasa_sr.platform_win.uia_adapter import line_and_column
+        self.assertEqual(line_and_column("first line\r\nsecond li"), "Line 2, column 10")
+        self.assertEqual(line_and_column(""), "Line 1, column 1")
+
+
+class ClipboardPicture(unittest.TestCase):
+    def test_a_copied_bitmap_becomes_png(self):
+        import struct
+        import zlib
+        from kasa_sr.core.clipboard_image import dib_to_png
+        width, height = 2, 2
+        header = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, 0, 0, 0, 0, 0)
+        # bottom-up rows of BGR pixels, each row padded to 4 bytes: bottom row blue, top row red
+        bottom = bytes((255, 0, 0)) * 2 + b"\0\0"
+        top = bytes((0, 0, 255)) * 2 + b"\0\0"
+        png = dib_to_png(header + bottom + top)
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
+        self.assertEqual(raw[1:4], bytes((255, 0, 0)))   # top row first: red
+        self.assertEqual(raw[8:11], bytes((0, 0, 255)))  # then blue
+        self.assertIsNone(dib_to_png(b"short"))

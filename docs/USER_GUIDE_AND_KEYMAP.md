@@ -142,6 +142,9 @@ More keys from JAWS and NVDA that now work in these profiles (desktop keys first
 | Classic: Kasa+W | Windows keys help. |
 | Classic: Kasa+Ctrl+Home, Kasa+Ctrl+End | First or last form field of the page. |
 | Classic: Kasa+Ctrl+A, C, E, X | List the page's radio buttons, combo boxes, edit boxes, check boxes. |
+| Navigator: Kasa+Numpad Delete; Kasa+Delete | Say the line and column of the caret (with Shift: of the review cursor). |
+| Comma; Shift+Comma (browse mode) | Move past the end of the list or table you are in; move to its start. |
+| Classic: Kasa+Space then P then B | Describe the picture on the clipboard with AI. |
 | Browse mode letters | Navigator and Kasa Standard: N text after links, U and V unvisited and visited links, Q block quote, S separator, M frame, O embedded object, P paragraph, 7 to 9 headings. Classic: O article, Q main region, D different element, S same element, apostrophe tab control, dash separator. |
 
 The full list of every JAWS and NVDA key and its status is in KEYBOARD_PROFILES.md.

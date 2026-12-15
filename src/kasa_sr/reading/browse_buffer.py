@@ -33,7 +33,7 @@ QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {
     "g": (GRAPHIC, None), "t": (TABLE, None), "d": (LANDMARK, None),
     "n": ("text after links", None), "u": ("unvisited link", None), "v": ("visited link", None),
     "q": ("block quote", None), "s": (SEPARATOR, None), "m": ("frame", None), "o": ("embedded object", None),
-    "p": ("paragraph", None),
+    "p": ("paragraph", None), ",": ("container", None),
     **{str(n): (HEADING, n) for n in range(1, 10)},
 }
 
@@ -215,6 +215,8 @@ class BrowseBuffer:
         if target is None:
             return None, ""
         kind, level = target
+        if kind == "container":
+            return self.container_edge(start=backwards)
         here = self.current
         rng = range(self.index - 1, -1, -1) if backwards else range(self.index + 1, len(self.items))
         for i in rng:
@@ -250,6 +252,56 @@ class BrowseBuffer:
                 self.index = i
                 return it, f"row {want[1] + 1}, column {want[2] + 1}. {it.speech()}"
         return None, "Edge of table."
+
+    def container_edge(self, start: bool) -> Tuple[Optional[BrowseItem], str]:
+        """NVDA's Comma: past the end of the list or table you are in; Shift+Comma: to its start."""
+        it = self.current
+        if it is None:
+            return None, ""
+        if it.cell is not None or it.kind == TABLE or self._cell_before(self.index) is not None:
+            table = it.cell[0] if it.cell is not None else self._cell_before(self.index)
+            if table is None:  # on the table itself: its cells follow
+                nxt = next((x.cell[0] for x in self.items[self.index + 1:] if x.cell is not None), None)
+                table = nxt
+            cells = [i for i, x in enumerate(self.items) if x.cell is not None and x.cell[0] == table]
+            if not cells:
+                return None, "Not in a list or table."
+            first = cells[0] - 1 if cells[0] > 0 and self.items[cells[0] - 1].kind == TABLE else cells[0]
+            last = cells[-1]
+            line = self.items[last].line
+            while last + 1 < len(self.items) and self.items[last + 1].cell is None and line >= 0 \
+                    and self.items[last + 1].line == line:
+                last += 1  # the rest of the last cell, on its line
+            word = "table"
+        elif it.kind in (LIST_ITEM, LIST):
+            i = self.index
+            while i > 0 and self.items[i].kind == LIST_ITEM:
+                i -= 1
+            first = i if self.items[i].kind in (LIST, LIST_ITEM) else i + 1
+            j = self.index
+            while j + 1 < len(self.items) and self.items[j + 1].kind in (LIST_ITEM,):
+                j += 1
+            last = j
+            word = "list"
+        else:
+            return None, "Not in a list or table."
+        if start:
+            self.index = first
+            return self.current, self.current.speech()
+        if last + 1 >= len(self.items):
+            return None, f"End of {word}, nothing after it."
+        self.index = last + 1
+        return self.current, f"After the {word}. " + self.current.speech()
+
+    def _cell_before(self, i: int) -> Optional[int]:
+        """The table of the cell an item belongs to, when it is the rest of that cell's text."""
+        for k in range(i - 1, max(-1, i - 30), -1):
+            c = self.items[k].cell
+            if c is not None:
+                return c[0] if self.items[k].line == self.items[i].line and self.items[i].line >= 0 else None
+            if self.items[k].kind == TABLE:
+                return None
+        return None
 
     def jump_to(self, kind: str, last: bool = False) -> Tuple[Optional[BrowseItem], str]:
         """The first (or last) item of a kind on the page: first and last form field."""
