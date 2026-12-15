@@ -607,6 +607,36 @@ The estimated size is shown before you start. Files are converted one after anot
 the way and the result, and every result stays in the Results list. New files are saved beside the original
 (or in a folder you choose) and never replace an existing file. Stop removes the unfinished file.
 
+### Document workspace
+
+Press **Ctrl+O** in Kasa Browser (or Enter on a document in Files) to open a Word (DOCX), Excel (XLSX), CSV,
+EPUB, RTF, HTML or text file. Kasa turns it into a plain page with real headings, lists and tables, and says how
+many it has. Read it with browse mode as any page: **H** for headings, **T** for tables, **Ctrl+Alt+arrows** in
+table cells (each cell with its column name), find, select and copy. **Save accessible copy** keeps the page as an
+HTML file and **Export text** as a text file. PDF files open in Edge's PDF reader; for scanned pages press
+**Kasa+Alt+P**. Documents can run no scripts and load nothing from the internet.
+
+### Files
+
+Press **Ctrl+Shift+E** in Kasa Browser for Kasa's file manager. Each item is one sentence ("report.docx, Word
+document, 24 kilobytes, changed 14 December"), folders first.
+
+| Key | Action |
+| --- | --- |
+| Enter | Open: a folder, a document in the workspace, media in the player, anything else with its program |
+| Backspace | Up one folder (or back from search results) |
+| Space | Preview: the start of a text file, a picture's size, what Enter will do |
+| F2 | Rename (the name is selected without its extension) |
+| Delete | Send to the Recycle Bin, after a question |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste (never over an existing file: "name (2)") |
+| Ctrl+Z | Undo the last rename, move, copy, new folder, extraction or ZIP |
+| Ctrl+Shift+N | New folder |
+| Ctrl+F | Search this folder and its folders by name |
+| Alt+Enter | Properties |
+| Ctrl+E | Extract an archive (ZIP, 7z, RAR, TAR, GZ) into a new folder |
+| Ctrl+Shift+Z | Make a ZIP of the selected item |
+| Ctrl+L | Type a folder path |
+
 ### Safety in Kasa Browser
 
 Kasa Browser keeps Microsoft Defender SmartScreen on (it blocks known phishing and harmful sites and
