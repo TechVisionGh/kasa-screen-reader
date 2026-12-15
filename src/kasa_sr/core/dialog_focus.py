@@ -8,12 +8,19 @@ from __future__ import annotations
 BOX_HOSTS = ("powershell", "powershell.exe", "pwsh", "pwsh.exe")
 
 
+#: Windows' own prompts that can appear over a Kasa box: pulling the box back over them hid the question and
+#: fought it for 20 seconds (15 December, opening the camera).
+SYSTEM_PROMPTS = frozenset({"shellexperiencehost", "consent", "credentialuibroker", "lockapp"})
+
+
 def outside_box(box_title: str, window_title: str, app_name: str) -> bool:
     """True when focus is somewhere other than the open Kasa box called ``box_title``."""
     if not box_title:
         return False
     if (window_title or "").strip() == box_title.strip():
         return False
+    if (app_name or "").lower() in SYSTEM_PROMPTS:
+        return False  # Windows asking something (camera or microphone permission): let it be read and answered
     return (app_name or "").lower() not in BOX_HOSTS or bool(window_title)
 
 
