@@ -25,7 +25,7 @@ from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
 from ..core.screen_diff import new_lines, preview_lines, split_lines
 from ..core.typing_echo import (
-    UNIT_LINE, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
+    UNIT_LINE, VK_BACK, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
     TypingEcho, describe_selection, speakable_char, speakable_text,
 )
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
@@ -102,8 +102,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------------------ helpers
     def say(self, text: str, priority: SpeechPriority = SpeechPriority.DIRECT_REQUEST, app: str = "") -> None:
         if text:
-            # A single capital letter is spoken at a higher pitch, so "A" and "a" sound different.
-            delta = self.sr.speech.capital_pitch if (len(text) == 1 and text.isupper()) else 0
+            # A single capital letter: "cap A" and/or a higher pitch, as you chose in Kasa settings (like NVDA).
+            delta = 0
+            if len(text) == 1 and text.isupper():
+                st = self.sr.settings
+                if getattr(st, "raise_pitch_for_capitals", True):
+                    delta = self.sr.speech.capital_pitch
+                if getattr(st, "say_cap_before_capitals", True):
+                    text = f"cap {text}"
             self.sr.speech.speak(text, priority=priority, app_name=app, pitch_delta=delta)
 
     def _register_runtime_handlers(self) -> None:
@@ -1318,6 +1324,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
+            elif changed in ("echo_characters", "echo_words"):
+                setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
             elif changed == "natural_listening":
                 if st.natural_listening:
                     threading.Thread(target=self._natural_listening_setup, name="kasa-natural-download",
@@ -2018,6 +2026,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not shift or protected:
                 self._last_edit_selection = None
             res = self.echo.on_nav(vk, ctrl=ctrl, protected=protected, editable=editable, shift=shift)
+            if vk == VK_BACK and not protected and editable and node is not None:
+                if res.speak is None and not ctrl:
+                    # Text that was not typed just now: say the character Kasa saw before the caret, as NVDA
+                    # does. If Kasa has not looked again since the last Backspace, say nothing rather than a
+                    # wrong letter.
+                    known = getattr(self, "_char_before_caret", None)
+                    if known and known[0] == node.runtime_id and known[1]:
+                        res.speak = speakable_char(known[1])
+                self._char_before_caret = None
+                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift))  # look again
+                self._wake.set()
             if res.caret_unit is not None and node is not None:
                 self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift))
                 self._wake.set()
@@ -2048,6 +2067,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         runtime_id, unit, vk, ctrl, shift = request
         if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
             return
+        if unit is None:  # only note the character before the caret (after Backspace)
+            self._remember_char_before_caret(reader, runtime_id)
+            return
+        try:
+            self._say_editing_key(reader, node, request)
+        finally:
+            self._remember_char_before_caret(reader, runtime_id)
+
+    def _remember_char_before_caret(self, reader, runtime_id) -> None:
+        try:
+            before = reader.char_before_caret()
+        except Exception:
+            before = None
+        self._char_before_caret = (runtime_id, before) if before else None
+
+    def _say_editing_key(self, reader, node, request) -> None:
+        runtime_id, unit, vk, ctrl, shift = request
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
             if selection is None:

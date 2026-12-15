@@ -1345,6 +1345,24 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"caret read failed: {exc}"
             return None
 
+    def char_before_caret(self) -> Optional[str]:
+        """The one character just before the caret (what Backspace would delete), or None. Never in password
+        fields."""
+        try:
+            el = self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return None
+            rng = self._active_caret_range(el)
+            if not rng:
+                return None
+            before = rng.Clone()
+            before.MoveEndpointByRange(1, before, 0)          # end := start (the caret)
+            before.MoveEndpointByUnit(0, 0, -1)               # start one character back
+            text = before.GetText(2)
+            return text[-1:] if text else None
+        except Exception:
+            return None
+
     def read_selection(self) -> Optional[str]:
         """Read the app selection, where an empty string is a valid collapsed selection."""
         from ..core.typing_echo import SELECTION_LIMIT
