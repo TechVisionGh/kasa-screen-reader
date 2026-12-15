@@ -11,6 +11,7 @@
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 
 struct VdjCallbacks8
 {
