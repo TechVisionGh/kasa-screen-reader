@@ -1273,7 +1273,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
     def _settings_menu(self) -> None:
-        from ..core.settings_menu import LAYOUTS, SWITCHES, layout_of
+        from ..core.settings_menu import CATEGORIES, LAYOUTS, PUNCTUATION_LEVELS, layout_of
         from ..speech.drivers import NATURAL_LABEL, available_driver_names
         from ..speech.eloquence import ELOQUENCE_VOICES
         from .settings_dialog import open_settings
@@ -1298,8 +1298,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         preferred = next((d["label"] for d in drivers if d["id"] == settings.speech_driver), None)
         data = {"drivers": drivers, "synth": preferred, "rate": rate, "volume": engine.volume,
                 "layouts": [LAYOUTS[key][0] for key in choices], "layout": LAYOUTS[layout_of(settings.kasa_keys)][0],
-                "switches": [{"label": label, "key": key, "checked": bool(getattr(settings, key))}
-                             for key, label in SWITCHES]}
+                "categories": [{"name": name, "items": [{"label": label, "key": key,
+                                                          "checked": bool(getattr(settings, key))}
+                                                         for key, label in pairs]}
+                               for name, pairs in CATEGORIES],
+                "punctuation_levels": PUNCTUATION_LEVELS, "punctuation": engine.punctuation.value,
+                "line_length": int(getattr(settings, "browse_line_length", 100) or 0),
+                "category": getattr(self, "_settings_category", "General")}
         if getattr(self, "_box_title", ""):
             self.say("Close the current Kasa dialog first.")
             return
@@ -1345,11 +1350,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if base is not None:
                 self.sr._speech_profile_base = (engine.rate_multiplier, base[1])
         engine.adjust_volume(draft["volume"] - engine.volume)
+        if draft.get("category"):
+            self._settings_category = draft["category"]  # the dialog opens there next time, as NVDA's does
+        punctuation = draft.get("punctuation")
+        if punctuation and punctuation != engine.punctuation.value:
+            from ..speech.ghana_lexicon import PunctuationLevel
+            engine.punctuation = PunctuationLevel(punctuation)
+            settings.punctuation = punctuation
+        if "line_length" in draft and draft["line_length"] != settings.browse_line_length:
+            settings.browse_line_length = max(0, int(draft["line_length"]))
+            self._page_changed = time.monotonic()  # pages are laid out again with the new line length
         layout = LAYOUTS[choices[draft["layout"]]][1]
         if settings.kasa_keys != layout:
             settings.kasa_keys = layout
             self._apply_setting("layout")
         for key, _ in SWITCHES:
+            if key not in draft["switches"]:
+                continue
             value = draft["switches"][key]
             if value != getattr(settings, key):
                 setattr(settings, key, value)

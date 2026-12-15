@@ -12,46 +12,106 @@ Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Console]::InputEncoding = [Text.Encoding]::UTF8
 $d = [Console]::ReadLine() | ConvertFrom-Json
+# Laid out like NVDA's settings: categories on the left, the chosen category's settings on the right, in a
+# group named after it. Ctrl+Tab and Ctrl+Shift+Tab move between categories from anywhere in the window.
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Kasa settings'
 $f.StartPosition = 'CenterScreen'
-$f.ClientSize = New-Object Drawing.Size(580, 620)
+$f.ClientSize = New-Object Drawing.Size(780, 560)
 $f.AutoScaleMode = 'Dpi'
 $f.TopMost = $true
-$p = New-Object Windows.Forms.FlowLayoutPanel
-$p.SetBounds(10, 10, 560, 552)
-$p.Anchor = 'Top, Bottom, Left, Right'
-$p.FlowDirection = 'TopDown'
-$p.WrapContents = $false
-$p.AutoScroll = $true
-$f.Controls.Add($p)
-function Add-Field($label, $control) {
+$f.KeyPreview = $true
+$catLabel = New-Object Windows.Forms.Label
+$catLabel.Text = '&Categories:'
+$catLabel.SetBounds(10, 10, 200, 20)
+$f.Controls.Add($catLabel)
+$list = New-Object Windows.Forms.ListBox
+$list.SetBounds(10, 32, 200, 472)
+$list.Anchor = 'Top, Bottom, Left'
+$list.AccessibleName = 'Categories'
+$list.IntegralHeight = $false
+$list.TabIndex = 0
+$f.Controls.Add($list)
+$pages = @{}
+$checks = @{}
+function New-Page($name) {
+    $g = New-Object Windows.Forms.GroupBox
+    $g.Text = $name
+    $g.SetBounds(222, 10, 548, 494)
+    $g.Anchor = 'Top, Bottom, Left, Right'
+    $g.Visible = $false
+    $g.TabIndex = 1
+    $flow = New-Object Windows.Forms.FlowLayoutPanel
+    $flow.SetBounds(10, 22, 528, 462)
+    $flow.Anchor = 'Top, Bottom, Left, Right'
+    $flow.FlowDirection = 'TopDown'
+    $flow.WrapContents = $false
+    $flow.AutoScroll = $true
+    $g.Controls.Add($flow)
+    $f.Controls.Add($g)
+    $pages[$name] = $g
+    [void] $list.Items.Add($name)
+    return $flow
+}
+function Add-Field($flow, $label, $control) {
     $caption = New-Object Windows.Forms.Label
     $caption.Text = $label
     $caption.AutoSize = $true
-    $p.Controls.Add($caption)
+    $flow.Controls.Add($caption)
     $control.AccessibleName = $label
-    $control.Width = 510
-    $p.Controls.Add($control)
+    $control.Width = 480
+    $flow.Controls.Add($control)
 }
-function Add-Combo($label, $choices, $value) {
+function Add-Combo($flow, $label, $choices, $value) {
     $c = New-Object Windows.Forms.ComboBox
     $c.DropDownStyle = 'DropDownList'
     foreach ($item in $choices) { [void] $c.Items.Add([string] $item) }
     $c.SelectedIndex = [Math]::Max(0, $c.Items.IndexOf([string] $value))
-    Add-Field $label $c
+    Add-Field $flow $label $c
     return $c
 }
-function Add-Number($label, $value, $min, $max) {
+function Add-Number($flow, $label, $value, $min, $max) {
     $n = New-Object Windows.Forms.NumericUpDown
     $n.Minimum = $min
     $n.Maximum = $max
     $n.Value = [Math]::Min($max, [Math]::Max($min, $value))
-    Add-Field $label $n
+    Add-Field $flow $label $n
     return $n
 }
-$synth = Add-Combo 'Speech synthesizer' $d.drivers.label $d.synth
-$voice = Add-Combo 'Speech voice' @('Default') 'Default'
+function Add-Checks($flow, $items) {
+    foreach ($item in $items) {
+        $box = New-Object Windows.Forms.CheckBox
+        $box.Text = $item.label
+        $box.AccessibleName = $item.label
+        $box.Checked = [bool] $item.checked
+        $box.AutoSize = $true
+        $box.MaximumSize = New-Object Drawing.Size(500, 0)
+        $flow.Controls.Add($box)
+        $checks[$item.key] = $box
+    }
+}
+foreach ($cat in $d.categories) {
+    $flow = New-Page $cat.name
+    if ($cat.name -eq 'Speech') {
+        $synth = Add-Combo $flow '&Synthesizer' $d.drivers.label $d.synth
+        $voice = Add-Combo $flow '&Voice' @('Default') 'Default'
+        $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
+        $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
+        $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
+    }
+    if ($cat.name -eq 'Keyboard') { $layout = Add-Combo $flow 'Keyboard &layout' $d.layouts $d.layout }
+    if ($cat.name -eq 'Browse mode') {
+        $lineLength = Add-Number $flow 'Maximum characters per &line (0: no limit)' $d.line_length 0 10000
+    }
+    Add-Checks $flow $cat.items
+    if ($cat.name -eq 'Advanced') {
+        $vdj = New-Object Windows.Forms.Button
+        $vdj.Text = 'VirtualDJ connection...'
+        $vdj.AutoSize = $true
+        $vdj.Add_Click({ [Console]::WriteLine('{"virtualdj":true}'); [Console]::Out.Flush(); $f.Close() })
+        $flow.Controls.Add($vdj)
+    }
+}
 function Set-Voices {
     $driver = $d.drivers[$synth.SelectedIndex]
     $voice.Items.Clear()
@@ -68,44 +128,47 @@ function Set-Voices {
 }
 Set-Voices
 $synth.Add_SelectedIndexChanged({ Set-Voices })
-$rate = Add-Number 'Speech rate, percent' $d.rate 33 300
-$volume = Add-Number 'Speech volume, percent' $d.volume 0 100
-$layout = Add-Combo 'Keyboard layout' $d.layouts $d.layout
-$checks = @{}
-foreach ($item in $d.switches) {
-    $box = New-Object Windows.Forms.CheckBox
-    $box.Text = $item.label
-    $box.Checked = $item.checked
-    $box.AutoSize = $true
-    $p.Controls.Add($box)
-    $checks[$item.key] = $box
-}
-$vdj = New-Object Windows.Forms.Button
-$vdj.Text = 'VirtualDJ connection'
-$vdj.AutoSize = $true
-$vdj.Add_Click({ [Console]::WriteLine('{"virtualdj":true}'); [Console]::Out.Flush(); $f.Close() })
-$p.Controls.Add($vdj)
+$shown = $null
+$list.Add_SelectedIndexChanged({
+    if ($shown) { $shown.Visible = $false }
+    $script:shown = $pages[[string] $list.SelectedItem]
+    $shown.Visible = $true
+})
+$f.Add_KeyDown({
+    param($sender, $e)
+    if ($e.Control -and $e.KeyCode -eq 'Tab') {
+        $n = $list.Items.Count
+        $step = 1
+        if ($e.Shift) { $step = -1 }
+        $list.SelectedIndex = ($list.SelectedIndex + $step + $n) % $n
+        $list.Focus()
+        $e.Handled = $true
+        $e.SuppressKeyPress = $true
+    }
+})
 function Save-Changes {
     $switches = @{}
     foreach ($key in $checks.Keys) { $switches[$key] = $checks[$key].Checked }
     $driver = $d.drivers[$synth.SelectedIndex]
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
-               volume = [int] $volume.Value; layout = $layout.SelectedIndex; switches = $switches }
+               volume = [int] $volume.Value; layout = $layout.SelectedIndex; switches = $switches;
+               punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
+               category = [string] $list.SelectedItem }
     [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
     [Console]::Out.Flush()
 }
-$apply = New-Object Windows.Forms.Button
 $ok = New-Object Windows.Forms.Button
 $cancel = New-Object Windows.Forms.Button
-$apply.Text = '&Apply'
+$apply = New-Object Windows.Forms.Button
 $ok.Text = '&OK'
 $cancel.Text = '&Cancel'
+$apply.Text = '&Apply'
 $i = 0
-foreach ($button in @($apply, $ok, $cancel)) {
-    $button.SetBounds((290 + 92 * $i), 578, 84, 30)
+foreach ($button in @($ok, $cancel, $apply)) {
+    $button.SetBounds((508 + 92 * $i), 518, 84, 30)
     $button.Anchor = 'Bottom, Right'
-    $button.TabIndex = $i + 1
+    $button.TabIndex = $i + 2
     $f.Controls.Add($button)
     $i++
 }
@@ -114,7 +177,27 @@ $ok.Add_Click({ Save-Changes; $f.Close() })
 $cancel.DialogResult = 'Cancel'
 $f.AcceptButton = $ok
 $f.CancelButton = $cancel
-$f.Add_Shown({ $synth.Focus() })
+$start = [Math]::Max(0, $list.Items.IndexOf([string] $d.category))
+$list.SelectedIndex = $start
+$f.Add_Shown({ $f.Activate(); $list.Focus() })
+if ($d.selftest) {
+    # Tests only: walk every category as a user would and report what each page holds, then close.
+    $f.Add_Shown({
+        $report = @()
+        for ($k = 0; $k -lt $list.Items.Count; $k++) {
+            $list.SelectedIndex = $k
+            [Windows.Forms.Application]::DoEvents()
+            $page = $pages[[string] $list.SelectedItem]
+            $boxes = @($page.Controls[0].Controls | Where-Object { $_ -is [Windows.Forms.CheckBox] } |
+                       ForEach-Object { @{ name = $_.AccessibleName; text = $_.Text; checked = $_.Checked } })
+            $report += @{ category = [string] $list.SelectedItem; visible = $page.Visible; group = $page.Text;
+                          checks = $boxes; controls = $page.Controls[0].Controls.Count }
+        }
+        [Console]::WriteLine((ConvertTo-Json -InputObject @{ selftest = $report } -Depth 6 -Compress))
+        [Console]::Out.Flush()
+        $f.Close()
+    })
+}
 [void] $f.ShowDialog()
 """
 
