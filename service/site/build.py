@@ -27,7 +27,7 @@ KEYS = [
    ("Kasa+F11","List of browser tabs"),("Kasa+F9, Kasa+F10","Mark the start of text, copy from the mark to here")]),
  ("WhatsApp", [("Kasa+Alt+W","Newest message received"),("Kasa+Shift+W","Messages received in this chat"),
    ("Kasa+Alt+H","Recent announcements from all chats"),("Kasa+Ctrl+W","Automatic chat reading on or off"),
-   ("Ctrl+W","Close the chat"),("Ctrl+C on a message","Copy the whole message"),("Enter on a message","Reply to it (Shift+Enter: its options)"),("Kasa+Alt+A, Kasa+Alt+E","Answer a call, end or decline a call"),("Kasa+Alt+Space","Play or pause a voice message"),("Kasa+Alt+M, Kasa+Alt+Enter","Record a voice message, send it")]),
+   ("Ctrl+W","Close the chat"),("Ctrl+C on a message","Copy the whole message"),("Enter on a message","Reply to it (Shift+Enter: its options)"),("Kasa+Alt+A, Kasa+Alt+E","Answer a call, end or decline a call"),("Kasa+Alt+Space","Play or pause a voice message"),("Kasa+Alt+M, Kasa+Alt+Enter","Record a voice message, send it"),("Kasa+Shift+U","Say or hide the phone numbers of group senders not in your contacts")]),
  ("Pictures and text recognition", [("Automatic","Pictures, stickers and GIFs are described when you reach them"),
    ("Kasa+Shift+I","Describe the picture you are on"),("Kasa+O","Read the words in a picture or control"),
    ("Kasa+Alt+P","Read a scanned PDF, every page"),("Kasa+Alt+D","Describe the scene of the video you are watching"),("Kasa+Shift+O","Keep reading new text in this window")]),
