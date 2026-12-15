@@ -98,6 +98,24 @@ if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
 & dotnet publish "launcher/KasaHotkey.csproj" -c Release -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force
+
+# Kasa Bridge for VirtualDJ: a small C++ plugin VirtualDJ loads from Plugins64\AutoStart, so Kasa can read every
+# edition of VirtualDJ (Network Control needs a Pro licence). Built with the Visual C++ compiler and tested by
+# loading it as VirtualDJ does.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw "The Visual C++ compiler was not found for Kasa Bridge." }
+$vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+New-Item -ItemType Directory -Force -Path "build\vdj" | Out-Null
+New-Item -ItemType Directory -Force -Path "dist\KasaScreenReader\VirtualDJ" | Out-Null
+$compile = "call `"$vcvars`" >nul && cl /nologo /O2 /EHsc /std:c++17 /MT /LD vdj_bridge\KasaBridge.cpp " +
+           "/Fobuild\vdj\ /Fe:dist\KasaScreenReader\VirtualDJ\KasaBridge.dll /link /DEF:vdj_bridge\KasaBridge.def " +
+           "&& cl /nologo /O2 /EHsc /std:c++17 /MT vdj_bridge\BridgeTest.cpp /Fobuild\vdj\ /Fe:build\vdj\BridgeTest.exe"
+& cmd /c $compile
+if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ did not build." }
+Remove-Item "dist\KasaScreenReader\VirtualDJ\KasaBridge.lib", "dist\KasaScreenReader\VirtualDJ\KasaBridge.exp" -ErrorAction SilentlyContinue
+& "build\vdj\BridgeTest.exe" "dist\KasaScreenReader\VirtualDJ\KasaBridge.dll"
+if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ failed its self-test." }
 $hotkeyTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaHotkey.exe" -ArgumentList "--self-test" -Wait -PassThru
 if ($hotkeyTest.ExitCode -ne 0) { throw "The packaged Kasa launcher could not register Ctrl+Alt+K or locate Kasa." }
 # yt-dlp, Deno and FFmpeg are no longer bundled (they were over 500 MB): Kasa Browser downloads the pinned,

@@ -364,6 +364,25 @@ Notifications are read in a slightly higher voice so you can tell them apart.
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
 
+**VirtualDJ** (free and Pro editions)
+
+VirtualDJ draws its own screen, so no screen reader can read it directly. Kasa puts a small helper, Kasa
+Bridge, into VirtualDJ's plugins folder by itself. The first time, close VirtualDJ and open it again so it
+loads Kasa Bridge; after that Kasa reads VirtualDJ every time. These keys work while VirtualDJ is in front:
+
+| Keys | What it does |
+| --- | --- |
+| Arrows, Tab, Page Up, Page Down | Move in VirtualDJ's browser as usual; Kasa reads the track (title, artist, BPM) or the folder. |
+| Kasa+1, Kasa+2, Kasa+3, Kasa+4 | Read that deck: playing or paused, track, BPM, pitch, time left, loop, headphones. |
+| Kasa+Alt+1, Kasa+Alt+2 | Time left on deck 1 or deck 2. |
+| Kasa+Ctrl+1, Kasa+Ctrl+2 | Tempo and pitch of deck 1 or deck 2. |
+| Kasa+B | Full details of the selected track: key, length, genre, folder. |
+| Kasa+X | Mixer: crossfader, master volume, and which decks the audience hears. |
+| Kasa+E | Recording: on or off, and for how long. |
+| Kasa+J | List the VirtualDJ keys. |
+
+Reading never changes what the audience hears.
+
 ---
 
 ## 17. Settings, updates and starting with Windows

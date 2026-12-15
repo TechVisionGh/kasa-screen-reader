@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.51.1": "VirtualDJ for everyone: Kasa now reads VirtualDJ in the free edition too, through Kasa Bridge, a small helper Kasa puts in VirtualDJ's plugins folder. Close VirtualDJ and open it again once. The VirtualDJ keys are in the user guide.",
     "0.51.0": "Kasa Player now has its own desktop and Start menu shortcut. Kasa Browser blocks adverts the AdGuard way, with the AdGuard and EasyList filter lists: ad servers are never contacted and ad boxes are hidden.",
     "0.50.9": "WhatsApp says who is typing or recording only in the chat you have open, not in other chats and groups.",
     "0.50.8": "Preparing Telegram, Messenger, Facebook, Instagram, X and TikTok support: with the problem log on, Kasa notes the layout of their screens, never their words, so their messages can be read like WhatsApp's.",

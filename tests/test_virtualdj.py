@@ -61,7 +61,7 @@ class DeckTests(unittest.TestCase):
 
     def test_unreachable_message_is_plain(self):
         msg = v.not_connected_message("offline", 80)
-        self.assertIn("Network Control", msg)
+        self.assertIn("Kasa Bridge", msg)
         self.assertNotIn("—", msg)
 
 
