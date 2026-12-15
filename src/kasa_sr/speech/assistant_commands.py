@@ -159,3 +159,25 @@ def web_search_query(text: str) -> str | None:
     if not match:
         return None
     return " ".join(match[1].split()).rstrip("?.!")[:300] or None
+
+
+def without_prompt_echo(heard: str, prompt: str) -> str:
+    """Drop Kasa's own prompt from the start of what the microphone heard. Through speakers the end of "Yes. How
+    may I help you?" reaches the microphone before the user speaks (15 December: 8 words heard for "What time is
+    it?", and nothing matched). The recording may have started partway through the prompt, so the heard start is
+    compared with the prompt's ending."""
+    import re as _re
+    from difflib import SequenceMatcher
+    words = (heard or "").split()
+    said = _re.findall(r"[a-z']+", (prompt or "").casefold())
+    if not words or len(said) < 2:
+        return heard
+    plain = [_re.sub(r"[^a-z']", "", w.casefold()) for w in words]
+    best_k, best = 0, 0.0
+    for k in range(2, min(len(plain) - 1, len(said)) + 1):  # always leave at least one word of the request
+        score = SequenceMatcher(None, " ".join(plain[:k]), " ".join(said[-k:])).ratio()
+        if k == 2 and score < 1.0:
+            continue  # two words only when exactly the prompt's last two ("help you", "i'm listening")
+        if score > best or (score == best and k > best_k):
+            best_k, best = k, score
+    return " ".join(words[best_k:]) if best >= 0.8 else heard

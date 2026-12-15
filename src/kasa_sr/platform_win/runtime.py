@@ -519,7 +519,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         from .offline_dictation import last as heard_info
 
-        prompt = "Yes. How may I help you?"
+        from .offline_dictation import ATTENTION
+        prompt = ATTENTION  # a "talk now" tone with the accurate recognizer, these words with Windows'
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
@@ -528,6 +529,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 heard_info.update(heard=True, words=len(request.split()))
             else:
                 request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
+                if request:
+                    from ..speech.assistant_commands import without_prompt_echo
+                    cleaned = without_prompt_echo(request, prompt)
+                    if cleaned != request:
+                        self._alog(f"assistant removed its own prompt from the start: "
+                                   f"{len(request.split()) - len(cleaned.split())} words")
+                        request = cleaned
+                        heard_info.update(words=len(request.split()))
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
@@ -560,7 +569,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say("I'll wait for Hello Assistant.")
                     return
                 retry = True
-                prompt = "I didn't catch the request. Try a short command like, what time is it?"
+                prompt = "I didn't catch the request. Try a short command like, what time is it. I'm listening."
                 continue
             intent = interpret_request(request)
             self._alog(f"assistant understood: {intent or 'no built-in intent'}")  # the intent's name, never words
