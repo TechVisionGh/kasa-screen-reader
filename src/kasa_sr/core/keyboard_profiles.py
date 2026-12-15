@@ -36,6 +36,8 @@ SOURCES = {
     "jaws-keystrokes": "Freedom Scientific, JAWS Keystrokes reference, JAWS 2026",
     "jaws-web": "Freedom Scientific, JAWS Navigation Quick Keys, JAWS 2026",
     "nvda-quickref": "NV Access, NVDA Commands Quick Reference, NVDA 2026.3.2",
+    "nvda-userguide": "NV Access, NVDA 2026.3.2 user guide, key command tables",
+    "kasa": "Kasa's own features, kept in every profile",
 }
 
 # Keys every profile keeps, so changing profile can never leave you without speech or a way back.
@@ -131,17 +133,106 @@ def _rows() -> List[Row]:
             "Object navigation")
         add("navigator", layout, "Kasa+R", "ocr_focused", "Read the words in the item you are on with text recognition.",
             N, "OCR")
+    # Kasa's own: the laptop layouts give Kasa+A to say all, so the voice assistant moves to Kasa+Ctrl+A there.
+    for profile in ("classic", "navigator"):
+        add(profile, "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call the Kasa voice assistant.", "kasa",
+            "Kasa features")
     return r
 
 
-ROWS: List[Row] = _rows()
+_STATUS = {"app": "app owned", "todo": "needs capability", "product": "product specific"}
+_STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa lets it through.",
+                 "needs capability": "Kasa cannot do this yet.",
+                 "product specific": "This belongs to the other screen reader itself; Kasa has no such tool."}
+# Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
+_WORDS = {"read_window": "Read the window from the top: a page from its start, a dialog's text.",
+          "read_clipboard": "Say the text on the clipboard.",
+          "copy_last_spoken": "Copy the last thing Kasa said to the clipboard.",
+          "refresh_browse": "Build the page view again, to catch what changed.",
+          "elements_buttons": "List the page's buttons.", "elements_fields": "List the page's form fields.",
+          "nav_parent": "Review the object that holds this one.", "nav_child": "Review the first object inside.",
+          "nav_next": "Review the next object.", "nav_previous": "Review the previous object.",
+          "nav_activate": "Activate the object you are reviewing.",
+          "read_line_nvda": "Read the current line.", "report_navigator_object": "Say the object you are reviewing.",
+          "pc_cursor": "Follow Windows focus again.", "review_cursor": "Review cursor: explore without moving focus.",
+          "elements_headings": "List the page's headings.", "elements_links": "List the page's links."}
+_BUILTIN_WORDS = {"stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
+                  "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
+                  "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",
+                  "leave_focus_mode": "Leave focus mode and go back to browsing."}
+
+
+def bindable(gesture: str) -> bool:
+    """Kasa takes a key from the program only with its own modifier, or on the number pad (outside text boxes)."""
+    if not gesture or " to " in gesture:
+        return False
+    first = gesture.split(" ")[0].lower()
+    return first.startswith("kasa+") or (first.split("+")[-1].startswith("numpad") and "kasa+" not in first)
+
+
+def _where(section: str) -> str:
+    if section in ("Web", "Quick keys", "Forms", "Browse mode", "Single letters", "Elements", "Frames"):
+        return "web page"
+    if section in ("Tables", "Excel and Word"):
+        return "tables"
+    return "anywhere"
+
+
+def _catalog_rows(hand: List[Row]) -> List[Row]:
+    from .input_manager import InputManager
+    from .keyboard_catalog import JAWS, NVDA, kasa_gesture
+    standard = {}
+    for b in InputManager().bindings.values():
+        standard.setdefault(b.command, b.description)
+    taken = {(r.profile, r.layout, r.gesture.lower()) for r in hand}
+    out: List[Row] = []
+    for profile, source, entries in (("classic", "jaws-keystrokes", JAWS), ("navigator", "nvda-userguide", NVDA)):
+        for section, name, desk, lap, action in entries:
+            for layout, ref in (("desktop", desk), ("laptop", lap)):
+                gesture = kasa_gesture(ref) or ref
+                if (profile, layout, gesture.lower()) in taken:
+                    continue
+                taken.add((profile, layout, gesture.lower()))
+                if action in _STATUS:
+                    status, command, words = _STATUS[action], "", f"{name}: {_STATUS_WORDS[_STATUS[action]]}"
+                elif action.startswith("builtin:"):
+                    status, command, words = "implemented", action, _BUILTIN_WORDS[action[8:]]
+                elif bindable(gesture):
+                    status, command = "implemented", action
+                    words = _WORDS.get(action) or standard.get(action) or name
+                    words = words if words.endswith(".") else words + "."
+                else:
+                    # Kasa has the action on its own key, but does not take this key from Windows or the program.
+                    status, command = "needs capability", action
+                    words = f"{name}: Kasa does this with its own key ({action.replace('_', ' ')}); this key is not taken."
+                out.append(Row(profile, layout, gesture, command, words, source, section, status=status,
+                               context=_where(section), test="test_keyboard_profiles.TestCatalogue"))
+    return out
+
+
+_HAND = _rows()
+ROWS: List[Row] = _HAND + _catalog_rows(_HAND)
+
+
+def _layers() -> Tuple[Dict[str, Dict[str, str]], Dict[Tuple[str, str], str]]:
+    """Layered sequences, from the rows: the first key opens a layer, the next keys choose."""
+    layers: Dict[str, Dict[str, str]] = {}
+    openers: Dict[Tuple[str, str], str] = {}
+    for r in ROWS:
+        steps = r.gesture.split(" ")
+        if len(steps) < 2 or r.status != "implemented" or not bindable(r.gesture):
+            continue
+        name = f"{r.profile}.{steps[0].lower().replace('kasa+', '')}"
+        openers[(r.profile, steps[0].lower())] = name
+        for key in steps[1:-1]:
+            layers.setdefault(name, {})[key.lower()] = f"layer:{name}.{key.lower()}"
+            name = f"{name}.{key.lower()}"
+        layers.setdefault(name, {}).setdefault(steps[-1].lower(), r.command)
+    return layers, openers
+
 
 # Layered sequences: the first key opens a layer, the next key chooses (Escape or any other key closes it).
-LAYERS: Dict[str, Dict[str, str]] = {
-    "classic.space": {"j": "open_help_search", "h": "open_speech_history", "o": "layer:classic.space.o"},
-    "classic.space.o": {"w": "ocr_focused"},
-}
-LAYER_OPENERS = {("classic", "kasa+space"): "classic.space"}
+LAYERS, LAYER_OPENERS = _layers()
 
 # Browse mode letters that differ from Kasa Standard (JAWS: A radio buttons, R regions; NVDA matches Standard).
 QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
@@ -160,7 +251,7 @@ def bindings_for(profile: str, layout: str) -> List[Tuple[str, str, str]]:
     out: List[Tuple[str, str, str]] = []
     seen = set()
     for row in rows_for(profile, layout):
-        if row.status != "implemented":
+        if row.status != "implemented" or row.command.startswith("builtin:") or not bindable(row.gesture):
             continue
         first, *rest = row.gesture.split(" ")
         if rest:
@@ -169,6 +260,8 @@ def bindings_for(profile: str, layout: str) -> List[Tuple[str, str, str]]:
                 seen.add(first.lower())
                 out.append((first, "layer:" + opener, "Opens layered commands: press a letter next."))
             continue
+        if row.gesture.lower() in seen:
+            continue  # the first row for a key wins (the starter rows come first)
         out.append((row.gesture, row.command, row.description))
         seen.add(row.gesture.lower())
     return out

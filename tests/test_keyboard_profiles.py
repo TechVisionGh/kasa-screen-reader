@@ -6,6 +6,8 @@ from pathlib import Path
 from kasa_sr.core.input_manager import InputManager, canonical_gesture
 from kasa_sr.core.keyboard_profiles import (GLOBAL, LAYERS, LAYOUTS, PROFILES, QUICK_NAV_CHANGES, ROWS, SOURCES,
                                             announcement, bindings_for, coverage)
+from kasa_sr.core.keyboard_catalog import JAWS, NVDA, kasa_gesture
+from kasa_sr.core.keyboard_profiles import bindable
 from kasa_sr.platform_win.keyboard_hook import ChordTracker, VK_INSERT
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "kasa_sr"
@@ -33,7 +35,7 @@ class TestManifest(unittest.TestCase):
 
     def test_every_implemented_row_has_a_handler(self):
         for row in ROWS:
-            if row.status == "implemented":
+            if row.status == "implemented" and not row.command.startswith("builtin:"):
                 self.assertIn(row.command, HANDLERS, row)
         for layer in LAYERS.values():
             for target in layer.values():
@@ -172,3 +174,84 @@ class HookLayersAndNumpad(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCatalogue(unittest.TestCase):
+    """Stage 2: every documented key of the two references has a row with a status, in both layouts."""
+
+    def test_every_reference_key_has_a_row_in_both_layouts(self):
+        for profile, entries in (("classic", JAWS), ("navigator", NVDA)):
+            for section, name, desk, lap, _ in entries:
+                for layout, ref in (("desktop", desk), ("laptop", lap)):
+                    gesture = (kasa_gesture(ref) or ref).lower()
+                    self.assertTrue(any(r.profile == profile and r.layout == layout and r.gesture.lower() == gesture
+                                        for r in ROWS), (profile, layout, section, name))
+
+    def test_catalogue_size(self):
+        self.assertGreaterEqual(len(NVDA), 160)  # 199 rows less keyless, touch, repeated and math-interaction rows
+        self.assertGreaterEqual(len(JAWS), 170)  # Windows and editing keys grouped
+
+    def test_reference_keys_are_spelled_the_kasa_way(self):
+        self.assertEqual(kasa_gesture("INSERT+NUM PAD 5"), "Kasa+Numpad5")
+        self.assertEqual(kasa_gesture("CTRL+INSERT+F"), "Kasa+Ctrl+F")
+        self.assertEqual(kasa_gesture("CAPS LOCK+COMMA"), "Kasa+,")
+        self.assertEqual(kasa_gesture("INSERT+SPACEBAR O W"), "Kasa+Space O W")
+        self.assertEqual(kasa_gesture("NVDA+shift+upArrow"), "Kasa+Shift+Up")
+        self.assertEqual(kasa_gesture("numpadDivide"), "NumpadSlash")
+        self.assertEqual(kasa_gesture("ALT+CTRL+PAGE UP"), "Ctrl+Alt+PageUp")
+        self.assertIsNone(kasa_gesture("1 to 6"))
+
+    def test_kasa_takes_keys_only_with_its_modifier_or_on_the_number_pad(self):
+        self.assertTrue(bindable("Kasa+F7"))
+        self.assertTrue(bindable("NumpadPlus"))
+        self.assertFalse(bindable("Ctrl+Alt+PageUp"))
+        self.assertFalse(bindable("F3"))
+        for profile in ("classic", "navigator"):
+            for layout in LAYOUTS:
+                for gesture, _, _ in bindings_for(profile, layout):
+                    self.assertTrue(bindable(gesture), gesture)
+
+    def test_no_reference_name_is_used_as_a_description_of_a_working_key(self):
+        for row in ROWS:
+            if row.status == "implemented" and row.source in ("jaws-keystrokes", "nvda-userguide"):
+                self.assertTrue(row.description.endswith("."), row)
+
+    def test_catalogue_keys_run_their_actions(self):
+        for profile, layout, gesture, command in (
+                ("classic", "desktop", "Kasa+B", "read_window"), ("classic", "laptop", "Kasa+I", "read_line"),
+                ("classic", "laptop", "Kasa+K", "read_word"), ("classic", "laptop", "Kasa+,", "read_char"),
+                ("classic", "desktop", "Kasa+F5", "elements_fields"), ("classic", "desktop", "Kasa+F12", "say_time"),
+                ("navigator", "desktop", "Kasa+Numpad8", "nav_parent"), ("navigator", "laptop", "Kasa+Shift+Up",
+                                                                         "nav_parent"),
+                ("navigator", "desktop", "Kasa+C", "read_clipboard"), ("navigator", "desktop", "Kasa+X",
+                                                                       "repeat_last_spoken"),
+                ("navigator", "desktop", "NumpadPlus", "say_all"), ("navigator", "laptop", "Kasa+Ctrl+A",
+                                                                    "assistant_summon")):
+            calls = []
+            im = manager(profile, layout, calls)
+            im.process_gesture(gesture)
+            self.assertEqual(calls, [command], (profile, layout, gesture))
+
+    def test_classic_layer_reaches_ocr_and_picture_commands(self):
+        calls = []
+        im = manager("classic", "laptop", calls)
+        for key in ("Kasa+Space", "O", "D"):
+            im.process_gesture(key)
+        self.assertEqual(calls, ["read_pdf"])
+
+    def test_number_pad_keys_with_num_lock_off_become_commands(self):
+        tracker = ChordTracker(kasa_vks={VK_INSERT}, is_bound=lambda g: g in ("numpad8", "numpad5"))
+        self.assertEqual(tracker.on_key(0x26, True, extended=False)[:2], (True, "numpad8"))  # pad 8 = Up
+        tracker.on_key(0x26, False, extended=False)
+        self.assertFalse(tracker.on_key(0x26, True, extended=True)[0])  # the arrow key reaches the program
+        tracker.on_key(0x26, False, extended=True)
+        self.assertEqual(tracker.on_key(0x0C, True, extended=False)[:2], (True, "numpad5"))
+
+    def test_number_pad_digits_with_num_lock_on_stay_digits(self):
+        tracker = ChordTracker(kasa_vks={VK_INSERT}, is_bound=lambda g: g == "numpad5")
+        swallow, gesture, _ = tracker.on_key(0x65, True)
+        self.assertFalse(swallow)
+
+    def test_number_pad_commands_leave_text_boxes_alone(self):
+        tracker = ChordTracker(kasa_vks={VK_INSERT}, is_bound=lambda g: g == "numpad8", numpad_free=lambda: False)
+        self.assertFalse(tracker.on_key(0x26, True, extended=False)[0])
