@@ -761,14 +761,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         """Names of the text, picture and button items inside ``el`` (oldest first, no repeats). WhatsApp call
         rows and some list items have no name of their own: their words are in these."""
         out: list = []
+        # Walk at most 60 elements, oldest first. FindAll(Descendants) made the provider list everything under
+        # the element first, which on a large container (the WhatsApp host) took over 13 seconds.
         try:
-            found = el.FindAll(4, self._uia.CreateTrueCondition())  # TreeScope_Descendants
-            for i in range(min(found.Length, 60)):
-                name = (found.GetElement(i).CurrentName or "").strip()
-                if name and name not in out:
-                    out.append(name)
-                if len(out) >= limit:
-                    break
+            walker = self._uia.ControlViewWalker
+            queue, visited = [el], 0
+            while queue and visited < 60 and len(out) < limit:
+                parent = queue.pop(0)
+                child = walker.GetFirstChildElement(parent)
+                while child and visited < 60 and len(out) < limit:
+                    visited += 1
+                    name = (child.CurrentName or "").strip()
+                    if name and name not in out:
+                        out.append(name)
+                    queue.append(child)
+                    child = walker.GetNextSiblingElement(child)
         except Exception:
             pass
         return out

@@ -3483,6 +3483,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if winevents is not None:
             winevents.stop()
 
+    # A window whose UI Automation provider hangs (WhatsApp Desktop when its web view is busy) made every focus
+    # check wait out the timeouts, about 3.4 s, and the idle poll asked again 0.4 s later: the focus thread was
+    # blocked most of the time and speech seemed frozen. After a check that slow, idle polling of that window
+    # backs off (1, 2, 4, then 8 s). A key press or a window change always gets an immediate check, and a quick
+    # answer ends the back-off.
+    HUNG_QUERY_MS = 1500
+    HUNG_MAX_BACKOFF = 8.0
+
+    def _focus_query_allowed(self, st: dict, hwnd) -> bool:
+        hung = st.get("hung")
+        if not hung or hung["hwnd"] != hwnd:
+            return True
+        if getattr(self, "_last_key_time", 0.0) > hung["queried"]:
+            return True  # you pressed a key since the last try: always look
+        return time.monotonic() >= hung["until"]
+
+    def _note_focus_query(self, st: dict, hwnd, read_ms: int) -> None:
+        now = time.monotonic()
+        hung = st.get("hung")
+        if read_ms >= self.HUNG_QUERY_MS:
+            same = bool(hung and hung["hwnd"] == hwnd)
+            backoff = min(self.HUNG_MAX_BACKOFF, hung["backoff"] * 2) if same else 1.0
+            st["hung"] = {"hwnd": hwnd, "backoff": backoff, "until": now + backoff, "queried": now}
+            if not same:
+                self.log(f"focus: window not answering UI Automation ({read_ms} ms); checking it less often")
+                if self._window_hung(hwnd):
+                    self.sr.speech.speak("This window is not responding.", priority=SpeechPriority.BACKGROUND)
+        elif hung and hung["hwnd"] == hwnd:
+            if read_ms < 300:
+                st.pop("hung", None)
+                self.log("focus: window answering again")
+            else:
+                hung["queried"] = now
+                hung["until"] = now + hung["backoff"]
+
+    @staticmethod
+    def _window_hung(hwnd) -> bool:
+        """Windows' own verdict (no messages handled for 5 s). Cheap, and never blocks."""
+        try:
+            import ctypes
+            return bool(hwnd) and bool(ctypes.windll.user32.IsHungAppWindow(hwnd))
+        except Exception:
+            return False
+
     def _idle_wait(self) -> float:
         """How long the focus thread sleeps when nothing woke it.
 
@@ -3762,13 +3806,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if hwnd != foreground_window():
                 self._wake.set()
                 return
+            if not entering_window and request is None and not self._focus_query_allowed(st, hwnd):
+                return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
             node = self._java_focus() or reader.focused_node()
+            read_ms = int((time.monotonic() - started) * 1000)
+            self._note_focus_query(st, hwnd, read_ms)
             if hwnd != foreground_window():
                 self._wake.set()
                 return
-            read_ms = int((time.monotonic() - started) * 1000)
             if st.get("switch_started") is not None:
                 previous_ms = st.get("switch_query_ms") or 0
                 st["switch_query_ms"] = max(previous_ms, read_ms)
@@ -4549,7 +4596,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
         app = node.app_name.lower()
-        if not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop"):
+        # Only real rows: on the WhatsApp host (a nameless region holding the whole web view) reading every
+        # inner name walked the entire app and stalled the focus thread for over 13 seconds.
+        if (not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop")
+                and node.role in (Role.LIST_ITEM, Role.ROW, Role.CELL, Role.TREE_ITEM, Role.BUTTON, Role.UNKNOWN)
+                and node.class_name not in getattr(reader, "HOST_CLASSES", ())):
             # A row with no name of its own (WhatsApp call rows: "Missed voice call"): read the words inside.
             from ..apps.chat_rows import call_words
             el = getattr(reader, "last_focus_el", None)
