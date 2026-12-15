@@ -17,8 +17,6 @@ internal sealed class MediaPlayerWindow : Form
 {
     internal static readonly string[] Playable =
         [".mp3", ".mp4", ".m4a", ".m4v", ".aac", ".wav", ".webm", ".ogg", ".oga", ".opus", ".flac", ".mov"];
-    private const string Host = "kasa-player.invalid";
-    private const string SubtitleHost = "kasa-subtitles.invalid";
     private static readonly double[] Speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
     private readonly CoreWebView2Environment environment;
@@ -47,7 +45,7 @@ internal sealed class MediaPlayerWindow : Form
     {
         this.environment = environment;
         stateFile = Path.Combine(dataFolder, "player.json");
-        subtitleFolder = Path.Combine(dataFolder, "player-subtitles");
+        subtitleFolder = Path.Combine(dataFolder, "player-page");
         Text = "Media player - Kasa Browser";
         ClientSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterParent;
@@ -91,11 +89,11 @@ internal sealed class MediaPlayerWindow : Form
             var core = view.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
+            // A local page playing local files: Edge reads them directly (a virtual web address refused them).
             Directory.CreateDirectory(subtitleFolder);
-            core.SetVirtualHostNameToFolderMapping(SubtitleHost, subtitleFolder, CoreWebView2HostResourceAccessKind.Allow);
-            // Served from Kasa's own folder, so the subtitles it loads are from the same site as the page.
-            File.WriteAllText(Path.Combine(subtitleFolder, "player.html"), Page);
-            core.Navigate($"https://{SubtitleHost}/player.html");
+            string page = Path.Combine(subtitleFolder, "player.html");
+            File.WriteAllText(page, Page);
+            core.Navigate(new Uri(page).AbsoluteUri);
             Diagnostic = "page loading";
             await WaitForPage(core);
             Diagnostic = "page ready";
@@ -114,20 +112,15 @@ internal sealed class MediaPlayerWindow : Form
         const m = document.getElementById('m');
         m.preservesPitch = true;
         window.kasa = {
-          load(src, sub, start) {
-            for (const t of [...m.querySelectorAll('track')]) t.remove();
+          load(src, start) {
             m.src = src;
-            if (sub) { const t = document.createElement('track'); t.kind = 'subtitles'; t.src = sub; t.default = true; m.appendChild(t); }
             m.addEventListener('loadedmetadata', () => { if (start > 0 && start < m.duration - 2) m.currentTime = start; }, { once: true });
             return true;
           },
           state() {
-            let cue = '';
-            const t = m.textTracks[0];
-            if (t) { t.mode = 'hidden'; if (t.activeCues && t.activeCues.length) cue = t.activeCues[0].text; }
             return JSON.stringify({ t: m.currentTime || 0, d: isFinite(m.duration) ? m.duration : 0, p: m.paused,
                                     e: m.ended, err: m.error ? m.error.code : 0, msg: m.error ? (m.error.message || '') : '',
-                                    rs: m.readyState, ns: m.networkState, src: m.currentSrc, cue });
+                                    rs: m.readyState, ns: m.networkState, src: m.currentSrc });
           }
         };
         </script></body></html>
@@ -197,13 +190,10 @@ internal sealed class MediaPlayerWindow : Form
         current = index;
         playlist.SelectedIndex = index;
         string path = files[index];
-        string folder = Path.GetDirectoryName(path)!;
-        core.SetVirtualHostNameToFolderMapping(Host, folder, CoreWebView2HostResourceAccessKind.Allow);
-        string url = $"https://{Host}/{Uri.EscapeDataString(Path.GetFileName(path))}";
-        cues = ReadSubtitles(path, subtitleFolder, out string? vttName);
-        string sub = vttName is null ? "" : $"https://{SubtitleHost}/{Uri.EscapeDataString(vttName)}";
+        string url = new Uri(path).AbsoluteUri;
+        cues = ReadSubtitles(path);
         double resume = saved.TryGetValue(path, out var s) ? s.Position : 0;
-        await Js($"window.kasa.load({Json.Quote(url)}, {Json.Quote(sub)}, {resume.ToString(CultureInfo.InvariantCulture)})");
+        await Js($"window.kasa.load({Json.Quote(url)}, {resume.ToString(CultureInfo.InvariantCulture)})");
         await Js($"m.playbackRate = {Speeds[speedIndex].ToString(CultureInfo.InvariantCulture)}; m.volume = {volume.ToString(CultureInfo.InvariantCulture)}");
         lastCue = "";
         string where = resume > 2 ? $", from {Speak(resume)} where you stopped" : "";
@@ -212,28 +202,16 @@ internal sealed class MediaPlayerWindow : Form
         if (play) await Js("m.play()");
     }
 
-    /// <summary>A .srt or .vtt beside the file with the same name, as cues, and a WebVTT copy in Kasa's own folder
-    /// for playback (nothing is written beside your files).</summary>
-    internal static List<(double Start, double End, string Text)> ReadSubtitles(string media, string folder, out string? vttName)
+    /// <summary>A .srt or .vtt beside the file with the same name, as cues. Kasa follows them itself, so nothing is
+    /// written anywhere.</summary>
+    internal static List<(double Start, double End, string Text)> ReadSubtitles(string media)
     {
-        vttName = null;
         string stem = Path.Combine(Path.GetDirectoryName(media)!, Path.GetFileNameWithoutExtension(media));
         string? source = new[] { stem + ".vtt", stem + ".srt" }.FirstOrDefault(File.Exists);
         if (source is null) return new();
         string text;
         try { text = File.ReadAllText(source); } catch (IOException) { return new(); } catch (UnauthorizedAccessException) { return new(); }
         var cues = ParseCues(text);
-        {
-            string vtt = Path.Combine(folder, "current.vtt");
-            try
-            {
-                var b = new StringBuilder("WEBVTT\n\n");
-                foreach (var c in cues) b.Append($"{Vtt(c.Start)} --> {Vtt(c.End)}\n{c.Text}\n\n");
-                File.WriteAllText(vtt, b.ToString());
-                vttName = Path.GetFileName(vtt);
-            }
-            catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
         return cues;
     }
 
@@ -255,6 +233,9 @@ internal sealed class MediaPlayerWindow : Form
         return result;
     }
 
+    internal static string CueAt(List<(double Start, double End, string Text)> cues, double seconds) =>
+        cues.FirstOrDefault(c => c.Start <= seconds && seconds < c.End).Text ?? "";
+
     private static double? CueTime(string text)
     {
         var parts = text.Trim().Replace(',', '.').Split(':');
@@ -267,11 +248,6 @@ internal sealed class MediaPlayerWindow : Form
         return total;
     }
 
-    private static string Vtt(double seconds)
-    {
-        var t = TimeSpan.FromSeconds(seconds);
-        return $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}.{t.Milliseconds:000}";
-    }
 
     internal static string Speak(double seconds)
     {
@@ -304,9 +280,8 @@ internal sealed class MediaPlayerWindow : Form
         now.Text = $"{Path.GetFileName(files[current])}, {MediaConverter.Clock(position)} of {MediaConverter.Clock(duration)}, {state}{speed}";
         if (duck.Checked)
             await Js($"m.volume = {(DateTime.Now < duckUntil ? volume * 0.3 : volume).ToString("0.###", CultureInfo.InvariantCulture)}");
-        string cue = Json.StrOrNull(s["cue"]) ?? "";
-        if (readSubtitles.Checked && cue.Length > 0 && cue != lastCue)
-            Say(System.Text.RegularExpressions.Regex.Replace(cue, "<[^>]+>", " "));
+        string cue = CueAt(cues, position);
+        if (readSubtitles.Checked && cue.Length > 0 && cue != lastCue) Say(cue);
         lastCue = cue;
         if (Json.Bool(s["e"])) await Next(auto: true);
     }

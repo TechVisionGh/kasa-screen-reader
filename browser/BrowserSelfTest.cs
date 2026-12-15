@@ -258,7 +258,8 @@ internal static class BrowserSelfTest
             || marks.Count != 1 || Json.Str(Json.Object(marks[0])!["Label"]) != "key point")
             throw new InvalidDataException("The media player did not keep the position and bookmark.");
         var cues = MediaPlayerWindow.ParseCues("WEBVTT\n\n00:01.000 --> 00:02.500\n<i>Hello</i> there\n\n1\n00:00:03,000 --> 00:00:04,000\nBye\n");
-        if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001)
+        if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001
+            || MediaPlayerWindow.CueAt(cues, 1.5) != "Hello there" || MediaPlayerWindow.CueAt(cues, 2.7) != "")
             throw new InvalidDataException("Subtitle reading failed.");
     }
 
