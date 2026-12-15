@@ -15,6 +15,8 @@ SWITCHES: List[Tuple[str, str]] = [
     ("speak_emoji", "Read emoji by name"),
     ("echo_characters", "Speak each typed character"),
     ("echo_words", "Speak each typed word"),
+    ("say_cap_before_capitals", "Say cap before capital letters"),
+    ("raise_pitch_for_capitals", "Raise pitch for capital letters"),
     ("read_notifications", "Read notifications"),
     ("whatsapp_enter_replies", "WhatsApp: Enter on a message replies"),
     ("focus_mode_sounds", "Play sounds for typing and browse modes"),

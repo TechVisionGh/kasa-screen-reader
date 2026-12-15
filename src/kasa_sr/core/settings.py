@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 5
+SETTINGS_VERSION = 6
 
 
 def default_config_dir() -> Path:
@@ -37,7 +37,9 @@ class UserSettings:
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True
     echo_characters: bool = True
-    echo_words: bool = True
+    echo_words: bool = False            # like NVDA: typed letters are spoken, the whole word is not repeated
+    say_cap_before_capitals: bool = True  # "cap A" when typing or reading by letter
+    raise_pitch_for_capitals: bool = True  # capital letters a little higher (NVDA's default)
     browse_line_length: int = 100       # like NVDA: browse mode lines hold at most this many characters (0: no limit)
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
@@ -142,6 +144,11 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         defaults = UserSettings().browse_mode_off_apps
         data["browse_mode_off_apps"] = sorted(set(data.get("browse_mode_off_apps", [])) | set(defaults))
         data["version"] = 5
+    if int(data.get("version", 5)) < 6:
+        # v6: typing sounds like NVDA: the typed word is no longer repeated after space (it can be switched back
+        # on in Kasa settings).
+        data["echo_words"] = False
+        data["version"] = 6
     return data
 
 

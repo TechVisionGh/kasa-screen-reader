@@ -2,6 +2,8 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.45.3": "Typing sounds like NVDA: the word is not repeated after space, capitals say cap, Backspace says what "
+              "it deleted, and symbols have NVDA's names. Each of these can be changed in Kasa settings.",
     "0.45.2": "Press Kasa A to talk to Kasa Assistant; the first time, Kasa offers its accurate speech recognizer. "
               "Browse mode lines are now at most 100 characters, like NVDA, and selecting text says what was "
               "selected or unselected. Updates are quieter, and Kasa tells you when it has been updated.",
