@@ -57,3 +57,22 @@ class TestCopyOnlyTheMessage(unittest.TestCase):
         from kasa_sr.apps.wa_actions import message_text
         self.assertEqual(message_text("Kofi: see you at 5 12:30 For more options, press left or right arrow key "
                                       "to access context menu"), "see you at 5")
+
+
+class TestCalmerGroupReading(unittest.TestCase):
+    def test_unsaved_sender_is_read_by_name(self):
+        from kasa_sr.apps.chat_rows import hide_sender_number, tidy_row_for_speech
+        row = "Maybe Ama +233 24 448 1034 Meeting at 5 12:37 For more options press Enter"
+        self.assertEqual(tidy_row_for_speech(row), "Ama: Meeting at 5 12:37")
+        self.assertTrue(hide_sender_number(row, hide=False).startswith("Maybe Ama +233"))
+
+    def test_numbers_inside_messages_stay(self):
+        from kasa_sr.apps.chat_rows import tidy_row_for_speech
+        self.assertEqual(tidy_row_for_speech("Please call +233 24 448 1034 now 12:37"),
+                         "Please call +233 24 448 1034 now 12:37")
+
+    def test_emoji_rows_are_counted(self):
+        from kasa_sr.speech.emoji_speech import speak_emoji
+        self.assertEqual(speak_emoji("😂🤣😂🤣"), "2 face with tears of joy, 2 rolling on the floor laughing")
+        self.assertEqual(speak_emoji("🎉🎊🥳🎈🎁🎂 happy birthday"),
+                         "party popper, confetti ball, partying face, and 3 more emoji, happy birthday")

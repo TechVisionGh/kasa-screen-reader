@@ -310,9 +310,30 @@ def _row_message(key: str, label: str, classes: str, parent_classes: Iterable[st
     return Message(str(key), value[:6000], bool(incoming))
 
 
+# Group messages from people not in your contacts start "Maybe Ama +233 24 448 1034 ..." (WhatsApp's
+# "~ Ama"). Hearing the number before every message is tiring (15 December, from the Kasa community): Kasa says
+# "Ama" alone, unless you turn numbers back on (Kasa+Shift+U). A number with no name is kept: it is all there is.
+HIDE_SENDER_NUMBERS = True
+_SENDER_NUMBER = re.compile(
+    r"^(?P<lead>maybe[ \t]+|~[ \t]*)(?P<name>[^\r\n+:\d\s][^\r\n+:\s]*(?:[ \t][^\r\n+:\s]+){0,2}?)[ \t,]*[\u202a-\u202e\u2066-\u2069]*"
+    r"\+\d{1,3}(?:[ -]?\d){6,14}[\u202a-\u202e\u2066-\u2069]*(?P<sep>[ \t,:]*)", re.IGNORECASE)
+
+
+def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
+    """'Maybe Ama +233 24 448 1034 See you at 5' -> 'Ama: See you at 5' (when numbers are hidden)."""
+    if not (HIDE_SENDER_NUMBERS if hide is None else hide) or not text:
+        return text
+    m = _SENDER_NUMBER.match(text)
+    if not m:
+        return text
+    rest = text[m.end():]
+    return f"{m['name'].strip()}: {rest}" if rest else m["name"].strip()
+
+
 def tidy_row_for_speech(label: str) -> str:
     """What Kasa says when focus lands on a message row: no 'for more options press Enter' hint."""
     text = " ".join(USAGE_HINT.sub("", label or "").split()).strip(" ,.;")
+    text = hide_sender_number(text)
     if not text:  # the label was only the hint (rows with a photo or sticker): keep the rest of it
         text = " ".join(re.sub(r"(?i)\bfor more options[^.,]*[.,]?", "", label or "").split()).strip(" ,.;")
     return text

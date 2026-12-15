@@ -24,8 +24,8 @@ from datetime import datetime
 from typing import Any, Callable, List, Optional, Tuple
 
 from . import chat_format as fmt
-from .chat_rows import (activity_from_text, direction_from_classes, header_title_and_activity, is_marked_row,
-                        old_message_time, recent_message_time, recent_outgoing_text, row_message)
+from .chat_rows import (activity_from_text, direction_from_classes, header_title_and_activity, hide_sender_number,
+                        is_marked_row, old_message_time, recent_message_time, recent_outgoing_text, row_message)
 from .chat_tracker import Message, Tracker
 
 WHATSAPP_PROCESSES = ("whatsapp.root", "whatsapp", "whatsappdesktop")
@@ -330,7 +330,8 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         tracker = self.tracker
         tracker.update(
             ("whatsapp", self.pane_key), messages, now,
-            media_announcement=fmt.media_announcement, text_announcement=fmt.text_announcement,
+            media_announcement=fmt.media_announcement,
+            text_announcement=lambda t: fmt.text_announcement(hide_sender_number(t)),
             outgoing_announcement=fmt.outgoing_announcement if getattr(st, "chat_announce_outgoing", True) else None,
             continuity=(title or "").casefold(), recent_incoming=recent_message_time, old_message=old_message_time,
             recent_outgoing=recent_outgoing_text if (not background and self.composer_focused()) else None,

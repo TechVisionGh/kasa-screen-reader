@@ -61,6 +61,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
     ("WhatsApp", [
         ("whatsapp_enter_replies", "Enter on a message replies"),
         ("whatsapp_auto_read_more", "Open Read more and read the whole long message"),
+        ("whatsapp_hide_numbers", "Say only the name of senders not in your contacts, not their phone number"),
         ("chat_announcements", "Read new messages in the open chat"),
         ("chat_announce_outgoing", "Say when my message is sent"),
         ("chat_announce_typing", "Say when someone is typing"),
