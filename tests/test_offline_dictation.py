@@ -291,3 +291,37 @@ class TestAccurateMicrophoneFallback(unittest.TestCase):
             self.assertIsNone(offline_dictation._listen_natural("", True, None))
             self.assertFalse(offline_dictation.accurate_mic_usable())
         self.assertIn("The microphone sent no sound", logged[0])
+
+
+class TestListeningTimeoutIsSilence(unittest.TestCase):
+    def test_timeout_returns_none_instead_of_raising(self):
+        import subprocess
+
+        class Slow:
+            returncode = None
+
+            def __init__(self, *a, **k):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def communicate(self, input=None, timeout=None):
+                raise subprocess.TimeoutExpired("ps", timeout)
+
+            def poll(self):
+                return None
+
+            def kill(self):
+                pass
+
+            def wait(self):
+                pass
+
+        clock = iter([0.0, 0.0, 40.0, 40.0])
+        with patch.object(subprocess, "Popen", Slow), \
+                patch.object(offline_dictation.time, "monotonic", lambda: next(clock)):
+            self.assertIsNone(offline_dictation._listen_cancellable(["ps"], "{}", 0, lambda: False, False))

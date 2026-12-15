@@ -117,7 +117,9 @@ MIC_FAILED_AT = 0.0
 
 
 def accurate_mic_usable() -> bool:
-    return time.monotonic() - MIC_FAILED_AT > 600
+    # 0 means it never failed. (Windows' monotonic clock starts at boot, so "now - 0" is under ten minutes just
+    # after the PC starts: comparing without this check called a fresh microphone broken.)
+    return not MIC_FAILED_AT or time.monotonic() - MIC_FAILED_AT > 600
 
 
 # Words saying why the microphone gives no sound (Windows privacy, no device, a silent device), or "".
@@ -229,8 +231,11 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     payload = json.dumps(request)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if canceled is None:
-        result = subprocess.run(args, input=payload, capture_output=True, encoding="utf-8",
-                                timeout=35, creationflags=flags, check=True)
+        try:
+            result = subprocess.run(args, input=payload, capture_output=True, encoding="utf-8",
+                                    timeout=35, creationflags=flags, check=True)
+        except subprocess.TimeoutExpired:
+            return ""  # 35 seconds with no result is silence, not a broken recognizer
         output = result.stdout
     else:
         if canceled():
@@ -295,7 +300,10 @@ def _listen_cancellable(args, payload, flags, canceled, wake) -> str | None:
         try:
             while not canceled():
                 if deadline is not None and time.monotonic() >= deadline:
-                    raise subprocess.TimeoutExpired(args, 35)
+                    # Windows recognition waited 35 seconds without a result: that is silence (or only noise), not a
+                    # broken recognizer. Raising here ended the conversation after one answer (15 December, 08:09).
+                    last.update(heard=False, words=0, conf=None, unsure=False)
+                    return None
                 try:
                     output, _ = process.communicate(input=first_input, timeout=0.2)
                 except subprocess.TimeoutExpired:
