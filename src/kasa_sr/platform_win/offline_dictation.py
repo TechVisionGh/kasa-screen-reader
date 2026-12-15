@@ -117,7 +117,9 @@ MIC_FAILED_AT = 0.0
 
 
 def accurate_mic_usable() -> bool:
-    return time.monotonic() - MIC_FAILED_AT > 600
+    # 0 means it never failed. (Windows' monotonic clock starts at boot, so "now - 0" is under ten minutes just
+    # after the PC starts: comparing without this check called a fresh microphone broken.)
+    return not MIC_FAILED_AT or time.monotonic() - MIC_FAILED_AT > 600
 
 
 # Words saying why the microphone gives no sound (Windows privacy, no device, a silent device), or "".
