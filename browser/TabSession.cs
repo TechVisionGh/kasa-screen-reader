@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 internal sealed class TabSession : IDisposable
 {
     internal sealed record Snapshot(string[] Addresses, int Selected);
@@ -27,8 +25,10 @@ internal sealed class TabSession : IDisposable
         try
         {
             if (!File.Exists(path) || new FileInfo(path).Length > 65536) return new([], 0);
-            var snapshot = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(path));
-            return snapshot?.Addresses is { } addresses ? Capture(addresses, snapshot.Selected) : new([], 0);
+            var saved = Json.Object(Json.Parse(File.ReadAllText(path)));
+            var addresses = Json.Array(saved?["Addresses"]);
+            return saved is not null && addresses is not null
+                ? Capture(addresses.Select(item => item as string), Json.Int(saved["Selected"])) : new([], 0);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -42,8 +42,8 @@ internal sealed class TabSession : IDisposable
         string temporary = path + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(snapshot));
-            File.Move(temporary, path, overwrite: true);
+            File.WriteAllText(temporary, Json.Write(Json.Obj(("Addresses", snapshot.Addresses), ("Selected", snapshot.Selected))));
+            Compat.MoveOverwrite(temporary, path);
             return true;
         }
         catch (IOException) { return false; }

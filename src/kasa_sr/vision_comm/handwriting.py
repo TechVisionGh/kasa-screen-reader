@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import sys
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -12,8 +11,15 @@ MAX_TOKENS = 64
 LOW_TOKEN_PROBABILITY = 0.36
 
 
+def _use_vision_pack() -> None:
+    """OpenCV, NumPy and ONNX Runtime come from the downloadable vision pack (see vision_pack.py)."""
+    from .vision_pack import activate
+    activate()
+
+
 def handwriting_rows(mask) -> Iterator[tuple[int, int]]:
     """Find separate bands containing ink in one straight column of text."""
+    _use_vision_pack()
     import numpy as np
     active = np.count_nonzero(mask, axis=1) >= max(2, round(mask.shape[1] * 0.003))
     gap = max(2, round(mask.shape[0] * 0.003))
@@ -32,6 +38,7 @@ def handwriting_rows(mask) -> Iterator[tuple[int, int]]:
 
 
 def line_images(image):
+    _use_vision_pack()
     import cv2
     import numpy as np
 
@@ -75,13 +82,15 @@ def line_images(image):
 
 class HandwritingReader:
     def __init__(self, folder: Path | None = None) -> None:
+        from .vision_pack import handwriting_model_dir
+        _use_vision_pack()
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
         # Official Windows builds can emit ONNX Runtime telemetry. Set this
         # before creating a session or passing any document to it.
         ort.disable_telemetry_events()
-        root = folder or (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "handwriting_model")
+        root = folder or handwriting_model_dir()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
@@ -143,6 +152,7 @@ class HandwritingReader:
 
 def smoke_handwriting(folder: Path | None = None) -> list[str]:
     """Exercise preprocessing, both packaged ONNX graphs, and local decoding."""
+    _use_vision_pack()
     import cv2
     import numpy as np
 

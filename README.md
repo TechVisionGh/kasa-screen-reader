@@ -30,6 +30,18 @@ Kasa updates itself: when a new version is published it tells you, and **Kasa+U*
 Full key list: [docs/USER_GUIDE_AND_KEYMAP.md](docs/USER_GUIDE_AND_KEYMAP.md).
 Not yet available: braille, magnifier, screen curtain, camera document reading.
 
+## Download size
+The installer is small because the large, rarely used parts are fetched only when you first need them, with
+your permission, and checked against fixed fingerprints:
+- **Vision pack** (about 140 MB, 64-bit Windows): camera page capture and handwriting reading. Kasa offers it
+  the first time you choose one of these in the Document Reader (Kasa+Shift+P). Printed photos and PDFs do not
+  need it, and everything is still read on your computer.
+- **Media tools** (about 150 MB): yt-dlp, Deno and FFmpeg for saving YouTube videos or converting audio in
+  Kasa Browser. Saving a file in its original format does not need them.
+
+Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that is part of Windows 10 and 11.
+Kasa updates keep these downloads; uninstalling Kasa removes them.
+
 ## Privacy
 Nothing you type or read is sent anywhere unless you turn on cloud AI for a specific app. Password fields are
 never read, sent or logged. The diagnostic log records control types and timings, never names or text.

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Web.WebView2.WinForms;
 
 internal static class ControlInspector
@@ -12,14 +11,14 @@ internal static class ControlInspector
     {
         var core = webView.CoreWebView2;
         var page = core.Source;
-        string key = JsonSerializer.Serialize("kasa-" + Guid.NewGuid().ToString("N"));
+        string key = Json.Quote("kasa-" + Guid.NewGuid().ToString("N"));
         string script = SnapshotScript(key, formOnly);
         try
         {
             string json = await core.ExecuteScriptAsync(script);
             if (!isCurrent() || core.Source != page) return;
-            var review = formOnly ? JsonSerializer.Deserialize<FormReview>(json) : null;
-            var entries = formOnly ? review?.Entries ?? [] : JsonSerializer.Deserialize<Entry[]>(json) ?? [];
+            var review = formOnly ? ReadReview(json) : null;
+            var entries = formOnly ? review?.Entries ?? [] : ReadEntries(Json.Parse(json));
             string? pageKey = RepairProfile.PageKey(page);
             var (action, index) = Pick(owner, entries, pageKey is not null && !formOnly, review);
             if (action == DialogResult.Cancel || !isCurrent() || core.Source != page) return;
@@ -27,10 +26,10 @@ internal static class ControlInspector
             {
                 string? date = EnterDate(owner, entries[index].Name);
                 if (date is null || !isCurrent() || core.Source != page) return;
-                string result = await core.ExecuteScriptAsync($"window[{key}]?.({index}, false, {JsonSerializer.Serialize(date)})");
+                string result = await core.ExecuteScriptAsync($"window[{key}]?.({index}, false, {Json.Quote(date)})");
                 if (isCurrent() && core.Source == page)
                     MessageBox.Show(owner, result == "true" ? "Date entered." :
-                        (result.StartsWith('"') ? JsonSerializer.Deserialize<string>(result) : "The date field changed."),
+                        (result.StartsWith("\"", StringComparison.Ordinal) ? Json.Str(Json.Parse(result)) : "The date field changed."),
                         "Enter date");
                 return;
             }
@@ -87,6 +86,19 @@ internal static class ControlInspector
             if (isCurrent() && core.Source == page)
                 await core.ExecuteScriptAsync($"delete window[{key}]");
         }
+    }
+
+    private static Entry[] ReadEntries(object? value) =>
+        (Json.Array(value) ?? []).Select(item => Json.Object(item)).Where(item => item is not null).Select(item => new Entry(
+            Json.Str(item!["Role"]), Json.Str(item["Name"]), Json.Str(item["Context"]), Json.Str(item["Id"]),
+            Json.Str(item["Tag"]), Json.Str(item["Type"]), Json.Bool(item["Field"]), Json.Bool(item["Required"]),
+            Json.Str(item["Issue"]), Json.Str(item["Guidance"]), Json.Bool(item["DateEditable"]))).ToArray();
+
+    private static FormReview? ReadReview(string json)
+    {
+        var root = Json.Object(Json.Parse(json));
+        return root is null ? null
+            : new FormReview(ReadEntries(root["Entries"]), Json.Strings(root["Steps"]), Json.Strings(root["Notes"]));
     }
 
     internal static string SnapshotScript(string quotedKey, bool formOnly = false)
@@ -202,7 +214,7 @@ internal static class ControlInspector
         cancel.SetBounds(374, 87, 98, 28);
         apply.Click += (_, _) =>
         {
-            if (DateOnly.TryParseExact(input.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            if (DateTime.TryParseExact(input.Text, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                                       DateTimeStyles.None, out _))
                 dialog.DialogResult = DialogResult.OK;
             else

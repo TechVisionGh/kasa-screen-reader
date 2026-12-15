@@ -1789,6 +1789,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if camera and not self.sr.security.policy.allow_camera_read_paper:
                 self.say("Camera access is disabled.")
                 return
+            if (camera or handwritten) and not self._vision_pack_ready():
+                return
             path = None
             if not camera:
                 typed = choice == actions[2]
@@ -1826,8 +1828,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         pixels = image.read(20 * 1024 * 1024 + 1)
                     if len(pixels) > 20 * 1024 * 1024:
                         raise ValueError("The picture is too large. Try a smaller image.")
-                    from ..vision_comm.read_paper import resize_document_image
-                    pixels = resize_document_image(pixels, 1600)
+                    if handwritten:
+                        from ..vision_comm.read_paper import resize_document_image
+                        pixels = resize_document_image(pixels, 1600)
+                    # Printed images go straight to Windows OCR, whose helper turns and shrinks them.
+                    # That needs no vision pack.
                 if canceled():
                     return
                 if handwritten:
@@ -1852,6 +1857,38 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Kasa could not read the document. Check that the file is readable or the camera is ready.")
         finally:
             self._document_lock.release()
+
+    def _vision_pack_ready(self) -> bool:
+        """Camera capture and handwriting reading need the downloadable vision pack. Offer it once asked."""
+        from ..vision_comm import vision_pack
+        if vision_pack.ready():
+            return True
+        reason = vision_pack.unsupported_reason()
+        if reason:
+            self.say(reason)
+            return False
+        size = vision_pack.download_megabytes()
+        yes, no = f"Download the vision pack now, about {size} megabytes", "Not now"
+        answer = self._ask_user(
+            "Camera capture and handwriting reading need the Kasa vision pack. It is a one-time download of "
+            f"about {size} megabytes, kept on this computer for next time. Everything is still read on this "
+            "computer.", "Kasa vision pack", choices=[yes, no])
+        if answer != yes:
+            self._say_after_box("The vision pack was not downloaded.")
+            return False
+        self._say_after_box(f"Downloading the vision pack, about {size} megabytes. Kasa will tell you when it is ready.")
+        self.log("vision pack: download started")
+        try:
+            vision_pack.install(progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
+                                canceled=self._stop.is_set)
+        except vision_pack.PackCanceled:
+            return False
+        except Exception as exc:
+            self.log(f"vision pack: download failed: {type(exc).__name__}")
+            self.say("Kasa could not download the vision pack. Check your internet connection and try again.")
+            return False
+        self.log("vision pack: installed")
+        return vision_pack.activate()
 
     def _local_handwriting_reader(self):
         if getattr(self, "_handwriting_reader", None) is None:

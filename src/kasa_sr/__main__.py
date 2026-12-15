@@ -368,6 +368,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--diag", action="store_true", help="Print startup & platform diagnostics JSON")
     parser.add_argument("--list-voices", action="store_true", help="List voice presets and installed system voices")
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--install-vision-pack", action="store_true",
+                        help="Download the optional camera and handwriting pack, then exit")
     parser.add_argument("--cli-demo", action="store_true", help="Run a scripted verification demo")
     parser.add_argument("--say", metavar="TEXT", help="Speak TEXT through the audio backend and exit (audio check)")
     parser.add_argument("--verify-amount", metavar="AMOUNT", help="Print the amount verification reading")
@@ -375,6 +377,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-run", action="store_true", help="Do not start the live screen reader")
     parser.add_argument("--driver", help="Speech driver for --say/--list-voices: sapi5, eloquence, or a plug-in")
     args = parser.parse_args(argv)
+
+    if args.install_vision_pack:
+        from .vision_comm import vision_pack
+        if vision_pack.installed():
+            print("The vision pack is already installed.")
+            return 0
+        vision_pack.install(progress=print)
+        return 0 if vision_pack.ready() else 1
 
     if args.document_self_test:
         from .vision_comm.handwriting import smoke_handwriting

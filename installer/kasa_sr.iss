@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.44.44"
+  #define MyAppVersion "0.45.0"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -99,6 +99,12 @@ Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
 Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
 
+[UninstallDelete]
+; Downloaded only when asked for, after installation: the vision pack (camera and handwriting reading)
+; and Kasa Browser's media tools. Kasa updates keep them; uninstalling removes them.
+Type: filesandordirs; Name: "{localappdata}\KasaScreenReader\addons"
+Type: filesandordirs; Name: "{localappdata}\KasaBrowser\MediaTools"
+
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM KasaHotkey.exe"; Flags: runhidden; RunOnceId: "StopKasaStartupHotkey"
 
@@ -113,6 +119,18 @@ var
 function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
   external 'PlaySoundW@winmm.dll stdcall';
 
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  // Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that comes with Windows 10
+  // (May 2019 Update or later) and Windows 11, so Kasa no longer carries its own copy of .NET.
+  if not IsDotNetInstalled(net48, 0) then
+    SuppressibleMsgBox('Kasa Browser and the Control+Alt+K shortcut need Microsoft .NET Framework 4.8. ' +
+      'It comes with Windows 10 (May 2019 Update or later) and Windows 11, but was not found here. ' +
+      'Kasa Screen Reader will still install and work. To use Kasa Browser, install .NET Framework 4.8 from Microsoft.',
+      mbInformation, MB_OK, IDOK);
+end;
 
 function ExistingInstall(): Boolean;
 begin

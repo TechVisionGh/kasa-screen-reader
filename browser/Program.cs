@@ -11,7 +11,8 @@ internal static class Program
             try { MediaTools.SelfTest().GetAwaiter().GetResult(); return 0; }
             catch (Exception) { return 1; }
         }
-        ApplicationConfiguration.Initialize();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
         if (args.FirstOrDefault() == "--browser-self-test")
             return BrowserSelfTest.Run(args.ElementAtOrDefault(1));
         Application.Run(new BrowserWindow(args.FirstOrDefault()));
@@ -500,7 +501,7 @@ internal sealed class BrowserWindow : Form
         input = input.Trim();
         if (input.Length == 0) return;
         if (!IsWebAddress(input))
-            input = !input.Any(char.IsWhiteSpace) && input.Contains('.') && !input.Contains(':')
+            input = !input.Any(char.IsWhiteSpace) && input.Contains(".") && !input.Contains(":")
                 ? "https://" + input
                 : "https://www.bing.com/search?q=" + Uri.EscapeDataString(input);
         if (tabs.SelectedTab?.Tag is TabState state) state.RetryUsed = false;

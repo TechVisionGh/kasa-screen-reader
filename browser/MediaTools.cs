@@ -1,9 +1,172 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
+/// <summary>Runs yt-dlp, Deno and FFmpeg. They are not shipped in the installer (they were over 500 MB):
+/// Kasa Browser downloads the pinned, checksum-verified copies the first time someone saves media, into
+/// %LOCALAPPDATA%\KasaBrowser\MediaTools, where Kasa updates leave them alone.</summary>
 internal static class MediaTools
 {
-    private static string Tool(string name) => Path.Combine(AppContext.BaseDirectory, "MediaTools", name);
+    // Pinned releases. Change Set when any pin changes so old copies are replaced.
+    private const string Set = "2026.12.12-deno2.9.9-ffmpeg8.1.4";
+
+    private sealed record Asset(string Url, string Sha256, long Bytes);
+
+    private static readonly Asset YtDlpX64 = new(
+        "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+        "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6", 23_676_803);
+    private static readonly Asset YtDlpArm64 = new(
+        "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_arm64.exe",
+        "3d672ebda85418e572033f6239c9f93f1c93b0db4f85460a84e62333e3e2a229", 0);
+    private static readonly Asset DenoX64 = new(
+        "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+        "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade", 44_360_302);
+    private static readonly Asset DenoArm64 = new(
+        "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-pc-windows-msvc.zip",
+        "ff26a561821d20dde72a982a69d5db2dfc70cec75abdfdf620666f4f076d9d41", 0);
+    // LGPL "shared" builds: ffmpeg.exe and ffprobe.exe share their libraries, half the size of the static zip.
+    private static readonly Asset FfmpegX64 = new(
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n8.1.4-18-g22b33bc196-win64-lgpl-shared-8.1.zip",
+        "592f2e69cfe0ba612b2f2335cb6dbc01b08894271ad71fcef000d44d088e8786", 81_598_089);
+    private static readonly Asset FfmpegArm64 = new(
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n8.1.4-18-g22b33bc196-winarm64-lgpl-shared-8.1.zip",
+        "dee0270f1a670b5808d8fae6b7941e920222459d78fbba05d5e78a8e2c5a1138", 56_974_406);
+
+    private static bool Arm64 => RuntimeInformation.OSArchitecture == Architecture.Arm64;
+    private static Asset YtDlp => Arm64 ? YtDlpArm64 : YtDlpX64;
+    private static Asset Deno => Arm64 ? DenoArm64 : DenoX64;
+    private static Asset Ffmpeg => Arm64 ? FfmpegArm64 : FfmpegX64;
+
+    internal static string Root => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser", "MediaTools");
+    private static string Folder => Path.Combine(Root, Set);
+    private static string Tool(string name) => Path.Combine(Folder, name);
+    private static string ReadyMarker => Path.Combine(Folder, "ready.txt");
+
+    internal static bool Installed => File.Exists(ReadyMarker) && File.Exists(Tool("yt-dlp.exe"))
+                                      && File.Exists(Tool("deno.exe")) && File.Exists(Tool("ffmpeg.exe"));
+
+    internal static int DownloadMegabytes => Arm64 ? 135 : 150;
+
+    /// <summary>Makes sure the tools are present. Asks first (unless <paramref name="ask"/> is null), downloads
+    /// with progress through <paramref name="status"/>, checks every checksum, and only then marks them ready.
+    /// Returns false if the person said no.</summary>
+    internal static async Task<bool> EnsureAsync(Func<string, bool>? ask, Action<string> status, CancellationToken stop)
+    {
+        if (Installed) return true;
+        if (ask is not null && !ask(
+                $"Saving this needs Kasa's media tools (yt-dlp, Deno and FFmpeg). They are a one-time download of about " +
+                $"{DownloadMegabytes} megabytes and are kept for next time. Download them now?"))
+            return false;
+
+        string work = Path.Combine(Root, ".download-" + Guid.NewGuid().ToString("N"));
+        string staging = Path.Combine(Root, ".staging-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        Directory.CreateDirectory(staging);
+        try
+        {
+            using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("KasaBrowser");
+            var parts = new[] { ("yt-dlp", YtDlp), ("Deno", Deno), ("FFmpeg", Ffmpeg) };
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var (name, asset) = parts[i];
+                string target = Path.Combine(work, Path.GetFileName(new Uri(asset.Url).AbsolutePath));
+                await Download(client, asset, target, $"Downloading media tools, part {i + 1} of 3, {name}", status, stop);
+            }
+
+            status("Checking and unpacking media tools.");
+            File.Copy(Path.Combine(work, Path.GetFileName(new Uri(YtDlp.Url).AbsolutePath)), Path.Combine(staging, "yt-dlp.exe"));
+            ExtractMatching(Path.Combine(work, Path.GetFileName(new Uri(Deno.Url).AbsolutePath)), staging,
+                entry => entry.Name.Equals("deno.exe", StringComparison.OrdinalIgnoreCase));
+            // Only what yt-dlp and Kasa call: ffmpeg, ffprobe and their libraries. ffplay is never used.
+            ExtractMatching(Path.Combine(work, Path.GetFileName(new Uri(Ffmpeg.Url).AbsolutePath)), staging, entry =>
+                entry.FullName.Replace('\\', '/').Contains("/bin/")
+                    && (entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                        || entry.Name.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase)
+                        || entry.Name.Equals("ffprobe.exe", StringComparison.OrdinalIgnoreCase))
+                || entry.Name.Equals("LICENSE.txt", StringComparison.OrdinalIgnoreCase));
+            string notice = Path.Combine(AppContext.BaseDirectory, "MEDIA_TOOLS.txt");
+            if (File.Exists(notice)) File.Copy(notice, Path.Combine(staging, "MEDIA_TOOLS.txt"), overwrite: true);
+            foreach (string needed in new[] { "yt-dlp.exe", "deno.exe", "ffmpeg.exe", "ffprobe.exe" })
+                if (!File.Exists(Path.Combine(staging, needed)))
+                    throw new InvalidDataException($"The media tools download did not contain {needed}.");
+            File.WriteAllText(Path.Combine(staging, "ready.txt"), Set);
+
+            if (Directory.Exists(Folder)) Directory.Delete(Folder, recursive: true);
+            Directory.Move(staging, Folder);
+            RemoveOldSets();
+            status("Media tools are ready.");
+            return true;
+        }
+        finally
+        {
+            TryDelete(work);
+            TryDelete(staging);
+        }
+    }
+
+    private static async Task Download(HttpClient client, Asset asset, string target, string label,
+                                       Action<string> status, CancellationToken stop)
+    {
+        status(label + ".");
+        using var response = await client.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead, stop);
+        response.EnsureSuccessStatusCode();
+        long total = response.Content.Headers.ContentLength ?? asset.Bytes;
+        using (var input = await response.Content.ReadAsStreamAsync())
+        using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            var buffer = new byte[81920];
+            long done = 0;
+            int lastTenth = 0;
+            int read;
+            while ((read = await input.ReadAsync(buffer, 0, buffer.Length, stop)) > 0)
+            {
+                await output.WriteAsync(buffer, 0, read, stop);
+                done += read;
+                if (total > 0)
+                {
+                    int tenth = (int)(done * 10 / total);
+                    if (tenth > lastTenth && tenth < 10)
+                    {
+                        lastTenth = tenth;
+                        status($"{label}, {tenth * 10} percent.");
+                    }
+                }
+            }
+        }
+        using var check = File.OpenRead(target);
+        if (!Compat.Sha256Hex(check).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A media tool download failed its safety check and was not used.");
+    }
+
+    private static void ExtractMatching(string zip, string destination, Func<ZipArchiveEntry, bool> keep)
+    {
+        using var archive = ZipFile.OpenRead(zip);
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.Name.Length == 0 || !keep(entry)) continue;
+            // Flat copy by file name only: nothing in the archive can choose a path outside the folder.
+            string name = Path.GetFileName(entry.Name);
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
+            entry.ExtractToFile(Path.Combine(destination, name), overwrite: true);
+        }
+    }
+
+    private static void RemoveOldSets()
+    {
+        foreach (string old in Directory.GetDirectories(Root))
+            if (!string.Equals(Path.GetFileName(old), Set, StringComparison.OrdinalIgnoreCase))
+                TryDelete(old);
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     internal static string? YoutubeVideo(string address)
     {
@@ -15,9 +178,9 @@ internal static class MediaTools
             "youtu.be" => url.AbsolutePath.Trim('/'),
             "youtube.com" or "www.youtube.com" or "m.youtube.com" when url.AbsolutePath == "/watch" =>
                 url.Query.TrimStart('?').Split('&').Where(x => x.StartsWith("v=", StringComparison.Ordinal))
-                    .Select(x => x[2..]).FirstOrDefault(),
-            "youtube.com" or "www.youtube.com" or "m.youtube.com" when url.AbsolutePath.StartsWith("/shorts/") =>
-                url.AbsolutePath[8..].TrimEnd('/'),
+                    .Select(x => x.Substring(2)).FirstOrDefault(),
+            "youtube.com" or "www.youtube.com" or "m.youtube.com" when url.AbsolutePath.StartsWith("/shorts/", StringComparison.Ordinal) =>
+                url.AbsolutePath.Substring(8).TrimEnd('/'),
             _ => null,
         };
         return id is not null && Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{11}\z")
@@ -60,6 +223,7 @@ internal static class MediaTools
              "-i", input, "-vn", "-c:a", codec, output], stop);
     }
 
+    /// <summary>Build check: downloads the tools if needed (no question asked), then converts a test tone.</summary>
     internal static async Task SelfTest()
     {
         const string id = "a1B2c3D4e5F";
@@ -68,9 +232,15 @@ internal static class MediaTools
             || YoutubeVideo($"https://www.youtube.com/shorts/{id}") != page
             || YoutubeVideo($"https://youtube.com.example.com/watch?v={id}") is not null)
             throw new InvalidDataException("YouTube address validation failed.");
+        if (Compat.CommandLine(["a b", "c\"d", @"e\", "", @"f\\""g"]) != "\"a b\" \"c\\\"d\" e\\ \"\" \"f\\\\\\\\\\\"g\"")
+            throw new InvalidDataException("Command line quoting failed.");
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        string directory = Directory.CreateTempSubdirectory("kasa-media-test-").FullName;
+        using (var download = new CancellationTokenSource(TimeSpan.FromMinutes(15)))
+            if (!await EnsureAsync(null, Console.WriteLine, download.Token))
+                throw new InvalidOperationException("Media tools were not installed.");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        string directory = Compat.CreateTempDirectory("kasa-media-test-");
         string wav = Path.Combine(directory, "sample.wav");
         string mp3 = Path.Combine(directory, "sample.mp3");
         string convertedWav = Path.Combine(directory, "converted.wav");
@@ -90,12 +260,11 @@ internal static class MediaTools
 
     private static async Task Run(string name, IEnumerable<string> arguments, CancellationToken stop)
     {
-        var launch = new ProcessStartInfo(Tool(name))
+        var launch = new ProcessStartInfo(Tool(name), Compat.CommandLine(arguments))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardError = true, WorkingDirectory = Folder,
         };
-        foreach (string argument in arguments) launch.ArgumentList.Add(argument);
         stop.ThrowIfCancellationRequested();
         using var process = Process.Start(launch) ?? throw new IOException("Could not start media tool.");
         var output = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
@@ -104,11 +273,12 @@ internal static class MediaTools
         {
             await process.WaitForExitAsync(stop);
             await Task.WhenAll(output, errors);
+            process.WaitForExit();
             if (process.ExitCode != 0) throw new IOException("Media tool failed.");
         }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!process.HasExited) process.KillTree();
             await process.WaitForExitAsync();
             await Task.WhenAll(output, errors);
             throw;
