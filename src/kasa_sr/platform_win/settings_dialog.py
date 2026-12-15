@@ -99,7 +99,13 @@ foreach ($cat in $d.categories) {
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
     }
-    if ($cat.name -eq 'Keyboard') { $layout = Add-Combo $flow 'Keyboard &layout' $d.layouts $d.layout }
+    if ($cat.name -eq 'Keyboard') {
+        # As in NVDA's settings: each choice takes effect as you arrow through it, Tab goes to the next one, and
+        # OK (Enter) or Apply saves them all. Layout and screen reader key follow the profile you are on.
+        $profile = Add-Combo $flow 'Keyboard &profile' $d.profile_labels $d.profile_labels[$d.profile]
+        $profileLayout = Add-Combo $flow 'La&yout' $d.layout_labels $d.layout_labels[0]
+        $kasaKey = Add-Combo $flow 'Screen &reader key' $d.key_labels $d.key_labels[0]
+    }
     if ($cat.name -eq 'Browse mode') {
         $lineLength = Add-Number $flow 'Maximum characters per &line (0: no limit)' $d.line_length 0 10000
     }
@@ -128,6 +134,25 @@ function Set-Voices {
 }
 Set-Voices
 $synth.Add_SelectedIndexChanged({ Set-Voices })
+function Set-ProfileChoices {
+    $p = $d.profiles[$profile.SelectedIndex]
+    $profileLayout.SelectedIndex = [Math]::Max(0, $d.layout_ids.IndexOf([string] $p.layout))
+    $profileLayout.Enabled = ($p.id -ne 'standard')  # Kasa Standard has one set of keys for every keyboard
+    $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.modifier))
+}
+function Set-ProfileDefaultKey {
+    # A new layout brings its usual key (Caps Lock on laptops, Insert on desktops), as you would expect.
+    $p = $d.profiles[$profile.SelectedIndex]
+    if ($p.id -ne 'standard') {
+        $lay = $d.layout_ids[$profileLayout.SelectedIndex]
+        if ($lay -ne $p.layout) {
+            $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.defaults.$lay))
+        }
+    }
+}
+Set-ProfileChoices
+$profile.Add_SelectedIndexChanged({ Set-ProfileChoices })
+$profileLayout.Add_SelectedIndexChanged({ Set-ProfileDefaultKey })
 $shown = $null
 $list.Add_SelectedIndexChanged({
     if ($shown) { $shown.Visible = $false }
@@ -152,7 +177,10 @@ function Save-Changes {
     $driver = $d.drivers[$synth.SelectedIndex]
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
-               volume = [int] $volume.Value; layout = $layout.SelectedIndex; switches = $switches;
+               volume = [int] $volume.Value; switches = $switches;
+               profile = $d.profiles[$profile.SelectedIndex].id;
+               profile_layout = $d.layout_ids[$profileLayout.SelectedIndex];
+               modifier = $d.key_ids[$kasaKey.SelectedIndex];
                punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
                category = [string] $list.SelectedItem }
     [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
@@ -179,7 +207,10 @@ $f.AcceptButton = $ok
 $f.CancelButton = $cancel
 $start = [Math]::Max(0, $list.Items.IndexOf([string] $d.category))
 $list.SelectedIndex = $start
-$f.Add_Shown({ $f.Activate(); $list.Focus() })
+$f.Add_Shown({
+    $f.Activate()
+    if ($d.focus -eq 'profile') { $profile.Focus() } else { $list.Focus() }
+})
 if ($d.selftest) {
     # Tests only: walk every category as a user would and report what each page holds, then close.
     $f.Add_Shown({

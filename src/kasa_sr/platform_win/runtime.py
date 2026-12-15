@@ -1487,7 +1487,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("That did not work in WhatsApp.", SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
-    def _settings_menu(self) -> None:
+    def _settings_menu(self, focus: str = "") -> None:
         from ..core.settings_menu import CATEGORIES, LAYOUTS, PUNCTUATION_LEVELS, layout_of
         from ..speech.drivers import NATURAL_LABEL, available_driver_names
         from ..speech.eloquence import ELOQUENCE_VOICES
@@ -1513,6 +1513,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         preferred = next((d["label"] for d in drivers if d["id"] == settings.speech_driver), None)
         data = {"drivers": drivers, "synth": preferred, "rate": rate, "volume": engine.volume,
                 "layouts": [LAYOUTS[key][0] for key in choices], "layout": LAYOUTS[layout_of(settings.kasa_keys)][0],
+                **self._keyboard_choices_data(),
+                "focus": focus,
                 "categories": [{"name": name, "items": [{"label": label, "key": key,
                                                           "checked": bool(getattr(settings, key))}
                                                          for key, label in pairs]}
@@ -1575,10 +1577,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if "line_length" in draft and draft["line_length"] != settings.browse_line_length:
             settings.browse_line_length = max(0, int(draft["line_length"]))
             self._page_changed = time.monotonic()  # pages are laid out again with the new line length
-        layout = LAYOUTS[choices[draft["layout"]]][1]
-        if settings.kasa_keys != layout:
-            settings.kasa_keys = layout
-            self._apply_setting("layout")
+        if "profile" in draft:
+            keyboard_words = self._apply_keyboard_draft(draft)
+            if keyboard_words:
+                result = f"{result} {keyboard_words}"
+        elif "layout" in draft:
+            layout = LAYOUTS[choices[draft["layout"]]][1]
+            if settings.kasa_keys != layout:
+                settings.kasa_keys = layout
+                self._apply_setting("layout")
         for key, _ in SWITCHES:
             if key not in draft["switches"]:
                 continue
@@ -1593,6 +1600,56 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._apply_setting(key)
         self._save_settings_soon()
         self.say(result)
+
+    _KEY_IDS = ["insert", "capslock", "capslock,insert"]
+    _KEY_LABELS = ["Insert", "Caps Lock", "Caps Lock and Insert"]
+
+    def _keyboard_choices_data(self) -> dict:
+        """The Keyboard page of the settings window: profile, layout and screen reader key, for each profile."""
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER, PROFILES
+        st = self.sr.settings
+        current = self._profile_choice()[0]
+        order = ["standard", "classic", "navigator"]
+        profiles = []
+        for p in order:
+            if p == "standard":
+                keys = {k.strip() for k in (st.kasa_keys or "").split(",") if k.strip()}
+                modifier = ",".join(k for k in ("capslock", "insert") if k in keys) or "capslock,insert"
+                profiles.append({"id": p, "layout": "desktop", "modifier": modifier,
+                                 "defaults": {"desktop": modifier, "laptop": modifier}})
+                continue
+            layout = getattr(st, f"{p}_layout", "desktop") or "desktop"
+            modifier = getattr(st, f"{p}_modifier", "") or DEFAULT_MODIFIER[(p, layout)]
+            profiles.append({"id": p, "layout": layout, "modifier": modifier,
+                             "defaults": {lay: DEFAULT_MODIFIER[(p, lay)] for lay in ("desktop", "laptop")}})
+        labels = {"standard": "Kasa Standard: Kasa's own keys", "classic": "Kasa Classic: keys familiar to JAWS users",
+                  "navigator": "Kasa Navigator: keys familiar to NVDA users"}
+        return {"profiles": profiles, "profile": order.index(current),
+                "profile_labels": [labels.get(p, PROFILES[p][0]) for p in order],
+                "layout_ids": ["desktop", "laptop"],
+                "layout_labels": ["Desktop: a keyboard with a number pad", "Laptop: a keyboard without one"],
+                "key_ids": self._KEY_IDS, "key_labels": self._KEY_LABELS}
+
+    def _apply_keyboard_draft(self, draft: dict) -> str:
+        """Profile, layout and screen reader key from the settings window; words to add when something changed."""
+        from ..core.keyboard_profiles import announcement
+        st = self.sr.settings
+        profile, layout, modifier = draft["profile"], draft["profile_layout"], draft["modifier"]
+        if modifier not in self._KEY_IDS or layout not in ("desktop", "laptop"):
+            return ""
+        before = self._profile_choice()
+        if profile == "standard":
+            st.kasa_keys = modifier
+        else:
+            setattr(st, f"{profile}_layout", layout)
+            setattr(st, f"{profile}_modifier", modifier)
+        st.keyboard_profile = profile
+        if self._profile_choice() == before:
+            return ""
+        self._apply_keyboard_profile()
+        p, lay, mod = self._profile_choice()
+        self.log(f"keyboard profile: {p} {lay} {mod}")
+        return announcement(p, lay, mod)
 
     def _kasa_modifier_request(self) -> str:
         threading.Thread(target=self._choose_kasa_modifier, name="kasa-modifier", daemon=True).start()
@@ -6287,45 +6344,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _keyboard_profile_chooser(self) -> None:
-        """Kasa+Ctrl+Shift+K: choose a keyboard profile, then its layout and modifier. Speech never restarts;
-        focus goes back where you were."""
-        from ..core.keyboard_profiles import DEFAULT_MODIFIER, PROFILES, announcement
-        st = self.sr.settings
-        current, cur_layout, _ = self._profile_choice()
-        order = ["standard", "classic", "navigator"]
-        labels = [f"{PROFILES[p][0]}. {PROFILES[p][1]}" for p in order]
-        answer = self._ask_user("Choose a keyboard profile. Your voice and settings stay as they are.",
-                                "Kasa keyboard profile", choices=labels, selected=order.index(current))
-        if answer not in labels:
-            self._say_after_box("Keyboard profile unchanged.")
-            return
-        profile = order[labels.index(answer)]
-        if profile != "standard":
-            layouts = ["Desktop layout: a keyboard with a number pad", "Laptop layout: a keyboard without one"]
-            pick = self._ask_user("Which layout?", "Kasa keyboard profile", choices=layouts,
-                                  selected=0 if getattr(st, f"{profile}_layout", "desktop") == "desktop" else 1)
-            if pick not in layouts:
-                self._say_after_box("Keyboard profile unchanged.")
-                return
-            layout = "desktop" if pick == layouts[0] else "laptop"
-            mods = ["insert", "capslock", "capslock,insert"]
-            names = ["Insert", "Caps Lock", "Caps Lock and Insert"]
-            saved = getattr(st, f"{profile}_modifier", "")
-            default = saved if (layout == getattr(st, f"{profile}_layout", "") and saved in mods) \
-                else DEFAULT_MODIFIER[(profile, layout)]
-            mod = self._ask_user("Which key is the screen reader key?", "Kasa keyboard profile", choices=names,
-                                 selected=mods.index(default))
-            if mod not in names:
-                self._say_after_box("Keyboard profile unchanged.")
-                return
-            setattr(st, f"{profile}_layout", layout)
-            setattr(st, f"{profile}_modifier", mods[names.index(mod)])
-        st.keyboard_profile = profile
-        self._apply_keyboard_profile()
-        self._save_settings_soon()
-        p, layout, modifier = self._profile_choice()
-        self.log(f"keyboard profile: {p} {layout} {modifier}")
-        self._say_after_box(announcement(p, layout, modifier))
+        """Kasa+Ctrl+Shift+K: Kasa settings, on the Keyboard page, on the profile choice. Arrows choose, Tab moves
+        to the layout and the screen reader key, Enter (OK) saves, as NVDA's settings work."""
+        self._settings_category = "Keyboard"
+        self._settings_menu_focus("profile")
+
+    def _settings_menu_focus(self, focus: str) -> None:
+        self._settings_menu(focus=focus)
 
     def _read_line_nvda(self) -> str:
         """Kasa Navigator's read line: once reads it, twice spells it, three times spells it with words."""
