@@ -4458,7 +4458,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable) -> None:
         started = time.monotonic()
         self._page_loaded_at = started
-        self.log(f"browse buffer: reading page '{title[:40]}'")
+        self.log(f"browse buffer: reading a page, title of {len(title)} letters")  # never what is on screen
         try:
             reader.line_length = int(getattr(self.sr.settings, "browse_line_length", 100) or 0)
             reader.skip_sponsored = bool(getattr(self.sr.settings, "skip_sponsored_posts", True))
@@ -5433,6 +5433,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             previous_hwnd = getattr(self, "_focused_hwnd", 0)
             if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
                 st["last_id"] = st["last_sig"] = None
+            if (node is not None and node.runtime_id != st["last_id"] and st.get("last_sig") is not None
+                    and self._focus_signature(node) == st["last_sig"] and not self._same_focus_again(st, node)):
+                # A key was just pressed and Windows still reports the item already read (Windows Forms
+                # programs such as vMix give it a new id each time): the program has not moved focus yet.
+                # Wait a moment for the real move rather than reading the old item again (15 December: the link
+                # was said again before every OK button). Still the same after the wait: read it as before.
+                if wait_for_focus_move(time.monotonic() - getattr(self, "_last_move_key", 0.0), st.get("same_wait")):
+                    st["same_wait"] = True
+                    threading.Timer(0.12, self._wake.set).start()
+                    return
+            if node is not None:
+                st["same_wait"] = False
             if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
                 # look): it was read once already, and with no key pressed it is not read again.
@@ -7011,7 +7023,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 hook = getattr(self, "hook", None)
                 if hook is not None and hook.check_alive():
-                    self.log(f"keyboard hook was not hearing keys: reinstalled (repair {hook.repairs})")
+                    self.log(f"keyboard hook was not hearing keys: reinstalled (repair {hook.repairs}, "
+                             f"check by {'keys' if getattr(hook, 'raw_ok', False) else 'any input'})")
                 msg = self.sr.speech.check_health()
                 if msg:
                     self.log(msg)
@@ -7150,6 +7163,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if getattr(self, "_ocr", None) is not None:
                 self._ocr.close()
         return 0
+
+
+def wait_for_focus_move(seconds_since_key: float, already_waited: bool) -> bool:
+    """After a key press Windows may still report the item already read; wait once, briefly, for the real move."""
+    return 0 <= seconds_since_key < 0.15 and not already_waited
 
 
 def _process_running(exe: str) -> bool:  # pragma: no cover - Windows only
