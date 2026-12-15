@@ -271,7 +271,7 @@ def find_page(frame):
     _, bright = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     kernel = np.ones((7, 7), np.uint8)
     bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, kernel)  # speckle and texture are not paper
-    edges = cv2.dilate(cv2.Canny(blurred, 40, 120), None, iterations=2)
+    edges = cv2.morphologyEx(cv2.Canny(blurred, 25, 90), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     best, best_area = None, 0.02 * small.shape[0] * small.shape[1]
     total = small.shape[0] * small.shape[1]
     for mask in (bright, edges):
@@ -281,12 +281,12 @@ def find_page(frame):
             if not best_area < area < 0.98 * total:
                 continue
             x, y, w, h = cv2.boundingRect(c)
-            if area < 0.7 * w * h:
+            if area < 0.55 * w * h:
                 continue  # ragged shapes (texture, noise, a cluttered desk) are not a page
             inside = float(blurred[y:y + h, x:x + w].mean())
             outside_mask = np.ones(blurred.shape, bool)
             outside_mask[y:y + h, x:x + w] = False
-            if outside_mask.any() and abs(inside - float(blurred[outside_mask].mean())) < 25:
+            if outside_mask.any() and abs(inside - float(blurred[outside_mask].mean())) < 12:
                 continue  # no clear difference from what is around it
             best, best_area = (x, y, w, h), area
         if best is not None:
@@ -315,6 +315,8 @@ class CameraSession:
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
         self.frames = deque(maxlen=20)
         self.guidance = "Starting the camera."
+        self.page = None
+        self.preview_path = None  # set by the caller: a picture of the view, shown full screen in the box
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="kasa-camera", daemon=True)
@@ -334,13 +336,41 @@ class CameraSession:
             now = time.monotonic()
             with self._lock:
                 self.frames.append((now, sharp, frame))
-            if now - last_check > 0.5:
+            if now - last_check > 0.4:
                 last_check = now
                 try:
                     page = find_page(frame)
                 except cv2.error:
                     page = None
+                self.page = page
                 self.guidance = page_guidance(page, frame.shape[1], frame.shape[0], sharp)
+                self._write_preview(frame, page)
+
+    def _write_preview(self, frame, page) -> None:
+        """The camera's view, with the page Kasa found outlined in green, for the full-screen box: so a
+        sighted helper (or low vision) can see what the camera sees. Replaced in place, deleted on close."""
+        path = self.preview_path
+        if not path:
+            return
+        cv2 = self._cv2
+        view = frame.copy()
+        if page is not None:
+            x, y, w, h = page
+            cv2.rectangle(view, (x, y), (x + w, y + h), (0, 200, 0), max(4, view.shape[1] // 200))
+        scale = min(1.0, 1280 / view.shape[1])
+        if scale < 1.0:
+            view = cv2.resize(view, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, data = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not ok:
+            return
+        import os
+        tmp = path + ".part"
+        try:
+            with open(tmp, "wb") as out:
+                out.write(data.tobytes())
+            os.replace(tmp, path)
+        except OSError:
+            pass
 
     def capture_png(self, max_edge: int) -> bytes:
         cv2, time = self._cv2, self._time
@@ -368,3 +398,10 @@ class CameraSession:
         self._stop.set()
         self._thread.join(timeout=1.0)
         self.camera.release()
+        if self.preview_path:
+            import os
+            for p in (self.preview_path, self.preview_path + ".part"):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass

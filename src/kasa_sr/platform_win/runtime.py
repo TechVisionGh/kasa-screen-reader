@@ -2580,7 +2580,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         (15 December: the picture was taken the moment you chose the kind of document, before the page was
         there). Returns the picture, or None if you cancelled."""
         from ..vision_comm.read_paper import CameraSession
+        import tempfile
         session = CameraSession(self.sr.settings.document_camera_index)
+        session.preview_path = os.path.join(tempfile.gettempdir(), f"kasa-camera-{os.getpid()}.jpg")
         done = threading.Event()
 
         def guide():
@@ -2606,7 +2608,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             answer = self._ask_user(
                 "The camera is on. Place the page under it; Kasa will tell you how it sits and beep when it is "
-                "ready. Then press Enter on Capture.", "Kasa camera", choices=[capture, cancel])
+                "ready. Then press Enter on Capture.", "Kasa camera", choices=[capture, cancel],
+                preview=session.preview_path)
             done.set()
             if answer != capture:
                 self._say_after_box("Camera closed.")
@@ -3218,7 +3221,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                  f"Enter to click. Positions are estimated. {items[0].speech()}", SpeechPriority.DIRECT_REQUEST)
 
     def _ask_user(self, message: str, title: str = "Kasa", secret: bool = False, choices=None,
-                  restore: bool = True, selected: int = 0, intro: Optional[str] = None) -> str:
+                  restore: bool = True, selected: int = 0, intro: Optional[str] = None,
+                  preview: Optional[str] = None) -> str:
         """A small Windows box to type in, brought to the front at once and read by Kasa. ``secret`` hides
         what is typed (Kasa says "star" for each character). ``choices`` shows a list to pick from with the
         arrows instead of a box to type in. ``restore`` puts you back in the window you were in afterwards.
@@ -3257,6 +3261,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             + ("$t.Add_TextChanged({[Console]::Out.WriteLine('LEN ' + $t.TextLength + ' ' + $t.SelectionStart); "
                "[Console]::Out.Flush()}); " if secret else "") +
             f"if ($f.ShowDialog() -eq 'OK') {{ [Console]::Out.WriteLine('TEXT ' + {result}) }}")
+        if preview and choices:
+            # Full screen, with the live picture filling it and the choices along the bottom.
+            script = script.replace(
+                "$f.Controls.AddRange(@($l,$t,$ok,$c));",
+                "$f.WindowState='Maximized'; $f.FormBorderStyle='Sizable'; "
+                "$p=New-Object Windows.Forms.PictureBox; $p.Dock='Fill'; $p.SizeMode='Zoom'; "
+                "$p.BackColor=[Drawing.Color]::Black; $p.AccessibleName='Camera view'; $p.TabStop=$false; "
+                "$t.Dock='Bottom'; $t.Height=80; $t.Font=New-Object Drawing.Font('Segoe UI',20); "
+                "$l.Dock='Top'; $l.Height=70; $l.Font=New-Object Drawing.Font('Segoe UI',14); "
+                "$ok.Visible=$false; $c.Visible=$false; "
+                "$tm=New-Object Windows.Forms.Timer; $tm.Interval=250; "
+                f"$tm.Add_Tick({{ try {{ $b=[IO.File]::ReadAllBytes('{q(preview)}'); "
+                "$ms=New-Object IO.MemoryStream(,$b); $old=$p.Image; $p.Image=[Drawing.Image]::FromStream($ms); "
+                "if ($old) { $old.Dispose() } } catch {} }); $tm.Start(); "
+                "$t.Add_KeyDown({ if ($_.KeyCode -eq 'Return') { $f.DialogResult='OK' } "
+                "elseif ($_.KeyCode -eq 'Escape') { $f.DialogResult='Cancel' } }); "
+                "$f.Controls.AddRange(@($p,$l,$t,$ok,$c));").replace(
+                "$f.AcceptButton=$ok; $f.CancelButton=$c;", "$f.KeyPreview=$false;")
         from ..core.dialog_focus import box_intro
         self._box_title = title
         self._secret_box_open = secret
