@@ -44,3 +44,16 @@ class TestScrollIsQuiet(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCopyOnlyTheMessage(unittest.TestCase):
+    def test_group_message_from_an_unsaved_number(self):
+        from kasa_sr.apps.wa_actions import message_text
+        label = ("Maybe neanchebson +233 24 448 1034 KEYBOARDIST NEEDED, CALL 0277151706 12:37 "
+                 "For more options, press left or right arrow key to access context menu")
+        self.assertEqual(message_text(label), "KEYBOARDIST NEEDED, CALL 0277151706")
+
+    def test_new_hint_wording_with_a_saved_contact(self):
+        from kasa_sr.apps.wa_actions import message_text
+        self.assertEqual(message_text("Kofi: see you at 5 12:30 For more options, press left or right arrow key "
+                                      "to access context menu"), "see you at 5")

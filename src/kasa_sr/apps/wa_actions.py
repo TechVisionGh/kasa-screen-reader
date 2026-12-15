@@ -45,7 +45,11 @@ def best_match(names: Sequence[str], wanted: Sequence[str]) -> Optional[int]:
     return None
 
 
-COPY_HINT = re.compile(r"[\s,;]*\bfor more options\b[ ,]*press enter[.!]?\s*$", re.IGNORECASE)
+# "For more options, press Enter" and, in newer WhatsApp, "For more options, press left or right arrow key to
+# access context menu": either way, the rest of the label is the hint.
+COPY_HINT = re.compile(r"[\s,;.]*\bfor more options\b.*$", re.IGNORECASE | re.DOTALL)
+# In groups, someone not in your contacts: "Maybe Kofi +233 24 448 1034 message ..." (WhatsApp's "~ Kofi").
+UNSAVED_SENDER = re.compile(r"^(?:maybe[ \t]+|~[ \t]*)?[^\r\n+:]{1,60}?[ \t]+\+\d{1,3}(?:[ -]?\d){6,14}[ \t]+")
 COPY_TIME = re.compile(r"(?:\r?\n|[ \t]+|,\s*)[0-2]?\d:[0-5]\d(?:[ \t]*[AP]M)?\s*$", re.IGNORECASE)
 COPY_SENDER = re.compile(r"^(?:~[ \t]*)?(?P<name>[^:\r\n]{1,80}):[ \t]+")
 EXPLICIT_SENDER = re.compile(r"^(?:message )?(?:sent by|from)[ \t]+[^:\r\n]{1,80}:[ \t]+", re.IGNORECASE)
@@ -62,7 +66,7 @@ def message_text(label: str) -> str:
         text = sent["body"]
     stamp = COPY_TIME.search(text)
     explicit = EXPLICIT_SENDER.match(text)
-    sender = COPY_SENDER.match(text) if hint else None
+    sender = (COPY_SENDER.match(text) or UNSAVED_SENDER.match(text)) if hint else None
     if explicit or sender or sent or hint:
         if stamp:
             text = text[:stamp.start()].rstrip()
