@@ -135,8 +135,8 @@ internal sealed class AdFilters
             {
                 try
                 {
-                    using var response = await http.GetAsync(url, cancel);
-                    string text = response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "";
+                    using var response = await http.GetAsync(url, cancel).ConfigureAwait(false);
+                    string text = response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync().ConfigureAwait(false) : "";
                     if (text.Length > 1000 && text.Contains("||"))  // a real filter list, not an error page
                     {
                         File.WriteAllText(path + ".part", text);

@@ -96,7 +96,8 @@ internal static class BrowserSelfTest
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("KasaBrowser/1.0");
-            var real = AdFilters.LoadAsync(Path.Combine(directory, "filters"), http, CancellationToken.None)
+            // On a worker thread: waiting here on the window's own thread would block the download forever.
+            var real = Task.Run(() => AdFilters.LoadAsync(Path.Combine(directory, "filters"), http, CancellationToken.None))
                 .GetAwaiter().GetResult();
             Console.WriteLine($"Ad filters: {real.NetworkRules} network rules, {real.ElementRules} element rules");
             if (real.NetworkRules > 0 && !real.Blocks("doubleclick.net"))
