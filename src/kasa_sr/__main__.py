@@ -368,6 +368,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--diag", action="store_true", help="Print startup & platform diagnostics JSON")
     parser.add_argument("--list-voices", action="store_true", help="List voice presets and installed system voices")
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--natural-voice-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--natural-listen-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--install-vision-pack", action="store_true",
+                        help="Download the optional camera and handwriting pack, then exit")
     parser.add_argument("--cli-demo", action="store_true", help="Run a scripted verification demo")
     parser.add_argument("--say", metavar="TEXT", help="Speak TEXT through the audio backend and exit (audio check)")
     parser.add_argument("--verify-amount", metavar="AMOUNT", help="Print the amount verification reading")
@@ -375,6 +379,78 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-run", action="store_true", help="Do not start the live screen reader")
     parser.add_argument("--driver", help="Speech driver for --say/--list-voices: sapi5, eloquence, or a plug-in")
     args = parser.parse_args(argv)
+
+    if args.natural_voice_self_test:
+        # Build check: download both natural voice parts like a user would, then make speech with each
+        # model and through the speaker that Kasa uses (stop included). No sound device is needed.
+        import time as _time
+        from .platform_win.wave_out import SilentOut
+        from .speech import natural_voices as nv
+        from .speech.natural_backend import NaturalSpeaker
+        for part in ("reading", "assistant"):
+            nv.install(part, progress=print)
+        for name in (nv.DEFAULT_READING, nv.DEFAULT_ASSISTANT, "Natural Emma, British female"):
+            voice = nv.find_voice(name)
+            started = _time.monotonic()
+            audio = nv.engine(voice.model).generate("Kasa natural voice check.", sid=voice.speaker, speed=1.0)
+            seconds = len(audio.samples) / max(1, audio.sample_rate)
+            if seconds < 0.5:
+                print(f"{name}: no speech was made")
+                return 1
+            print(f"{name}: {seconds:.1f} s of speech made in {_time.monotonic() - started:.1f} s")
+        speaker = NaturalSpeaker(nv.find_voice(nv.DEFAULT_READING), output_factory=SilentOut)
+        speaker.speak("One sentence. Another sentence. A third sentence.")
+        _time.sleep(0.3)
+        speaker.stop()
+        if speaker.busy():
+            print("Stopping speech did not take effect at once.")
+            return 1
+        speaker.speak("Ready.")
+        ok = speaker.wait(timeout=30)
+        speaker.close()
+        print("Natural voice speaker verified." if ok else "The natural voice speaker did not finish.")
+        from .vision_comm import vision_pack
+        if ok and vision_pack.installed():
+            # The voices' engine is loaded now. Read handwriting in the same program: both use ONNX Runtime,
+            # and Windows keeps only the first onnxruntime.dll it loads.
+            from .vision_comm.handwriting import smoke_handwriting
+            print("Handwriting with the voices loaded:", " / ".join(smoke_handwriting()))
+        return 0 if ok else 1
+
+    if args.natural_listen_self_test:
+        # Build check: download the recognizer, then say requests with a natural voice (silence around them,
+        # as a microphone would send) and check each one is understood as the right Kasa command.
+        from .speech import natural_listen as nl
+        from .speech import natural_voices as nv
+        from .speech.assistant_commands import interpret_request
+        for part in ("listening", "assistant"):
+            nv.install(part, progress=print)
+        failures = 0
+        for text, speaker, expected in (("Hey Kasa, what's the time now?", 5, "time"),
+                                        ("Open my documents please.", 9, "documents"),
+                                        ("Read the next line.", 1, "next_line")):
+            audio = nv.engine("kokoro").generate(text, sid=speaker, speed=1.0)
+            step = audio.sample_rate / nl.RATE
+            samples = [audio.samples[int(i * step)] for i in range(int(len(audio.samples) / step))]
+            stream = [0.0] * nl.RATE + samples + [0.0] * int(1.5 * nl.RATE)
+            chunks = [stream[i:i + 1600] for i in range(0, len(stream), 1600)]
+            heard = nl.listen_from(iter(chunks))
+            intent = interpret_request(heard)
+            print(f"{text!r} heard as {heard!r}: {intent}")
+            failures += intent != expected
+        if nl.listen_from(iter([[0.0] * 1600] * 40), wait_for_speech=2.0):
+            print("Silence was heard as words.")
+            failures += 1
+        print("Speech recognition verified." if not failures else f"{failures} recognition checks failed.")
+        return 0 if not failures else 1
+
+    if args.install_vision_pack:
+        from .vision_comm import vision_pack
+        if vision_pack.installed():
+            print("The vision pack is already installed.")
+            return 0
+        vision_pack.install(progress=print)
+        return 0 if vision_pack.ready() else 1
 
     if args.document_self_test:
         from .vision_comm.handwriting import smoke_handwriting

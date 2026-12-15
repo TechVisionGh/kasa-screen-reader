@@ -1,0 +1,109 @@
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from kasa_sr.platform_win.runtime import WindowsRuntime
+
+
+class TestHungWindowBackoff(unittest.TestCase):
+    """A window whose UI Automation hangs must not keep the focus thread blocked (speech freezing)."""
+
+    def runtime(self):
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.log = Mock()
+        rt.sr = SimpleNamespace(speech=Mock())
+        rt._last_key_time = 0.0
+        return rt
+
+    def test_slow_check_backs_off_idle_polling_of_that_window_only(self):
+        rt, st = self.runtime(), {}
+        with patch.object(WindowsRuntime, "_window_hung", return_value=False):
+            rt._note_focus_query(st, 101, 3421)
+        self.assertFalse(rt._focus_query_allowed(st, 101))
+        self.assertTrue(rt._focus_query_allowed(st, 202))  # another window is checked as usual
+        rt.sr.speech.speak.assert_not_called()
+
+    def test_key_press_always_gets_a_check(self):
+        rt, st = self.runtime(), {}
+        with patch.object(WindowsRuntime, "_window_hung", return_value=False):
+            rt._note_focus_query(st, 101, 3421)
+        rt._last_key_time = time.monotonic() + 0.01
+        self.assertTrue(rt._focus_query_allowed(st, 101))
+
+    def test_backoff_doubles_up_to_the_limit_and_quick_answer_clears_it(self):
+        rt, st = self.runtime(), {}
+        with patch.object(WindowsRuntime, "_window_hung", return_value=False):
+            for _ in range(6):
+                rt._note_focus_query(st, 101, 3500)
+        self.assertEqual(st["hung"]["backoff"], WindowsRuntime.HUNG_MAX_BACKOFF)
+        st["hung"]["until"] = time.monotonic() - 1
+        self.assertTrue(rt._focus_query_allowed(st, 101))
+        rt._note_focus_query(st, 101, 40)
+        self.assertNotIn("hung", st)
+
+    def test_says_not_responding_once_when_windows_agrees(self):
+        rt, st = self.runtime(), {}
+        with patch.object(WindowsRuntime, "_window_hung", return_value=True):
+            rt._note_focus_query(st, 101, 3421)
+            rt._note_focus_query(st, 101, 3421)
+        rt.sr.speech.speak.assert_called_once()
+
+    def test_poll_cadence_seen_in_the_log_is_cut(self):
+        # The log showed a 3.4 s check every ~3.8 s. Over 60 s of a hung window with no keys,
+        # the back-off allows at most a handful of checks instead of about 16.
+        rt, st = self.runtime(), {}
+        clock = [1000.0]
+        checks = 0
+        with patch("kasa_sr.platform_win.runtime.time.monotonic", lambda: clock[0]), \
+                patch.object(WindowsRuntime, "_window_hung", return_value=False):
+            while clock[0] < 1060:
+                if rt._focus_query_allowed(st, 101):
+                    checks += 1
+                    clock[0] += 3.4
+                    rt._note_focus_query(st, 101, 3400)
+                clock[0] += 0.4
+        self.assertLessEqual(checks, 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestInnerNamesIsBounded(unittest.TestCase):
+    def test_walks_at_most_sixty_elements_even_in_a_huge_tree(self):
+        from kasa_sr.platform_win.uia_adapter import UIAReader as UiaFocusReader
+
+        class El:
+            def __init__(self, name, depth):
+                self.CurrentName, self.depth, self.kids = name, depth, None
+
+        visits = [0]
+
+        class Walker:
+            def children(self, el):
+                if el.kids is None:
+                    el.kids = [El("", el.depth + 1) for _ in range(50)] if el.depth < 6 else []
+                return el.kids
+
+            def GetFirstChildElement(self, el):
+                visits[0] += 1
+                kids = self.children(el)
+                if kids:
+                    kids[0].parent, kids[0].index = el, 0
+                return kids[0] if kids else None
+
+            def GetNextSiblingElement(self, el):
+                visits[0] += 1
+                kids = el.parent.kids
+                nxt = el.index + 1
+                if nxt < len(kids):
+                    kids[nxt].parent, kids[nxt].index = el.parent, nxt
+                    return kids[nxt]
+                return None
+
+        reader = UiaFocusReader.__new__(UiaFocusReader)
+        reader._uia = SimpleNamespace(ControlViewWalker=Walker())
+        root = El("", 0)
+        self.assertEqual(reader.inner_names(root), [])
+        self.assertLessEqual(visits[0], 62)

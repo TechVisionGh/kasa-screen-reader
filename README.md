@@ -30,6 +30,33 @@ Kasa updates itself: when a new version is published it tells you, and **Kasa+U*
 Full key list: [docs/USER_GUIDE_AND_KEYMAP.md](docs/USER_GUIDE_AND_KEYMAP.md).
 Not yet available: braille, magnifier, screen curtain, camera document reading.
 
+## Download size
+The installer is small because the large, rarely used parts are fetched only when you first need them, with
+your permission, and checked against fixed fingerprints:
+- **Vision pack** (about 140 MB, 64-bit Windows): camera page capture and handwriting reading. Kasa offers it
+  the first time you choose one of these in the Document Reader (Kasa+Shift+P). Printed photos and PDFs do not
+  need it, and everything is still read on your computer.
+- **Media tools** (about 150 MB): yt-dlp, Deno and FFmpeg for saving YouTube videos or converting audio in
+  Kasa Browser. Saving a file in its original format does not need them.
+
+- **Natural voices** (offline neural voices that run on your computer, nothing is sent anywhere):
+  - *Reading voice* (about 86 MB): "Natural Linda", a clear US English female voice, fast enough for everyday
+    screen reading. Choose **Natural voices** as the synthesizer in Kasa settings (Kasa+Ctrl+S); Kasa then
+    offers the download. Eloquence and Windows voices stay available.
+  - *Assistant voices* (about 122 MB): Bella, Sarah, Nicole and Sky (US) and Emma and Isabella (British), plus
+    four male voices. Turn on "Kasa Assistant speaks with a natural female voice" in Kasa settings and pick one.
+  - *Accurate listening* (about 125 MB, shared engine counted once): Kasa Assistant recognizes your requests
+    and dictated messages with Moonshine, a modern speech recognizer that runs on your computer, instead of
+    the old Windows desktop recognizer. Turn on "Kasa Assistant understands speech with an accurate offline
+    recognizer" in Kasa settings.
+  Without the download, the assistant now uses a female Windows voice where one is installed.
+- **Kasa Assistant understands natural phrasing**: "Hey Kasa, what's the time now please" works like "what time
+  is it", and small recognition slips are forgiven. Requests that add words like delete, send or pay are never
+  matched to a different command, and commands that act need a close match.
+
+Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that is part of Windows 10 and 11.
+Kasa updates keep these downloads; uninstalling Kasa removes them.
+
 ## Privacy
 Nothing you type or read is sent anywhere unless you turn on cloud AI for a specific app. Password fields are
 never read, sent or logged. The diagnostic log records control types and timings, never names or text.

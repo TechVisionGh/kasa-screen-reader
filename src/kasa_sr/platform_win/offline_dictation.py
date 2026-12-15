@@ -20,6 +20,15 @@ $recognizer = $null
 $voice = $null
 try {
     Add-Type -AssemblyName System.Speech
+    if ($request.speak_only) {
+        # Only say the prompt (the accurate recognizer listens afterwards, in Kasa itself).
+        $stage = 'speech-output'
+        $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+        try { $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female) } catch { }
+        $voice.Speak([string] $request.prompt)
+        [Console]::WriteLine('""')
+        return
+    }
     $stage = 'recognizer'
     $english = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() |
                  Where-Object { $_.Culture.TwoLetterISOLanguageName -eq 'en' })
@@ -63,6 +72,8 @@ try {
         if ($request.prompt) {
             $stage = 'speech-output'
             $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+            # The assistant has a female voice when Windows has one (Zira, or a natural voice).
+            try { $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female) } catch { }
             $voice.Speak([string] $request.prompt)
         }
         $stage = 'microphone'
@@ -94,6 +105,11 @@ try {
 }
 """
 
+
+# The assistant's natural voice (a Kasa setting, set by the runtime), or None for the Windows voice.
+NATURAL_VOICE: str | None = None
+# Requests and dictation are recognized by the downloaded accurate recognizer (natural_listen.py) when True.
+NATURAL_LISTEN: bool = False
 
 # What the last listen heard, for the log and for a helpful answer: never the words or any audio.
 last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}
@@ -155,6 +171,20 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         blocked = microphone_block()
         if blocked:
             raise RecognitionUnavailable(blocked)
+    if prompt and emulate is None and NATURAL_VOICE:
+        # Speak with the natural voice first and wait until it has been heard, so the microphone (opened
+        # next) never hears the assistant itself. If that voice cannot speak, Windows speaks as before.
+        from ..speech.natural_backend import say_and_wait
+        stop = canceled or (lambda: False)
+        if say_and_wait(prompt, stop, NATURAL_VOICE):
+            prompt = ""
+        elif stop():
+            return ""
+    if NATURAL_LISTEN and emulate is None and not (wake or confirm or activate):
+        heard = _listen_natural(prompt, command, canceled)
+        if heard is not None:
+            return heard
+        prompt = ""  # already said; Windows recognition takes over
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
         "System32/WindowsPowerShell/v1.0/powershell.exe"
     )
@@ -191,6 +221,40 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         text = text.get("text") if isinstance(text.get("text"), str) else ""
     heard = " ".join(text.split()) if isinstance(text, str) else ""
     last.update(heard=bool(heard), words=len(heard.split()))
+    return heard
+
+
+def _say_with_windows(prompt: str) -> None:
+    powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
+    subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
+                   input=json.dumps({"prompt": prompt, "speak_only": True}), capture_output=True, encoding="utf-8",
+                   timeout=35, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+
+
+def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | None) -> str | None:
+    """Say the prompt (if not said yet), then recognize with the accurate recognizer. None means it could not
+    run, so Windows recognition is used instead; a microphone problem is reported like Windows'."""
+    from ..speech import natural_listen
+    if not natural_listen.ready():
+        return None
+    stop = canceled or (lambda: False)
+    try:
+        natural_listen.recognizer()  # loaded before the prompt, so nothing said right after it is lost
+    except Exception:
+        return None
+    if prompt:
+        _say_with_windows(prompt)
+    if stop():
+        return ""
+    try:
+        heard = natural_listen.listen(stop, dictation=not command)
+    except OSError as exc:
+        raise RecognitionUnavailable("microphone") from exc
+    except Exception:
+        return None
+    heard = " ".join(heard.split())
+    last.update(heard=bool(heard), words=len(heard.split()), conf=None, unsure=False)
     return heard
 
 

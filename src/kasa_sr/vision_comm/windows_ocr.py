@@ -48,6 +48,33 @@ while ($true) {
         if ($p[0] -eq "I") {
             $x = 0; $y = 0; $s = 1.0
             $ms = [System.IO.MemoryStream]::new([Convert]::FromBase64String($p[1]))
+            # Saved photos: follow the camera's rotation tag and shrink large pictures, so no extra
+            # image library is needed. Small, unrotated images (camera frames) pass through unchanged.
+            $img = [System.Drawing.Image]::FromStream($ms)
+            $turn = 1
+            if ($img.PropertyIdList -contains 0x0112) { $turn = [BitConverter]::ToUInt16($img.GetPropertyItem(0x0112).Value, 0) }
+            switch ($turn) {
+                2 { $img.RotateFlip([System.Drawing.RotateFlipType]::RotateNoneFlipX) }
+                3 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate180FlipNone) }
+                4 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate180FlipX) }
+                5 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate90FlipX) }
+                6 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate90FlipNone) }
+                7 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate270FlipX) }
+                8 { $img.RotateFlip([System.Drawing.RotateFlipType]::Rotate270FlipNone) }
+            }
+            $limit = [Math]::Min(1600, [int][Windows.Media.Ocr.OcrEngine]::MaxImageDimension)
+            $edge = [Math]::Max($img.Width, $img.Height)
+            if ($turn -gt 1 -or $edge -gt $limit) {
+                $fit = [Math]::Min(1.0, $limit / [double]$edge)
+                $fw = [Math]::Max(1, [int]($img.Width * $fit)); $fh = [Math]::Max(1, [int]($img.Height * $fit))
+                $small = New-Object System.Drawing.Bitmap $fw, $fh
+                $g3 = [System.Drawing.Graphics]::FromImage($small)
+                $g3.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g3.DrawImage($img, 0, 0, $fw, $fh); $g3.Dispose(); $img.Dispose(); $ms.Dispose()
+                $ms = New-Object System.IO.MemoryStream
+                $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Bmp); $small.Dispose()
+            } else { $img.Dispose() }
+            $ms.Position = 0
         } else {
         $x = [int]$p[1]; $y = [int]$p[2]; $w = [int]$p[3]; $h = [int]$p[4]
         $s = [double]::Parse($p[5], [Globalization.CultureInfo]::InvariantCulture)

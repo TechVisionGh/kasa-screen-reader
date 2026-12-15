@@ -1,15 +1,29 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- .NET Framework 4.8 is part of Windows 10 (1903+) and Windows 11, so Kasa Browser ships no runtime of its
+       own. On .NET 8 self-contained it added about 160 MB to every install. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+    <!-- Keep WebView2 doc XML files out of the build. -->
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="ApplyRepairProfile.js" LogicalName="KasaBrowser.ApplyRepairProfile.js" />
     <EmbeddedResource Include="InspectControls.js" LogicalName="KasaBrowser.InspectControls.js" />
     <EmbeddedResource Include="RepairLabels.js" LogicalName="KasaBrowser.RepairLabels.js" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <None Include="MEDIA_TOOLS.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

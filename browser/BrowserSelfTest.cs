@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -6,7 +5,7 @@ internal static class BrowserSelfTest
 {
     internal static int Run(string? log)
     {
-        string directory = Directory.CreateTempSubdirectory("kasa-browser-test-").FullName;
+        string directory = Compat.CreateTempDirectory("kasa-browser-test-");
         int result = 1;
         using var window = new Form { Text = "Kasa Browser self-test", Width = 640, Height = 480 };
         using var view = new WebView2 { Dock = DockStyle.Fill };
@@ -114,28 +113,28 @@ internal static class BrowserSelfTest
         await Navigate(core, "https://kasa-test.invalid/controls.html");
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Enable'");
         const string key = "\"kasa-test-controls\"";
-        using var snapshot = JsonDocument.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key)));
+        var snapshot = Json.Array(Json.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key)))) ?? [];
         int index = 0;
-        foreach (var entry in snapshot.RootElement.EnumerateArray())
+        foreach (var entry in snapshot)
         {
-            if (entry.GetProperty("Name").GetString() == "") break;
+            if (Json.Str(Json.Object(entry)!["Name"]) == "") break;
             index++;
         }
-        if (snapshot.RootElement.GetArrayLength() != 2 || index != 1)
+        if (snapshot.Count != 2 || index != 1)
             throw new InvalidOperationException("The browser control list omitted a control or exposed a protected field.");
         await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'unknown' && !document.activeElement.dataset.activated");
         await VerifyRepairProfile(core, directory);
 
 
         await Navigate(core, "https://kasa-test.invalid/forms.html");
-        using var form = JsonDocument.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true)));
-        var fields = form.RootElement.GetProperty("Entries");
-        if (fields.GetArrayLength() != 4 || !fields[0].GetProperty("Required").GetBoolean()
-            || string.IsNullOrWhiteSpace(fields[0].GetProperty("Issue").GetString())
-            || fields[1].GetProperty("Issue").GetString() != "Enter six digits."
-            || fields[3].GetProperty("Guidance").GetString()?.Contains(".pdf") != true
-            || form.RootElement.GetProperty("Steps")[0].GetString() != "Step 2 of 3, documents"
-            || form.RootElement.GetProperty("Notes")[0].GetString() != "Complete the document step.")
+        var form = Json.Object(Json.Parse(await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true))))!;
+        var fields = (Json.Array(form["Entries"]) ?? []).Select(item => Json.Object(item)!).ToList();
+        if (fields.Count != 4 || !Json.Bool(fields[0]["Required"])
+            || string.IsNullOrWhiteSpace(Json.Str(fields[0]["Issue"]))
+            || Json.Str(fields[1]["Issue"]) != "Enter six digits."
+            || !Json.Str(fields[3]["Guidance"]).Contains(".pdf")
+            || Json.Strings(form["Steps"]).FirstOrDefault() != "Step 2 of 3, documents"
+            || Json.Strings(form["Notes"]).FirstOrDefault() != "Complete the document step.")
             throw new InvalidDataException("Form guidance did not surface both validation errors.");
         await Expect(core, $"window[{key}](1) && document.activeElement.id === 'reference' "
             + "&& document.activeElement.value === '12' && !document.querySelector('form').dataset.submitted");
@@ -183,9 +182,10 @@ internal static class BrowserSelfTest
             throw new InvalidOperationException("A repair profile was accepted on another site.");
         }
         catch (InvalidDataException) { }
-        File.WriteAllText(profilePath, JsonSerializer.Serialize(new {
-            Version = 1, Page = page, Rules = profile.Rules, Script = "unexpected field"
-        }));
+        File.WriteAllText(profilePath, Json.Write(Json.Obj(("Version", 1), ("Page", page),
+            ("Rules", profile.Rules.Select(rule => Json.Obj(("Id", rule.Id), ("Tag", rule.Tag), ("Type", rule.Type),
+                                                             ("Label", rule.Label))).ToList()),
+            ("Script", "unexpected field"))));
         try
         {
             RepairProfile.Import(profilePath, page);
@@ -202,7 +202,7 @@ internal static class BrowserSelfTest
         try
         {
             core.Navigate(address);
-            if (!await load.Task.WaitAsync(TimeSpan.FromSeconds(12)))
+            if (!await Compat.WithTimeout(load.Task, TimeSpan.FromSeconds(12)))
                 throw new InvalidOperationException("Could not open the local browser fixture.");
         }
         finally { core.NavigationCompleted -= Complete; }

@@ -177,7 +177,9 @@ class ReadPaperSession:
 def capture_page_png(max_edge: int, camera_index: int = 0) -> bytes:
     """Take the sharpest frame from a brief camera capture without writing an image to disk."""
     import time
+    from .vision_pack import activate
 
+    activate()
     try:
         import cv2
     except ImportError as exc:
@@ -218,6 +220,8 @@ def capture_page_png(max_edge: int, camera_index: int = 0) -> bytes:
 
 
 def resize_document_image(data: bytes, max_edge: int) -> bytes:
+    from .vision_pack import activate
+    activate()
     import cv2
     import numpy as np
 

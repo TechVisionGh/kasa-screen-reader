@@ -977,7 +977,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
     def _settings_menu(self) -> None:
         from ..core.settings_menu import LAYOUTS, SWITCHES, layout_of
-        from ..speech.drivers import available_driver_names
+        from ..speech.drivers import NATURAL_LABEL, available_driver_names
         from ..speech.eloquence import ELOQUENCE_VOICES
         from .settings_dialog import open_settings
 
@@ -988,7 +988,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             voices = engine.installed_voice_names() if engine.backend_name == name else ()
             if name == "eloquence":
                 voices = ELOQUENCE_VOICES
-            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence"}.get(name, name),
+            if name == "natural":
+                from ..speech.natural_voices import VOICES, voices_installed
+                voices = [v.name for v in (voices_installed() or VOICES)]
+            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
             drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
@@ -1026,6 +1029,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         settings, engine = self.sr.settings, self.sr.speech
         driver = draft["driver"]
         result = "Settings applied."
+        if driver != settings.speech_driver and driver == "natural" and not self._natural_installed("reading"):
+            # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
+            threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
+                             name="kasa-natural-download", daemon=True).start()
+            driver = settings.speech_driver
+            result = "Settings applied. Kasa will offer to download the natural voice next."
         if driver != settings.speech_driver:
             if self.sr.switch_driver(driver) != driver:
                 result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
@@ -1086,8 +1095,138 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
+            elif changed == "natural_listening":
+                if st.natural_listening:
+                    threading.Thread(target=self._natural_listening_setup, name="kasa-natural-download",
+                                     daemon=True).start()
+                else:
+                    self._sync_assistant_voice()
+            elif changed == "natural_assistant_voice":
+                if st.natural_assistant_voice:
+                    threading.Thread(target=self._natural_assistant_setup, name="kasa-natural-download",
+                                     daemon=True).start()
+                else:
+                    self._sync_assistant_voice()
         except Exception:
             self.log(f"setting {changed} not applied:\n" + traceback.format_exc())
+
+    # ------------------------------------------------------------------ natural voices (downloaded on request)
+    @staticmethod
+    def _natural_installed(part: str) -> bool:
+        from ..speech.natural_voices import installed
+        try:
+            return installed(part)
+        except Exception:
+            return False
+
+    def _sync_assistant_voice(self) -> None:
+        """The assistant speaks with its natural voice when that is switched on and downloaded."""
+        from . import offline_dictation
+        st = self.sr.settings
+        on = st.natural_assistant_voice and self._natural_installed("assistant")
+        offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
+        listening = st.natural_listening and self._natural_installed("listening")
+        offline_dictation.NATURAL_LISTEN = listening
+
+        def warm_up() -> None:  # load now (about a second each), not when the assistant first needs them
+            try:
+                if on:
+                    from ..speech import natural_voices as nv
+                    nv.engine("kokoro")
+                if listening:
+                    from ..speech import natural_listen
+                    natural_listen.recognizer()
+            except Exception as exc:
+                self.log(f"natural voice warm-up failed: {type(exc).__name__}")
+
+        if on or listening:
+            threading.Thread(target=warm_up, name="kasa-voice-warmup", daemon=True).start()
+
+    def _wait_for_boxes(self) -> bool:
+        """Wait (up to 10 minutes) until no Kasa dialog is open, so a question never lands behind one."""
+        for _ in range(6000):
+            if not getattr(self, "_box_title", "") or self._stop.is_set():
+                break
+            time.sleep(0.1)
+        return not self._stop.is_set() and not getattr(self, "_box_title", "")
+
+    def _offer_natural(self, part: str, what: str) -> bool:
+        """Ask, then download one part of the natural voices with spoken progress. True when installed."""
+        from ..speech import natural_voices as nv
+        if self._natural_installed(part):
+            return True
+        reason = nv.unsupported_reason()
+        if reason:
+            self.say(reason)
+            return False
+        size = nv.download_megabytes(part)
+        yes, no = f"Download now, about {size} megabytes", "Not now"
+        answer = self._ask_user(f"{what} is a one-time download of about {size} megabytes, kept on this computer. "
+                                "It runs on this computer; nothing you say or read is sent anywhere.",
+                                "Kasa natural voice", choices=[yes, no])
+        if answer != yes:
+            self._say_after_box("The natural voice was not downloaded.")
+            return False
+        self._say_after_box(f"Downloading the natural voice, about {size} megabytes. Kasa will tell you when it is ready.")
+        self.log(f"natural voice: download of {part} started")
+        try:
+            nv.install(part, progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
+                       canceled=self._stop.is_set)
+        except Exception as exc:
+            self.log(f"natural voice: download failed: {type(exc).__name__}")
+            self.say("Kasa could not download the natural voice. Check your internet connection and try again.")
+            return False
+        self.log(f"natural voice: {part} installed")
+        return True
+
+    def _natural_driver_download(self, voice: str) -> None:
+        if not self._wait_for_boxes():
+            return
+        if not self._offer_natural("reading", "The natural reading voice"):
+            return
+        if self.sr.switch_driver("natural") != "natural":
+            self.say("The natural voice could not start. Kasa keeps your current voice.")
+            return
+        engine = self.sr.speech
+        if voice and voice != "Default" and voice in engine.installed_voice_names():
+            engine.system_voice_override = voice
+            engine._apply_voice_to_backend()
+        self._save_settings_soon()
+        self.say("Kasa now speaks with the natural voice.")
+
+    def _natural_listening_setup(self) -> None:
+        st = self.sr.settings
+        if not self._wait_for_boxes():
+            return
+        if not self._offer_natural("listening", "Accurate speech recognition for Kasa Assistant"):
+            st.natural_listening = False
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        if st.natural_listening:
+            self.say("Kasa Assistant now uses the accurate recognizer. Say Hello Assistant, then your request.")
+
+    def _natural_assistant_setup(self) -> None:
+        from ..speech import natural_voices as nv
+        st = self.sr.settings
+        if not self._wait_for_boxes():
+            return
+        names = [v.name for v in nv.VOICES if v.model == "kokoro"]
+        current = names.index(st.assistant_voice) if st.assistant_voice in names else 0
+        chosen = self._ask_user("Which voice should Kasa Assistant use?", "Kasa Assistant voice",
+                                choices=names, selected=current)
+        if chosen in names:
+            st.assistant_voice = chosen
+        if not self._offer_natural("assistant", "The natural assistant voice"):
+            st.natural_assistant_voice = False
+            self._save_settings_soon()
+            self._sync_assistant_voice()
+            return
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        from ..speech.natural_backend import say_and_wait
+        if not say_and_wait(f"Hello. I am {st.assistant_voice.split(',')[0].replace('Natural ', '')}, "
+                            "your Kasa Assistant.", voice_name=st.assistant_voice):
+            self.say("The assistant voice is ready.")
 
     def _first_run_questions(self) -> None:
         """Like NVDA's welcome: which keyboard you have, and whether Kasa starts when you sign in."""
@@ -1789,6 +1928,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if camera and not self.sr.security.policy.allow_camera_read_paper:
                 self.say("Camera access is disabled.")
                 return
+            if (camera or handwritten) and not self._vision_pack_ready():
+                return
             path = None
             if not camera:
                 typed = choice == actions[2]
@@ -1826,8 +1967,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         pixels = image.read(20 * 1024 * 1024 + 1)
                     if len(pixels) > 20 * 1024 * 1024:
                         raise ValueError("The picture is too large. Try a smaller image.")
-                    from ..vision_comm.read_paper import resize_document_image
-                    pixels = resize_document_image(pixels, 1600)
+                    if handwritten:
+                        from ..vision_comm.read_paper import resize_document_image
+                        pixels = resize_document_image(pixels, 1600)
+                    # Printed images go straight to Windows OCR, whose helper turns and shrinks them.
+                    # That needs no vision pack.
                 if canceled():
                     return
                 if handwritten:
@@ -1852,6 +1996,38 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Kasa could not read the document. Check that the file is readable or the camera is ready.")
         finally:
             self._document_lock.release()
+
+    def _vision_pack_ready(self) -> bool:
+        """Camera capture and handwriting reading need the downloadable vision pack. Offer it once asked."""
+        from ..vision_comm import vision_pack
+        if vision_pack.ready():
+            return True
+        reason = vision_pack.unsupported_reason()
+        if reason:
+            self.say(reason)
+            return False
+        size = vision_pack.download_megabytes()
+        yes, no = f"Download the vision pack now, about {size} megabytes", "Not now"
+        answer = self._ask_user(
+            "Camera capture and handwriting reading need the Kasa vision pack. It is a one-time download of "
+            f"about {size} megabytes, kept on this computer for next time. Everything is still read on this "
+            "computer.", "Kasa vision pack", choices=[yes, no])
+        if answer != yes:
+            self._say_after_box("The vision pack was not downloaded.")
+            return False
+        self._say_after_box(f"Downloading the vision pack, about {size} megabytes. Kasa will tell you when it is ready.")
+        self.log("vision pack: download started")
+        try:
+            vision_pack.install(progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
+                                canceled=self._stop.is_set)
+        except vision_pack.PackCanceled:
+            return False
+        except Exception as exc:
+            self.log(f"vision pack: download failed: {type(exc).__name__}")
+            self.say("Kasa could not download the vision pack. Check your internet connection and try again.")
+            return False
+        self.log("vision pack: installed")
+        return vision_pack.activate()
 
     def _local_handwriting_reader(self):
         if getattr(self, "_handwriting_reader", None) is None:
@@ -3446,6 +3622,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if winevents is not None:
             winevents.stop()
 
+    # A window whose UI Automation provider hangs (WhatsApp Desktop when its web view is busy) made every focus
+    # check wait out the timeouts, about 3.4 s, and the idle poll asked again 0.4 s later: the focus thread was
+    # blocked most of the time and speech seemed frozen. After a check that slow, idle polling of that window
+    # backs off (1, 2, 4, then 8 s). A key press or a window change always gets an immediate check, and a quick
+    # answer ends the back-off.
+    HUNG_QUERY_MS = 1500
+    HUNG_MAX_BACKOFF = 8.0
+
+    def _focus_query_allowed(self, st: dict, hwnd) -> bool:
+        hung = st.get("hung")
+        if not hung or hung["hwnd"] != hwnd:
+            return True
+        if getattr(self, "_last_key_time", 0.0) > hung["queried"]:
+            return True  # you pressed a key since the last try: always look
+        return time.monotonic() >= hung["until"]
+
+    def _note_focus_query(self, st: dict, hwnd, read_ms: int) -> None:
+        now = time.monotonic()
+        hung = st.get("hung")
+        if read_ms >= self.HUNG_QUERY_MS:
+            same = bool(hung and hung["hwnd"] == hwnd)
+            backoff = min(self.HUNG_MAX_BACKOFF, hung["backoff"] * 2) if same else 1.0
+            st["hung"] = {"hwnd": hwnd, "backoff": backoff, "until": now + backoff, "queried": now}
+            if not same:
+                self.log(f"focus: window not answering UI Automation ({read_ms} ms); checking it less often")
+                if self._window_hung(hwnd):
+                    self.sr.speech.speak("This window is not responding.", priority=SpeechPriority.BACKGROUND)
+        elif hung and hung["hwnd"] == hwnd:
+            if read_ms < 300:
+                st.pop("hung", None)
+                self.log("focus: window answering again")
+            else:
+                hung["queried"] = now
+                hung["until"] = now + hung["backoff"]
+
+    @staticmethod
+    def _window_hung(hwnd) -> bool:
+        """Windows' own verdict (no messages handled for 5 s). Cheap, and never blocks."""
+        try:
+            import ctypes
+            return bool(hwnd) and bool(ctypes.windll.user32.IsHungAppWindow(hwnd))
+        except Exception:
+            return False
+
     def _idle_wait(self) -> float:
         """How long the focus thread sleeps when nothing woke it.
 
@@ -3725,13 +3945,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if hwnd != foreground_window():
                 self._wake.set()
                 return
+            if not entering_window and request is None and not self._focus_query_allowed(st, hwnd):
+                return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
             reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
             node = self._java_focus() or reader.focused_node()
+            read_ms = int((time.monotonic() - started) * 1000)
+            self._note_focus_query(st, hwnd, read_ms)
             if hwnd != foreground_window():
                 self._wake.set()
                 return
-            read_ms = int((time.monotonic() - started) * 1000)
             if st.get("switch_started") is not None:
                 previous_ms = st.get("switch_query_ms") or 0
                 st["switch_query_ms"] = max(previous_ms, read_ms)
@@ -4512,7 +4735,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
         app = node.app_name.lower()
-        if not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop"):
+        # Only real rows: on the WhatsApp host (a nameless region holding the whole web view) reading every
+        # inner name walked the entire app and stalled the focus thread for over 13 seconds.
+        if (not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop")
+                and node.role in (Role.LIST_ITEM, Role.ROW, Role.CELL, Role.TREE_ITEM, Role.BUTTON, Role.UNKNOWN)
+                and node.class_name not in getattr(reader, "HOST_CLASSES", ())):
             # A row with no name of its own (WhatsApp call rows: "Missed voice call"): read the words inside.
             from ..apps.chat_rows import call_words
             el = getattr(reader, "last_focus_el", None)
@@ -4842,6 +5069,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message
+        self._sync_assistant_voice()
         self._ready_on_time()
         self._welcome_after_setup(installed_setup)
         if not sr.security.safe_mode:

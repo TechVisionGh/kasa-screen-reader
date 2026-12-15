@@ -1,5 +1,3 @@
-using System.Net.Http;
-using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
 internal static class MediaDownloads
@@ -34,7 +32,9 @@ internal static class MediaDownloads
             return;
         }
 
-        var sources = JsonSerializer.Deserialize<Source[]>(await core.ExecuteScriptAsync(ReadSources)) ?? [];
+        var sources = (Json.Array(Json.Parse(await core.ExecuteScriptAsync(ReadSources))) ?? [])
+            .Select(item => Json.Object(item)).Where(item => item is not null)
+            .Select(item => new Source(Json.Str(item!["Url"]), Json.Str(item["Label"]))).ToArray();
         if (stop.IsCancellationRequested || owner.IsDisposed || core.Source != page) return;
         var options = new List<Option>();
         foreach (var source in sources.Take(100))
@@ -45,7 +45,7 @@ internal static class MediaDownloads
             var extension = Path.GetExtension(uri.AbsolutePath);
             if (!Extensions.Contains(extension) || options.Any(existing => existing.Address == uri)) continue;
             var label = string.IsNullOrWhiteSpace(source.Label) ? "Media file" : source.Label;
-            options.Add(new Option(uri, label[..Math.Min(label.Length, 75)], extension));
+            options.Add(new Option(uri, label.Substring(0, Math.Min(label.Length, 75)), extension));
         }
         if (options.Count == 0)
         {
@@ -59,6 +59,8 @@ internal static class MediaDownloads
         string? format = SelectOption(owner, formats);
         if (format is null || core.Source != page) return;
         string extensionToSave = format == formats[1] ? ".mp3" : format == formats[2] ? ".wav" : choice.Extension;
+        if (format != formats[0] && !await EnsureTools(owner, status, stop)) return;
+        if (core.Source != page) return;
         var destination = ChooseFile(owner, extensionToSave);
         if (destination is null || core.Source != page) return;
         await SaveTransaction(owner, destination, status, stop, async (directory, token) =>
@@ -71,12 +73,13 @@ internal static class MediaDownloads
                 && !type.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
                 && type != "application/octet-stream")
                 throw new InvalidDataException("The server returned a non-media file.");
-            await using (var output = new FileStream(input, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            using (var download = await response.Content.ReadAsStreamAsync())
+            using (var output = new FileStream(input, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                              81920, useAsync: true))
-                await response.Content.CopyToAsync(output, token);
+                await download.CopyToAsync(output, 81920, token);
             if (format == formats[0]) return input;
             string converted = Path.Combine(directory, "converted" + extensionToSave);
-            status($"Converting to {extensionToSave[1..].ToUpperInvariant()}.");
+            status($"Converting to {extensionToSave.Substring(1).ToUpperInvariant()}.");
             await MediaTools.ConvertAudio(input, converted, extensionToSave, token);
             return converted;
         });
@@ -101,10 +104,33 @@ internal static class MediaDownloads
         ];
         var choice = SelectOption(owner, options);
         if (choice is null || stop.IsCancellationRequested || core.Source != page) return;
+        if (!await EnsureTools(owner, status, stop) || core.Source != page) return;
         string? destination = ChooseFile(owner, choice.Extension);
         if (destination is null || core.Source != page) return;
         await SaveTransaction(owner, destination, status, stop,
             (directory, token) => MediaTools.DownloadYoutube(youtube, directory, choice.Height, choice.Extension, token));
+    }
+
+    private static async Task<bool> EnsureTools(Form owner, Action<string> status, CancellationToken stop)
+    {
+        if (MediaTools.Installed) return true;
+        try
+        {
+            bool ready = await MediaTools.EnsureAsync(
+                question => MessageBox.Show(owner, question, "Download media tools", MessageBoxButtons.YesNo,
+                                            MessageBoxIcon.Question) == DialogResult.Yes,
+                message => { if (!owner.IsDisposed) owner.BeginInvoke((Action)(() => status(message))); }, stop);
+            if (ready && !owner.IsDisposed)
+                MessageBox.Show(owner, "Media tools are ready. Choose where to save the file.", "Download media tools");
+            return ready;
+        }
+        catch (Exception) when (!stop.IsCancellationRequested)
+        {
+            status("Could not download the media tools. Check your internet connection and try again.");
+            MessageBox.Show(owner, "Kasa could not download the media tools. Check your internet connection and try again.",
+                            "Download media tools");
+            return false;
+        }
     }
 
     private static string? ChooseFile(Form owner, string extension)
@@ -135,7 +161,7 @@ internal static class MediaDownloads
             string output = await produce(directory, transfer.Token);
             transfer.Token.ThrowIfCancellationRequested();
             if (new FileInfo(output).Length == 0) throw new IOException("The file was empty.");
-            File.Move(output, destination, overwrite: true);
+            Compat.MoveOverwrite(output, destination);
             status("Media download completed.");
             MessageBox.Show(owner, "Media download completed.", "Download media");
         }

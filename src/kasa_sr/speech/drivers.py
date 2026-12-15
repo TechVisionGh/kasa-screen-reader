@@ -20,6 +20,8 @@ from typing import Callable, Dict, List, Optional
 from .backends import ConsoleBackend, EspeakBackend, Sapi5Backend, SpeechBackend
 from .eloquence import EloquenceBackend, find_eci_dll
 
+NATURAL_LABEL = "Natural voices (on this computer)"
+
 Factory = Callable[[], SpeechBackend]
 
 
@@ -52,6 +54,9 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
         names.append("sapi5")
         if find_eci_dll(getattr(settings, "eloquence_dll", None)):
             names.append("eloquence")
+        from .natural_voices import unsupported_reason
+        if not unsupported_reason():
+            names.append("natural")  # listed even before download: choosing it offers the download
     elif shutil.which("espeak-ng") or shutil.which("espeak"):
         names.append("espeak-ng")
     names.extend(sorted((plugins if plugins is not None else load_plugins()).keys()))
@@ -67,6 +72,12 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
                                         int(getattr(settings, "eloquence_language", 65536)))
     if name == "espeak-ng":
         return EspeakBackend
+    if name == "natural":
+        from .natural_voices import voices_installed
+        if not voices_installed():
+            return None  # not downloaded yet: the next driver in line speaks
+        from .natural_backend import NaturalVoiceBackend
+        return NaturalVoiceBackend
     if name == "console":
         return ConsoleBackend
     cls = (plugins if plugins is not None else load_plugins()).get(name)

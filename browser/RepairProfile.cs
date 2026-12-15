@@ -1,6 +1,4 @@
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 
@@ -10,12 +8,6 @@ internal static class RepairProfile
     private const int MaxRules = 150;
     internal sealed record Rule(string Id, string Tag, string Type, string Label);
     internal sealed record Profile(int Version, string Page, Rule[] Rules);
-    private static readonly JsonSerializerOptions Format = new()
-    {
-        WriteIndented = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        MaxDepth = 6,
-    };
     private static readonly HashSet<string> Tags = new(StringComparer.Ordinal)
         { "BUTTON", "A", "INPUT", "SELECT", "TEXTAREA", "SUMMARY", "DIV", "SPAN", "LI" };
 
@@ -26,7 +18,7 @@ internal static class RepairProfile
 
     private static string ProfileFile(string directory, string page)
     {
-        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(page)));
+        string key = Compat.Sha256Hex(Encoding.UTF8.GetBytes(page));
         return Path.Combine(directory, key + ".json");
     }
 
@@ -38,9 +30,8 @@ internal static class RepairProfile
 
     internal static Profile Import(string path, string page)
     {
-        using var stream = File.OpenRead(path);
-        if (stream.Length > MaxBytes) throw new InvalidDataException("The profile is too large.");
-        var profile = JsonSerializer.Deserialize<Profile>(stream, Format);
+        if (new FileInfo(path).Length > MaxBytes) throw new InvalidDataException("The profile is too large.");
+        var profile = FromJson(File.ReadAllText(path, Encoding.UTF8));
         if (profile is not { Version: 1, Rules: not null } || page != PageKey(page)
             || profile.Page != page || profile.Rules.Length > MaxRules
             || profile.Rules.Any(rule => !Valid(rule))
@@ -56,6 +47,27 @@ internal static class RepairProfile
         && rule.Type is not ("password" or "hidden")
         && rule.Label.Length is > 0 and <= 120 && !string.IsNullOrWhiteSpace(rule.Label)
         && !rule.Label.Any(char.IsControl);
+
+    // Strict reading: unknown properties, wrong types or deep nesting are refused (JsonException).
+    private static Profile? FromJson(string text)
+    {
+        var root = Json.Object(Json.Parse(text.TrimStart('\uFEFF'), maxDepth: 6));
+        if (root is null) return null;
+        Json.OnlyProperties(root, "Version", "Page", "Rules");
+        var rules = Json.Array(root["Rules"])?.Select(item =>
+        {
+            var rule = Json.Object(item) ?? throw new JsonException("A label rule is empty.");
+            Json.OnlyProperties(rule, "Id", "Tag", "Type", "Label");
+            return new Rule(Json.StrOrNull(rule["Id"])!, Json.StrOrNull(rule["Tag"])!,
+                            Json.StrOrNull(rule["Type"])!, Json.StrOrNull(rule["Label"])!);
+        }).ToArray();
+        return new Profile(Json.Int(root["Version"]), Json.StrOrNull(root["Page"])!, rules!);
+    }
+
+    private static Json.JsonObject? ToJson(Profile? profile) => profile is null ? null : Json.Obj(
+        ("Version", profile.Version), ("Page", profile.Page),
+        ("Rules", profile.Rules.Select(rule => Json.Obj(
+            ("Id", rule.Id), ("Tag", rule.Tag), ("Type", rule.Type), ("Label", rule.Label))).ToList()));
 
     internal static Profile Change(Profile profile, Rule rule)
     {
@@ -77,13 +89,13 @@ internal static class RepairProfile
 
     internal static void Export(string path, Profile profile)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(profile, Format);
+        var bytes = new UTF8Encoding(false).GetBytes(Json.Write(ToJson(profile), indented: true));
         if (bytes.Length > MaxBytes) throw new InvalidDataException("The profile is too large.");
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
+            Compat.MoveOverwrite(temporary, path);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
@@ -93,6 +105,6 @@ internal static class RepairProfile
         using var stream = typeof(RepairProfile).Assembly.GetManifestResourceStream("KasaBrowser.ApplyRepairProfile.js")
             ?? throw new InvalidOperationException("The repair profile script is missing.");
         using var reader = new StreamReader(stream);
-        return core.ExecuteScriptAsync(reader.ReadToEnd().Replace("KASA_PROFILE_DATA", JsonSerializer.Serialize(profile)));
+        return core.ExecuteScriptAsync(reader.ReadToEnd().Replace("KASA_PROFILE_DATA", Json.Write(ToJson(profile))));
     }
 }
