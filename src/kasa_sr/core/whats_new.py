@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.54.0": "vMix support: Kasa says what goes live and into preview as it happens. Kasa plus L for live and preview, Kasa plus I for the inputs, Kasa plus C to cut, Kasa plus F to fade, Kasa plus J for all the vMix keys.",
     "0.53.2": "VirtualDJ free edition: Kasa Bridge now loads as a master effect, so Kasa reads VirtualDJ after you open it again. Copying a WhatsApp reply copies only the reply, and Kasa Browser opens a pasted link even with words around it.",
     "0.53.1": "Keyboard profiles are now chosen like NVDA settings: Kasa plus Control plus Shift plus K opens the Keyboard page. Arrows choose the profile, Tab moves to layout and screen reader key, and Enter saves all at once.",
     "0.53.0": "VirtualDJ fixed: Kasa now finds VirtualDJ in its newer folder and installs Kasa Bridge; press Kasa plus Alt plus I to install it yourself. Kasa Classic and Navigator gain about forty working JAWS and NVDA keys, and a stuck program no longer slows Kasa down.",
