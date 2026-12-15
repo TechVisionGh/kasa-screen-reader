@@ -34,6 +34,9 @@ QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {
     **{str(n): (HEADING, n) for n in range(1, 7)},
 }
 
+#: Letters the keyboard profile changes (Kasa Classic: A radio buttons, R regions), set when the profile changes.
+PROFILE_QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {}
+
 KIND_WORDS = {HEADING: "heading", LINK: "link", BUTTON: "button", EDIT: "edit", COMBO: "combo box",
               CHECKBOX: "checkbox", RADIO: "radio button", LIST: "list", LIST_ITEM: "list item",
               GRAPHIC: "graphic", TABLE: "table", LANDMARK: "landmark", SEPARATOR: "separator", "form field": "form field"}
@@ -167,7 +170,7 @@ class BrowseBuffer:
         return self.current, self.line_speech()
 
     def quick_nav(self, letter: str, backwards: bool = False) -> Tuple[Optional[BrowseItem], str]:
-        target = QUICK_NAV.get(letter.lower())
+        target = PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
         if target is None:
             return None, ""
         kind, level = target

@@ -1,0 +1,191 @@
+"""Keyboard profiles: Kasa Standard, Kasa Classic (keys familiar to JAWS users) and Kasa Navigator (keys familiar
+to NVDA users), each Classic and Navigator with a Desktop and a Laptop layout.
+
+The rows below are Kasa's shortcut manifest. Every row says where the shortcut comes from (the official reference
+and its section), which Kasa action it runs, how repeated presses behave, and its status:
+
+  implemented        the shortcut runs a Kasa action whose behaviour is verified by tests
+  app owned          Windows or the application handles it; Kasa passes the key through
+  needs capability   Kasa cannot do this yet; the help says so
+  product specific   it belongs to the other screen reader itself (its updater, its own tools)
+
+All descriptions are Kasa's own words, and every action is Kasa's own: the profiles work on a computer where
+neither JAWS nor NVDA is installed. "Kasa" in a gesture means the profile's modifier key (Insert or Caps Lock).
+
+Stage 1 (Kasa 0.52) holds the starter workflows: reading, help, pass-through, modes, lists, search, OCR, cursors.
+The full catalogues from the references are added in later stages, each row with its own status.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Tuple
+
+PROFILES: Dict[str, Tuple[str, str]] = {
+    "standard": ("Kasa Standard", "Uses the original Kasa shortcuts."),
+    "classic": ("Kasa Classic", "Uses shortcuts familiar to JAWS users."),
+    "navigator": ("Kasa Navigator", "Uses shortcuts familiar to NVDA users."),
+}
+LAYOUTS = ("desktop", "laptop")
+MODIFIERS = {"insert": "Insert modifier", "capslock": "Caps Lock modifier", "capslock,insert": "Caps Lock and Insert modifiers"}
+DEFAULT_MODIFIER = {("classic", "desktop"): "insert", ("classic", "laptop"): "capslock",
+                    ("navigator", "desktop"): "insert", ("navigator", "laptop"): "capslock"}
+
+# The references each profile is checked against (pinned releases).
+SOURCES = {
+    "jaws-hotkeys": "Freedom Scientific, JAWS Hotkeys (desktop and laptop tables), JAWS 2026",
+    "jaws-keystrokes": "Freedom Scientific, JAWS Keystrokes reference, JAWS 2026",
+    "jaws-web": "Freedom Scientific, JAWS Navigation Quick Keys, JAWS 2026",
+    "nvda-quickref": "NV Access, NVDA Commands Quick Reference, NVDA 2026.3.2",
+}
+
+# Keys every profile keeps, so changing profile can never leave you without speech or a way back.
+GLOBAL = {"kasa+ctrl+shift+k": "keyboard_profile_chooser", "kasa+q": "quit", "kasa+ctrl+k": "restart_speech"}
+
+
+@dataclass(frozen=True)
+class Row:
+    profile: str
+    layout: str          # "desktop", "laptop" or "both"
+    gesture: str         # "Kasa+Down", "NumpadPlus", "Kasa+Space J" (a layered sequence)
+    command: str         # the Kasa action
+    description: str     # Kasa's own words, said in keyboard help
+    source: str
+    section: str
+    repeat: str = ""     # what pressing it twice or three times does
+    status: str = "implemented"
+    context: str = "anywhere"  # where it applies: anywhere, web page, editable text...
+    test: str = ""       # the test that covers it
+
+
+def _rows() -> List[Row]:
+    J, JW, N = "jaws-hotkeys", "jaws-web", "nvda-quickref"
+    r: List[Row] = []
+
+    def add(profile, layout, gesture, command, description, source, section, **kw):
+        r.append(Row(profile, layout, gesture, command, description, source, section, **kw))
+
+    # ---------------------------------------------------------------- Kasa Classic (JAWS keys)
+    for layout in LAYOUTS:
+        lap = layout == "laptop"
+        add("classic", layout, "Kasa+A" if lap else "Kasa+Down", "say_all",
+            "Read continuously from here until you press a key.", J, "Reading",
+            test="test_keyboard_profiles.ClassicKeys")
+        add("classic", layout, "Kasa+T", "read_window_title", "Say the title of the window in front.", J, "General")
+        add("classic", layout, "Kasa+Tab", "say_focus", "Say the item you are on, with its prompt and value.", J,
+            "General")
+        add("classic", layout, "Kasa+1", "toggle_keyboard_help",
+            "Keyboard help on or off: keys say what they do instead of doing it.", J, "General")
+        add("classic", layout, "Kasa+Space J", "open_help_search", "Search Kasa's commands by name.", J,
+            "Layered commands", context="layer")
+        add("classic", layout, "Kasa+3", "pass_through_next", "Send the next key straight to the program.", J,
+            "General")
+        add("classic", layout, "Kasa+Space H", "open_speech_history", "Speech history: what Kasa said recently.", J,
+            "Layered commands", context="layer")
+        add("classic", layout, "Kasa+Space O W", "ocr_focused",
+            "Read the words in the window in front with text recognition.", J, "Layered commands (OCR)",
+            context="layer")
+        add("classic", layout, "Kasa+;" if lap else "NumpadPlus", "pc_cursor",
+            "Follow Windows focus again (leave the review cursor).", J, "Cursors",
+            context="anywhere" if lap else "anywhere except while typing in a text box")
+        add("classic", layout, "Kasa+P" if lap else "NumpadMinus", "review_cursor",
+            "Review cursor: explore the screen without moving focus.", J, "Cursors",
+            context="anywhere" if lap else "anywhere except while typing in a text box")
+        add("classic", layout, "Kasa+Z", "toggle_browse_focus",
+            "Virtual cursor on or off: browse the page, or type in it.", JW, "Web: virtual cursor",
+            context="web page")
+        add("classic", layout, "Kasa+F6", "elements_headings", "List the page's headings.", JW, "Web: lists",
+            context="web page")
+        add("classic", layout, "Kasa+F7", "elements_links", "List the page's links.", JW, "Web: lists",
+            context="web page")
+        add("classic", layout, "Kasa+Ctrl+F", "find_text", "Find text on this web page (not the browser's own find).",
+            JW, "Web: find", context="web page")
+        add("classic", layout, "Kasa+F3", "find_next", "Find the next match on the page.", JW, "Web: find",
+            context="web page")
+
+    # ---------------------------------------------------------------- Kasa Navigator (NVDA keys)
+    for layout in LAYOUTS:
+        lap = layout == "laptop"
+        add("navigator", layout, "Kasa+A" if lap else "Kasa+Down", "say_all",
+            "Read continuously from here until you press a key.", N, "Reading")
+        add("navigator", layout, "Kasa+L" if lap else "Kasa+Up", "read_line_nvda",
+            "Read the current line.", N, "Reading",
+            repeat="twice: spell it; three times: spell it with words, as in alpha, bravo")
+        add("navigator", layout, "Kasa+Shift+S" if lap else "Kasa+Shift+Up", "read_edit_selection",
+            "Read the selected text.", N, "Reading")
+        add("navigator", layout, "Kasa+Tab", "say_focus", "Say the item that has focus.", N, "Focus")
+        add("navigator", layout, "Kasa+T", "read_window_title", "Say the title of the window in front.", N, "Focus",
+            repeat="twice: spell it")
+        add("navigator", layout, "Kasa+1", "toggle_keyboard_help",
+            "Input help on or off: keys say what they do instead of doing it.", N, "General")
+        add("navigator", layout, "Kasa+F2", "pass_through_next", "Send the next key straight to the program.", N,
+            "General")
+        add("navigator", layout, "Kasa+Space", "toggle_browse_focus", "Switch between browse mode and focus mode.", N,
+            "Browse mode", context="web page")
+        add("navigator", layout, "Kasa+F7", "elements_list",
+            "Elements list: headings, links, landmarks and form fields, chosen by letter.", N, "Browse mode",
+            context="web page")
+        add("navigator", layout, "Kasa+Ctrl+F", "find_text", "Find text in the document.", N, "Browse mode",
+            context="web page")
+        add("navigator", layout, "Kasa+Shift+O" if lap else "Kasa+Numpad5", "report_navigator_object",
+            "Say the object you are reviewing (the focus, or the object you explore with Kasa+N).", N,
+            "Object navigation")
+        add("navigator", layout, "Kasa+R", "ocr_focused", "Read the words in the item you are on with text recognition.",
+            N, "OCR")
+    return r
+
+
+ROWS: List[Row] = _rows()
+
+# Layered sequences: the first key opens a layer, the next key chooses (Escape or any other key closes it).
+LAYERS: Dict[str, Dict[str, str]] = {
+    "classic.space": {"j": "open_help_search", "h": "open_speech_history", "o": "layer:classic.space.o"},
+    "classic.space.o": {"w": "ocr_focused"},
+}
+LAYER_OPENERS = {("classic", "kasa+space"): "classic.space"}
+
+# Browse mode letters that differ from Kasa Standard (JAWS: A radio buttons, R regions; NVDA matches Standard).
+QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
+    "classic": {"a": ("radio button", None), "r": ("landmark", None)},
+    "navigator": {},
+}
+
+
+def rows_for(profile: str, layout: str) -> List[Row]:
+    return [r for r in ROWS if r.profile == profile and r.layout in (layout, "both")]
+
+
+def bindings_for(profile: str, layout: str) -> List[Tuple[str, str, str]]:
+    """(gesture, command, description) of the shortcuts a profile adds or changes; empty for Kasa Standard.
+    Layered sequences appear as their first key, opening the layer."""
+    out: List[Tuple[str, str, str]] = []
+    seen = set()
+    for row in rows_for(profile, layout):
+        if row.status != "implemented":
+            continue
+        first, *rest = row.gesture.split(" ")
+        if rest:
+            opener = LAYER_OPENERS.get((profile, first.lower()))
+            if opener and first.lower() not in seen:
+                seen.add(first.lower())
+                out.append((first, "layer:" + opener, "Opens layered commands: press a letter next."))
+            continue
+        out.append((row.gesture, row.command, row.description))
+        seen.add(row.gesture.lower())
+    return out
+
+
+def announcement(profile: str, layout: str, modifier: str) -> str:
+    name = PROFILES[profile][0]
+    if profile == "standard":
+        return f"{name}. {MODIFIERS.get(modifier, 'Caps Lock and Insert modifiers')}."
+    return f"{name}, {layout.capitalize()} layout, {MODIFIERS.get(modifier, modifier)}."
+
+
+def coverage(rows: Iterable[Row] = ROWS) -> Dict[Tuple[str, str], Dict[str, int]]:
+    """Counts by profile and layout, and by status: the coverage report."""
+    out: Dict[Tuple[str, str], Dict[str, int]] = {}
+    for r in rows:
+        for layout in (LAYOUTS if r.layout == "both" else (r.layout,)):
+            counts = out.setdefault((r.profile, layout), {})
+            counts[r.status] = counts.get(r.status, 0) + 1
+    return out

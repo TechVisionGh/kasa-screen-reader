@@ -47,7 +47,11 @@ class InputManager:
         self.pass_through_next = False
         self.bindings: Dict[str, GestureBinding] = {}
         self._handlers: Dict[str, Callable[..., str]] = {}
+        self.profile = "standard"
+        self.profile_layout = "desktop"
+        self.pending_layer: Optional[str] = None
         self._load_default_bindings()
+        self._standard = dict(self.bindings)
 
     def _load_default_bindings(self) -> None:
         defaults = [
@@ -156,12 +160,51 @@ class InputManager:
             GestureBinding("Kasa+Ctrl+Left", "settings_ring_previous", "Voice settings: previous setting"),
             GestureBinding("Kasa+Ctrl+Up", "settings_ring_increase", "Voice settings: increase or next value"),
             GestureBinding("Kasa+Ctrl+Down", "settings_ring_decrease", "Voice settings: decrease or previous value"),
+            GestureBinding("Kasa+Ctrl+Shift+K", "keyboard_profile_chooser",
+                           "Keyboard profile: Kasa Standard, Kasa Classic (JAWS keys) or Kasa Navigator (NVDA keys)"),
         ]
         for b in defaults:
             self.bindings[canonical_gesture(b.gesture)] = b
 
     def is_bound(self, gesture: str) -> bool:
         return canonical_gesture(gesture) in self.bindings
+
+    def apply_profile(self, profile: str, layout: str = "desktop") -> None:
+        """Use a keyboard profile: Kasa Standard's keys, with the profile's own keys added or put in their place.
+        A key the profile gives to another action leaves Kasa Standard's action for that key; the action itself
+        stays reachable through command search (Kasa+F1) and keyboard help. The global keys never change."""
+        from .keyboard_profiles import GLOBAL, PROFILES, bindings_for
+        if profile not in PROFILES:
+            profile = "standard"
+        self.bindings = dict(self._standard)
+        self.pending_layer = None
+        for gesture, command, description in bindings_for(profile, layout):
+            key = canonical_gesture(gesture)
+            if key in GLOBAL:
+                continue  # never taken from the profile switch, quitting or restarting speech
+            self.bindings[key] = GestureBinding(gesture, command, description)
+        self.profile, self.profile_layout = profile, layout
+
+    def cancel_layer(self) -> None:
+        self.pending_layer = None
+
+    def _layer_key(self, gesture: str) -> str:
+        """The second (or third) key of a layered command, such as J after Kasa+Space in Kasa Classic."""
+        from .keyboard_profiles import LAYERS
+        layer, self.pending_layer = self.pending_layer, None
+        key = canonical_gesture(gesture).split("+")[-1]
+        if key == "escape":
+            return "Layer closed."
+        target = LAYERS.get(layer or "", {}).get(key)
+        if target is None:
+            return "Layer closed. That key has no command there."
+        if target.startswith("layer:"):
+            self.pending_layer = target[6:]
+            return ""
+        if self.keyboard_help_mode:
+            return f"{gesture}: {target.replace('_', ' ')}"
+        handler = self._handlers.get(target)
+        return handler() if handler else f"COMMAND:{target}"
 
     def register_handler(self, command: str, handler: Callable[..., str]) -> None:
         self._handlers[command] = handler
@@ -202,12 +245,17 @@ class InputManager:
         if self.pass_through_next:
             self.pass_through_next = False
             return f"PASS_THROUGH:{gesture}"
+        if self.pending_layer:
+            return self._layer_key(gesture)
 
         binding = self.bindings.get(canonical_gesture(gesture))
         if self.keyboard_help_mode:
-            if canonical_gesture(gesture) == "kasa+1":
+            if binding and binding.command == "toggle_keyboard_help":
                 self.keyboard_help_mode = False
                 return "Keyboard help off."
+            if binding and binding.command.startswith("layer:"):
+                self.pending_layer = binding.command[6:]
+                return f"{binding.gesture}: layered commands. Press the next key to hear what it does."
             if binding:
                 return f"{binding.gesture}: {binding.description} (command: {binding.command})"
             return f"{gesture}: unassigned."
@@ -221,6 +269,9 @@ class InputManager:
         if binding.command == "pass_through_next":
             self.pass_through_next = True
             return "Pass-through armed for next keystroke."
+        if binding.command.startswith("layer:"):
+            self.pending_layer = binding.command[6:]
+            return ""
 
         handler = self._handlers.get(binding.command)
         if handler:

@@ -64,6 +64,41 @@ and start NVDA again with Ctrl+Alt+N.
 | Kasa+Shift+H | Usage hints on or off, such as "Press Enter to type" on a text box. Off by default. |
 | Kasa+F2 | Send the next key straight to the program, without Kasa using it. |
 
+**Keyboard profiles: keys you already know from JAWS or NVDA**
+
+| Keys | What it does |
+| --- | --- |
+| Kasa+Ctrl+Shift+K | Choose a keyboard profile: Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users), then Desktop or Laptop layout and the screen reader key. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart and you go back where you were. |
+
+This key, Kasa+Q and Kasa+Ctrl+K work the same in every profile. In Kasa Classic and Kasa Navigator, "Kasa"
+means the screen reader key you chose. Their first shortcuts:
+
+| Kasa Classic keys (Desktop, then Laptop) | What it does |
+| --- | --- |
+| Kasa+Down Arrow; Kasa+A | Read continuously from here until you press a key. |
+| Kasa+Space then J | Search Kasa's commands by name. |
+| Kasa+Space then H | Speech history. |
+| Kasa+Space then O then W | Read the window in front with text recognition. |
+| Kasa+3 | Send the next key straight to the program. |
+| Numpad Plus; Kasa+Semicolon | Follow Windows focus again. |
+| Numpad Minus; Kasa+P | Review cursor: explore the screen without moving focus. |
+| Kasa+Z | Virtual cursor on or off on web pages. |
+| Kasa+F6, Kasa+F7 | List the page's headings, or its links. |
+| A, R (browse mode) | Next radio button, next region. |
+
+| Kasa Navigator keys (Desktop, then Laptop) | What it does |
+| --- | --- |
+| Kasa+Down Arrow; Kasa+A | Read continuously from here until you press a key. |
+| Kasa+Up Arrow; Kasa+L | Read the current line. Twice: spell it. Three times: spell it with words, as in alpha, bravo. |
+| Kasa+Shift+Up Arrow; Kasa+Shift+S | Read the selected text. |
+| Kasa+Numpad 5; Kasa+Shift+O | Say the object you are reviewing. |
+| Kasa+R | Read the item you are on with text recognition. |
+| Kasa+F2 | Send the next key straight to the program. |
+| Kasa+Space | Switch between browse mode and focus mode. |
+
+Kasa+T, Kasa+Tab, Kasa+1, Kasa+F7 and Kasa+Ctrl+F work in both, as in the rest of this guide. The full list,
+with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
+
 ---
 
 ## 3. Essential keys
