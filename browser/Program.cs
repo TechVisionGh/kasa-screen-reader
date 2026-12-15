@@ -44,6 +44,8 @@ internal sealed class BrowserWindow : Form
     private bool downloadingMedia;
     private bool inspectingControls;
     private readonly TabSession session = new(Data);
+    private readonly DownloadManager downloads = new(Data);
+    private DownloadsWindow? downloadsWindow;
     private bool starting = true;
     private bool reopening;
     private sealed class TabState(string? address)
@@ -74,6 +76,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
+        toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
@@ -97,6 +100,24 @@ internal sealed class BrowserWindow : Form
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
+        MediaDownloads.Completed = path => downloads.Record(path, "");
+        downloads.Changed += (_, say) =>
+        {
+            // With the downloads list closed, the browser itself says "Download complete" and the like.
+            if (say is null || IsDisposed) return;
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (downloadsWindow is { IsDisposed: false, Visible: true } && downloadsWindow.ContainsFocus) return;
+                    status.Text = say;
+                    status.AccessibilityObject.RaiseAutomationNotification(
+                        System.Windows.Forms.Automation.AutomationNotificationKind.Other,
+                        System.Windows.Forms.Automation.AutomationNotificationProcessing.ImportantMostRecent, say);
+                }));
+            }
+            catch (InvalidOperationException) { }
+        };
         FormClosing += (_, _) => SaveSession();
         FormClosed += (_, _) => { closing.Cancel(); session.Dispose(); };
         tabs.SelectedIndexChanged += (_, _) =>
@@ -152,6 +173,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.T: _ = AddTab(null); return true;
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
+            case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
@@ -166,7 +188,31 @@ internal sealed class BrowserWindow : Form
         return base.ProcessCmdKey(ref message, key);
     }
 
-    private void ShowDownloads() => ActiveView?.CoreWebView2?.OpenDefaultDownloadDialog();
+    private void ShowDownloads()
+    {
+        if (downloadsWindow is { IsDisposed: false })
+        {
+            downloadsWindow.Activate();
+            return;
+        }
+        downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri),
+                                              path => ShowConverter(path));
+        downloadsWindow.Show(this);
+    }
+
+    private ConvertWindow? converter;
+
+    private void ShowConverter(string? file)
+    {
+        if (converter is { IsDisposed: false })
+        {
+            if (file is not null) converter.AddFromOutside(file);
+            converter.Activate();
+            return;
+        }
+        converter = new ConvertWindow(file is null ? null : [file], closing.Token);
+        converter.Show(this);
+    }
 
     private async Task InspectControls(bool formOnly = false)
     {
@@ -299,6 +345,12 @@ internal sealed class BrowserWindow : Form
                 e.Handled = true;
                 if (e.IsUserInitiated && IsWebAddress(e.Uri))
                     BeginInvoke((Action)(() => _ = AddTab(e.Uri)));
+            };
+            core.DownloadStarting += (_, e) =>
+            {
+                // Kasa's own downloads list replaces WebView2's pop-up, which a screen reader cannot follow well.
+                e.Handled = true;
+                downloads.Track(e.DownloadOperation);
             };
             core.DocumentTitleChanged += (_, _) =>
             {

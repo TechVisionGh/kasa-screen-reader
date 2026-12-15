@@ -40,8 +40,8 @@ internal static class MediaTools
 
     internal static string Root => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser", "MediaTools");
-    private static string Folder => Path.Combine(Root, Set);
-    private static string Tool(string name) => Path.Combine(Folder, name);
+    internal static string Folder => Path.Combine(Root, Set);
+    internal static string Tool(string name) => Path.Combine(Folder, name);
     private static string ReadyMarker => Path.Combine(Folder, "ready.txt");
 
     internal static bool Installed => File.Exists(ReadyMarker) && File.Exists(Tool("yt-dlp.exe"))
@@ -254,8 +254,104 @@ internal static class MediaTools
             if (new FileInfo(mp3).Length == 0) throw new InvalidDataException("Empty MP3.");
             await ConvertAudio(mp3, convertedWav, ".wav", timeout.Token);
             if (new FileInfo(convertedWav).Length <= 44) throw new InvalidDataException("Empty WAV.");
+            await ConverterSelfTest(directory);
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    /// <summary>Build check for the conversion centre: every conversion on real test files, results checked with ffprobe.</summary>
+    private static async Task ConverterSelfTest(string directory)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var t = stop.Token;
+        string tone = Path.Combine(directory, "tone.wav");
+        string video = Path.Combine(directory, "clip.mp4");
+        string subs = Path.Combine(directory, "words.srt");
+        string withSubs = Path.Combine(directory, "lesson.mkv");
+        await Run("ffmpeg.exe", ["-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=3:sample_rate=48000",
+                                 "-ac", "2", "-c:a", "pcm_s16le", tone], t);
+        await Run("ffmpeg.exe", ["-nostdin", "-f", "lavfi", "-i", "testsrc=duration=3:size=640x360:rate=15",
+                                 "-f", "lavfi", "-i", "sine=frequency=330:duration=3", "-c:v", "mpeg4", "-c:a", "aac",
+                                 "-shortest", video], t);
+        File.WriteAllText(subs, "1\r\n00:00:00,500 --> 00:00:02,000\r\nWelcome to the lesson\r\n");
+        await Run("ffmpeg.exe", ["-nostdin", "-i", video, "-i", subs, "-map", "0", "-map", "1", "-c", "copy",
+                                 "-c:s", "srt", withSubs], t);
+        string encoder = await MediaConverter.VideoEncoderAsync(t);
+        var o = new MediaConverter.Options();
+
+        async Task<(string Path, MediaConverter.Probe Probe)> Convert(MediaConverter.Kind kind, string input,
+            MediaConverter.Options options)
+        {
+            var source = await MediaConverter.ProbeAsync(input, t);
+            string output = MediaConverter.OutputPath(kind, input, options, source.AudioCodec);
+            var (args, error) = MediaConverter.Arguments(kind, input, output, options, encoder);
+            if (args is null) throw new InvalidDataException($"{kind}: {error}");
+            int percent = -1;
+            await MediaConverter.RunAsync(args, output, source.Seconds, p => percent = p, t);
+            if (percent != 100 || !File.Exists(output) || new FileInfo(output).Length == 0)
+                throw new InvalidDataException($"{kind} produced no file or no progress.");
+            return (output, kind == MediaConverter.Kind.Subtitles ? source : await MediaConverter.ProbeAsync(output, t));
+        }
+        void Check(bool ok, string what) { if (!ok) throw new InvalidDataException("Conversion centre: " + what); }
+
+        var mp3 = await Convert(MediaConverter.Kind.ToMp3, video, o);
+        Check(mp3.Path.EndsWith("clip.mp3") && !mp3.Probe.HasVideo && mp3.Probe.AudioCodec == "mp3", "MP4 to MP3");
+        var wav = await Convert(MediaConverter.Kind.ToWav, mp3.Path, o);
+        Check(wav.Probe.AudioCodec == "pcm_s16le", "MP3 to WAV");
+        var back = await Convert(MediaConverter.Kind.ToMp3, tone, o);
+        Check(back.Probe.AudioCodec == "mp3", "WAV to MP3");
+        var m4a = await Convert(MediaConverter.Kind.ToM4a, tone, o);
+        Check(m4a.Probe.AudioCodec == "aac", "to M4A");
+        var extracted = await Convert(MediaConverter.Kind.ExtractAudio, video, o);
+        Check(extracted.Path.EndsWith(".m4a") && extracted.Probe.AudioCodec == "aac" && !extracted.Probe.HasVideo, "extract audio");
+        var small = await Convert(MediaConverter.Kind.CompressVideo, video, new MediaConverter.Options { Quality = 2 });
+        Check(small.Probe.HasVideo && small.Probe.HasAudio && small.Path.EndsWith("clip (smaller).mp4"), "compress video with " + encoder);
+        var smallAudio = await Convert(MediaConverter.Kind.CompressAudio, tone, o);
+        Check(new FileInfo(smallAudio.Path).Length < new FileInfo(tone).Length, "compress audio");
+        var trimmed = await Convert(MediaConverter.Kind.Trim, tone, new MediaConverter.Options { Start = "0.5", End = "0:01.5" });
+        Check(Math.Abs(trimmed.Probe.Seconds - 1.0) < 0.15, $"trim gave {trimmed.Probe.Seconds:0.00} seconds");
+        var loud = await Convert(MediaConverter.Kind.Normalize, tone, o);
+        Check(loud.Probe.HasAudio && loud.Path.EndsWith("tone (normalized).wav"), "normalize");
+        var left = await Convert(MediaConverter.Kind.Channel, tone, new MediaConverter.Options { Channel = 1 });
+        Check(left.Probe.HasAudio, "left channel");
+        var resampled = await Convert(MediaConverter.Kind.SampleRate, tone, new MediaConverter.Options { SampleRate = 16000 });
+        string rate = await Capture("ffprobe.exe", ["-v", "error", "-show_entries", "stream=sample_rate,channels", "-of",
+                                                    "csv=p=0", resampled.Path], t);
+        Check(rate.Trim().StartsWith("16000"), "sample rate: " + rate.Trim());
+        string channels = await Capture("ffprobe.exe", ["-v", "error", "-show_entries", "stream=channels", "-of", "csv=p=0",
+                                                        left.Path], t);
+        Check(channels.Trim() == "1", "one channel: " + channels.Trim());
+        var srt = await Convert(MediaConverter.Kind.Subtitles, withSubs, o);
+        Check(File.ReadAllText(srt.Path).Contains("Welcome to the lesson"), "subtitles");
+        var tagged = await Convert(MediaConverter.Kind.Metadata, mp3.Path, new MediaConverter.Options { Title = "Lesson one", Artist = "Kasa" });
+        string tags = await Capture("ffprobe.exe", ["-v", "error", "-show_entries", "format_tags=title,artist", "-of",
+                                                    "default=nw=1", tagged.Path], t);
+        Check(tags.Contains("Lesson one") && tags.Contains("Kasa"), "metadata: " + tags);
+        Check(MediaConverter.OutputPath(MediaConverter.Kind.ToMp3, video, o).EndsWith("clip (2).mp3"), "never overwrites");
+        Check(MediaConverter.Arguments(MediaConverter.Kind.Trim, tone, "x.wav", new MediaConverter.Options { Start = "2", End = "1" }).Args is null,
+              "end before start refused");
+        try
+        {
+            await Convert(MediaConverter.Kind.Subtitles, video, o);
+            throw new InvalidDataException("Conversion centre: subtitles from a file without them did not fail.");
+        }
+        catch (IOException error) when (error.Message.Contains("no subtitles") || error.Message.Contains("no stream")) { }
+        Console.WriteLine($"Conversion centre verified 12 conversions (video encoder {encoder}).");
+    }
+
+    private static async Task<string> Capture(string name, IEnumerable<string> arguments, CancellationToken stop)
+    {
+        var launch = new ProcessStartInfo(Tool(name), Compat.CommandLine(arguments))
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Folder,
+        };
+        using var process = Process.Start(launch) ?? throw new IOException("Could not start media tool.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync(stop);
+        await errors;
+        return await output;
     }
 
     private static async Task Run(string name, IEnumerable<string> arguments, CancellationToken stop)

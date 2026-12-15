@@ -22,6 +22,9 @@ internal static class MediaDownloads
         public override string ToString() => $"{Label} ({Extension.TrimStart('.').ToUpperInvariant()}, {Address.Host})";
     }
 
+    /// <summary>Called with the saved file's path, so the downloads list keeps media downloads too.</summary>
+    internal static Action<string>? Completed;
+
     public static async Task SaveAsync(Form owner, CoreWebView2 core, Action<string> status, CancellationToken stop)
     {
         string page = core.Source;
@@ -162,6 +165,7 @@ internal static class MediaDownloads
             transfer.Token.ThrowIfCancellationRequested();
             if (new FileInfo(output).Length == 0) throw new IOException("The file was empty.");
             Compat.MoveOverwrite(output, destination);
+            Completed?.Invoke(destination);
             status("Media download completed.");
             MessageBox.Show(owner, "Media download completed.", "Download media");
         }

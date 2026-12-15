@@ -584,7 +584,30 @@ and label corrections. They carry no executable rules. Review the address and la
 
 ### Downloads
 
-Use **Ctrl+J** or the **Downloads** button to open the browser's regular downloads list. For a page with a
+Use **Ctrl+J** or the **Downloads** button to open Kasa's downloads list. Each line says the file name, how
+far it has got, its size and its state ("report.pdf, 45 percent, 2.3 of 5.1 megabytes, downloading"). Press
+**Enter** to open a finished file, **Space** to pause or resume, and **Delete** to remove it from the list. The
+buttons also offer Show in folder, Cancel download, Download again and Clear finished. Kasa says when a download
+starts, completes or fails, and why it failed (for example "the connection was lost"). The list is kept between
+sessions, and media saved with F8 appears in it too.
+
+### Convert media
+
+Press **Ctrl+Shift+M**, choose **Convert media**, or choose **Convert** on a finished download. Add one or more
+files, choose a conversion, and fill in only the fields it asks for:
+
+- Convert to MP3, WAV or M4A (MP3 also takes the sound out of a video)
+- Extract the audio from a video, keeping its quality
+- Compress a video or audio to a smaller file (high quality, standard, or smallest file)
+- Trim from a start time to an end time (type seconds, or minutes and seconds like 1:30)
+- Normalize the volume, choose the left, right or mono channel, or change the sample rate
+- Extract subtitles to a text file, or edit the title, artist and album
+
+The estimated size is shown before you start. Files are converted one after another; Kasa says each quarter of
+the way and the result, and every result stays in the Results list. New files are saved beside the original
+(or in a folder you choose) and never replace an existing file. Stop removes the unfinished file.
+
+For a page with a
 direct audio or video file, press **F8** or choose **Download media**. Kasa lists available source files by
 format and includes quality labels when supplied by the page. Choose a source, then choose where to save it.
 You can also say **Hello Assistant**, then **Download this video** to open the same chooser.
