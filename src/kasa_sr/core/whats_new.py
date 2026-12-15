@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.46.0": "Settings now have categories like NVDA; Control Tab moves between them. Back in a window, Kasa returns to where you were. Arrow keys no longer wait on changing pages. Space on a check box says checked or not checked. Kasa speaks only when you act or ask.",
     "0.45.9": "Kasa Assistant listens at once: press Kasa plus A, wait for the short tone, then speak. It no longer hears its own voice through your speakers, so short commands are understood.",
     "0.45.8": "Kasa Assistant keeps the conversation going after it answers: a pause with nothing said no longer stops it. When it cannot hear you, it checks your microphone again each time.",
     "0.45.7": "With a Gemini key saved, asking about a screen Kasa cannot read now asks whether to send it, this time or always for that app, instead of saying no AI is available. Unlabelled buttons are named by Gemini from a small picture of the button.",

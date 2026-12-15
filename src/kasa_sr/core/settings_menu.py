@@ -6,29 +6,80 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-# (setting name, label). Booleans are switched on and off; "layout" and "rate" have their own choices.
-SWITCHES: List[Tuple[str, str]] = [
-    ("start_at_sign_in", "Start Kasa when I sign in to Windows"),
-    ("mouse_reading", "Read what is under the mouse"),
-    ("usage_hints", "Usage hints, like Press Enter to open"),
-    ("auto_describe_images", "Describe pictures automatically"),
-    ("speak_emoji", "Read emoji by name"),
-    ("echo_characters", "Speak each typed character"),
-    ("echo_words", "Speak each typed word"),
-    ("say_cap_before_capitals", "Say cap before capital letters"),
-    ("raise_pitch_for_capitals", "Raise pitch for capital letters"),
-    ("read_notifications", "Read notifications"),
-    ("whatsapp_enter_replies", "WhatsApp: Enter on a message replies"),
-    ("focus_mode_sounds", "Play sounds for typing and browse modes"),
-    ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
-    ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
-    ("check_updates", "Look for updates (always asks before installing)"),
-    ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
-    ("assistant_wake_phrase", "Listen for Hello Assistant or Hello Kasa"),
-    ("natural_assistant_voice", "Kasa Assistant speaks with a natural female voice (one-time download)"),
-    ("natural_listening", "Kasa Assistant understands speech with an accurate offline recognizer (one-time download)"),
-    ("share_diagnostics", "Share a health summary with the Kasa team"),
+# Settings in categories, like NVDA's settings dialog (General, Speech, Keyboard, Browse mode ...). The window
+# shows the categories as a list on the left and each one's check boxes on the right (Ctrl+Tab moves between
+# them). (setting name, label) pairs; booleans are switched on and off.
+CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
+    ("General", [
+        ("start_at_sign_in", "Start Kasa when I sign in to Windows"),
+        ("check_updates", "Look for updates (always asks before installing)"),
+        ("startup_sound", "Play a sound when Kasa starts and stops"),
+        ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
+        ("share_diagnostics", "Share a health summary with the Kasa team"),
+    ]),
+    ("Speech", [
+        ("say_cap_before_capitals", "Say cap before capital letters"),
+        ("raise_pitch_for_capitals", "Raise pitch for capital letters"),
+        ("speak_emoji", "Read emoji by name"),
+        ("speech_gaps", "Short pause between name, role and state"),
+        ("interrupt_on_navigation", "Stop speech when you press a navigation key"),
+        ("keep_audio_awake", "Keep the sound device awake between phrases"),
+    ]),
+    ("Keyboard", [
+        ("echo_characters", "Speak typed characters"),
+        ("echo_words", "Speak typed words"),
+        ("interrupt_on_typing", "Stop speech when you type"),
+    ]),
+    ("Mouse", [
+        ("mouse_reading", "Read what is under the mouse"),
+    ]),
+    ("Browse mode", [
+        ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
+        ("auto_browse_when_leaving_field", "Back to browse mode when you leave a text box"),
+        ("focus_mode_sounds", "Play sounds for typing and browse modes"),
+        ("remember_place", "Open a page again where you were reading"),
+    ]),
+    ("Object presentation", [
+        ("announce_window_changes", "Say the window title when you switch windows"),
+        ("announce_focus_context", "Say the dialog, group or list that focus moves into"),
+        ("usage_hints", "Usage hints, like Press Enter to open"),
+        ("progress_beeps", "Beep for progress bars"),
+        ("read_notifications", "Read notifications"),
+        ("battery_alerts", "Say when the charger or battery changes"),
+    ]),
+    ("Document formatting", [
+        ("report_formatting", "Report formatting while moving in documents"),
+        ("excel_column_headers", "Excel: say the column header before each cell"),
+    ]),
+    ("Pictures and AI", [
+        ("auto_describe_images", "Describe pictures automatically"),
+        ("ai_cloud_for_pictures", "Describe pictures with my AI key in every app"),
+        ("community_ai", "Describe pictures with Kasa's shared service when I have no key"),
+        ("ai_auto_labels", "Suggest names for unlabelled buttons"),
+        ("auto_read_no_text_terminals", "Read terminals that show no text with screen recognition"),
+    ]),
+    ("WhatsApp", [
+        ("whatsapp_enter_replies", "Enter on a message replies"),
+        ("whatsapp_auto_read_more", "Open Read more and read the whole long message"),
+        ("chat_announcements", "Read new messages in the open chat"),
+        ("chat_announce_outgoing", "Say when my message is sent"),
+        ("chat_announce_typing", "Say when someone is typing"),
+        ("chat_announce_recording", "Say when someone is recording"),
+        ("chat_background", "Read the open chat while another app is in front"),
+    ]),
+    ("Assistant", [
+        ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
+        ("assistant_wake_phrase", "Listen for Hello Assistant or Hello Kasa"),
+        ("natural_assistant_voice", "Kasa Assistant speaks with a natural voice (one-time download)"),
+        ("natural_listening", "Accurate offline speech recognition (one-time download)"),
+    ]),
+    ("Advanced", [
+        ("clipboard_history", "Remember my last copies (in memory only)"),
+    ]),
 ]
+
+SWITCHES: List[Tuple[str, str]] = [pair for _, pairs in CATEGORIES for pair in pairs]
+PUNCTUATION_LEVELS = ["none", "some", "most", "all"]
 
 LAYOUTS = {
     "desktop": ("Desktop keyboard: Insert or CapsLock is the Kasa key", "capslock,insert"),
