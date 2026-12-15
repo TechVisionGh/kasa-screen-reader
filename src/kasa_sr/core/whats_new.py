@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.45.5": "Keyboard mouse for controls that only answer a click. Kasa plus left bracket clicks, Kasa plus right bracket right clicks, and Kasa plus backslash moves the pointer to what is focused. In object navigation, C clicks, R right clicks, D double clicks and M moves the pointer, and Enter clicks when a control ignores activation. You can also ask the assistant to left click or right click.",
     "0.45.4": "Arrow keys in an empty text box say blank, like NVDA. Kasa Assistant listens more reliably; if its accurate recognizer cannot hear the microphone, Windows recognition takes over.",
     "0.45.3": "Typing sounds like NVDA: the word is not repeated after space, capitals say cap, Backspace says what "
               "it deleted, and symbols have NVDA's names. Each of these can be changed in Kasa settings.",
