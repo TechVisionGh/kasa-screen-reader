@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.50.9": "WhatsApp says who is typing or recording only in the chat you have open, not in other chats and groups.",
     "0.50.8": "Preparing Telegram, Messenger, Facebook, Instagram, X and TikTok support: with the problem log on, Kasa notes the layout of their screens, never their words, so their messages can be read like WhatsApp's.",
     "0.50.7": "Adverts are left out: posts marked Sponsored, Promoted or Ad on Facebook, Instagram, X, TikTok and other sites are skipped in browse mode. WhatsApp Read more now opens every shortened message you stop on and reads the rest.",
     "0.50.6": "Web pages read more cleanly: a button inside a link is read once as one link, such as Log in on netwavesolution.net, and words styled inside a heading are no longer read twice.",
