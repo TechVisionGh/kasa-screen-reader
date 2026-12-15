@@ -315,7 +315,10 @@ Press **Kasa+Alt+F7** to search terminal output or review detected errors and pr
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+N | Object navigation on or off: explore everything on screen without moving focus. Up goes to the parent, Down into the first object inside, Left and Right to the neighbours, Enter activates, Escape leaves. |
+| Kasa+N | Object navigation on or off: explore everything on screen without moving focus. Up goes to the parent, Down into the first object inside, Left and Right to the neighbours, Enter activates (and clicks it with the mouse if the program ignores that), C clicks, R right clicks, D double clicks, M moves the mouse pointer there, Escape leaves. |
+| Kasa+[ | Left mouse click where the pointer is (in object navigation: on the object). |
+| Kasa+] | Right mouse click where the pointer is (in object navigation: on the object). |
+| Kasa+\\ | Move the mouse pointer to the focused item, or to the object in object navigation. |
 | Kasa+Ctrl+M | Mouse tracking on or off: Kasa reads what is under the mouse when it comes to rest. |
 | Kasa+F9 | Mark the start of text to copy (on a web page, at the item and letter you are on). |
 | Kasa+F10 | Copy from the mark to here. In object navigation it copies the object's words. |

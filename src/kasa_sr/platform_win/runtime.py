@@ -146,6 +146,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("app_profile", self._app_profile_toggle)
         im.register_handler("explore_objects", self._explore_request)
         im.register_handler("mouse_tracking", self._mouse_toggle)
+        im.register_handler("mouse_left_click", lambda: self._mouse_request("left"))
+        im.register_handler("mouse_right_click", lambda: self._mouse_request("right"))
+        im.register_handler("mouse_to_focus", lambda: self._mouse_request("to_focus"))
         im.register_handler("copy_mark", self._copy_mark)
         im.register_handler("copy_to_here", self._copy_to_here)
         im.register_handler("read_line", lambda: self._read_unit_request("line"))
@@ -3452,7 +3455,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.say(said, SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "explore":
-            self._request("explore", cmd.split("+")[-1])
+            self._request("explore", cmd)
             return
         if cmd.startswith("cell_") and self.buffer is not None:
             d = {"cell_up": (-1, 0), "cell_down": (1, 0), "cell_left": (0, -1), "cell_right": (0, 1)}[cmd]
@@ -3610,6 +3613,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._explore_start(reader)
                 elif op == "explore":
                     self._explore_key(reader, req[1])
+                elif op == "mouse_key":
+                    self._mouse_key(reader, req[1])
                 elif op == "mouse_point":
                     self._mouse_point(reader, req[1], req[2])
                 elif op == "copy_object":
@@ -4733,7 +4738,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._explore_back_mode, self.mode = self.mode, "explore"
         self.say("Object navigation. " + reader.describe(el) +
                  ". Up for the parent, Down for the first child, Left and Right for neighbours, Enter to "
-                 "activate, Escape to leave.", SpeechPriority.DIRECT_REQUEST)
+                 "activate, C to click, R to right click, D to double click, M to move the mouse there, "
+                 "Escape to leave.", SpeechPriority.DIRECT_REQUEST)
 
     def _explore_key(self, reader, key: str) -> None:
         el = self._explore_el
@@ -4745,9 +4751,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from types import SimpleNamespace
             result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
             if result == "failed":
+                # Many drawn controls ignore Invoke but answer a real click: click its middle, like a sighted user.
+                said = self._click_object(reader, el, "left", 1)
+                if said.startswith("Clicked"):
+                    self.say("Clicked.", SpeechPriority.KEYBOARD_NAV)
+                    return
                 result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
             self.say("Activated." if result != "failed" else "This object cannot be activated.",
                      SpeechPriority.KEYBOARD_NAV)
+            return
+        if key in ("c", "r", "d"):
+            button, count = {"c": ("left", 1), "r": ("right", 1), "d": ("left", 2)}[key]
+            self.say(self._click_object(reader, el, button, count), SpeechPriority.KEYBOARD_NAV)
+            return
+        if key == "m":
+            self.say(self._click_object(reader, el, "left", 0), SpeechPriority.KEYBOARD_NAV)
             return
         where = {"up": "parent", "down": "child", "right": "next", "left": "previous"}.get(key)
         if where is None:
@@ -4759,6 +4777,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._explore_el = target
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
+
+    # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
+    def _click_object(self, reader, el, button: str, count: int) -> str:
+        """Click (count 1 or 2) or just move the pointer (count 0) to the middle of an object."""
+        from . import mouse
+        point = mouse.centre(reader.rect_of(el) if hasattr(reader, "rect_of") else None)
+        if point is None or not mouse.on_screen(point):
+            return "This object is not on screen, so it cannot be clicked. Scroll to it first."
+        if count == 0:
+            mouse.move(*point)
+            return "Mouse moved."
+        mouse.click(*point, button=button, count=count)
+        self.log(f"keyboard mouse: {button} x{count} on an object")
+        return {("left", 1): "Clicked.", ("right", 1): "Right clicked.",
+                ("left", 2): "Double clicked."}[(button, count)]
+
+    def _mouse_request(self, what: str) -> str:
+        if self.mode == "explore" and what in ("left", "right"):
+            self._request("explore", "c" if what == "left" else "r")
+            return ""
+        self._request("mouse_key", what)
+        return ""
+
+    def _mouse_key(self, reader, what: str) -> None:
+        from . import mouse
+        if what in ("left", "right"):
+            mouse.click(button=what)
+            self.say("Clicked." if what == "left" else "Right clicked.", SpeechPriority.KEYBOARD_NAV)
+            return
+        el = getattr(self, "_explore_el", None) if self.mode == "explore" else None
+        el = el or getattr(reader, "last_focus_el", None) or reader.focused_element()
+        if el is None:
+            self.say("Nothing is focused.", SpeechPriority.KEYBOARD_NAV)
+            return
+        self.say(self._click_object(reader, el, "left", 0), SpeechPriority.KEYBOARD_NAV)
 
     # ---------------------------------------------------------------- mouse tracking
     def _mouse_toggle(self) -> str:

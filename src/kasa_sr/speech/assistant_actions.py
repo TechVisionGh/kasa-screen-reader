@@ -15,6 +15,11 @@ from .assistant_commands import _key_words_match, _RISKY, normalize_request
 # Kasa commands the assistant can run, by the name they are registered under (core/input_manager.py), with
 # ways people say them. The same command as its keyboard shortcut runs, so nothing is built twice.
 KASA_COMMANDS = {
+    # The real mouse, for controls that only answer a click. Phrases name the mouse so "click Send" still goes to
+    # activate_control (which finds the control by name) and is never taken as a blind click.
+    "mouse_left_click": {"left click", "click the mouse", "mouse click", "click here with the mouse"},
+    "mouse_right_click": {"right click", "right click here", "click the right mouse button", "open the context menu"},
+    "mouse_to_focus": {"move the mouse here", "bring the mouse here", "put the mouse here", "move the mouse to this"},
     "say_all": {"read from here", "read all", "read everything", "say all", "read continuously",
                 "read the whole page", "read the whole document", "keep reading", "continue reading"},
     "read_edit_selection": {"read the selection", "read what is selected", "read selected text", "read my selection"},
@@ -194,7 +199,7 @@ def help_text() -> str:
             "open WhatsApp, go to YouTube or open my budget file; to type something, like type hello comma how are "
             "you; to read from here, read the selection, read my notifications or describe this picture; to read "
             "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
-            "and to help draft a WhatsApp message.")
+            "to left click, right click or move the mouse here; and to help draft a WhatsApp message.")
 
 
 def all_phrases(groups: Sequence[dict]) -> List[str]:

@@ -750,6 +750,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return ""
 
+    def rect_of(self, el: Any):
+        """(left, top, right, bottom) of an element on screen, or None."""
+        try:
+            r = el.CurrentBoundingRectangle
+            return (r.left, r.top, r.right, r.bottom)
+        except Exception:
+            return None
+
     def describe(self, el: Any) -> str:
         try:
             node = self.element_to_node(el)
