@@ -187,6 +187,10 @@ to the previous one.
 | T | Table |
 | D | Landmark (main areas such as navigation or main content) |
 
+**Adverts.** On Facebook, Instagram, X, TikTok, LinkedIn, YouTube and other sites, posts marked Sponsored,
+Promoted or Ad are left out, so you read only real posts. Turn this off in Kasa settings (Kasa+Ctrl+S),
+Browse mode, "Skip adverts".
+
 **Tables**
 
 | Keys | What it does |
@@ -259,8 +263,8 @@ describes stickers and photos. While you scroll, old messages are not read out a
 | Kasa+Alt+M | Start recording a voice message. |
 | Kasa+Alt+Enter | Send the voice message you recorded. |
 
-Emoji are read by name, and a row of the same emoji is counted: "4 smiling face". Long messages with
-"Read more" are opened and read in full for you.
+Emoji are read by name, and a row of the same emoji is counted: "4 smiling face". When you stop on a long
+message that WhatsApp shortened with "Read more", Kasa opens it and reads the rest for you.
 
 ---
 

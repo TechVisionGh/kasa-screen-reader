@@ -858,7 +858,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         queue_.append(child)
                         child = walker.GetNextSiblingElement(child)
                 if button is None:
-                    return None
+                    return None  # not a shortened message
                 try:
                     from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
                     button.GetCurrentPattern(10000).QueryInterface(IUIAutomationInvokePattern).Invoke()
@@ -873,7 +873,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if now != before and not has_read_more(now):
                     return now
             now = row.CurrentName or ""
-            return now if now != before else None
+            if now != before:
+                return now
+            # Some WhatsApp versions keep the row's name as it was and only grow the text inside it.
+            inner = self.element_text(row) or ""
+            return inner if len(inner) > len(before) + 20 else None
         except Exception as exc:
             self.last_error = f"read more: {exc}"
             return None
@@ -1030,7 +1034,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
                     30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
-                    30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018):  # is a grid item, its row and column (table navigation)
+                    30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018,
+                    UIA_ARIA_ROLE):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
         items: List[BrowseItem] = []
@@ -1049,9 +1054,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 return None
 
         table_no, cell = -1, None  # the table cell the following items are in (row, column from 0)
+        posts = []
         for i in range(count):
             e = elements.GetElement(i)
             ctype = cached(e, self._P_TYPE, (int,)) or 0
+            if getattr(self, "skip_sponsored", True) and cached(e, UIA_ARIA_ROLE, (str,)) == "article":
+                try:
+                    r = e.GetCachedPropertyValue(30001)
+                    posts.append((float(r[0]), float(r[1]), float(r[2]), float(r[3])) if r and len(r) == 4 else None)
+                except Exception:
+                    pass
             if ctype in (50036, 50028):
                 table_no, cell = table_no + 1, None
             if cached(e, 30028, (bool,)) and table_no >= 0:
@@ -1159,6 +1171,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 controls[item.key] = item
                 if not item.name:
                     pending_control = item
+        if posts:
+            from ..reading.browse_buffer import drop_sponsored
+            for item in items:
+                if item.rect is None and item.handle is not None:
+                    try:
+                        r = item.handle.GetCachedPropertyValue(30001)
+                        item.rect = (float(r[0]), float(r[1]), float(r[2]), float(r[3])) if r and len(r) == 4 else None
+                    except Exception:
+                        pass
+            self.ads_skipped = drop_sponsored(items, posts)
         if line_length:
             from ..reading.browse_buffer import group_lines
             rects = {}

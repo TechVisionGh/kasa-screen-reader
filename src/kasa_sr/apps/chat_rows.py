@@ -343,8 +343,9 @@ def tidy_row_for_speech(label: str) -> str:
 # WhatsApp shortens long messages and ends them with a "Read more" button. Pressing it grows the message in place,
 # but nothing tells a screen reader, so the rest was never heard (the Talkative screen reader expands it for you).
 # "… Read more" at the end of the label, possibly followed by the message time ("… Read more 10:42 AM").
-READ_MORE_TAIL = re.compile(r"[\s.…]*\bread more\b[\s.…]*(?=(?:[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)?[\s.…]*$)",
-                            re.IGNORECASE)
+# The time, and the delivery words after it ("12:37 Read", "Delivered", "Edited"), can follow "Read more".
+READ_MORE_TAIL = re.compile(r"[\s.…]*\bread more\b[\s.…]*(?=(?:[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)?"
+                            r"(?:[\s,]+(?:read|delivered|sent|seen|edited|pending))*[\s.…]*$)", re.IGNORECASE)
 
 
 def is_read_more_button(name: str) -> bool:

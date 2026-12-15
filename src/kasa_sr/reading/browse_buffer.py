@@ -214,6 +214,38 @@ class BrowseBuffer:
 INLINE_KINDS = (TEXT, LINK)
 
 
+#: What social sites write on an advert post: Facebook and Instagram "Sponsored", X "Ad" or "Promoted", TikTok
+#: "Sponsored" or "Ad", LinkedIn "Promoted", YouTube "Sponsored".
+AD_LABELS = frozenset({"sponsored", "promoted", "ad", "ads", "paid partnership", "promoted by", "sponsored post"})
+
+
+def is_ad_label(text: str) -> bool:
+    words = " ".join((text or "").replace("·", " ").split()).strip(" .:").lower()
+    return words in AD_LABELS
+
+
+def drop_sponsored(items: List[BrowseItem], posts) -> int:
+    """Remove the posts that say they are adverts. ``posts`` are the screen boxes (left, top, width, height) of
+    the page's posts (ARIA articles); an item belongs to a post when its box lies inside. Returns how many posts
+    were removed. Items without a box are kept."""
+    def inside(rect, box):
+        x, y, w, h = rect
+        bx, by, bw, bh = box
+        return w > 0 and h > 0 and x >= bx - 1 and y >= by - 1 and x + w <= bx + bw + 1 and y + h <= by + bh + 1
+
+    ads = []
+    for box in posts:
+        if not box or box[2] <= 0 or box[3] <= 0:
+            continue
+        if any(item.rect and inside(item.rect, box) and item.kind in (TEXT, LINK) and is_ad_label(item.name)
+               for item in items):
+            ads.append(box)
+    if not ads:
+        return 0
+    items[:] = [item for item in items if not (item.rect and any(inside(item.rect, box) for box in ads))]
+    return len(ads)
+
+
 def group_lines(items: List[BrowseItem], line_length: int = 100) -> None:
     """Number the lines of a page as NVDA forms them: text and the links inside it that sit on the same row of
     the page make one line ("Read the docs at example.com link for more"), up to ``line_length`` characters.

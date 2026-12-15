@@ -40,6 +40,7 @@ class UserSettings:
     echo_words: bool = False            # like NVDA: typed letters are spoken, the whole word is not repeated
     say_cap_before_capitals: bool = True  # "cap A" when typing or reading by letter
     raise_pitch_for_capitals: bool = True  # capital letters a little higher (NVDA's default)
+    skip_sponsored_posts: bool = True   # leave out posts marked Sponsored, Promoted or Ad on social sites
     browse_line_length: int = 100       # like NVDA: browse mode lines hold at most this many characters (0: no limit)
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
