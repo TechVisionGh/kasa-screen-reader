@@ -122,6 +122,12 @@ internal static class BrowserSelfTest
         foreach (var (address, risk) in cases)
             if (SiteSafety.Check(address).Risk != risk)
                 throw new InvalidDataException($"Site safety judged {address} as {SiteSafety.Check(address).Risk}, expected {risk}.");
+        foreach (var (typed, wanted) in new[] {
+            ("https://www.vmix.com/ to quoted message from @TechVissionGh: drop that link please", "https://www.vmix.com/"),
+            ("see www.vmix.com, it is good", "https://www.vmix.com"),
+            ("https://www.vmix.com/", "https://www.vmix.com/"), ("vmix live production", "vmix live production") })
+            if (BrowserWindow.AddressFrom(typed) != wanted)
+                throw new InvalidDataException($"Address from \"{typed}\" was \"{BrowserWindow.AddressFrom(typed)}\".");
         if (SiteSafety.Check("http://shop.example.com/login", hasPassword: true).Risk != SiteSafety.Risk.InsecurePassword
             || !SiteSafety.ProgramFiles.Contains(".exe") || SiteSafety.ProgramFiles.Contains(".pdf")
             || !SiteSafety.IsAdHost("securepubads.g.doubleclick.net") || SiteSafety.IsAdHost("claude.ai"))

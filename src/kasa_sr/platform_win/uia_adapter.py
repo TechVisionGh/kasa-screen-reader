@@ -1242,6 +1242,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         index += 1
                 container_text = ""
                 continue
+            if kind == LINK and name:
+                from ..core.names import link_name
+                name = link_name(name)
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
             if cell is not None and kind not in (TABLE,):
                 item.cell, cell = cell, None  # the first item of each cell carries its position

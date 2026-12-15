@@ -37,6 +37,7 @@ public:
 };
 static const GUID CLSID_VdjPlugin8 = {0xED8A8D87, 0xF4F9, 0x4DCD, {0xBD, 0x24, 0x29, 0x14, 0x12, 0xE9, 0x3B, 0x60}};
 static const GUID IID_IVdjPluginBasic8 = {0xa1d90ea1, 0x4d0d, 0x42dd, {0xa4, 0xd0, 0xb8, 0xf3, 0x37, 0xb3, 0x21, 0xf1}};
+static const GUID IID_IVdjPluginDsp8 = {0x7cfcf3f5, 0x6fb9, 0x434c, {0xb6, 0x03, 0xd7, 0x3a, 0x88, 0xf6, 0x72, 0x26}};
 
 struct PretendVdj : VdjCallbacks8
 {
@@ -125,6 +126,22 @@ int main(int argc, char **argv)
     Check(answer.find("\r\n\r\ntrue") != std::string::npos && vdj.lastCommand == "deck 1 play",
           "a command reaches VirtualDJ");
 
+    // VirtualDJ's free edition loads it as a sound effect (master effect slot); a second copy shares the server.
+    VdjPlugin8 *effect = nullptr;
+    factory(CLSID_VdjPlugin8, IID_IVdjPluginDsp8, (void **)&effect);
+    Check(effect != nullptr, "the plugin also loads as a sound effect");
+    if (effect)
+    {
+        PretendVdj vdj2;
+        effect->cb = &vdj2;
+        effect->OnLoad();
+        Check(Ask(port, "/query?script=deck%201%20get_title", token).find("\r\n\r\nJailer") != std::string::npos,
+              "a second copy keeps the same server and password");
+        plugin->Release();
+        plugin = effect;
+        Check(Ask(port, "/query?script=deck%201%20get_title", token).find("200 OK") != std::string::npos,
+              "closing one copy leaves the server answering through the other");
+    }
     plugin->Release();
     Check(GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES, "the password file is removed when VirtualDJ closes");
     Check(Ask(port, "/query?script=x", token) == "CONNECT FAILED", "nothing listens after VirtualDJ closes");

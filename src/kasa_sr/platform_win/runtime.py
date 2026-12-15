@@ -4901,7 +4901,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         source = os.path.join(os.path.dirname(sys.executable), "VirtualDJ", "KasaBridge.dll")
         folders = virtualdj_folders(_documents_folder(), os.environ.get("OneDrive", ""),
                                     os.environ.get("LOCALAPPDATA", ""))
-        result = install_bridge(source, folders)
+        result = install_bridge(source, folders, vdj_running=self._vdj_running())
         self.log(f"virtualdj: bridge {result}, VirtualDJ folders found={len(folders)}")
         self._vdj_bridge_state = result
         return result
@@ -6789,6 +6789,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if ticks % 30 == 0:
                     self._remember_place()
                     self.places.save()
+                    if getattr(self, "_vdj_bridge_state", "") == "close virtualdj" and not self._vdj_running():
+                        # VirtualDJ was open during the install: it is closed now, so finish it without being asked.
+                        if self._vdj_install_bridge() == "installed":
+                            self.say("Kasa Bridge is ready. Open VirtualDJ and Kasa will read it.",
+                                     SpeechPriority.BACKGROUND)
                 self._watch_clipboard()
             except Exception:
                 self.log("watchdog error:\n" + traceback.format_exc())

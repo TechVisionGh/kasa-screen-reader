@@ -261,11 +261,55 @@ def virtualdj_folders(documents: str, onedrive: str = "", local_appdata: str = "
     return found
 
 
-def install_bridge(source: str, vdj_folders: List[str]) -> str:
-    """Put Kasa Bridge in each VirtualDJ's Plugins64\\AutoStart folder.
-    'installed': a copy was added or updated (VirtualDJ loads it at its next start); 'current': already there;
-    'not found': no VirtualDJ folder; 'missing': Kasa's own copy of the bridge is missing; 'failed': could not copy
-    (VirtualDJ holds the old copy, or the folder is read-only)."""
+#: Where Kasa Bridge goes: SoundEffect works in every edition (the free one loads plugins only from there);
+#: AutoStart is kept for VirtualDJ Pro.
+BRIDGE_FOLDERS = ("SoundEffect", "AutoStart")
+BRIDGE_EFFECT = "Kasa Bridge"  # the name VirtualDJ shows and keeps in its master effect list
+
+
+def add_master_effect(settings_path: str) -> str:
+    """Put Kasa Bridge in VirtualDJ's master effect slots, which VirtualDJ loads every time it starts (free and Pro).
+    Only while VirtualDJ is closed: it rewrites settings.xml when it quits. A copy of the file is kept first.
+    Returns 'added', 'present', 'full' (three effects already), or 'failed'."""
+    import os
+    import re
+    import shutil
+    try:
+        with open(settings_path, "r", encoding="utf-8-sig") as f:
+            text = f.read()
+    except OSError:
+        return "failed"
+    match = re.search(r"<masterEffects\s*/>|<masterEffects>(.*?)</masterEffects>", text, re.S)
+    effects = [e.strip() for e in (match.group(1) or "").split(",") if e.strip()] if match else []
+    if BRIDGE_EFFECT in effects:
+        return "present"
+    if len(effects) >= 3:
+        return "full"
+    line = "<masterEffects>" + ",".join(effects + [BRIDGE_EFFECT]) + "</masterEffects>"
+    if match:
+        text = text[:match.start()] + line + text[match.end():]
+    elif "</settings>" in text:
+        text = text.replace("</settings>", "\t" + line + "\n</settings>", 1)
+    else:
+        return "failed"
+    try:
+        backup = settings_path + ".kasa-backup"
+        if not os.path.exists(backup):
+            shutil.copyfile(settings_path, backup)
+        with open(settings_path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    except OSError:
+        return "failed"
+    return "added"
+
+
+def install_bridge(source: str, vdj_folders: List[str], vdj_running: bool = False) -> str:
+    """Put Kasa Bridge in each VirtualDJ's Plugins64\\SoundEffect and AutoStart folders, and in its master effects.
+    'installed': something was added or updated (VirtualDJ loads it at its next start); 'current': all in place;
+    'close virtualdj': copied, but the master effect can be set only while VirtualDJ is closed;
+    'full': VirtualDJ's three master effect slots are taken; 'not found': no VirtualDJ folder;
+    'missing': Kasa's own copy of the bridge is missing; 'failed': could not copy (VirtualDJ holds the old copy,
+    or the folder is read-only)."""
     import os
     import shutil
     if not os.path.isfile(source):
@@ -282,29 +326,58 @@ def install_bridge(source: str, vdj_folders: List[str]) -> str:
             return False
     if not vdj_folders:
         return "not found"
-    result, failed = "current", 0
+    result, failed, waiting, full = "current", 0, False, False
     for folder in vdj_folders:
-        target_dir = os.path.join(folder, "Plugins64", "AutoStart")
-        target = os.path.join(target_dir, BRIDGE_NAME)
-        try:
-            if os.path.isfile(target) and same(target):
-                continue
-            os.makedirs(target_dir, exist_ok=True)
-            shutil.copyfile(source, target)
-            result = "installed"
-        except OSError:
-            failed += 1
+        for sub in BRIDGE_FOLDERS:
+            target_dir = os.path.join(folder, "Plugins64", sub)
+            target = os.path.join(target_dir, BRIDGE_NAME)
+            try:
+                if os.path.isfile(target) and same(target):
+                    continue
+                os.makedirs(target_dir, exist_ok=True)
+                shutil.copyfile(source, target)
+                result = "installed"
+            except OSError:
+                failed += 1
+        settings = os.path.join(folder, "settings.xml")
+        if os.path.isfile(settings):
+            if vdj_running:
+                waiting = waiting or not _has_master_effect(settings)
+            else:
+                state = add_master_effect(settings)
+                if state == "added":
+                    result = "installed"
+                full = full or state == "full"
     if failed and result != "installed":
         return "failed"
+    if waiting:
+        return "close virtualdj"
+    if full:
+        return "full"
     return result
+
+
+def _has_master_effect(settings_path: str) -> bool:
+    try:
+        with open(settings_path, "r", encoding="utf-8-sig") as f:
+            text = f.read()
+    except OSError:
+        return False
+    import re
+    match = re.search(r"<masterEffects>(.*?)</masterEffects>", text, re.S)
+    return bool(match) and BRIDGE_EFFECT in [e.strip() for e in match.group(1).split(",")]
 
 
 def install_message(result: str) -> str:
     """What Kasa says after installing Kasa Bridge on request."""
     return {
-        "installed": "Kasa Bridge is installed in VirtualDJ's plugins. Close VirtualDJ and open it again, and Kasa "
+        "installed": "Kasa Bridge is installed and added to VirtualDJ's master effects. Open VirtualDJ, and Kasa "
                      "will read it.",
         "current": "Kasa Bridge is already installed. If VirtualDJ is still silent, close it and open it again.",
+        "close virtualdj": "Kasa Bridge is copied. Close VirtualDJ, then press Kasa plus Alt plus I again, so Kasa "
+                           "can add it to VirtualDJ's master effects.",
+        "full": "Kasa Bridge is copied, but VirtualDJ's three master effect slots are full. Remove one master "
+                "effect in VirtualDJ, close it, then press Kasa plus Alt plus I again.",
         "not found": "Kasa did not find VirtualDJ on this computer. Open VirtualDJ once, close it, then try again.",
         "missing": "Kasa Bridge is missing from Kasa's own folder. Reinstall Kasa, then try again.",
         "failed": "Kasa could not copy Kasa Bridge into VirtualDJ's plugins folder. Close VirtualDJ, then press "
@@ -316,7 +389,7 @@ def not_connected_message(error: str, port: int, bridge_state: str = "") -> str:
     if error == "password":
         return ("VirtualDJ refused Kasa's password. Press Kasa plus Control plus S, choose VirtualDJ connection, "
                 "and type the password you set in the Network Control plugin.")
-    if bridge_state in ("not found", "missing", "failed"):
+    if bridge_state in ("not found", "missing", "failed", "close virtualdj", "full"):
         return "Kasa cannot reach VirtualDJ yet. " + install_message(bridge_state)
     return ("Kasa cannot reach VirtualDJ yet. VirtualDJ draws its own screen, so Kasa reads it through Kasa Bridge, "
             "a small helper in VirtualDJ's plugins folder. Close VirtualDJ and open it again once, so it loads "

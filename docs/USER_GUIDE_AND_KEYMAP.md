@@ -458,7 +458,7 @@ Notifications are read in a slightly higher voice so you can tell them apart.
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
-| Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ. Kasa finds VirtualDJ's folder itself, copies the helper and tells you the result. Then close VirtualDJ and open it again. You can also say "install VirtualDJ bridge" to the assistant. |
+| Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ, in the free and Pro editions. Kasa finds VirtualDJ's folder itself, copies the helper into its sound effects and adds "Kasa Bridge" to VirtualDJ's master effects (keeping a copy of VirtualDJ's settings), then tells you the result. VirtualDJ must be closed for that last step; if it is open, Kasa finishes by itself once you close it. Kasa Bridge passes the sound through untouched. You can also say "install VirtualDJ bridge" to the assistant. |
 
 **VirtualDJ** (free and Pro editions)
 
