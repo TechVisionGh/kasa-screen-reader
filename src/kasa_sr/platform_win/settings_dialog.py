@@ -102,8 +102,8 @@ foreach ($cat in $d.categories) {
     if ($cat.name -eq 'Keyboard') {
         # As in NVDA's settings: each choice takes effect as you arrow through it, Tab goes to the next one, and
         # OK (Enter) or Apply saves them all. Layout and screen reader key follow the profile you are on.
-        $profile = Add-Combo $flow 'Keyboard &profile' $d.profile_labels $d.profile_labels[$d.profile]
-        $profileLayout = Add-Combo $flow 'La&yout' $d.layout_labels $d.layout_labels[0]
+        $kbProfile = Add-Combo $flow 'Keyboard &profile' $d.profile_labels $d.profile_labels[$d.profile]
+        $kbLayout = Add-Combo $flow 'La&yout' $d.layout_labels $d.layout_labels[0]
         $kasaKey = Add-Combo $flow 'Screen &reader key' $d.key_labels $d.key_labels[0]
     }
     if ($cat.name -eq 'Browse mode') {
@@ -135,24 +135,24 @@ function Set-Voices {
 Set-Voices
 $synth.Add_SelectedIndexChanged({ Set-Voices })
 function Set-ProfileChoices {
-    $p = $d.profiles[$profile.SelectedIndex]
-    $profileLayout.SelectedIndex = [Math]::Max(0, $d.layout_ids.IndexOf([string] $p.layout))
-    $profileLayout.Enabled = ($p.id -ne 'standard')  # Kasa Standard has one set of keys for every keyboard
+    $p = $d.profiles[$kbProfile.SelectedIndex]
+    $kbLayout.SelectedIndex = [Math]::Max(0, $d.layout_ids.IndexOf([string] $p.layout))
+    $kbLayout.Enabled = ($p.id -ne 'standard')  # Kasa Standard has one set of keys for every keyboard
     $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.modifier))
 }
 function Set-ProfileDefaultKey {
     # A new layout brings its usual key (Caps Lock on laptops, Insert on desktops), as you would expect.
-    $p = $d.profiles[$profile.SelectedIndex]
+    $p = $d.profiles[$kbProfile.SelectedIndex]
     if ($p.id -ne 'standard') {
-        $lay = $d.layout_ids[$profileLayout.SelectedIndex]
+        $lay = $d.layout_ids[$kbLayout.SelectedIndex]
         if ($lay -ne $p.layout) {
             $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.defaults.$lay))
         }
     }
 }
 Set-ProfileChoices
-$profile.Add_SelectedIndexChanged({ Set-ProfileChoices })
-$profileLayout.Add_SelectedIndexChanged({ Set-ProfileDefaultKey })
+$kbProfile.Add_SelectedIndexChanged({ Set-ProfileChoices })
+$kbLayout.Add_SelectedIndexChanged({ Set-ProfileDefaultKey })
 $shown = $null
 $list.Add_SelectedIndexChanged({
     if ($shown) { $shown.Visible = $false }
@@ -178,8 +178,8 @@ function Save-Changes {
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
                volume = [int] $volume.Value; switches = $switches;
-               profile = $d.profiles[$profile.SelectedIndex].id;
-               profile_layout = $d.layout_ids[$profileLayout.SelectedIndex];
+               profile = $d.profiles[$kbProfile.SelectedIndex].id;
+               profile_layout = $d.layout_ids[$kbLayout.SelectedIndex];
                modifier = $d.key_ids[$kasaKey.SelectedIndex];
                punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
                category = [string] $list.SelectedItem }
@@ -209,7 +209,7 @@ $start = [Math]::Max(0, $list.Items.IndexOf([string] $d.category))
 $list.SelectedIndex = $start
 $f.Add_Shown({
     $f.Activate()
-    if ($d.focus -eq 'profile') { $profile.Focus() } else { $list.Focus() }
+    if ($d.focus -eq 'profile') { $kbProfile.Focus() } else { $list.Focus() }
 })
 if ($d.selftest) {
     # Tests only: walk every category as a user would and report what each page holds, then close.
@@ -233,8 +233,18 @@ if ($d.selftest) {
 """
 
 
+KEYBOARD_DEFAULTS = {
+    "profiles": [{"id": "standard", "layout": "desktop", "modifier": "capslock,insert",
+                  "defaults": {"desktop": "capslock,insert", "laptop": "capslock,insert"}}],
+    "profile": 0, "profile_labels": ["Kasa Standard"], "layout_ids": ["desktop", "laptop"],
+    "layout_labels": ["Desktop", "Laptop"], "key_ids": ["insert", "capslock", "capslock,insert"],
+    "key_labels": ["Insert", "Caps Lock", "Caps Lock and Insert"], "focus": "",
+}
+
+
 def open_settings(data: dict):
     """Yield only snapshots explicitly applied by the user."""
+    data = {**KEYBOARD_DEFAULTS, **data}  # older callers: the Keyboard page still opens
     script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
     with subprocess.Popen(["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", script],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

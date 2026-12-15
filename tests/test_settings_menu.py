@@ -62,6 +62,12 @@ class TestSettingsMenu(unittest.TestCase):
             "punctuation_levels": ["none", "some", "most", "all"], "punctuation": "most", "line_length": 100,
             "category": "Speech",
         }
+        from kasa_sr.platform_win.settings_dialog import KEYBOARD_DEFAULTS
+        data = {**KEYBOARD_DEFAULTS, **data,
+                "profiles": KEYBOARD_DEFAULTS["profiles"] + [
+                    {"id": "navigator", "layout": "laptop", "modifier": "capslock",
+                     "defaults": {"desktop": "insert", "laptop": "capslock"}}],
+                "profile_labels": ["Kasa Standard", "Kasa Navigator"]}
         # Build the same native controls as the app without opening a modal window in CI.
         script = _SCRIPT.replace("[void] $f.ShowDialog()", """
             if ($f.AcceptButton -ne $ok -or $f.CancelButton -ne $cancel) { throw 'Missing dialog defaults' }
@@ -70,6 +76,11 @@ class TestSettingsMenu(unittest.TestCase):
             $rate.Value = 120
             $volume.Value = 60
             $checks.speak_emoji.Checked = $false
+            if ($kbLayout.Enabled) { throw 'Kasa Standard has no layout choice' }
+            $kbProfile.SelectedIndex = 1
+            if ($kbLayout.SelectedIndex -ne 1 -or $kasaKey.SelectedIndex -ne 1) { throw 'Layout and key did not follow the profile' }
+            $kbLayout.SelectedIndex = 0
+            if ($kasaKey.SelectedIndex -ne 0) { throw 'Desktop layout did not bring Insert' }
             Save-Changes
             $rate.Value = 150
             $f.Dispose()
@@ -81,8 +92,9 @@ class TestSettingsMenu(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
-            "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "layout": 0,
+            "driver": "windows", "voice": "David", "rate": 120, "volume": 60,
             "switches": {"speak_emoji": False}, "punctuation": "most", "line_length": 100, "category": "Speech",
+            "profile": "navigator", "profile_layout": "desktop", "modifier": "insert",
         })
 
     def test_close(self):
