@@ -31,15 +31,25 @@ QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {
     "h": (HEADING, None), "k": (LINK, None), "b": (BUTTON, None), "e": (EDIT, None), "f": ("form field", None),
     "c": (COMBO, None), "x": (CHECKBOX, None), "r": (RADIO, None), "l": (LIST, None), "i": (LIST_ITEM, None),
     "g": (GRAPHIC, None), "t": (TABLE, None), "d": (LANDMARK, None),
-    **{str(n): (HEADING, n) for n in range(1, 7)},
+    "n": ("text after links", None), "u": ("unvisited link", None), "v": ("visited link", None),
+    "q": ("block quote", None), "s": (SEPARATOR, None), "m": ("frame", None), "o": ("embedded object", None),
+    "p": ("paragraph", None),
+    **{str(n): (HEADING, n) for n in range(1, 10)},
 }
+
+# Kinds found by what an item starts (a container that begins at it), not by the item's own role.
+CONTAINER_KINDS = {"article", "block quote", "frame", "embedded object", "tab control", "main", "paragraph"}
 
 #: Letters the keyboard profile changes (Kasa Classic: A radio buttons, R regions), set when the profile changes.
 PROFILE_QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {}
 
 KIND_WORDS = {HEADING: "heading", LINK: "link", BUTTON: "button", EDIT: "edit", COMBO: "combo box",
               CHECKBOX: "checkbox", RADIO: "radio button", LIST: "list", LIST_ITEM: "list item",
-              GRAPHIC: "graphic", TABLE: "table", LANDMARK: "landmark", SEPARATOR: "separator", "form field": "form field"}
+              GRAPHIC: "graphic", TABLE: "table", LANDMARK: "landmark", SEPARATOR: "separator", "form field": "form field",
+              "text after links": "text after links", "unvisited link": "unvisited link", "visited link": "visited link",
+              "block quote": "block quote", "frame": "frame", "embedded object": "embedded object",
+              "paragraph": "paragraph", "article": "article", "main": "main region", "tab control": "tab control",
+              "same": "element of the same kind", "different": "different element"}
 
 
 @dataclass
@@ -56,6 +66,7 @@ class BrowseItem:
     cell: Optional[Tuple[int, int, int]] = None  # (table number, row, column) for text inside a table cell
     line: int = -1                # items with the same number form one line, as in NVDA ("text, link, text")
     rect: Optional[Tuple[float, float, float, float]] = None  # left, top, width, height on screen (to form lines)
+    starts: List[str] = field(default_factory=list)  # containers that begin here: "article", "block quote"...
 
     def is_kind(self, kind: str, level: Optional[int] = None) -> bool:
         if kind == "form field":
@@ -169,15 +180,49 @@ class BrowseBuffer:
         self.index = self.line_bounds(len(self.items) - 1)[0]
         return self.current, self.line_speech()
 
+    def matches(self, i: int, kind: str, level: Optional[int] = None, here: Optional[BrowseItem] = None) -> bool:
+        """Is item ``i`` the kind a quick navigation key looks for?"""
+        it = self.items[i]
+        if kind == "unvisited link":
+            return it.kind == LINK and "visited" not in it.states
+        if kind == "visited link":
+            return it.kind == LINK and "visited" in it.states
+        if kind == "main":
+            return (it.kind == LANDMARK and it.level == 80002) or "main" in it.starts
+        if kind == "paragraph":
+            # A paragraph: marked by the page, or text that begins a new block (not the rest of a line or element).
+            if "paragraph" in it.starts:
+                return True
+            if it.kind != TEXT or "#" in it.key or len(it.name) < 30:
+                return False
+            return i == 0 or self.items[i - 1].line != it.line or it.line < 0
+        if kind == "text after links":
+            # Text that is not a link and not on a line with a link: skips past blocks of links (menus).
+            if it.kind != TEXT:
+                return False
+            start, end = self.line_bounds(i)
+            return not any(x.kind == LINK for x in self.items[start:end + 1])
+        if kind == "same":
+            return here is not None and it.kind == here.kind and (here.kind != TEXT or i == 0 or self.items[i - 1].kind != TEXT)
+        if kind == "different":
+            return here is not None and it.kind != here.kind
+        if kind in CONTAINER_KINDS:
+            return kind in it.starts
+        return it.is_kind(kind, level)
+
     def quick_nav(self, letter: str, backwards: bool = False) -> Tuple[Optional[BrowseItem], str]:
         target = PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
         if target is None:
             return None, ""
         kind, level = target
+        here = self.current
         rng = range(self.index - 1, -1, -1) if backwards else range(self.index + 1, len(self.items))
         for i in rng:
-            if self.items[i].is_kind(kind, level):
+            if self.matches(i, kind, level, here):
                 self.index = i
+                if kind in ("paragraph", "text after links", "block quote", "article", "frame", "main",
+                            "embedded object", "tab control"):
+                    return self.current, self.line_speech()
                 return self.current, self.current.speech()
         word = f"heading level {level}" if level else KIND_WORDS.get(kind, kind)
         return None, f"No {'previous' if backwards else 'next'} {word}."
@@ -205,6 +250,54 @@ class BrowseBuffer:
                 self.index = i
                 return it, f"row {want[1] + 1}, column {want[2] + 1}. {it.speech()}"
         return None, "Edge of table."
+
+    def jump_to(self, kind: str, last: bool = False) -> Tuple[Optional[BrowseItem], str]:
+        """The first (or last) item of a kind on the page: first and last form field."""
+        rng = range(len(self.items) - 1, -1, -1) if last else range(len(self.items))
+        for i in rng:
+            if self.matches(i, kind):
+                self.index = i
+                return self.current, self.current.speech()
+        return None, f"No {KIND_WORDS.get(kind, kind)} on this page."
+
+    # ----------------------------------------------------------- tables
+    def _cells(self, table: int) -> Dict[Tuple[int, int], int]:
+        return {(it.cell[1], it.cell[2]): i for i, it in enumerate(self.items) if it.cell and it.cell[0] == table}
+
+    def _cell_text(self, i: int) -> str:
+        """All the items of the cell that starts at ``i`` (up to the next cell or the end of the table)."""
+        parts = [self.items[i].speech()]
+        for it in self.items[i + 1:i + 30]:
+            if it.cell is not None or it.kind == TABLE:
+                break
+            parts.append(it.speech())
+        return " ".join(p for p in parts if p)
+
+    def cell_edge(self, which: str) -> Tuple[Optional[BrowseItem], str]:
+        """First or last column of this row, first or last row of this column (Ctrl+Alt+Home, End, Page Up, Down)."""
+        here = self.current.cell if self.current else None
+        if here is None:
+            return None, "Not in a table."
+        table, row, col = here
+        cells = self._cells(table)
+        if which in ("first column", "last column"):
+            options = sorted(c for (r, c) in cells if r == row)
+            want = (row, options[0] if which == "first column" else options[-1])
+        else:
+            options = sorted(r for (r, c) in cells if c == col)
+            want = (options[0] if which == "first row" else options[-1], col)
+        self.index = cells[want]
+        return self.current, f"row {want[0] + 1}, column {want[1] + 1}. {self._cell_text(self.index)}"
+
+    def row_or_column(self, column: bool) -> List[str]:
+        """Every cell of this row (or column), in order: read entire row or column, say all in row or column."""
+        here = self.current.cell if self.current else None
+        if here is None:
+            return []
+        table, row, col = here
+        cells = self._cells(table)
+        keys = sorted(k for k in cells if (k[1] == col if column else k[0] == row))
+        return [self._cell_text(cells[k]) for k in keys]
 
     def say_all_from_here(self, limit: int = 40) -> List[str]:
         out, pos = [], self.line_bounds(self.index)[0] if self.items else 0

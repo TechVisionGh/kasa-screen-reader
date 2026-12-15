@@ -30,6 +30,7 @@ class UtteranceStatus(str, Enum):
     DEFERRED = "deferred"
     GROUPED = "grouped"
     HELD_FOR_REVIEW = "held_for_review"
+    SILENCED = "silenced"  # speech mode off or on demand, or the program is in sleep mode
 
 
 @dataclass
@@ -86,6 +87,10 @@ class SpeechEngine:
         self.long_numbers_as_digits: bool = True
         self.speak_emoji: bool = True
         self.volume: int = 100      # 0..100
+        # Speech modes, as in NVDA: "talk" says everything, "on demand" only what you ask for with a command,
+        # "off" nothing. "asleep" is set while a program you put to sleep is in front: Kasa stays quiet there.
+        self.speech_mode: str = "talk"
+        self.asleep: bool = False
 
         self.primary_audio_device: str = "Default Audio Output"
         self.fallback_audio_device: str = "Internal Speakers (Realtek / Windows Default)"
@@ -207,6 +212,17 @@ class SpeechEngine:
         return self.try_preferred_backend()
 
     # ---------------------------------------------------------------- speak
+    def silenced(self, priority: SpeechPriority) -> bool:
+        if self.asleep or self.speech_mode == "off":
+            return True
+        return self.speech_mode == "on demand" and priority not in (SpeechPriority.DIRECT_REQUEST,
+                                                                     SpeechPriority.URGENT_ALERT)
+
+    def cycle_speech_mode(self) -> str:
+        order = ["talk", "on demand", "off"]
+        self.speech_mode = order[(order.index(self.speech_mode) + 1) % 3] if self.speech_mode in order else "talk"
+        return self.speech_mode
+
     def _record(self, norm, priority: SpeechPriority, status: UtteranceStatus, app_name: str) -> UtteranceRecord:
         rec = UtteranceRecord(
             utterance_id=self._next_id,
@@ -230,8 +246,13 @@ class SpeechEngine:
         defer_if_busy: bool = False,
         pitch_delta: int = 0,
         after: bool = False,
+        force: bool = False,
     ) -> UtteranceRecord:
-        """``after``: play once what is sounding now has finished, never cutting it off (usage hints)."""
+        """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
+        ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed)."""
+        if not force and self.silenced(priority):
+            with self._lock:
+                return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED, app_name)
         with self._lock:
             if not self.synth_healthy or (self.worker is not None and not self.worker.is_healthy()):
                 self.recover_audio_or_synth("Synthesizer unresponsive before utterance")

@@ -3,7 +3,8 @@ import os
 import tempfile
 import unittest
 
-from kasa_sr.apps.virtualdj import bridge_info, install_bridge, not_connected_message, virtualdj_folders
+from kasa_sr.apps.virtualdj import (KEYS, bridge_info, install_bridge, install_message, not_connected_message,
+                                    virtualdj_folders)
 
 
 class TestKasaBridge(unittest.TestCase):
@@ -41,7 +42,43 @@ class TestKasaBridge(unittest.TestCase):
                 self.assertEqual(f.read(), b"MZ bridge v2")
 
     def test_nothing_to_do_without_virtualdj_or_plugin(self):
-        self.assertEqual(install_bridge("/no/such/KasaBridge.dll", ["/x"]), "none")
+        self.assertEqual(install_bridge("/no/such/KasaBridge.dll", ["/x"]), "missing")
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "KasaBridge.dll")
+            open(source, "wb").close()
+            self.assertEqual(install_bridge(source, []), "not found")
+
+    def test_found_in_appdata_local_like_virtualdj_2021_and_later(self):
+        # The user's PC: VirtualDJ in AppData\Local\VirtualDJ with database.xml, nothing in Documents.
+        with tempfile.TemporaryDirectory() as root:
+            local = os.path.join(root, "Local")
+            os.makedirs(os.path.join(local, "VirtualDJ", "Plugins64", "AutoStart"))
+            open(os.path.join(local, "VirtualDJ", "database.xml"), "w").close()
+            docs = os.path.join(root, "Documents")
+            os.makedirs(docs)
+            folders = virtualdj_folders(docs, "", local)
+            self.assertEqual(folders, [os.path.join(local, "VirtualDJ")])
+            source = os.path.join(root, "KasaBridge.dll")
+            with open(source, "wb") as f:
+                f.write(b"MZ")
+            self.assertEqual(install_bridge(source, folders), "installed")
+            self.assertTrue(os.path.isfile(os.path.join(local, "VirtualDJ", "Plugins64", "AutoStart",
+                                                        "KasaBridge.dll")))
+
+    def test_copy_failure_is_reported(self):
+        with tempfile.TemporaryDirectory() as root:
+            vdj = os.path.join(root, "VirtualDJ")
+            os.makedirs(vdj)
+            open(os.path.join(vdj, "Plugins64"), "w").close()  # a file where the folder should be: cannot copy
+            source = os.path.join(root, "KasaBridge.dll")
+            open(source, "wb").close()
+            self.assertEqual(install_bridge(source, [vdj]), "failed")
+            self.assertIn("Close VirtualDJ", install_message("failed"))
+
+    def test_user_can_install_it_with_a_key(self):
+        self.assertEqual(KEYS["Kasa+Alt+I"], ("install", 0))
+        self.assertIn("Alt plus I", not_connected_message("offline", 47810, "current"))
+        self.assertIn("did not find", not_connected_message("offline", 47810, "not found"))
 
     def test_message_explains_restart_not_pro(self):
         said = not_connected_message("offline", 47810)

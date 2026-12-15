@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.53.0": "VirtualDJ fixed: Kasa now finds VirtualDJ in its newer folder and installs Kasa Bridge; press Kasa plus Alt plus I to install it yourself. Kasa Classic and Navigator gain about forty working JAWS and NVDA keys, and a stuck program no longer slows Kasa down.",
     "0.52.1": "Keyboard profiles now cover the full JAWS and NVDA key lists. Kasa Classic and Kasa Navigator read lines, words and characters, the clipboard and whole windows, review objects on the number pad, and click from the keyboard. Keys Kasa cannot do yet say so.",
     "0.52.0": "Keyboard profiles: press Kasa plus Control plus Shift plus K to use keys you know. Kasa Classic has JAWS-style keys and Kasa Navigator NVDA-style keys, each for desktop or laptop keyboards. This first stage covers reading, help, layers, lists, search and cursors.",
     "0.51.2": "Kasa Assistant does everyday computer tasks: volume, music, windows, browser tabs, screenshots, Wi-Fi and Bluetooth settings, battery and speech speed. Say what can you do to hear them. It asks before closing a window or locking the computer.",

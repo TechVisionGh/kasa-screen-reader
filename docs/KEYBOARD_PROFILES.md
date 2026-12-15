@@ -17,10 +17,10 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 | Profile | Layout | Implemented | App owned | Needs capability | Product specific |
 | --- | --- | --- | --- | --- | --- |
-| Kasa Classic | Desktop | 62 | 12 | 87 | 10 |
-| Kasa Classic | Laptop | 56 | 12 | 97 | 10 |
-| Kasa Navigator | Desktop | 65 | 16 | 74 | 10 |
-| Kasa Navigator | Laptop | 66 | 16 | 74 | 10 |
+| Kasa Classic | Desktop | 94 | 16 | 51 | 10 |
+| Kasa Classic | Laptop | 88 | 12 | 65 | 10 |
+| Kasa Navigator | Desktop | 117 | 16 | 22 | 10 |
+| Kasa Navigator | Laptop | 118 | 16 | 22 | 10 |
 
 ## Kasa Classic, Desktop layout
 
@@ -43,7 +43,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+F3 | Find the next match on the page. | web page | - | jaws-web: Web: find | implemented |
 | Alt+Left | Back a page: Windows or the program handles this key; Kasa lets it through. | web page | - | jaws-keystrokes: Web | app owned |
 | Alt+Right | Forward a page: Windows or the program handles this key; Kasa lets it through. | web page | - | jaws-keystrokes: Web | app owned |
-| Kasa+A | Read address bar: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Web | needs capability |
+| Kasa+A | Read address bar. | web page | - | jaws-keystrokes: Web | implemented |
 | Tab | Next or prior link: Windows or the program handles this key; Kasa lets it through. | web page | - | jaws-keystrokes: Web | app owned |
 | Enter | Activate the item you are on. | web page | - | jaws-keystrokes: Web | implemented |
 | Kasa+F9 | List frames: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Web | needs capability |
@@ -58,7 +58,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | A | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | B | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | C | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| D | Different element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| D | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | E | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | F | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | G | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
@@ -67,32 +67,32 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | J | Jump to line: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | K | PlaceMarker: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | L | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| M | Frame: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| N | Skip past links: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| O | Article: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| P | Paragraph: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| Q | Main region: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| M | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| N | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| O | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| P | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| Q | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | R | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| S | Same element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| S | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | T | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| U | Unvisited link: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| V | Visited link: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| U | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| V | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | X | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | Z | Division: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| ' | Tab control: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| - | Separator: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| ' | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| - | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | / | Clickable element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | ; | Mouse over element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Shift+. | Next element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Shift+, | Previous element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Kasa+F5 | List the page's form fields. | web page | - | jaws-keystrokes: Forms | implemented |
-| Kasa+Ctrl+Home | First form field: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+End | Last form field: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+A | List radio buttons: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
+| Kasa+Ctrl+Home | First form field. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+End | Last form field. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+A | List radio buttons. | web page | - | jaws-keystrokes: Forms | implemented |
 | Kasa+Ctrl+B | List the page's buttons. | web page | - | jaws-keystrokes: Forms | implemented |
-| Kasa+Ctrl+C | List combo boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+E | List edit boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+X | List check boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
+| Kasa+Ctrl+C | List combo boxes. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+E | List edit boxes. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+X | List check boxes. | web page | - | jaws-keystrokes: Forms | implemented |
 | INSERT+SPACEBAR, then T, then ? | Table layer help: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
 | F8 | Select table: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
 | Alt+Win+Down | Next or prior row: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
@@ -110,57 +110,57 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Shift+F1 | Element details: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Elements | needs capability |
 | Kasa+Ctrl+Enter | Activate mouse over: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Elements | needs capability |
 | Numpad5 | Read the current letter (twice: phonetic, as in alpha). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Left | Prior character: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Right | Next character: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Left | Prior character: Windows moves the caret and Kasa reads where it lands. | anywhere | - | jaws-keystrokes: Reading | app owned |
+| Right | Next character: Windows moves the caret and Kasa reads where it lands. | anywhere | - | jaws-keystrokes: Reading | app owned |
 | Kasa+Numpad5 | Read the current word (twice: spell it). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Kasa+Left | Prior word: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+Right | Next word: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+Left | Prior word. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+Right | Next word. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+Up | Read the current line (twice: spell it). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Up | Prior line: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Down | Next line: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Up | Prior line: Windows moves the caret and Kasa reads where it lands. | anywhere | - | jaws-keystrokes: Reading | app owned |
+| Down | Next line: Windows moves the caret and Kasa reads where it lands. | anywhere | - | jaws-keystrokes: Reading | app owned |
 | Alt+Numpad5 | Say sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Alt+NumpadMinus | Prior sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Alt+NumpadPlus | Next sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Ctrl+Numpad5 | Say paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Ctrl+Numpad5 | Say paragraph. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Ctrl+Up | Prior or next paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+Home | Say to cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+PageUp | Say from cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+Home | Say to cursor. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+PageUp | Say from cursor. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+5 | Say colour: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Ctrl+Alt+PageUp | Voice rate up for now: Kasa does this with its own key (speech rate up); this key is not taken. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Ctrl+Alt+PageDown | Voice rate down for now: Kasa does this with its own key (speech rate down); this key is not taken. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Ctrl+Alt+Win+PageUp | Voice rate up, kept: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+Ctrl+Down | Skim reading: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+Ctrl+Shift+Down | Skim reading preferences: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Reading | product specific |
-| Kasa+Space, then S | Speech mode: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+Space, then S | Speech mode. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+End | Top line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Kasa+PageDown | Bottom line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Kasa+Shift+Down | Read the text selected in the program you are in. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+Ctrl+V | Application version: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
+| Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Shift+NumpadPlus | Touch cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
 | Kasa+NumpadPlus | PC cursor to JAWS cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
 | Kasa+NumpadMinus | Move the mouse pointer to the focused item or object. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | NumpadSlash | Click the left mouse button where the pointer is. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | NumpadStar | Click the right mouse button where the pointer is. | anywhere | - | jaws-keystrokes: Cursors | implemented |
-| Kasa+Ctrl+NumpadSlash | Drag and drop: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
+| Kasa+Ctrl+NumpadSlash | Drag and drop. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+R | Restrict JAWS cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
-| Kasa+E | Default button: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
+| Kasa+E | Default button. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Kasa+B | Read the window from the top: a page from its start, a dialog's text. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Kasa+C | Word in context: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
-| Shift+Numpad5 | Control hot key: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
+| Shift+Numpad5 | Control hot key. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Alt+Down | Open or close combo box: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Dialogs | app owned |
 | Kasa+F1 | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+H | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
-| Kasa+W | Windows key help: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Help | needs capability |
+| Kasa+W | Windows key help. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+J | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Escape | Build the page view again, to catch what changed. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+V | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+F2 | JAWS manager: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Kasa+F4 | Turn Kasa off (press twice to confirm). | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
-| Kasa+F10 | Window list: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
-| Kasa+F11 | System tray icons: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
+| Kasa+F10 | Window list. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
+| Kasa+F11 | System tray icons. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+F12 | Say the time on demand. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+G | Type your own name for the control in focus. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Ctrl+G | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -173,7 +173,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Win+C | Copy to FSClipboard: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Kasa+Space, then D | Audio ducking: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
 | Kasa+Space, then Z | Default mode: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
-| Kasa+Space, then F11 | Screen shade: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
+| Kasa+Space, then F11 | Screen curtain: black out the screen for privacy (not ready yet). | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Ctrl+Shift+[ | Frame corners and window: This belongs to the other screen reader itself; Kasa has no such tool. | web page | - | jaws-keystrokes: Frames | product specific |
 | Kasa+Alt+T | Tandem session keys: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Tandem | product specific |
 | Kasa+Space, then R | Research It: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Research It | product specific |
@@ -234,7 +234,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | A | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | B | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | C | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| D | Different element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| D | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | E | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | F | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | G | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
@@ -243,32 +243,32 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | J | Jump to line: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | K | PlaceMarker: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | L | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| M | Frame: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| N | Skip past links: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| O | Article: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| P | Paragraph: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| Q | Main region: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| M | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| N | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| O | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| P | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| Q | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | R | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| S | Same element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| S | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | T | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
-| U | Unvisited link: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| V | Visited link: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| U | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| V | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | X | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | Z | Division: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| ' | Tab control: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
-| - | Separator: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
+| ' | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
+| - | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | jaws-keystrokes: Quick keys | implemented |
 | / | Clickable element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | ; | Mouse over element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Shift+. | Next element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Shift+, | Previous element: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Quick keys | needs capability |
 | Escape | Exit forms mode: Kasa does this with its own key (pc cursor); this key is not taken. | web page | - | jaws-keystrokes: Forms | needs capability |
 | Kasa+F5 | List the page's form fields. | web page | - | jaws-keystrokes: Forms | implemented |
-| Kasa+Ctrl+Home | First form field: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+End | Last form field: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
+| Kasa+Ctrl+Home | First form field. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+End | Last form field. | web page | - | jaws-keystrokes: Forms | implemented |
 | Kasa+Ctrl+B | List the page's buttons. | web page | - | jaws-keystrokes: Forms | implemented |
-| Kasa+Ctrl+C | List combo boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+E | List edit boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
-| Kasa+Ctrl+X | List check boxes: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Forms | needs capability |
+| Kasa+Ctrl+C | List combo boxes. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+E | List edit boxes. | web page | - | jaws-keystrokes: Forms | implemented |
+| Kasa+Ctrl+X | List check boxes. | web page | - | jaws-keystrokes: Forms | implemented |
 | CAPS, then LOCK+SPACEBAR, then T, then ? | Table layer help: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
 | F8 | Select table: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
 | Alt+Win+Down | Next or prior row: Kasa cannot do this yet. | tables | - | jaws-keystrokes: Tables | needs capability |
@@ -286,21 +286,21 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Shift+F1 | Element details: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Elements | needs capability |
 | Kasa+Ctrl+Enter | Activate mouse over: Kasa cannot do this yet. | web page | - | jaws-keystrokes: Elements | needs capability |
 | Kasa+, | Read the current letter (twice: phonetic, as in alpha). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Kasa+M | Prior character: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+. | Next character: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+M | Prior character. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+. | Next character. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+K | Read the current word (twice: spell it). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Kasa+J | Prior word: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+L | Next word: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+J | Prior word. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+L | Next word. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+I | Read the current line (twice: spell it). | anywhere | - | jaws-keystrokes: Reading | implemented |
-| Kasa+U | Prior line: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+O | Next line: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+U | Prior line. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+O | Next line. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+H | Say sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+Y | Prior sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+N | Next sentence: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+Ctrl+I | Say paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+Ctrl+I | Say paragraph. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+Ctrl+U | Prior or next paragraph: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+Shift+J | Say to cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
-| Kasa+Shift+L | Say from cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| Kasa+Shift+J | Say to cursor. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+Shift+L | Say from cursor. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Left | Rewind, fast forward, rate during say all: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+5 | Say colour: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Ctrl+Alt+PageUp | Voice rate up for now: Kasa does this with its own key (speech rate up); this key is not taken. | anywhere | - | jaws-keystrokes: Reading | needs capability |
@@ -308,37 +308,37 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl+Alt+Win+PageUp | Voice rate up, kept: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+Ctrl+Down | Skim reading: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Kasa+Ctrl+Shift+Down | Skim reading preferences: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Reading | product specific |
-| CAPS, then LOCK+SPACEBAR, then S | Speech mode: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Reading | needs capability |
+| CAPS, then LOCK+SPACEBAR, then S | Speech mode: Kasa does this with its own key (cycle speech mode); this key is not taken. | anywhere | - | jaws-keystrokes: Reading | needs capability |
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+Y | Top line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Kasa+Shift+N | Bottom line of window: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Kasa+Shift+A | Read the text selected in the program you are in. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+Ctrl+V | Application version: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Informational | needs capability |
+| Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+; | Touch cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
 | Kasa+' | PC cursor to JAWS cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
 | Kasa+[ | Move the mouse pointer to the focused item or object. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+8 | Click the left mouse button where the pointer is. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+9 | Click the right mouse button where the pointer is. | anywhere | - | jaws-keystrokes: Cursors | implemented |
-| Kasa+Ctrl+8 | Drag and drop: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
+| Kasa+Ctrl+8 | Drag and drop. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+R | Restrict JAWS cursor: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Cursors | needs capability |
-| Kasa+E | Default button: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
+| Kasa+E | Default button. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Kasa+B | Read the window from the top: a page from its start, a dialog's text. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Kasa+C | Word in context: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
-| Kasa+Shift+, | Control hot key: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Dialogs | needs capability |
+| Kasa+Shift+, | Control hot key. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Alt+Down | Open or close combo box: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Dialogs | app owned |
 | CAPS, then LOCK+SPACEBAR, then J | Command search: Kasa does this with its own key (open help search); this key is not taken. | anywhere | - | jaws-keystrokes: Help | needs capability |
 | Kasa+F1 | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+Ctrl+Shift+H | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
-| Kasa+W | Windows key help: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Help | needs capability |
+| Kasa+W | Windows key help. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+Ctrl+Shift+J | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Escape | Build the page view again, to catch what changed. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+V | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+F2 | JAWS manager: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Kasa+F4 | Turn Kasa off (press twice to confirm). | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
-| Kasa+F10 | Window list: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
-| Kasa+F11 | System tray icons: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
+| Kasa+F10 | Window list. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
+| Kasa+F11 | System tray icons. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+F12 | Say the time on demand. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+G | Type your own name for the control in focus. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Ctrl+G | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -352,7 +352,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | CAPS, then LOCK+SPACEBAR, then H | Speech history: Kasa does this with its own key (open speech history); this key is not taken. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
 | CAPS, then LOCK+SPACEBAR, then D | Audio ducking: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
 | CAPS, then LOCK+SPACEBAR, then Z | Default mode: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
-| CAPS, then LOCK+SPACEBAR, then F11 | Screen shade: Kasa cannot do this yet. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
+| CAPS, then LOCK+SPACEBAR, then F11 | Screen shade: Kasa does this with its own key (toggle screen curtain); this key is not taken. | anywhere | - | jaws-keystrokes: Miscellaneous | needs capability |
 | Ctrl+Shift+[ | Frame corners and window: This belongs to the other screen reader itself; Kasa has no such tool. | web page | - | jaws-keystrokes: Frames | product specific |
 | Kasa+Alt+T | Tandem session keys: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Tandem | product specific |
 | CAPS, then LOCK+SPACEBAR, then R | Research It: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Research It | product specific |
@@ -401,16 +401,16 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+X | Copy the last thing Kasa said to the clipboard. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+N | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+Q | Turn Kasa off (press twice to confirm). | anywhere | - | nvda-userguide: Basic | implemented |
-| Kasa+Shift+S | Sleep mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Basic | needs capability |
+| Kasa+Shift+S | Sleep mode. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+F12 | Say the time, date and battery level. | anywhere | - | nvda-userguide: System information | implemented |
 | Kasa+Shift+B | Say the time, date and battery level. | anywhere | - | nvda-userguide: System information | implemented |
 | Kasa+C | Say the text on the clipboard. | anywhere | - | nvda-userguide: System information | implemented |
-| Kasa+S | Cycle speech mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Speech modes | needs capability |
+| Kasa+S | Cycle speech mode. | anywhere | - | nvda-userguide: Speech modes | implemented |
 | Kasa+B | Read the window from the top: a page from its start, a dialog's text. | anywhere | - | nvda-userguide: Focus | implemented |
-| Kasa+End | Status bar: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Focus | needs capability |
-| Shift+Numpad2 | Shortcut key: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Focus | needs capability |
+| Kasa+End | Status bar. | anywhere | - | nvda-userguide: Focus | implemented |
+| Shift+Numpad2 | Shortcut key. | anywhere | - | nvda-userguide: Focus | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | nvda-userguide: Caret | implemented |
-| Kasa+K | Link destination: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
+| Kasa+K | Link destination. | anywhere | - | nvda-userguide: Caret | implemented |
 | Kasa+NumpadDecimal | Caret location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
 | Alt+Down | Next sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Alt+Up | Previous sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
@@ -418,39 +418,39 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl+Alt+Right | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
 | Ctrl+Alt+Up | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
 | Ctrl+Alt+Down | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
-| Ctrl+Alt+Home | First column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+End | Last column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+PageUp | First row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+PageDown | Last row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Down | Say all in column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Right | Say all in row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Up | Read entire column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Left | Read entire row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
+| Ctrl+Alt+Home | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+End | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+PageUp | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+PageDown | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Down | Say all in column. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Right | Say all in row. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Up | Read entire column. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Left | Read entire row. | tables | - | nvda-userguide: Tables | implemented |
 | Kasa+Numpad8 | Review the object that holds this one. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Numpad4 | Review the previous object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Numpad9 | Previous object, flattened: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Numpad9 | Previous object, flattened. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Numpad6 | Review the next object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Numpad3 | Next object, flattened: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Numpad3 | Next object, flattened. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Numpad2 | Review the first object inside. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+NumpadMinus | Follow Windows focus again. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+NumpadEnter | Activate the object you are reviewing. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+NumpadMinus | Focus to navigator object: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+NumpadMinus | Focus to navigator object. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+NumpadDecimal | Review cursor location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
-| Shift+Numpad7 | Top line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Numpad7 | Previous line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Shift+Numpad7 | Top line. | anywhere | - | nvda-userguide: Review | implemented |
+| Numpad7 | Previous line. | anywhere | - | nvda-userguide: Review | implemented |
 | Numpad8 | Read the current line (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
-| Numpad9 | Next line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Shift+Numpad9 | Bottom line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Numpad4 | Previous word: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Numpad9 | Next line. | anywhere | - | nvda-userguide: Review | implemented |
+| Shift+Numpad9 | Bottom line. | anywhere | - | nvda-userguide: Review | implemented |
+| Numpad4 | Previous word. | anywhere | - | nvda-userguide: Review | implemented |
 | Numpad5 | Read the current word (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
-| Numpad6 | Next word: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Shift+Numpad1 | Start of line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Numpad1 | Previous character: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Numpad6 | Next word. | anywhere | - | nvda-userguide: Review | implemented |
+| Shift+Numpad1 | Start of line. | anywhere | - | nvda-userguide: Review | implemented |
+| Numpad1 | Previous character. | anywhere | - | nvda-userguide: Review | implemented |
 | Numpad2 | Read the current letter (twice: phonetic, as in alpha). | anywhere | - | nvda-userguide: Review | implemented |
-| Numpad3 | Next character: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Shift+Numpad3 | End of line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+PageUp | Previous page: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+PageDown | Next page: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Numpad3 | Next character. | anywhere | - | nvda-userguide: Review | implemented |
+| Shift+Numpad3 | End of line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+PageUp | Previous page. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+PageDown | Next page. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Alt+Home | Start of selection: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
 | Kasa+Alt+End | End of selection: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
 | NumpadPlus | Say all: read on from here until a key is pressed. | anywhere | - | nvda-userguide: Review | implemented |
@@ -461,11 +461,11 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Numpad7 | Next review mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review modes | needs capability |
 | Kasa+Numpad1 | Previous review mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review modes | needs capability |
 | NumpadSlash | Click the left mouse button where the pointer is. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Shift+NumpadSlash | Left button lock: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Shift+NumpadSlash | Left button lock. | anywhere | - | nvda-userguide: Mouse | implemented |
 | NumpadStar | Click the right mouse button where the pointer is. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Shift+NumpadStar | Right button lock: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Shift+NumpadStar | Right button lock. | anywhere | - | nvda-userguide: Mouse | implemented |
 | Kasa+NumpadSlash | Move the mouse pointer to the focused item or object. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Kasa+NumpadStar | Navigator to object under mouse: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Kasa+NumpadStar | Navigator to object under mouse. | anywhere | - | nvda-userguide: Mouse | implemented |
 | Escape | Leave focus mode and go back to browsing. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+F5 | Build the page view again, to catch what changed. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+F3 | Find the next match. | web page | - | nvda-userguide: Browse mode | implemented |
@@ -479,38 +479,38 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | I | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | T | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | K | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| N | Text after links: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| N | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | F | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| U | Unvisited link: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| V | Visited link: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| U | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| V | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | E | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | B | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | X | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | C | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | R | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| Q | Block quote: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| S | Separator: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| M | Frame: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| Q | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| S | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| M | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | G | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | D | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| O | Embedded object: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| O | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | 1, then to, then 6 | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| 7, then to, then 9 | Heading levels 7 to 9: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| 7, then to, then 9 | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | A | Annotation: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| P | Text paragraph: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| P | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | W | Spelling error: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
 | Kasa+Alt+M | Interact with math: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Math | needs capability |
 | in, then math | Math navigation keys (arrows, Home, End, Space, numbers): Kasa cannot do this yet. | anywhere | - | nvda-userguide: Math | needs capability |
-| Kasa+Ctrl+Escape | Screen curtain: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Vision | needs capability |
-| Kasa+Shift+W | Magnifier on or off: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+= | Zoom in: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+- | Zoom out: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+I | Colour filters: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+L | Screen overview: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Left | Pan left: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Right | Pan right: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Up | Pan up: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Down | Pan down: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
+| Kasa+Ctrl+Escape | Screen curtain: black out the screen for privacy (not ready yet). | anywhere | - | nvda-userguide: Vision | implemented |
+| Kasa+Shift+W | Magnifier on or off. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+= | Zoom in. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+- | Zoom out. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+I | Colour filters. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+L | Screen overview. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Left | Pan left. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Right | Pan right. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Up | Pan up. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Down | Pan down. | anywhere | - | nvda-userguide: Magnifier | implemented |
 | Kasa+Alt+Shift+Left | Pan to left edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
 | Kasa+Alt+Shift+Right | Pan to right edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
 | Kasa+Alt+Shift+Up | Pan to top edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
@@ -535,9 +535,9 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Right | Voice settings: next setting. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Left | Voice settings: previous setting. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Up | Voice settings: increase or next value. | anywhere | - | nvda-userguide: Settings ring | implemented |
-| Kasa+Ctrl+PageUp | Increase in large steps: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Settings ring | needs capability |
+| Kasa+Ctrl+PageUp | Increase in large steps. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Down | Voice settings: decrease or previous value. | anywhere | - | nvda-userguide: Settings ring | implemented |
-| Kasa+Ctrl+PageDown | Decrease in large steps: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Settings ring | needs capability |
+| Kasa+Ctrl+PageDown | Decrease in large steps. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Alt+S | Cycle sound split: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Sound split | needs capability |
 | Kasa+Ctrl+C | Save configuration: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Configuration | product specific |
 | Kasa+Ctrl+R | Revert configuration: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Configuration | product specific |
@@ -572,16 +572,16 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+X | Copy the last thing Kasa said to the clipboard. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+N | Kasa settings: start at sign in, keyboard layout, mouse, hints and more. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+Q | Turn Kasa off (press twice to confirm). | anywhere | - | nvda-userguide: Basic | implemented |
-| Kasa+Shift+Z | Sleep mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Basic | needs capability |
+| Kasa+Shift+Z | Sleep mode. | anywhere | - | nvda-userguide: Basic | implemented |
 | Kasa+F12 | Say the time, date and battery level. | anywhere | - | nvda-userguide: System information | implemented |
 | Kasa+Shift+B | Say the time, date and battery level. | anywhere | - | nvda-userguide: System information | implemented |
 | Kasa+C | Say the text on the clipboard. | anywhere | - | nvda-userguide: System information | implemented |
-| Kasa+S | Cycle speech mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Speech modes | needs capability |
+| Kasa+S | Cycle speech mode. | anywhere | - | nvda-userguide: Speech modes | implemented |
 | Kasa+B | Read the window from the top: a page from its start, a dialog's text. | anywhere | - | nvda-userguide: Focus | implemented |
-| Kasa+Shift+End | Status bar: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Focus | needs capability |
-| Kasa+Ctrl+Shift+. | Shortcut key: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Focus | needs capability |
+| Kasa+Shift+End | Status bar. | anywhere | - | nvda-userguide: Focus | implemented |
+| Kasa+Ctrl+Shift+. | Shortcut key. | anywhere | - | nvda-userguide: Focus | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | nvda-userguide: Caret | implemented |
-| Kasa+K | Link destination: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
+| Kasa+K | Link destination. | anywhere | - | nvda-userguide: Caret | implemented |
 | Kasa+Delete | Caret location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Caret | needs capability |
 | Alt+Down | Next sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
 | Alt+Up | Previous sentence: Windows or the program handles this key; Kasa lets it through. | anywhere | - | nvda-userguide: Caret | app owned |
@@ -589,39 +589,39 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl+Alt+Right | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
 | Ctrl+Alt+Up | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
 | Ctrl+Alt+Down | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
-| Ctrl+Alt+Home | First column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+End | Last column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+PageUp | First row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Ctrl+Alt+PageDown | Last row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Down | Say all in column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Right | Say all in row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Up | Read entire column: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
-| Kasa+Ctrl+Alt+Left | Read entire row: Kasa cannot do this yet. | tables | - | nvda-userguide: Tables | needs capability |
+| Ctrl+Alt+Home | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+End | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+PageUp | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Ctrl+Alt+PageDown | Move between table cells. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Down | Say all in column. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Right | Say all in row. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Up | Read entire column. | tables | - | nvda-userguide: Tables | implemented |
+| Kasa+Ctrl+Alt+Left | Read entire row. | tables | - | nvda-userguide: Tables | implemented |
 | Kasa+Shift+Up | Review the object that holds this one. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+Left | Review the previous object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+[ | Previous object, flattened: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+[ | Previous object, flattened. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+Right | Review the next object. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+] | Next object, flattened: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+] | Next object, flattened. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+Down | Review the first object inside. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Backspace | Follow Windows focus again. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Enter | Activate the object you are reviewing. | anywhere | - | nvda-userguide: Objects | implemented |
-| Kasa+Shift+Backspace | Focus to navigator object: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
+| Kasa+Shift+Backspace | Focus to navigator object. | anywhere | - | nvda-userguide: Objects | implemented |
 | Kasa+Shift+Delete | Review cursor location: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Objects | needs capability |
-| Kasa+Ctrl+Home | Top line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Up | Previous line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Kasa+Ctrl+Home | Top line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Up | Previous line. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Shift+. | Read the current line (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
-| Kasa+Down | Next line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Ctrl+End | Bottom line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Ctrl+Left | Previous word: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Kasa+Down | Next line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Ctrl+End | Bottom line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Ctrl+Left | Previous word. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Ctrl+. | Read the current word (twice: spell it). | anywhere | - | nvda-userguide: Review | implemented |
-| Kasa+Ctrl+Right | Next word: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Home | Start of line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Left | Previous character: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Kasa+Ctrl+Right | Next word. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Home | Start of line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Left | Previous character. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+. | Read the current letter (twice: phonetic, as in alpha). | anywhere | - | nvda-userguide: Review | implemented |
-| Kasa+Right | Next character: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+End | End of line: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Shift+PageUp | Previous page: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
-| Kasa+Shift+PageDown | Next page: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
+| Kasa+Right | Next character. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+End | End of line. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Shift+PageUp | Previous page. | anywhere | - | nvda-userguide: Review | implemented |
+| Kasa+Shift+PageDown | Next page. | anywhere | - | nvda-userguide: Review | implemented |
 | Kasa+Alt+Home | Start of selection: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
 | Kasa+Alt+End | End of selection: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review | needs capability |
 | Kasa+Shift+A | Say all: read on from here until a key is pressed. | anywhere | - | nvda-userguide: Review | implemented |
@@ -632,11 +632,11 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+PageUp | Next review mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review modes | needs capability |
 | Kasa+PageDown | Previous review mode: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Review modes | needs capability |
 | Kasa+[ | Click the left mouse button where the pointer is. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Kasa+Ctrl+[ | Left button lock: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Kasa+Ctrl+[ | Left button lock. | anywhere | - | nvda-userguide: Mouse | implemented |
 | Kasa+] | Click the right mouse button where the pointer is. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Kasa+Ctrl+] | Right button lock: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Kasa+Ctrl+] | Right button lock. | anywhere | - | nvda-userguide: Mouse | implemented |
 | Kasa+Shift+M | Move the mouse pointer to the focused item or object. | anywhere | - | nvda-userguide: Mouse | implemented |
-| Kasa+Shift+N | Navigator to object under mouse: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Mouse | needs capability |
+| Kasa+Shift+N | Navigator to object under mouse. | anywhere | - | nvda-userguide: Mouse | implemented |
 | Escape | Leave focus mode and go back to browsing. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+F5 | Build the page view again, to catch what changed. | web page | - | nvda-userguide: Browse mode | implemented |
 | Kasa+F3 | Find the next match. | web page | - | nvda-userguide: Browse mode | implemented |
@@ -650,38 +650,38 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | I | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | T | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | K | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| N | Text after links: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| N | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | F | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| U | Unvisited link: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| V | Visited link: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| U | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| V | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | E | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | B | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | X | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | C | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | R | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| Q | Block quote: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| S | Separator: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| M | Frame: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| Q | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| S | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
+| M | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | G | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | D | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| O | Embedded object: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| O | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | 1, then to, then 6 | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
-| 7, then to, then 9 | Heading levels 7 to 9: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| 7, then to, then 9 | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | A | Annotation: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
-| P | Text paragraph: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
+| P | Browse mode letter: move to the next element of this kind (Shift: previous). | web page | - | nvda-userguide: Single letters | implemented |
 | W | Spelling error: Kasa cannot do this yet. | web page | - | nvda-userguide: Single letters | needs capability |
 | Kasa+Alt+M | Interact with math: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Math | needs capability |
 | in, then math | Math navigation keys (arrows, Home, End, Space, numbers): Kasa cannot do this yet. | anywhere | - | nvda-userguide: Math | needs capability |
-| Kasa+Ctrl+Escape | Screen curtain: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Vision | needs capability |
-| Kasa+Shift+W | Magnifier on or off: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+= | Zoom in: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+- | Zoom out: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+I | Colour filters: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Shift+L | Screen overview: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Left | Pan left: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Right | Pan right: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Up | Pan up: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
-| Kasa+Alt+Down | Pan down: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
+| Kasa+Ctrl+Escape | Screen curtain: black out the screen for privacy (not ready yet). | anywhere | - | nvda-userguide: Vision | implemented |
+| Kasa+Shift+W | Magnifier on or off. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+= | Zoom in. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+- | Zoom out. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+I | Colour filters. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Shift+L | Screen overview. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Left | Pan left. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Right | Pan right. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Up | Pan up. | anywhere | - | nvda-userguide: Magnifier | implemented |
+| Kasa+Alt+Down | Pan down. | anywhere | - | nvda-userguide: Magnifier | implemented |
 | Kasa+Alt+Shift+Left | Pan to left edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
 | Kasa+Alt+Shift+Right | Pan to right edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
 | Kasa+Alt+Shift+Up | Pan to top edge: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Magnifier | needs capability |
@@ -706,9 +706,9 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Shift+Right | Voice settings: next setting. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Shift+Left | Voice settings: previous setting. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Shift+Up | Voice settings: increase or next value. | anywhere | - | nvda-userguide: Settings ring | implemented |
-| Kasa+Ctrl+Shift+PageUp | Increase in large steps: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Settings ring | needs capability |
+| Kasa+Ctrl+Shift+PageUp | Increase in large steps. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Ctrl+Shift+Down | Voice settings: decrease or previous value. | anywhere | - | nvda-userguide: Settings ring | implemented |
-| Kasa+Ctrl+Shift+PageDown | Decrease in large steps: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Settings ring | needs capability |
+| Kasa+Ctrl+Shift+PageDown | Decrease in large steps. | anywhere | - | nvda-userguide: Settings ring | implemented |
 | Kasa+Alt+S | Cycle sound split: Kasa cannot do this yet. | anywhere | - | nvda-userguide: Sound split | needs capability |
 | Kasa+Ctrl+C | Save configuration: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Configuration | product specific |
 | Kasa+Ctrl+R | Revert configuration: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Configuration | product specific |
@@ -721,7 +721,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 ## Layered commands
 
-- `classic.space`: J = open_help_search, H = open_speech_history, O = layer:classic.space.o, P = layer:classic.space.p, E = layer:classic.space.e
+- `classic.space`: J = open_help_search, H = open_speech_history, O = layer:classic.space.o, S = cycle_speech_mode, F11 = toggle_screen_curtain, P = layer:classic.space.p, E = layer:classic.space.e
 - `classic.space.o`: W = ocr_focused, A = read_paper, F = read_paper, D = read_pdf, S = ai_recognize, C = ocr_focused
 - `classic.space.p`: C = ai_describe
 - `classic.space.e`: O = mouse_tracking
