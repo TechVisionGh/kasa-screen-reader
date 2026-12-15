@@ -44,6 +44,8 @@ KASA_COMMANDS = {
     "open_speech_history": {"speech history", "what did you say", "repeat what you said", "say that again"},
     "check_update": {"check for updates", "update kasa", "is there an update"},
     "open_settings": {"open kasa settings", "kasa settings", "change kasa settings"},
+    "vdj_install_bridge": {"install virtual dj bridge", "install virtualdj bridge", "install kasa bridge",
+                           "install the virtual dj plugin", "fix virtual dj"},
     "chat_latest": {"read the latest message", "read the last message", "read the newest message", "latest message"},
     "review_chat_messages": {"read my whatsapp messages", "read my messages", "review my messages"},
     "sound_recorder": {"start recording", "record my voice", "record audio", "make a recording", "record a voice note",

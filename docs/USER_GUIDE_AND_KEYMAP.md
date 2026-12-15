@@ -119,6 +119,33 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+F5 | Build the page view again. |
 | Kasa+Ctrl+Arrows; Kasa+Ctrl+Shift+Arrows | Settings ring: choose a speech setting, then change it. |
 
+More keys from JAWS and NVDA that now work in these profiles (desktop keys first, laptop keys second):
+
+| Keys | What it does |
+| --- | --- |
+| Navigator: Numpad 7 and 9; Kasa+Up and Kasa+Down. Classic laptop: Kasa+U and Kasa+O | Review cursor: previous or next line, without moving the caret. |
+| Navigator: Numpad 4 and 6; Kasa+Ctrl+Left and Right. Classic laptop: Kasa+J and Kasa+L | Review cursor: previous or next word. |
+| Navigator: Numpad 1 and 3; Kasa+Left and Right. Classic laptop: Kasa+M and Kasa+Period | Review cursor: previous or next character. |
+| Navigator: Shift+Numpad 7 and 9; Kasa+Ctrl+Home and End | Review cursor: top or bottom line. |
+| Navigator: Kasa+End; Kasa+Shift+End | Read the status bar. |
+| Navigator: Kasa+K | Say where the link goes. |
+| Navigator: Kasa+S. Classic: Kasa+Space then S | Speech mode: talk, on demand (only what you ask for), off. |
+| Navigator: Kasa+Shift+S; Kasa+Shift+Z | Sleep mode for the program in front: Kasa is quiet there until you press it again. |
+| Navigator: Kasa+Ctrl+Escape. Classic: Kasa+Space then F11 | Screen curtain: the screen goes black, Kasa still reads it. |
+| Navigator: Kasa+Shift+W, Kasa+Shift+Equals, Kasa+Shift+Minus | Windows Magnifier on or off, zoom in, zoom out. |
+| Ctrl+Alt+Home, End, Page Up, Page Down (browse mode) | First or last cell of the row, first or last cell of the column. |
+| Navigator: Kasa+Ctrl+Alt+Left and Up; Kasa+Ctrl+Alt+Right and Down | Read the whole row or column; read the row or column from here. |
+| Classic desktop: Kasa+A | Read the browser's address bar (on laptops Kasa+A reads continuously). |
+| Classic: Kasa+F10 | Window list: Up and Down, Enter to switch. |
+| Classic: Kasa+Ctrl+V | Say the program's name and version. |
+| Classic: Kasa+E | Say the default button of the dialog. |
+| Classic: Kasa+W | Windows keys help. |
+| Classic: Kasa+Ctrl+Home, Kasa+Ctrl+End | First or last form field of the page. |
+| Classic: Kasa+Ctrl+A, C, E, X | List the page's radio buttons, combo boxes, edit boxes, check boxes. |
+| Browse mode letters | Navigator and Kasa Standard: N text after links, U and V unvisited and visited links, Q block quote, S separator, M frame, O embedded object, P paragraph, 7 to 9 headings. Classic: O article, Q main region, D different element, S same element, apostrophe tab control, dash separator. |
+
+The full list of every JAWS and NVDA key and its status is in KEYBOARD_PROFILES.md.
+
 Number pad keys without the Kasa key work only with Num Lock off, and never while you type in a text box. With
 Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Ctrl+A in both profiles,
 because Kasa+A reads continuously there.
@@ -431,6 +458,7 @@ Notifications are read in a slightly higher voice so you can tell them apart.
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
+| Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ. Kasa finds VirtualDJ's folder itself, copies the helper and tells you the result. Then close VirtualDJ and open it again. You can also say "install VirtualDJ bridge" to the assistant. |
 
 **VirtualDJ** (free and Pro editions)
 

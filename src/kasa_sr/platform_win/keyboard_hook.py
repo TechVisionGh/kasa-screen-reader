@@ -214,9 +214,10 @@ class ChordTracker:
         if current_mode in ("ocr", "elements", "explore", "pick") and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
-        if current_mode == "browse" and mods == {"Ctrl", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28):
-            self._swallowed_down.add(vk)  # table navigation, like NVDA
-            return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down"}[vk], None
+        if current_mode == "browse" and mods == {"Ctrl", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x21, 0x22):
+            self._swallowed_down.add(vk)  # table navigation, like NVDA (Home, End, Page Up, Page Down: the edges)
+            return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x24: "home",
+                                           0x23: "end", 0x21: "pageup", 0x22: "pagedown"}[vk], None
         if current_mode in ("browse", "ocr", "elements", "explore", "pick") and "Alt" not in mods:
             g = self._browse_gesture(vk, mods)
             if g:
@@ -253,7 +254,16 @@ class ChordTracker:
             return "browse:" + simple[vk]
         if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
             return "browse:" + ("shift+" if shift else "") + chr(vk).lower()
+        mark = _PUNCTUATION.get(vk)
+        if mark:
+            # Taken only when the keyboard profile gives it a quick key (Kasa Classic: ' tab control, - separator).
+            from ..reading.browse_buffer import PROFILE_QUICK_NAV, QUICK_NAV
+            if mark in PROFILE_QUICK_NAV or mark in QUICK_NAV:
+                return "browse:" + ("shift+" if shift else "") + mark
         return None
+
+
+_PUNCTUATION = {0xBC: ",", 0xBE: ".", 0xDE: "'", 0xBD: "-", 0xBF: "/", 0xBA: ";"}
 
 
 def hook_seems_lost(last_input_tick: int, last_hook_tick: int, now_tick: int, last_repair_tick: int,

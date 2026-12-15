@@ -131,6 +131,8 @@ class InputManager:
             GestureBinding("Kasa+Alt+M", "wa_record_voice", "WhatsApp: start recording a voice message"),
             GestureBinding("Kasa+Alt+Enter", "wa_send_voice", "WhatsApp: send the voice message you recorded"),
             GestureBinding("Kasa+Alt+K", "vdj_mapper", "VirtualDJ: your keyboard mappings, add, change or remove a key"),
+            GestureBinding("Kasa+Alt+I", "vdj_install_bridge",
+                           "VirtualDJ: install Kasa Bridge, the helper that lets Kasa read VirtualDJ"),
             GestureBinding("Kasa+Alt+J", "open_community", "Join the Kasa testers community on WhatsApp to share issues"),
             GestureBinding("Kasa+Alt+F12", "toggle_share_diagnostics", "Share a small health summary when Kasa starts (on/off)"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),

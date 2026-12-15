@@ -112,6 +112,12 @@ UIA_LOCALIZED_CONTROL_TYPE = 30004
 UIA_CLASS_NAME = 30012
 UIA_FRAMEWORK_ID = 30024
 UIA_ARIA_ROLE = 30101
+
+# Page containers found by their ARIA role, for browse mode's quick keys (Q block quote, O article or embedded...).
+_START_ROLES = {"article": "article", "blockquote": "block quote", "paragraph": "paragraph", "main": "main",
+                "application": "embedded object", "dialog": "embedded object", "alertdialog": "embedded object",
+                "video": "embedded object", "audio": "embedded object", "embed": "embedded object",
+                "tablist": "tab control", "iframe": "frame"}
 UIA_TABLE_ITEM_PATTERN = 10013
 
 
@@ -304,6 +310,15 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             uia2 = self._uia.QueryInterface(IUIAutomation2)
             uia2.ConnectionTimeout = 1500
             uia2.TransactionTimeout = 2500
+        except Exception:
+            pass
+        # Windows 10 1809 and later, as NVDA does: recover a broken connection to a program without waiting out
+        # every call, and merge floods of events (a busy chat page) so Kasa reads the latest, not each one.
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomation6  # type: ignore
+            uia6 = self._uia.QueryInterface(IUIAutomation6)
+            uia6.ConnectionRecoveryBehavior = 1  # ConnectionRecoveryBehaviorOptions_Enabled
+            uia6.CoalesceEvents = 1              # CoalesceEventsOptions_Enabled
         except Exception:
             pass
         self.adapter = WindowsAccessibilityAdapter()
@@ -716,6 +731,37 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"object navigation: {exc}"
             return None
 
+    def explore_flat(self, el: Any, forward: bool) -> Any:
+        """The next (or previous) object in reading order through the whole tree, as NVDA's flattened view:
+        forward goes into children first, then siblings, then the parent's next sibling."""
+        try:
+            w = self._uia.ControlViewWalker
+            root = self._uia.GetRootElement()
+            if forward:
+                child = w.GetFirstChildElement(el)
+                if child:
+                    return child
+                cur = el
+                while cur and not self._uia.CompareElements(cur, root):
+                    nxt = w.GetNextSiblingElement(cur)
+                    if nxt:
+                        return nxt
+                    cur = w.GetParentElement(cur)
+                return None
+            prev = w.GetPreviousSiblingElement(el)
+            if not prev:
+                parent = w.GetParentElement(el)
+                return None if not parent or self._uia.CompareElements(parent, root) else parent
+            for _ in range(200):  # down to the last descendant of the previous sibling
+                last = w.GetLastChildElement(prev)
+                if not last:
+                    break
+                prev = last
+            return prev
+        except Exception as exc:
+            self.last_error = f"object navigation: {exc}"
+            return None
+
     def element_at_point(self, x: int, y: int) -> Any:
         try:
             from ctypes import wintypes
@@ -1084,6 +1130,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
                     30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
                     30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018,
+                    30096,  # legacy state: "visited" links (u and v in browse mode)
                     UIA_ARIA_ROLE):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
@@ -1104,6 +1151,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
         table_no, cell = -1, None  # the table cell the following items are in (row, column from 0)
         posts = []
+        markers = []  # (position, container): an article, block quote, frame... begins at the next item
         for i in range(count):
             e = elements.GetElement(i)
             ctype = cached(e, self._P_TYPE, (int,)) or 0
@@ -1124,11 +1172,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             landmark = cached(e, self._P_LANDMARK, (int,)) or 0
             if landmark:
                 lname = cached(e, self._P_LANDMARK_NAME, (str,)) or "landmark"
-                items.append(BrowseItem(LANDMARK, f"{name} {lname}".strip(), key=self.runtime_key(e), handle=e))
+                items.append(BrowseItem(LANDMARK, f"{name} {lname}".strip(), key=self.runtime_key(e), handle=e,
+                                        level=landmark))
             if 80051 <= level <= 80059:
                 kind = HEADING
             else:
                 kind = type_kind.get(ctype)
+            role = (cached(e, UIA_ARIA_ROLE, (str,)) or "").lower()
+            start = _START_ROLES.get(role) or ("frame" if ctype == 50030 and i > 0 else
+                                               "tab control" if ctype == 50018 else "")
+            if start:
+                markers.append((len(items), start))
             if kind is None:
                 continue
             if not name and ctype in self._ACTION_TYPES | {50004}:
@@ -1201,6 +1255,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     item.states.append("required")
                 if cached(e, self._P_VALID, (bool,)) is False:
                     item.states.append("invalid")
+            if kind == LINK and (cached(e, 30096, (int,)) or 0) & 0x800000:  # STATE_SYSTEM_TRAVERSED
+                item.states.append("visited")
             if kind in (CHECKBOX, RADIO):
                 t = cached(e, self._P_TOGGLE, (int,))
                 item.states.append({1: "checked", 2: "half checked"}.get(t, "not checked"))
@@ -1220,6 +1276,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 controls[item.key] = item
                 if not item.name:
                     pending_control = item
+        for pos, start in markers:
+            if pos < len(items) and start not in items[pos].starts:
+                items[pos].starts.append(start)
         if posts:
             from ..reading.browse_buffer import drop_sponsored
             for item in items:
@@ -1514,6 +1573,159 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             before.MoveEndpointByUnit(0, 0, -1)               # start one character back
             text = before.GetText(2)
             return text[-1:] if text else None
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------- review cursor in text (NVDA numpad 7 to 3)
+    def review_text(self, unit: int, step: int = 0, edge: str = "") -> Optional[str]:
+        """Move the review cursor in the focused text, never the caret, and return the unit it lands on.
+        unit: 0 character, 2 word, 3 line. edge: "top", "bottom", "start" or "end" (of the line).
+        Returns "" at the edge of the text, None when there is no text here (or it is a password)."""
+        from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+        el = getattr(self, "last_focus_el", None) or self.focused_element()
+        try:
+            if el is None or el.CurrentIsPassword:
+                return None
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            pat = pat.QueryInterface(IUIAutomationTextPattern)
+            key = self.runtime_key(el)
+            rng = getattr(self, "_review_range", None)
+            if rng is None or getattr(self, "_review_key", None) != key:
+                rng = self._active_caret_range(el)
+                if not rng:
+                    sel = pat.GetSelection()
+                    rng = sel.GetElement(0).Clone() if sel and sel.Length else pat.DocumentRange.Clone()
+                rng.MoveEndpointByRange(1, rng, 0)  # a point: where the caret is
+                self._review_range, self._review_key = rng, key
+            if edge in ("top", "bottom"):
+                rng = pat.DocumentRange.Clone()
+                rng.MoveEndpointByRange(1 if edge == "top" else 0, rng, 0 if edge == "top" else 1)
+                if edge == "bottom":
+                    rng.Move(0, -1)  # onto the last character, inside the last line
+                self._review_range = rng
+            elif edge in ("start", "end"):
+                line = rng.Clone()
+                line.ExpandToEnclosingUnit(3)
+                rng = line.Clone()
+                if edge == "start":
+                    rng.MoveEndpointByRange(1, rng, 0)
+                else:
+                    rng.MoveEndpointByRange(0, rng, 1)
+                    rng.Move(0, -1)
+                self._review_range = rng
+                unit = 0
+            elif step:
+                moved = rng.Move(unit, step)
+                if not moved:
+                    return ""
+            shown = rng.Clone()
+            shown.ExpandToEnclosingUnit(unit)
+            return shown.GetText(400)
+        except Exception as exc:
+            self.last_error = f"review: {exc}"
+            return None
+
+    def status_bar_text(self) -> Optional[str]:
+        """The status bar of the window in front (NVDA+End): its own name or the names of its parts."""
+        root = self.foreground_root()
+        if root is None:
+            return None
+        try:
+            bar = root.FindFirst(4, self._uia.CreatePropertyCondition(30003, 50017))  # ControlType StatusBar
+            if not bar:
+                return None
+            parts = [bar.CurrentName or ""]
+            kids = bar.FindAll(2, self._uia.TrueCondition)
+            for i in range(min(kids.Length if kids else 0, 20)):
+                name = (kids.GetElement(i).CurrentName or "").strip()
+                if name and name not in parts:
+                    parts.append(name)
+            return ", ".join(p for p in parts if p.strip())
+        except Exception:
+            return None
+
+    def link_destination(self, el: Any) -> Optional[str]:
+        """Where a link goes (NVDA+K): browsers give a link's address as its value."""
+        try:
+            cur = el
+            for _ in range(4):
+                if cur is None:
+                    break
+                if cur.CurrentControlType == 50005:
+                    value = cur.GetCurrentPropertyValue(30045)  # Value
+                    return value if isinstance(value, str) and value else None
+                cur = self._uia.ControlViewWalker.GetParentElement(cur)
+        except Exception:
+            pass
+        return None
+
+    def shortcut_key(self, el: Any) -> str:
+        """The item's shortcut and access keys (NVDA shift+numpad 2, JAWS shift+numpad 5)."""
+        try:
+            keys = [el.GetCurrentPropertyValue(pid) for pid in (30006, 30007)]  # AcceleratorKey, AccessKey
+            return ", ".join(k for k in keys if isinstance(k, str) and k.strip())
+        except Exception:
+            return ""
+
+    def address_bar_text(self) -> Optional[str]:
+        """The address in the browser in front (JAWS Insert+A): the edit box named like an address bar."""
+        root = self.foreground_root()
+        if root is None:
+            return None
+        try:
+            edits = root.FindAll(4, self._uia.CreatePropertyCondition(30003, 50004))
+            for i in range(min(edits.Length if edits else 0, 40)):
+                e = edits.GetElement(i)
+                name = (e.CurrentName or "").lower()
+                if "address" in name or "search or enter" in name or "url" in name:
+                    value = e.GetCurrentPropertyValue(30045)
+                    return value if isinstance(value, str) else ""
+        except Exception:
+            pass
+        return None
+
+    def default_button(self) -> Optional[str]:
+        """The default button of the dialog in front (JAWS Insert+E): the one Enter presses."""
+        root = self.foreground_root()
+        if root is None:
+            return None
+        try:
+            buttons = root.FindAll(4, self._uia.CreatePropertyCondition(30003, 50000))
+            for i in range(min(buttons.Length if buttons else 0, 60)):
+                b = buttons.GetElement(i)
+                state = b.GetCurrentPropertyValue(30096)  # legacy state
+                if isinstance(state, int) and state & 0x100:  # STATE_SYSTEM_DEFAULT
+                    return b.CurrentName or "unlabelled button"
+        except Exception:
+            pass
+        return None
+
+    def set_focus_to(self, el: Any) -> bool:
+        try:
+            el.SetFocus()
+            return True
+        except Exception:
+            return False
+
+    def text_around_caret(self, which: str) -> Optional[str]:
+        """'paragraph' at the caret, or the line 'to' or 'from' the caret (JAWS say to cursor, say from cursor)."""
+        el = getattr(self, "last_focus_el", None) or self.focused_element()
+        try:
+            if el is None or el.CurrentIsPassword:
+                return None
+            caret = self._active_caret_range(el)
+            if not caret:
+                return None
+            caret.MoveEndpointByRange(1, caret, 0)
+            rng = caret.Clone()
+            rng.ExpandToEnclosingUnit(4 if which == "paragraph" else 3)
+            if which == "to":
+                rng.MoveEndpointByRange(1, caret, 0)
+            elif which == "from":
+                rng.MoveEndpointByRange(0, caret, 0)
+            return rng.GetText(2000)
         except Exception:
             return None
 

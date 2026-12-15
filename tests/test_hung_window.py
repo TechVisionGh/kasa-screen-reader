@@ -29,7 +29,24 @@ class TestHungWindowBackoff(unittest.TestCase):
         with patch.object(WindowsRuntime, "_window_hung", return_value=False):
             rt._note_focus_query(st, 101, 3421)
         rt._last_key_time = time.monotonic() + 0.01
+        self.assertFalse(rt._focus_query_allowed(st, 101))  # not on every key: the last try was just now
+        st["hung"]["queried"] -= WindowsRuntime.HUNG_KEY_RECHECK
         self.assertTrue(rt._focus_query_allowed(st, 101))
+
+    def test_a_minute_of_typing_in_a_stuck_window_costs_few_checks(self):
+        rt, st = self.runtime(), {}
+        clock = [1000.0]
+        checks = 0
+        with patch("kasa_sr.platform_win.runtime.time.monotonic", lambda: clock[0]), \
+                patch.object(WindowsRuntime, "_window_hung", return_value=False):
+            while clock[0] < 1060:
+                rt._last_key_time = clock[0]  # a key every 0.4 s
+                if rt._focus_query_allowed(st, 101):
+                    checks += 1
+                    clock[0] += 3.1
+                    rt._note_focus_query(st, 101, 3100)
+                clock[0] += 0.4
+        self.assertLessEqual(checks, 11)  # before: a check after every key, about 17
 
     def test_backoff_doubles_up_to_the_limit_and_quick_answer_clears_it(self):
         rt, st = self.runtime(), {}
@@ -57,13 +74,13 @@ class TestHungWindowBackoff(unittest.TestCase):
         checks = 0
         with patch("kasa_sr.platform_win.runtime.time.monotonic", lambda: clock[0]), \
                 patch.object(WindowsRuntime, "_window_hung", return_value=False):
-            while clock[0] < 1060:
+            while clock[0] < 1300:
                 if rt._focus_query_allowed(st, 101):
                     checks += 1
                     clock[0] += 3.4
                     rt._note_focus_query(st, 101, 3400)
                 clock[0] += 0.4
-        self.assertLessEqual(checks, 7)
+        self.assertLessEqual(checks, 14)  # five minutes stuck: with an 8 s limit it was about 28 checks
 
 
 if __name__ == "__main__":

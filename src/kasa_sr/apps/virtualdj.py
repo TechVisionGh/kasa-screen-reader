@@ -246,26 +246,34 @@ def bridge_info(local_appdata: str) -> Optional[tuple]:
         return None
 
 
-def virtualdj_folders(documents: str, onedrive: str = "") -> List[str]:
-    """VirtualDJ's home folders on this computer (it keeps its plugins there), found by their settings file."""
+def virtualdj_folders(documents: str, onedrive: str = "", local_appdata: str = "") -> List[str]:
+    """VirtualDJ's home folders on this computer (it keeps its plugins there), found by its settings or database.
+    VirtualDJ 2021 and later keep it in AppData\\Local\\VirtualDJ; older versions and some setups in Documents."""
     import os
     found = []
-    for base in (documents, os.path.join(onedrive, "Documents") if onedrive else ""):
+    bases = [local_appdata, documents, os.path.join(onedrive, "Documents") if onedrive else ""]
+    for base in bases:
         folder = os.path.join(base, "VirtualDJ") if base else ""
-        if folder and os.path.isfile(os.path.join(folder, "settings.xml")) and folder not in found:
+        if not folder or folder in found:
+            continue
+        if any(os.path.isfile(os.path.join(folder, name)) for name in ("settings.xml", "database.xml")):
             found.append(folder)
     return found
 
 
 def install_bridge(source: str, vdj_folders: List[str]) -> str:
-    """Put Kasa Bridge in each VirtualDJ's Plugins64\\AutoStart folder. 'installed' when a copy was added or
-    updated (VirtualDJ loads it at its next start), 'current' when it was already there, 'none' otherwise."""
+    """Put Kasa Bridge in each VirtualDJ's Plugins64\\AutoStart folder.
+    'installed': a copy was added or updated (VirtualDJ loads it at its next start); 'current': already there;
+    'not found': no VirtualDJ folder; 'missing': Kasa's own copy of the bridge is missing; 'failed': could not copy
+    (VirtualDJ holds the old copy, or the folder is read-only)."""
     import filecmp
     import os
     import shutil
-    if not os.path.isfile(source) or not vdj_folders:
-        return "none"
-    result = "current"
+    if not os.path.isfile(source):
+        return "missing"
+    if not vdj_folders:
+        return "not found"
+    result, failed = "current", 0
     for folder in vdj_folders:
         target_dir = os.path.join(folder, "Plugins64", "AutoStart")
         target = os.path.join(target_dir, BRIDGE_NAME)
@@ -276,17 +284,34 @@ def install_bridge(source: str, vdj_folders: List[str]) -> str:
             shutil.copyfile(source, target)
             result = "installed"
         except OSError:
-            continue  # VirtualDJ is running and holds the old copy: tried again next time
+            failed += 1
+    if failed and result != "installed":
+        return "failed"
     return result
 
 
-def not_connected_message(error: str, port: int) -> str:
+def install_message(result: str) -> str:
+    """What Kasa says after installing Kasa Bridge on request."""
+    return {
+        "installed": "Kasa Bridge is installed in VirtualDJ's plugins. Close VirtualDJ and open it again, and Kasa "
+                     "will read it.",
+        "current": "Kasa Bridge is already installed. If VirtualDJ is still silent, close it and open it again.",
+        "not found": "Kasa did not find VirtualDJ on this computer. Open VirtualDJ once, close it, then try again.",
+        "missing": "Kasa Bridge is missing from Kasa's own folder. Reinstall Kasa, then try again.",
+        "failed": "Kasa could not copy Kasa Bridge into VirtualDJ's plugins folder. Close VirtualDJ, then press "
+                  "Kasa plus Alt plus I again.",
+    }.get(result, "Kasa Bridge could not be installed.")
+
+
+def not_connected_message(error: str, port: int, bridge_state: str = "") -> str:
     if error == "password":
         return ("VirtualDJ refused Kasa's password. Press Kasa plus Control plus S, choose VirtualDJ connection, "
                 "and type the password you set in the Network Control plugin.")
+    if bridge_state in ("not found", "missing", "failed"):
+        return "Kasa cannot reach VirtualDJ yet. " + install_message(bridge_state)
     return ("Kasa cannot reach VirtualDJ yet. VirtualDJ draws its own screen, so Kasa reads it through Kasa Bridge, "
-            "a small helper Kasa puts in VirtualDJ's plugins folder. Close VirtualDJ and open it again once, so it "
-            "loads Kasa Bridge. This works in the free and Pro editions.")
+            "a small helper in VirtualDJ's plugins folder. Close VirtualDJ and open it again once, so it loads "
+            "Kasa Bridge. To install it again, press Kasa plus Alt plus I. This works in the free and Pro editions.")
 
 
 # Keys in the VirtualDJ layer: work only while VirtualDJ is in front; elsewhere the usual Kasa keys apply.
@@ -295,13 +320,14 @@ KEYS = {
     "Kasa+Alt+1": ("time", 1), "Kasa+Alt+2": ("time", 2),
     "Kasa+Ctrl+1": ("tempo", 1), "Kasa+Ctrl+2": ("tempo", 2),
     "Kasa+B": ("browsed", 0), "Kasa+X": ("mixer", 0), "Kasa+E": ("recording", 0),
-    "Kasa+Alt+K": ("mapper", 0), "Kasa+J": ("help", 0),
+    "Kasa+Alt+K": ("mapper", 0), "Kasa+J": ("help", 0), "Kasa+Alt+I": ("install", 0),
 }
 
 HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track or folder. "
         "Kasa plus 1 to 4 reads a deck. Kasa plus Alt plus 1 or 2 is time left. Kasa plus Control plus 1 or 2 is "
         "tempo and pitch. Kasa plus B is the full details of the selected track. Kasa plus X is the mixer. "
-        "Kasa plus E is recording. Kasa plus Alt plus K opens your keyboard mappings.")
+        "Kasa plus E is recording. Kasa plus Alt plus K opens your keyboard mappings. Kasa plus Alt plus I installs "
+        "Kasa Bridge again.")
 
 #: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
 BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}

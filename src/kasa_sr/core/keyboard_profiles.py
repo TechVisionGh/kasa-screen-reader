@@ -201,6 +201,10 @@ def _catalog_rows(hand: List[Row]) -> List[Row]:
                     status, command = "implemented", action
                     words = _WORDS.get(action) or standard.get(action) or name
                     words = words if words.endswith(".") else words + "."
+                elif gesture.split("+")[-1] in ("Left", "Right", "Up", "Down", "Home", "End"):
+                    # Plain arrows and Home or End: Windows moves the caret and Kasa reads where it lands.
+                    status, command = "app owned", ""
+                    words = f"{name}: Windows moves the caret and Kasa reads where it lands."
                 else:
                     # Kasa has the action on its own key, but does not take this key from Windows or the program.
                     status, command = "needs capability", action
@@ -236,7 +240,9 @@ LAYERS, LAYER_OPENERS = _layers()
 
 # Browse mode letters that differ from Kasa Standard (JAWS: A radio buttons, R regions; NVDA matches Standard).
 QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
-    "classic": {"a": ("radio button", None), "r": ("landmark", None)},
+    "classic": {"a": ("radio button", None), "r": ("landmark", None), "d": ("different", None),
+                "s": ("same", None), "o": ("article", None), "q": ("main", None), "'": ("tab control", None),
+                "-": ("separator", None)},
     "navigator": {},
 }
 
