@@ -29,9 +29,6 @@ internal sealed class BrowserWindow : Form
     private static readonly string RestorePreference = Path.Combine(Data, "restore-tabs");
     private static readonly string MutePreference = Path.Combine(Data, "mute-youtube-ads");
     private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
-    private static readonly string[] AdHosts =
-        ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "amazon-adsystem.com",
-         "adnxs.com", "rubiconproject.com", "pubmatic.com", "openx.net", "criteo.com"];
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
@@ -77,6 +74,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
         toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
         toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
+        toolbar.Controls.Add(Button("Media player", 10, () => ShowPlayer(null)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
         blockAds.Checked = !File.Exists(AdsPreference);
@@ -174,6 +172,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
+            case Keys.Control | Keys.Shift | Keys.P: ShowPlayer(null); return true;
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
@@ -188,6 +187,85 @@ internal sealed class BrowserWindow : Form
         return base.ProcessCmdKey(ref message, key);
     }
 
+    private readonly HashSet<string> trustedAnyway = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Say something without moving focus (UI Automation notification, read by Kasa).</summary>
+    private void Announce(string text)
+    {
+        status.Text = text;
+        status.AccessibilityObject.RaiseAutomationNotification(
+            System.Windows.Forms.Automation.AutomationNotificationKind.Other,
+            System.Windows.Forms.Automation.AutomationNotificationProcessing.ImportantMostRecent, text);
+    }
+
+    /// <summary>Kasa's warnings in words: look-alike and trick sites before they open, certificate errors, program
+    /// files before they are saved, and which site asks for the camera, microphone or location.</summary>
+    private void AddSafety(CoreWebView2 core)
+    {
+        core.NavigationStarting += (_, e) =>
+        {
+            var (risk, warning) = SiteSafety.Check(e.Uri);
+            if (risk == SiteSafety.Risk.None || !Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)
+                || trustedAnyway.Contains(SiteSafety.Registrable(uri.Host)))
+                return;
+            e.Cancel = true;
+            string address = e.Uri;
+            BeginInvoke((Action)(() =>
+            {
+                var answer = MessageBox.Show(this, warning + "\n\nOpen it anyway?", "Kasa safety warning",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes) { Announce("Not opened. You are still on the previous page."); return; }
+                trustedAnyway.Add(SiteSafety.Registrable(uri.Host));
+                core.Navigate(address);
+            }));
+        };
+        core.DOMContentLoaded += async (_, _) =>
+        {
+            if (!core.Source.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                if (await core.ExecuteScriptAsync("document.querySelector('input[type=password]') !== null") == "true")
+                    Announce(SiteSafety.Check(core.Source, hasPassword: true).Warning);
+            }
+            catch (Exception) { }
+        };
+        core.ServerCertificateErrorDetected += (_, e) =>
+        {
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;  // never opened silently, never bypassed
+            string host = Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var u) ? u.Host : "this site";
+            BeginInvoke((Action)(() => Announce($"Not opened: the security certificate of {host} is not valid "
+                + "({e.ErrorStatus}). Someone may be pretending to be this site.")));
+        };
+        core.PermissionRequested += (_, e) =>
+        {
+            string what = e.PermissionKind switch
+            {
+                CoreWebView2PermissionKind.Microphone => "use your microphone",
+                CoreWebView2PermissionKind.Camera => "use your camera",
+                CoreWebView2PermissionKind.Geolocation => "know your location",
+                CoreWebView2PermissionKind.Notifications => "show notifications",
+                CoreWebView2PermissionKind.ClipboardRead => "read what you copied",
+                CoreWebView2PermissionKind.MultipleAutomaticDownloads => "download several files at once",
+                CoreWebView2PermissionKind.FileReadWrite => "read and change files on your computer",
+                _ => "",
+            };
+            if (what.Length == 0) return;  // the rest keeps WebView2's own handling
+            string site = Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) ? u.Host : "This page";
+            var deferral = e.GetDeferral();
+            BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    var answer = MessageBox.Show(this, $"{site} wants to {what}. Allow it?", "Kasa Browser permission",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                    e.State = answer == DialogResult.Yes ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                    e.Handled = true;
+                }
+                finally { deferral.Complete(); }
+            }));
+        };
+    }
+
     private void ShowDownloads()
     {
         if (downloadsWindow is { IsDisposed: false })
@@ -196,11 +274,25 @@ internal sealed class BrowserWindow : Form
             return;
         }
         downloadsWindow = new DownloadsWindow(downloads, uri => ActiveView?.CoreWebView2?.Navigate(uri),
-                                              path => ShowConverter(path));
+                                              path => ShowConverter(path), path => ShowPlayer(path));
         downloadsWindow.Show(this);
     }
 
     private ConvertWindow? converter;
+    private MediaPlayerWindow? player;
+
+    private void ShowPlayer(string? file)
+    {
+        if (environment is null) return;
+        if (player is { IsDisposed: false })
+        {
+            if (file is not null) player.AddFiles([file]);
+            player.Activate();
+            return;
+        }
+        player = new MediaPlayerWindow(environment, Data, file is null ? null : [file]);
+        player.Show(this);
+    }
 
     private void ShowConverter(string? file)
     {
@@ -329,14 +421,17 @@ internal sealed class BrowserWindow : Form
         {
             await view.EnsureCoreWebView2Async(environment);
             var core = view.CoreWebView2;
-            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.AreHostObjectsAllowed = false;  // pages can never reach Kasa or the computer
             core.Settings.IsWebMessageEnabled = false;
+            core.Settings.IsReputationCheckingRequired = true;  // Microsoft Defender SmartScreen: phishing and malware
+            try { core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Balanced; }
+            catch (Exception) { }  // older WebView2 runtimes
+            AddSafety(core);
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
             {
                 if (!blockAds.Checked || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
-                if (AdHosts.Any(domain => uri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
-                    uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)))
+                if (SiteSafety.IsAdHost(uri.Host))
                     e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked by Kasa", "");
             };
             core.NewWindowRequested += (_, e) =>
@@ -350,7 +445,27 @@ internal sealed class BrowserWindow : Form
             {
                 // Kasa's own downloads list replaces WebView2's pop-up, which a screen reader cannot follow well.
                 e.Handled = true;
-                downloads.Track(e.DownloadOperation);
+                string name = Path.GetFileName(e.ResultFilePath);
+                if (!SiteSafety.ProgramFiles.Contains(Path.GetExtension(name)))
+                {
+                    downloads.Track(e.DownloadOperation);
+                    return;
+                }
+                // A program or script: only with a yes, so a page cannot drop one unnoticed.
+                string from = Uri.TryCreate(e.DownloadOperation.Uri, UriKind.Absolute, out var u) ? u.Host : "a website";
+                var deferral = e.GetDeferral();
+                BeginInvoke((Action)(() =>
+                {
+                    try
+                    {
+                        var answer = MessageBox.Show(this, $"{name} is a program file from {from}. Programs can harm your "
+                            + "computer. Only keep it if you trust this site and meant to download it. Keep it?",
+                            "Kasa safety warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                        if (answer == DialogResult.Yes) downloads.Track(e.DownloadOperation);
+                        else { e.Cancel = true; Announce($"{name} was not downloaded."); }
+                    }
+                    finally { deferral.Complete(); }
+                }));
             };
             core.DocumentTitleChanged += (_, _) =>
             {

@@ -29,6 +29,7 @@ KASA_COMMANDS = {
     "ocr_focused": {"read this with ocr", "read the text in this picture", "read text in this image",
                     "recognize text here", "ocr this"},
     "ai_describe": {"describe this", "describe this picture", "describe this image", "what is in this picture",
+                    "describe the chart", "describe this chart", "describe the chart on this dashboard",
                     "what is in this image", "what is this picture", "describe the photo"},
     "ai_recognize": {"describe my screen", "describe the screen", "what does the screen look like"},
     "describe_scene": {"describe this video", "what is happening in this video", "describe the video"},

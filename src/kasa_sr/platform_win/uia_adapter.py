@@ -882,6 +882,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     WEB_FRAMEWORKS = {"Chrome", "Gecko", "MicrosoftEdge"}
     _P_NAME, _P_TYPE, _P_VALUE, _P_HEADING, _P_TOGGLE, _P_EXPAND = 30005, 30003, 30045, 30173, 30086, 30070
     _P_PASSWORD, _P_REQUIRED, _P_LANDMARK, _P_LANDMARK_NAME, _P_FRAMEWORK = 30019, 30025, 30157, 30158, 30024
+    _P_VALID = 30103  # IsDataValidForForm: false for aria-invalid fields
     MAX_BROWSE_ELEMENTS = 15000
 
     def web_document_for_focus(self):
@@ -1027,7 +1028,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                      50028: TABLE, 50038: SEPARATOR, 50011: BUTTON, 50019: BUTTON}
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
-                    self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME,
+                    self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
                     30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018):  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
@@ -1122,6 +1123,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     item.value = cached(e, self._P_VALUE, (str,))
                 if cached(e, self._P_REQUIRED, (bool,)):
                     item.states.append("required")
+                if cached(e, self._P_VALID, (bool,)) is False:
+                    item.states.append("invalid")
             if kind in (CHECKBOX, RADIO):
                 t = cached(e, self._P_TOGGLE, (int,))
                 item.states.append({1: "checked", 2: "half checked"}.get(t, "not checked"))

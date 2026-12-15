@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.48.0": "Kasa Browser has a media player on Control Shift P, with bookmarks, speed and subtitles, and warns you about fake bank and mobile money sites. Ask the assistant what a form needs, or what is stopping it from submitting.",
     "0.47.0": "Kasa Browser has its own downloads list on Control J, with pause, resume and history, and a media converter on Control Shift M: MP3, WAV, trimming, compressing, normalizing, subtitles and more. Focus in web apps like Claude is faster.",
     "0.46.0": "Settings now have categories like NVDA; Control Tab moves between them. Back in a window, Kasa returns to where you were. Arrow keys no longer wait on changing pages. Space on a check box says checked or not checked. Kasa speaks only when you act or ask.",
     "0.45.9": "Kasa Assistant listens at once: press Kasa plus A, wait for the short tone, then speak. It no longer hears its own voice through your speakers, so short commands are understood.",

@@ -607,6 +607,49 @@ The estimated size is shown before you start. Files are converted one after anot
 the way and the result, and every result stays in the Results list. New files are saved beside the original
 (or in a folder you choose) and never replace an existing file. Stop removes the unfinished file.
 
+### Safety in Kasa Browser
+
+Kasa Browser keeps Microsoft Defender SmartScreen on (it blocks known phishing and harmful sites and
+downloads) and adds its own spoken checks, because a padlock or an odd address cannot be seen:
+
+- Before a page opens, Kasa warns when an address uses the name of a bank, mobile money service or big company
+  but does not belong to it (for example mtn-momo-verify.xyz), when a sign-in page is on a bare number address,
+  or when an address uses international letters that can imitate another site. You choose whether to go on;
+  No is the default.
+- A page that asks for a password without a secure connection is announced.
+- A site with an invalid security certificate is not opened, and Kasa says so.
+- Program and script files (.exe, .msi, .bat, .ps1 and the like) are saved only after you say yes.
+- When a site asks for the camera, microphone, location, notifications or your clipboard, Kasa names the site
+  and asks; No is the default.
+- Pages can never send commands to Kasa or reach files on the computer.
+
+### Media player
+
+Press **Ctrl+Shift+P**, choose **Media player**, or choose **Play** on a finished download. It plays MP3, MP4,
+M4A, AAC, WAV, WebM, OGG, Opus and FLAC (convert other files with Convert media first). Each file starts again
+where you stopped. Keys, said back in words:
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left, Right | Back or forward 5 seconds |
+| Ctrl+Left, Ctrl+Right | Back or forward 30 seconds |
+| [ and ] | Slower or faster (the voice keeps its pitch) |
+| Ctrl+Up, Ctrl+Down | Volume up or down |
+| Ctrl+G | Go to a time, like 1:30 |
+| T | Say the time |
+| Ctrl+B | Bookmark this moment (with an optional name) |
+| Ctrl+Shift+B | Bookmarks: Enter goes there, Delete removes |
+| Ctrl+T | Transcript: arrow through the subtitles, Enter plays from that line |
+| N, P | Next or previous track |
+| R, H | Repeat, shuffle |
+| S | Read subtitles aloud |
+| Escape | Close the player |
+
+Subtitles are read from an SRT or VTT file with the same name beside the media file (Convert media can extract
+them from a video). While you press keys the volume dips for a moment so Kasa's speech stays clear; switch this
+off with the check box in the player.
+
 For a page with a
 direct audio or video file, press **F8** or choose **Download media**. Kasa lists available source files by
 format and includes quality labels when supplied by the page. Choose a source, then choose where to save it.
