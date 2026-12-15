@@ -110,6 +110,21 @@ try {
 NATURAL_VOICE: str | None = None
 # Requests and dictation are recognized by the downloaded accurate recognizer (natural_listen.py) when True.
 NATURAL_LISTEN: bool = False
+# Kasa's log (set by the runtime): why the accurate recognizer could not use the microphone, never any audio.
+LOG: Callable[[str], None] | None = None
+# When the accurate recognizer last failed to get sound: Windows recognition is used for ten minutes after.
+MIC_FAILED_AT = 0.0
+
+
+def accurate_mic_usable() -> bool:
+    return time.monotonic() - MIC_FAILED_AT > 600
+
+
+def note_mic_failure(exc: BaseException) -> None:
+    global MIC_FAILED_AT
+    MIC_FAILED_AT = time.monotonic()
+    if LOG is not None:
+        LOG(f"accurate recognizer could not use the microphone, Windows recognition used instead: {exc}")
 
 # What the last listen heard, for the log and for a helpful answer: never the words or any audio.
 last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}
@@ -180,7 +195,7 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             prompt = ""
         elif stop():
             return ""
-    if NATURAL_LISTEN and emulate is None and not (wake or confirm or activate):
+    if NATURAL_LISTEN and accurate_mic_usable() and emulate is None and not (wake or confirm or activate):
         heard = _listen_natural(prompt, command, canceled)
         if heard is not None:
             return heard
@@ -251,8 +266,11 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
     try:
         heard = natural_listen.listen(stop, dictation=not command)
     except OSError as exc:
-        raise RecognitionUnavailable("microphone") from exc
-    except Exception:
+        note_mic_failure(exc)
+        return None  # Windows recognition listens instead (the prompt has already been said)
+    except Exception as exc:
+        if LOG is not None:
+            LOG(f"accurate recognizer failed, Windows recognition used instead: {type(exc).__name__}: {exc}")
         return None
     heard = " ".join(heard.split())
     last.update(heard=bool(heard), words=len(heard.split()), conf=None, unsure=False)

@@ -275,3 +275,17 @@ class TestFirstAssistantKey(unittest.TestCase):
         with patch("kasa_sr.speech.natural_voices.unsupported_reason", return_value=""):
             runtime._assistant_summon()  # second press: straight to listening, no second offer
         self.assertTrue(runtime._assistant_summoned.is_set())
+
+
+class TestAccurateMicrophoneFallback(unittest.TestCase):
+    def test_microphone_failure_falls_back_to_windows_and_logs_why(self):
+        from kasa_sr.speech import natural_listen
+        logged = []
+        with patch.object(natural_listen, "ready", return_value=True), \
+                patch.object(natural_listen, "recognizer", return_value=object()), \
+                patch.object(natural_listen, "listen", side_effect=OSError("The microphone sent no sound")), \
+                patch.object(offline_dictation, "LOG", logged.append), \
+                patch.object(offline_dictation, "MIC_FAILED_AT", 0.0):
+            self.assertIsNone(offline_dictation._listen_natural("", True, None))
+            self.assertFalse(offline_dictation.accurate_mic_usable())
+        self.assertIn("The microphone sent no sound", logged[0])
