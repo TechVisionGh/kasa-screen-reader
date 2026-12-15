@@ -40,7 +40,17 @@ PIPER = PackFile("reading voice", f"{_MODELS}/vits-piper-en_US-ljspeech-medium.t
 KOKORO = PackFile("assistant voices", f"{_MODELS}/kokoro-int8-en-v0_19.tar.bz2",
                   "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd", 103_248_205, "archive")
 
-PARTS: Dict[str, tuple] = {"reading": ENGINE + (PIPER,), "assistant": ENGINE + (KOKORO,)}
+# Listening: Moonshine tiny (MIT, Useful Sensors) recognizes English speech on this computer in well under a
+# second, and Silero VAD (MIT) finds where speech starts and stops.
+_ASR = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+MOONSHINE = PackFile("speech recognition", f"{_ASR}/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2",
+                     "d5fe6ec4334fef36255b2a4010412cad4c007e33103fec62fb5d17cad88086f2", 107_600_538, "archive")
+VAD = PackFile("silero_vad.onnx", f"{_ASR}/silero_vad.onnx",
+               "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6", 643_854, "model")
+MOONSHINE_DIR = "sherpa-onnx-moonshine-tiny-en-int8"
+
+PARTS: Dict[str, tuple] = {"reading": ENGINE + (PIPER,), "assistant": ENGINE + (KOKORO,),
+                           "listening": ENGINE + (MOONSHINE, VAD)}
 PIPER_DIR = "vits-piper-en_US-ljspeech-medium"
 KOKORO_DIR = "kokoro-int8-en-v0_19"
 
@@ -97,9 +107,10 @@ def install(part: str, progress: Callable[[str], None] = lambda message: None,
     reason = unsupported_reason()
     if reason and downloader is None:
         raise RuntimeError(reason)
-    label = "the natural reading voice" if part == "reading" else "the natural assistant voices"
+    label = {"reading": "the natural reading voice", "assistant": "the natural assistant voices",
+             "listening": "speech recognition"}[part]
     install_files(pack_dir(), PARTS[part], progress, canceled, downloader, label)
-    progress("The natural voice is ready.")
+    progress("Speech recognition is ready." if part == "listening" else "The natural voice is ready.")
 
 
 def voices_installed() -> List[Voice]:

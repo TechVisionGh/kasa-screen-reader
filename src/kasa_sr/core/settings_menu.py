@@ -24,6 +24,7 @@ SWITCHES: List[Tuple[str, str]] = [
     ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
     ("assistant_wake_phrase", "Listen for Hello Assistant or Hello Kasa"),
     ("natural_assistant_voice", "Kasa Assistant speaks with a natural female voice (one-time download)"),
+    ("natural_listening", "Kasa Assistant understands speech with an accurate offline recognizer (one-time download)"),
     ("share_diagnostics", "Share a health summary with the Kasa team"),
 ]
 

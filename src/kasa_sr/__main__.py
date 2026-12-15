@@ -369,6 +369,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--list-voices", action="store_true", help="List voice presets and installed system voices")
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--natural-voice-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--natural-listen-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-vision-pack", action="store_true",
                         help="Download the optional camera and handwriting pack, then exit")
     parser.add_argument("--cli-demo", action="store_true", help="Run a scripted verification demo")
@@ -409,6 +410,33 @@ def main(argv: Optional[list[str]] = None) -> int:
         speaker.close()
         print("Natural voice speaker verified." if ok else "The natural voice speaker did not finish.")
         return 0 if ok else 1
+
+    if args.natural_listen_self_test:
+        # Build check: download the recognizer, then say requests with a natural voice (silence around them,
+        # as a microphone would send) and check each one is understood as the right Kasa command.
+        from .speech import natural_listen as nl
+        from .speech import natural_voices as nv
+        from .speech.assistant_commands import interpret_request
+        for part in ("listening", "assistant"):
+            nv.install(part, progress=print)
+        failures = 0
+        for text, speaker, expected in (("Hey Kasa, what's the time now?", 5, "time"),
+                                        ("Open my documents please.", 9, "documents"),
+                                        ("Read the next line.", 1, "next_line")):
+            audio = nv.engine("kokoro").generate(text, sid=speaker, speed=1.0)
+            step = audio.sample_rate / nl.RATE
+            samples = [audio.samples[int(i * step)] for i in range(int(len(audio.samples) / step))]
+            stream = [0.0] * nl.RATE + samples + [0.0] * int(1.5 * nl.RATE)
+            chunks = [stream[i:i + 1600] for i in range(0, len(stream), 1600)]
+            heard = nl.listen_from(iter(chunks))
+            intent = interpret_request(heard)
+            print(f"{text!r} heard as {heard!r}: {intent}")
+            failures += intent != expected
+        if nl.listen_from(iter([[0.0] * 1600] * 40), wait_for_speech=2.0):
+            print("Silence was heard as words.")
+            failures += 1
+        print("Speech recognition verified." if not failures else f"{failures} recognition checks failed.")
+        return 0 if not failures else 1
 
     if args.install_vision_pack:
         from .vision_comm import vision_pack

@@ -195,3 +195,49 @@ class TestOfflineDictation(unittest.TestCase):
                 else:
                     clipboard.assert_not_called()
                 self.assertFalse(runtime._offline_assistant_lock.locked())
+
+
+class TestLooserRequests(unittest.TestCase):
+    """Natural phrasing and small recognition slips still reach the right command; risky additions never do."""
+
+    def test_paraphrases_and_fillers(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        cases = {
+            "Hey Kasa, what's the time now please": "time",
+            "Okay assistant, tell me the date": "date",
+            "What day is it today?": "date",
+            "Kasa, where am I?": "focus",
+            "I would like to open the calculator": "calculator",
+            "Can you open my documents for me": "documents",
+            "open the download folder": "downloads",
+            "What can I say?": "help",
+            "read the next lines": "next_line",
+            "Forget it": "cancel",
+        }
+        for said, expected in cases.items():
+            self.assertEqual(ask(said), expected, said)
+
+    def test_risky_or_unrelated_requests_stay_unknown(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        for said in ("Open Notepad and delete all my files.", "Delete my documents", "Send my documents to John",
+                     "Pay the electricity bill", "Format the drive", "What is the capital of Ghana",
+                     "Press every button", "download all my emails"):
+            self.assertIsNone(ask(said), said)
+
+    def test_acting_commands_need_a_close_match(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        self.assertEqual(ask("Download this video please"), "download_media")
+        self.assertIsNone(ask("download the thing"))
+
+
+class TestKeyWordsDecide(unittest.TestCase):
+    def test_similar_sounding_questions_with_other_key_words_stay_unknown(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        for said in ("what is the weather", "what is the news", "open the door", "read my email",
+                     "close the window", "next song", "delete this line"):
+            self.assertIsNone(ask(said), said)
+
+    def test_recognition_slips_on_long_commands_still_work(self):
+        from kasa_sr.speech.assistant_commands import interpret_request as ask
+        self.assertEqual(ask("Graph to what's app message."), "draft")
+        self.assertEqual(ask("open the calculater"), "calculator")

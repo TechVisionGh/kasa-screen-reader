@@ -1095,6 +1095,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
+            elif changed == "natural_listening":
+                if st.natural_listening:
+                    threading.Thread(target=self._natural_listening_setup, name="kasa-natural-download",
+                                     daemon=True).start()
+                else:
+                    self._sync_assistant_voice()
             elif changed == "natural_assistant_voice":
                 if st.natural_assistant_voice:
                     threading.Thread(target=self._natural_assistant_setup, name="kasa-natural-download",
@@ -1119,6 +1125,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self.sr.settings
         on = st.natural_assistant_voice and self._natural_installed("assistant")
         offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
+        listening = st.natural_listening and self._natural_installed("listening")
+        offline_dictation.NATURAL_LISTEN = listening
+
+        def warm_up() -> None:  # load now (about a second each), not when the assistant first needs them
+            try:
+                if on:
+                    from ..speech import natural_voices as nv
+                    nv.engine("kokoro")
+                if listening:
+                    from ..speech import natural_listen
+                    natural_listen.recognizer()
+            except Exception as exc:
+                self.log(f"natural voice warm-up failed: {type(exc).__name__}")
+
+        if on or listening:
+            threading.Thread(target=warm_up, name="kasa-voice-warmup", daemon=True).start()
 
     def _wait_for_boxes(self) -> bool:
         """Wait (up to 10 minutes) until no Kasa dialog is open, so a question never lands behind one."""
@@ -1140,7 +1162,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         size = nv.download_megabytes(part)
         yes, no = f"Download now, about {size} megabytes", "Not now"
         answer = self._ask_user(f"{what} is a one-time download of about {size} megabytes, kept on this computer. "
-                                "The voice runs on this computer; nothing you read is sent anywhere.",
+                                "It runs on this computer; nothing you say or read is sent anywhere.",
                                 "Kasa natural voice", choices=[yes, no])
         if answer != yes:
             self._say_after_box("The natural voice was not downloaded.")
@@ -1171,6 +1193,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             engine._apply_voice_to_backend()
         self._save_settings_soon()
         self.say("Kasa now speaks with the natural voice.")
+
+    def _natural_listening_setup(self) -> None:
+        st = self.sr.settings
+        if not self._wait_for_boxes():
+            return
+        if not self._offer_natural("listening", "Accurate speech recognition for Kasa Assistant"):
+            st.natural_listening = False
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        if st.natural_listening:
+            self.say("Kasa Assistant now uses the accurate recognizer. Say Hello Assistant, then your request.")
 
     def _natural_assistant_setup(self) -> None:
         from ..speech import natural_voices as nv

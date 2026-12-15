@@ -131,6 +131,8 @@ if ($env:GITHUB_ACTIONS -eq "true") {
     # Download the natural voices like a user would, then make speech with each model in the frozen program.
     & "dist\KasaScreenReader\KasaConsole.exe" --natural-voice-self-test
     if ($LASTEXITCODE -ne 0) { throw "Frozen build failed the natural voice check." }
+    & "dist\KasaScreenReader\KasaConsole.exe" --natural-listen-self-test
+    if ($LASTEXITCODE -ne 0) { throw "Frozen build failed the speech recognition check." }
 }
 $installedMb = [Math]::Round(((Get-ChildItem "dist\KasaScreenReader" -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
 Write-Host "Program folder size: $installedMb MB"

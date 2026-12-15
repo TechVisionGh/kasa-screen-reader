@@ -3,8 +3,8 @@ import re
 
 
 COMMAND_PHRASES = {
-    "cancel": {"cancel", "never mind", "nothing"},
-    "help": {"help", "what can you do", "what can i ask you", "list commands"},
+    "cancel": {"cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
+    "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say"},
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},
     "window": {"read the window title", "what window am i in", "what window is open", "read window title"},
     "date": {"what is today s date", "what is the date", "tell me the date", "what day is it"},
@@ -28,7 +28,7 @@ COMMAND_PHRASES = {
                        "save this video", "save this audio"},
     "nearby_text": {"read nearby text", "what is near this control", "inspect this control",
                     "help identify this control"},
-    "time": {"what time is it", "tell me the time", "what is the time"},
+    "time": {"what time is it", "tell me the time", "what is the time", "what is the time now", "the time"},
     "sound_recorder": {"open sound recorder", "open windows sound recorder", "open voice recorder"},
     "notepad": {"open notepad", "start notepad", "launch notepad"},
     "calculator": {"open calculator", "open the calculator", "start calculator"},
@@ -38,11 +38,97 @@ COMMAND_PHRASES = {
 }
 
 
+# Spoken English is looser than a list of phrases: "hey Kasa, what's the time now please" should work like
+# "what time is it", and a recognizer may drop or swap a short word. Matching happens in three steps:
+#   1. tidy the words (contractions, greetings, "please", "for me"), then look for an exact phrase;
+#   2. read-only questions (time, date, where am I, help) are also found by their key words;
+#   3. otherwise the closest phrase is accepted if it is close enough. Commands that act (press a control,
+#      download, draft a message) need a closer match, and nothing is matched when the request adds words like
+#      delete, send or pay that the command does not have: "open Notepad and delete my files" stays unknown.
+_CONTRACTIONS = {"what's": "what is", "whats": "what is", "where's": "where is", "i'm": "i am", "it's": "it is",
+                 "today's": "today s", "let's": "let us", "what're": "what are", "can't": "cannot"}
+_LEADING = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|yes|so|now|um|uh|please|kindly|and)\s+)*"
+                      r"(?:(?:kasa|assistant)\s+)?(?:please\s+)?"
+                      r"(?:(?:could|can|would|will) you\s+(?:please\s+)?)?"
+                      r"(?:(?:i want you to|i want to|i would like to|i d like to|i need to|help me to|let me)\s+)?")
+_TRAILING = re.compile(r"(?:\s+(?:please|for me|now|thanks|thank you|kasa|assistant|right now))+$")
+_RISKY = {"delete", "remove", "erase", "format", "send", "pay", "buy", "uninstall", "wipe", "transfer", "post",
+          "submit", "and", "then"}
+# Commands that act at once need a closer match. Drafting is not one: it only prepares words that you hear and
+# confirm ("copy draft") before anything is used.
+_ACTING = {"activate_control", "download_media"}
+_KEYWORD_RULES = (
+    ("time", re.compile(r"^(?:what|tell me|say)\b.*\btime\b|^time$")),
+    ("date", re.compile(r"\b(?:date|what day)\b")),
+    ("focus", re.compile(r"^where am i\b|\bwhat is focused\b|\bwhat is selected\b")),
+    ("help", re.compile(r"^(?:help|what (?:can|do) you do|what can i (?:ask|say))\b")),
+)
+
+
+# How recognizers tend to write Kasa's own words.
+_SPELLINGS = ((re.compile(r"\b(?:what'?s|whats|watts?|wats|what|awards?) ?app\b|\bwhat sap\b|\bwatsapp\b"), "whatsapp"),
+              (re.compile(r"\b(?:casa|kassa|kaza|kasah|kasser)\b"), "kasa"))
+
+
+def normalize_request(text: str) -> str:
+    lowered = text.casefold().replace("\u2019", "'")
+    for pattern, word in _SPELLINGS:
+        lowered = pattern.sub(word, lowered)
+    for short, full in _CONTRACTIONS.items():
+        lowered = re.sub(rf"\b{re.escape(short)}\b", full, lowered)
+    words = " ".join(re.findall(r"[a-z]+", lowered))
+    for _ in range(2):
+        words = _TRAILING.sub("", _LEADING.sub("", words)).strip()
+    return words
+
+
+_FILLER = {"what", "is", "the", "a", "an", "my", "this", "that", "to", "of", "on", "in", "it", "me", "you", "i",
+           "am", "are", "can", "do", "for", "with", "at", "s", "now", "please", "go", "tell"}
+
+
+def _similar(a: str, b: str) -> bool:
+    from difflib import SequenceMatcher
+    return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.75)
+
+
+def _key_words_match(said: set, alias: str) -> bool:
+    """The words that make a command what it is (date, calculator, documents) must be there, allowing a small
+    recognition slip ("lines" for "line"). "What is the weather" is not "what is the date". A longer command
+    may miss one ("graph a whatsapp message" is still a draft), and at most one unknown word may be added."""
+    keys = [w for w in alias.split() if w not in _FILLER]
+    content = [w for w in said if w not in _FILLER]
+    if not keys:
+        return True
+    found = sum(1 for k in keys if any(_similar(k, w) for w in content))
+    unknown = sum(1 for w in content if not any(_similar(k, w) for k in keys))
+    return found >= len(keys) - (1 if len(keys) >= 3 else 0) and unknown <= 1
+
+
 def interpret_request(text: str) -> str | None:
-    words = " ".join(re.findall(r"[a-z]+", text.casefold()))
-    words = re.sub(r"^(?:please )?(?:(?:could|can|would) you )?(?:please )?", "", words)
-    words = re.sub(r" please$", "", words)
-    return next((action for action, aliases in COMMAND_PHRASES.items() if words in aliases), None)
+    words = normalize_request(text)
+    if not words:
+        return None
+    exact = next((action for action, aliases in COMMAND_PHRASES.items() if words in aliases), None)
+    if exact:
+        return exact
+    said = set(words.split())
+    for action, rule in _KEYWORD_RULES:
+        if rule.search(words) and not (said & _RISKY) and len(said) <= 8:
+            return action
+    from difflib import SequenceMatcher
+    best, best_score = None, 0.0
+    for action, aliases in COMMAND_PHRASES.items():
+        for alias in aliases:
+            extra = said - set(alias.split())
+            if extra & _RISKY or not _key_words_match(said, alias):
+                continue
+            score = SequenceMatcher(None, words, alias).ratio()
+            if score > best_score:
+                best, best_score = action, score
+    if best is None:
+        return None
+    needed = 0.9 if best in _ACTING or best == "cancel" else 0.8
+    return best if best_score >= needed else None
 
 
 def control_target(text: str, *, activate: bool = False) -> tuple[str, str] | None:
