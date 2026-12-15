@@ -1334,6 +1334,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._copy_text(wa.message_text(node.name))
                 return
             reader = self.sr_reader()
+            if op in ("home", "end"):
+                target = self._wa_edge_row(reader, getattr(reader, "last_focus_el", None), op == "end")
+                if target is None:
+                    self.say("Top." if op == "home" else "Bottom.", SpeechPriority.KEYBOARD_NAV)
+                else:
+                    target.SetFocus()  # the focus announcement reads the chat
+                return
             if op == "menu":
                 self.hook.send_key(0x0D)  # WhatsApp's own Enter: the message's options
                 return
@@ -1948,6 +1955,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return f"wa:close:{self._focused_hwnd}"
         if vk == 0x1B and not mods and self.mode == "focus":
             return f"wa:close:{self._focused_hwnd}"
+        if vk in (0x24, 0x23) and not mods and not getattr(self, "_wa_composer", False):
+            node = self._focus_node()
+            if node is not None and self._is_wa_message(node):
+                # WhatsApp does not move along its chat or message list with Home and End (focus went to the
+                # page itself on 15 December): Kasa goes to the first or last row, as NVDA users expect.
+                return "wa:home" if vk == 0x24 else "wa:end"
         if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node):
@@ -1957,6 +1970,35 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return "wa:reply"      # Enter on a message: reply to it, cursor in the message box
                 if vk == 0x0D and mods == {"Shift"}:
                     return "wa:menu"       # Shift+Enter: WhatsApp's own options for the message
+        return None
+
+    @staticmethod
+    def _wa_edge_row(reader, el, last: bool):
+        """The first or last row (chat or message) of the list the focused row is in, or None."""
+        if el is None:
+            return None
+        try:
+            uia = reader._uia
+            condition = uia.CreateAndCondition(uia.CreatePropertyCondition(30009, True),  # keyboard focusable
+                                               uia.CreatePropertyCondition(30003, el.CurrentControlType))
+            walker = uia.ControlViewWalker
+            here = reader.runtime_key(el)
+            cur = el
+            for _ in range(8):
+                cur = walker.GetParentElement(cur)
+                if not cur:
+                    return None
+                found = cur.FindAll(4, condition)
+                rows = []
+                for i in range(min(found.Length, 400)):
+                    row = found.GetElement(i)
+                    if "focusable-list-item" in (row.CurrentClassName or "").split():
+                        rows.append(row)
+                if len(rows) >= 2:
+                    target = rows[-1] if last else rows[0]
+                    return None if reader.runtime_key(target) == here else target
+        except Exception:
+            return None
         return None
 
     @staticmethod
@@ -3930,7 +3972,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         result = reader.activate(item)
         self._page_changed = time.monotonic()  # pressing things changes pages: read them fresh next key
         if item.kind not in ("checkbox", "radio button") and before is not None:
-            threading.Thread(target=self._say_button_change, args=(item.handle, before),
+            threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
                              name="kasa-pressed", daemon=True).start()
         if result == "toggle" and item.kind in ("checkbox", "radio button"):
             new = "not checked" if "checked" in item.states else "checked"
@@ -4152,6 +4194,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return None
 
+    @staticmethod
+    def _try_expand_pattern(el, state) -> None:
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationExpandCollapsePattern  # type: ignore
+            pattern = el.GetCurrentPattern(10005)
+            if pattern:
+                p = pattern.QueryInterface(IUIAutomationExpandCollapsePattern)
+                p.Collapse() if state in (1, 2) else p.Expand()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _click_element(el) -> None:
+        try:
+            from . import mouse
+            r = el.CurrentBoundingRectangle
+            point = mouse.centre((r.left, r.top, r.right, r.bottom))
+            if point is not None and mouse.on_screen(point):
+                here = mouse.position()
+                mouse.click(*point)
+                mouse.move(*here)  # the pointer goes back where it was
+        except Exception:
+            pass
+
     def _mark_expanded(self, el, expanded: bool) -> None:
         """The copy says the new state at once; the refresh that follows brings in what was revealed."""
         buffer = self.buffer
@@ -4163,15 +4229,27 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                               ["expanded" if expanded else "collapsed"]
         self._page_changed = time.monotonic()
 
-    def _say_button_change(self, el, before) -> None:
-        """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does."""
+    def _say_button_change(self, el, before, item=None) -> None:
+        """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does. A button
+        that shows collapsed or expanded but ignored the press (Claude Desktop's 'Ran command' details, 15 December)
+        is expanded through its expand pattern, then clicked with the mouse, as NVDA falls back to a click."""
         try:
             import comtypes
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except Exception:
             pass
-        for wait in (0.35, 0.6):
-            time.sleep(wait)
+        expandable = item is not None and any(s in item.states for s in ("collapsed", "expanded"))
+        tries = [None, None]
+        if expandable:
+            tries += ["expand", "click"]
+        for step in tries:
+            if step == "expand":
+                self._try_expand_pattern(el, before[2] if before else None)
+            elif step == "click":
+                self._click_element(el)
+            if step is not None:
+                self.log(f"browse activate fallback: {step}")
+            time.sleep(0.35 if step is None else 0.5)
             after = self._button_state(el)
             if after is None or after == before:
                 continue
@@ -4185,6 +4263,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif name and name != before[0]:
                 self.say(name, SpeechPriority.KEYBOARD_NAV)  # "Like" became "Unlike", "Remove Love"
             return
+        if expandable:
+            self.log("browse activate: the collapsed or expanded button did not change")
+            self.say("The button did not respond.", SpeechPriority.KEYBOARD_NAV)
 
     def _speak_result(self, result: Optional[str]) -> None:
         if not result or result.startswith(("PASS_THROUGH:", "UNBOUND:")):
