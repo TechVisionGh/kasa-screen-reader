@@ -2479,7 +2479,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _document_reader(self) -> None:
         from pathlib import Path
         from ..vision_comm.document_files import read_typed_file
-        from ..vision_comm.read_paper import capture_page_png
         from .winevents import foreground_window
 
         actions = ["Capture a printed page", "Capture a handwritten page", "Open a Word or text file",
@@ -2534,8 +2533,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 title = "Typed document"
             else:
                 if camera:
-                    self.say("Capturing the page. Hold it steady in the camera frame.")
-                    pixels = capture_page_png(1600, self.sr.settings.document_camera_index)
+                    pixels = self._camera_capture_when_ready()
+                    if pixels is None:
+                        return
                 else:
                     with path.open("rb") as image:
                         pixels = image.read(20 * 1024 * 1024 + 1)
@@ -2570,6 +2570,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Kasa could not read the document. Check that the file is readable or the camera is ready.")
         finally:
             self._document_lock.release()
+
+    def _camera_capture_when_ready(self):
+        """Open the camera and guide you while you place the page; capture only when you choose Capture
+        (15 December: the picture was taken the moment you chose the kind of document, before the page was
+        there). Returns the picture, or None if you cancelled."""
+        from ..vision_comm.read_paper import CameraSession
+        session = CameraSession(self.sr.settings.document_camera_index)
+        done = threading.Event()
+
+        def guide():
+            said, said_at = "", 0.0
+            done.wait(1.5)  # let the box be read first
+            while not done.is_set():
+                text = session.guidance
+                now = time.monotonic()
+                # Say each change, and repeat the advice every few seconds while it stays the same.
+                if text != said or now - said_at > 6.0:
+                    said, said_at = text, now
+                    self.sr.speech.speak(text, priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+                    if text.startswith("Page in view"):
+                        try:
+                            import winsound
+                            winsound.Beep(1320, 120)
+                        except Exception:
+                            pass
+                done.wait(1.0)
+
+        threading.Thread(target=guide, name="kasa-camera-guide", daemon=True).start()
+        capture, cancel = "Capture", "Cancel"
+        try:
+            answer = self._ask_user(
+                "The camera is on. Place the page under it; Kasa will tell you how it sits and beep when it is "
+                "ready. Then press Enter on Capture.", "Kasa camera", choices=[capture, cancel])
+            done.set()
+            if answer != capture:
+                self._say_after_box("Camera closed.")
+                return None
+            self.sr.speech.speak("Capturing. Hold still.", priority=SpeechPriority.KEYBOARD_NAV)
+            pixels = session.capture_png(1600)
+            self.say("Captured. Reading the page.")
+            return pixels
+        finally:
+            done.set()
+            session.close()
 
     def _vision_pack_ready(self) -> bool:
         """Camera capture and handwriting reading need the downloadable vision pack. Offer it once asked."""

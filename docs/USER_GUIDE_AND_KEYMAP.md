@@ -263,7 +263,7 @@ Use **Kasa+Control+I** to choose Caps Lock, Insert, or both as the Kasa modifier
 
 ## Document Reader
 
-Press **Kasa+Shift+P**, then choose whether to capture a printed or handwritten page, or open a saved document. Camera 1 is the default. Choose **Choose camera** in the menu to select another attached camera. Aim the camera down at the page before choosing capture.
+Press **Kasa+Shift+P**, then choose whether to capture a printed or handwritten page, or open a saved document. Camera 1 is the default. Choose **Choose camera** in the menu to select another attached camera. The camera then opens and stays on while you place the page. Kasa tells you how the page sits (no page seen, cut off at one side, too small, blurry) and beeps when it is ready. Press Enter on **Capture** to take the picture, or choose **Cancel**. Kasa then reads the page.
 
 - Printed pages use Windows text recognition. For a typed Word or text file, Kasa reads the text directly. Printed PDFs use embedded text where available and local recognition on scanned pages.
 - Handwritten photos and PDFs use the included TrOCR model locally. Place a single, upright column of English handwriting in good light. Read **Uncertain line** or **Unreadable line** as a cue to rescan and verify important details. Handwriting accuracy varies.

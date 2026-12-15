@@ -235,3 +235,136 @@ def resize_document_image(data: bytes, max_edge: int) -> bytes:
     if not ok:
         raise ValueError("The document image could not be prepared for recognition.")
     return encoded.tobytes()
+
+
+# ------------------------------------------------------------------ live camera with guidance, capture on request
+def page_guidance(page, frame_w: int, frame_h: int, sharpness: float) -> str:
+    """What to tell you about the page in the camera's view. ``page`` is the page's box (x, y, w, h) in the
+    frame, or None when no page is seen. Spoken while you place the page; you choose Capture when it is ready."""
+    if page is None:
+        return "No page seen. Place the page under the camera."
+    x, y, w, h = page
+    margin_x, margin_y = frame_w * 0.02, frame_h * 0.02
+    cut = [side for side, hit in (("left", x <= margin_x), ("right", x + w >= frame_w - margin_x),
+                                  ("top", y <= margin_y), ("bottom", y + h >= frame_h - margin_y)) if hit]
+    if len(cut) >= 3:
+        return "The page fills the view. Move the camera higher, or the page further away."
+    if cut:
+        return f"The page is cut off at the {' and '.join(cut)}. Move it toward the middle."
+    if w * h < 0.2 * frame_w * frame_h:
+        return "The page is small. Move the camera closer, or the page nearer."
+    if sharpness < 40:
+        return "Hold steady. The picture is blurry."
+    return "Page in view. Ready to capture."
+
+
+def find_page(frame):
+    """The largest page-like shape in a camera frame, as (x, y, w, h), or None."""
+    import cv2
+    import numpy as np
+    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(grey, (480, max(1, round(480 * grey.shape[0] / grey.shape[1]))))
+    scale = grey.shape[1] / 480
+    blurred = cv2.GaussianBlur(small, (5, 5), 0)
+    # Paper is usually brighter than the desk: the bright region finds a page even when it runs off the edge
+    # of the view (an outline alone is never closed there). The outline finds it on a light desk.
+    _, bright = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    kernel = np.ones((7, 7), np.uint8)
+    bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, kernel)  # speckle and texture are not paper
+    edges = cv2.dilate(cv2.Canny(blurred, 40, 120), None, iterations=2)
+    best, best_area = None, 0.02 * small.shape[0] * small.shape[1]
+    total = small.shape[0] * small.shape[1]
+    for mask in (bright, edges):
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for c in contours:
+            area = cv2.contourArea(c)
+            if not best_area < area < 0.98 * total:
+                continue
+            x, y, w, h = cv2.boundingRect(c)
+            if area < 0.7 * w * h:
+                continue  # ragged shapes (texture, noise, a cluttered desk) are not a page
+            inside = float(blurred[y:y + h, x:x + w].mean())
+            outside_mask = np.ones(blurred.shape, bool)
+            outside_mask[y:y + h, x:x + w] = False
+            if outside_mask.any() and abs(inside - float(blurred[outside_mask].mean())) < 25:
+                continue  # no clear difference from what is around it
+            best, best_area = (x, y, w, h), area
+        if best is not None:
+            break
+    if best is None:
+        return None
+    return tuple(int(v * scale) for v in best)
+
+
+class CameraSession:
+    """The camera stays open while you place the page; Kasa keeps the last second of frames and says how the
+    page sits. Capture takes the sharpest recent frame, only when you ask."""
+
+    def __init__(self, camera_index: int = 0):
+        import threading
+        import time
+        from collections import deque
+        from .vision_pack import activate
+        activate()
+        import cv2
+        self._cv2, self._time = cv2, time
+        self.camera = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+        if not self.camera.isOpened():
+            raise RuntimeError("Windows could not open the camera.")
+        self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+        self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+        self.frames = deque(maxlen=20)
+        self.guidance = "Starting the camera."
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="kasa-camera", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        cv2, time = self._cv2, self._time
+        last_check = 0.0
+        while not self._stop.is_set():
+            ok, frame = self.camera.read()
+            if not ok or frame is None:
+                time.sleep(0.05)
+                continue
+            grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            sample = cv2.resize(grey, (640, max(1, round(640 * grey.shape[0] / grey.shape[1]))))
+            sharp = float(cv2.Laplacian(sample, cv2.CV_64F).var())
+            now = time.monotonic()
+            with self._lock:
+                self.frames.append((now, sharp, frame))
+            if now - last_check > 0.5:
+                last_check = now
+                try:
+                    page = find_page(frame)
+                except cv2.error:
+                    page = None
+                self.guidance = page_guidance(page, frame.shape[1], frame.shape[0], sharp)
+
+    def capture_png(self, max_edge: int) -> bytes:
+        cv2, time = self._cv2, self._time
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            with self._lock:
+                recent = [f for f in self.frames if time.monotonic() - f[0] < 1.0]
+            if recent:
+                break
+            time.sleep(0.05)
+        if not recent:
+            raise RuntimeError("The camera sent no picture.")
+        _, sharp, best = max(recent, key=lambda f: f[1])
+        if sharp < 18:
+            raise RuntimeError("The camera image was too blurry.")
+        scale = min(1.0, (max_edge - 2) / max(best.shape[:2]))
+        if scale < 1.0:
+            best = cv2.resize(best, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        ok, encoded = cv2.imencode(".png", best)
+        if not ok:
+            raise RuntimeError("The camera image could not be transferred to local OCR.")
+        return encoded.tobytes()
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=1.0)
+        self.camera.release()

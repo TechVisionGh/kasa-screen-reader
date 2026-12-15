@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.49.9": "Document camera: the camera opens and Kasa tells you how the page sits, then beeps when it is ready. Press Enter on Capture to take the picture. Nothing is captured before you choose.",
     "0.49.8": "Ctrl+C on a WhatsApp message copies only the message: no sender, phone number, time or options hint, also in groups and with the newer WhatsApp wording.",
     "0.49.7": "While Kasa reads a big page, after a restart above all, your keys work in the page as usual instead of hearing that the page is still loading. If you are already busy when it finishes, Kasa joins you quietly.",
     "0.49.6": "WhatsApp stays quiet while you scroll: old messages that come back into view are no longer read out as new. Only messages that just arrived are announced.",
