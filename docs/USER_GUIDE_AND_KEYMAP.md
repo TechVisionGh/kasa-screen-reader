@@ -477,7 +477,9 @@ microphone and a compatible Windows speech language. It uses no account, API key
 ### Hands-free listening
 
 Once microphone access is enabled, turn on **Listen for Hello Assistant or Hello Kasa** in Kasa Settings,
-or press **Kasa+Shift+F8**. **Kasa+Ctrl+Shift+F8** opens a conversation without the wake phrase.
+or press **Kasa+Shift+F8**. **Kasa+A** opens a conversation at once, without the wake phrase. The first time, Kasa offers its accurate
+speech recognizer (a one-time download), which understands people far better than Windows' own recognizer; with it
+you can also say the request together with the wake phrase: "Hey Kasa, what time is it?"
 Say **Hello Assistant** or **Hello Kasa**, wait for **Yes. How may I help you?**, then say a request such as **Could you open
 Notepad?**, **Tell me the time**, or **Help me reply on WhatsApp**. You can also open Calculator or File
 Explorer. Ask **What can you do?** for supported requests. You can ask it to read the focused control

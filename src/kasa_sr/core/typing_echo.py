@@ -164,6 +164,9 @@ def describe_selection(previous: Optional[str], current: Optional[str], moving_l
     if current is None or previous == current:
         return ""
     if not current:
+        # Like NVDA: say what was unselected when the selection collapses.
+        if previous and len(previous) <= SELECTION_LIMIT:
+            return f"{speakable_text(previous)} unselected"
         return "Selection cleared." if previous else "Nothing selected."
     if len(current) > SELECTION_LIMIT:
         return "Selection extends past the first 160 characters."
@@ -178,5 +181,6 @@ def describe_selection(previous: Optional[str], current: Optional[str], moving_l
         else:
             changed = None
         if changed:
-            return f"{'Selected' if growing else 'Unselected'}, {speakable_text(changed.strip() or changed)}"
-    return f"Selected, {speakable_text(current)}"
+            # NVDA's order: the words first, then whether they were selected or unselected.
+            return f"{speakable_text(changed.strip() or changed)} {'selected' if growing else 'unselected'}"
+    return f"{speakable_text(current)} selected"

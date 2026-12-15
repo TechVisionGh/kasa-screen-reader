@@ -38,6 +38,7 @@ class UserSettings:
     record_control_names_in_barrier_log: bool = True
     echo_characters: bool = True
     echo_words: bool = True
+    browse_line_length: int = 100       # like NVDA: browse mode lines hold at most this many characters (0: no limit)
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
     volume: int = 100       # 0..100
@@ -75,6 +76,7 @@ class UserSettings:
     start_at_sign_in: bool = True       # Kasa starts by itself when you sign in to Windows
     setup_applied: dict = field(default_factory=dict)  # installer choices already applied (see setup_choices.py)
     welcomed: bool = False              # the first-start welcome was said
+    last_run_version: str = ""          # so Kasa can say "updated to version ..." once after an update
     offline_assistant: bool = False
     assistant_wake_phrase: bool = False
     natural_assistant_voice: bool = False  # the assistant speaks with a downloaded natural voice (Kokoro)

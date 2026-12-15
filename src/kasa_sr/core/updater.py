@@ -70,7 +70,8 @@ def mirror_urls(url: str) -> list:
     return urls
 
 
-def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: int = 8, opener=None) -> str:
+def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: int = 8, opener=None,
+             sized=None) -> str:
     """Download the installer and verify it. A dropped or stalled connection carries on where it stopped
     (HTTP Range), and other servers are tried, so a slow line still gets there. Raises on any mismatch."""
     opener = opener or urllib.request.urlopen
@@ -90,6 +91,8 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
                     if done and status != 206:
                         done = 0  # this server sends the whole file again: start the file over
                     length = int(resp.headers.get("Content-Length") or 0)
+                    if not total and length and sized is not None:
+                        sized(done + length)  # once: how big the download is
                     total = total or (done + length)
                     with open(path, "r+b" if done else "wb") as out:
                         out.seek(done)
@@ -128,10 +131,11 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
         raise
 
 
-def install(path: str, *, shutdown_chime: bool = True) -> None:  # pragma: no cover - Windows only
+def install(path: str, *, shutdown_chime: bool = True, extra_args=()) -> None:  # pragma: no cover - Windows only
     """Run the installer silently over the old version; it closes Kasa and starts the new one."""
     import subprocess
     args = [path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=desktopicon", "/LAUNCH"]
     if not shutdown_chime:
         args.append("/KASAQUIETCHIME")
+    args.extend(str(a) for a in extra_args)
     subprocess.Popen(args, close_fds=True, creationflags=0x00000008)  # DETACHED_PROCESS

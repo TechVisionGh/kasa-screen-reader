@@ -375,8 +375,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _assistant_summon(self) -> str:
-        if not self.sr.settings.offline_assistant:
-            return "Enable the Kasa Assistant microphone in Kasa settings first."
+        settings = self.sr.settings
+        if not settings.offline_assistant:
+            # Pressing the assistant key is asking for it: allow the microphone for the assistant now.
+            settings.offline_assistant = True
+            self._save_settings_soon()
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
@@ -384,8 +387,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return blocked
         if self._assistant_busy:
             return "Kasa Assistant is already in a conversation."
+        from ..speech.natural_voices import unsupported_reason
+        if (not self._accurate_listening() and not getattr(self, "_accurate_offered", False)
+                and not unsupported_reason()):
+            # Windows' desktop recognizer understood very little; offer the accurate one once per session.
+            self._accurate_offered = True
+            threading.Thread(target=self._offer_accurate_then_summon, name="kasa-assistant-setup",
+                             daemon=True).start()
+            return ""
         self._assistant_summoned.set()
         return ""
+
+    def _offer_accurate_then_summon(self) -> None:
+        st = self.sr.settings
+        from ..speech import natural_voices as nv
+        if not nv.unsupported_reason() and not self._natural_installed("listening"):
+            if self._offer_natural("listening", "Kasa Assistant understands people much better with its accurate "
+                                                "speech recognizer. It"):
+                st.natural_listening = True
+        elif self._natural_installed("listening"):
+            st.natural_listening = True
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        self._assistant_summoned.set()
 
     def _assistant_wake_toggle(self) -> str:
         settings = self.sr.settings
@@ -434,17 +458,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if manual:
                     self._assistant_summoned.clear()
                     self._alog("assistant opened from the keyboard")
-                else:
-                    heard = listen("", wake=True, canceled=lambda: self._assistant_summoned.is_set()
-                                   or self._assistant_wake_canceled())
-                    if self._assistant_summoned.is_set() or self._assistant_wake_canceled():
-                        continue
-                    if heard.casefold() not in ("hello assistant", "hello kasa"):
-                        continue
+                first = None
+                if not manual:
+                    stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
+                    if self._accurate_listening():
+                        # The accurate recognizer hears "Hello Kasa" far better than Windows' desktop recognizer
+                        # (which heard 1 to 8 percent of requests on 14 December 2026), and takes a request said in
+                        # the same breath: "Hey Kasa, what time is it?"
+                        from ..speech import natural_listen
+                        first = natural_listen.listen_for_wake(stop_waiting)
+                        if first is None or stop_waiting():
+                            continue
+                    else:
+                        heard = listen("", wake=True, canceled=stop_waiting)
+                        if stop_waiting():
+                            continue
+                        if heard.casefold() not in ("hello assistant", "hello kasa"):
+                            continue
                     self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
                 self.sr.speech.stop()
-                self._assistant_conversation(listen)
+                if first:
+                    self._assistant_conversation(listen, first)
+                else:
+                    self._assistant_conversation(listen)
                 last_error = ""
                 retry_at = 0.0
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -459,7 +496,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._assistant_busy = self._assistant_manual_session = False
                 self._offline_assistant_lock.release()
 
-    def _assistant_conversation(self, listen) -> None:
+    def _accurate_listening(self) -> bool:
+        return bool(getattr(self.sr.settings, "natural_listening", False) and self._natural_installed("listening"))
+
+    def _assistant_conversation(self, listen, first_request: str | None = None) -> None:
         from ..speech.assistant_commands import control_target, interpret_request
 
         from .offline_dictation import last as heard_info
@@ -468,7 +508,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
-            request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
+            if first_request:
+                request, first_request = first_request, None  # said together with the wake phrase
+                heard_info.update(heard=True, words=len(request.split()))
+            else:
+                request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
@@ -1528,7 +1572,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def progress(percent: int) -> None:
             self._updating = f"Downloading the update, {percent} percent."
             if percent in (25, 50, 75):
-                self.sr.speech.speak(f"{percent} percent.", priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+                self.sr.speech.speak(f"Update {percent} percent.", priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True)
+
+        def sized(total: int) -> None:
+            megabytes = max(1, round(total / 1_000_000))
+            self.say(f"About {megabytes} megabytes. You can keep working.", SpeechPriority.BACKGROUND)
 
         def run():
             try:
@@ -1547,24 +1596,68 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not info:
                 self.say(f"Kasa is up to date, version {__version__}.", SpeechPriority.DIRECT_REQUEST)
                 return
-            self.say(f"Downloading Kasa {info.version}. Please wait.", SpeechPriority.DIRECT_REQUEST)
+            self.say(f"Downloading Kasa {info.version}.", SpeechPriority.DIRECT_REQUEST)
             try:
                 self._updating = "Downloading the update."
-                path = updater.download(info, progress=progress)
+                path = updater.download(info, progress=progress, sized=sized)
             except Exception as exc:
                 self.log(f"update download failed: {exc}")
                 self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
                 return
-            self.say("Installing the update. Kasa will start again by itself.", SpeechPriority.DIRECT_REQUEST)
+            line = "Download complete. Installing now. Kasa will be back in a few seconds."
+            self.sr.speech.stop(clear_pending=True)
+            self.say(line, SpeechPriority.URGENT_ALERT)
             self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
-            time.sleep(2.5)
+            self._wait_spoken(getattr(self, "_say_all_run", 0), line)
             try:
-                updater.install(path, shutdown_chime=self.sr.settings.startup_sound)
+                updater.install(path, shutdown_chime=self.sr.settings.startup_sound,
+                                extra_args=self._update_installer_args())
             except OSError as exc:
                 self.log(f"update installer launch failed: {type(exc).__name__}")
                 self.say("Kasa could not start the update installer.", SpeechPriority.URGENT_ALERT)
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
         return "Checking for updates."
+
+    def _welcome_line(self) -> str:
+        """"Kasa is ready", or, the first time after an update, which version you now have. What is new
+        follows a little later, once Kasa has said where you are."""
+        from .. import __version__
+        st = self.sr.settings
+        previous = st.last_run_version
+        if previous == __version__:
+            return "Welcome to Kasa. Kasa is ready."
+        st.last_run_version = __version__
+        self._save_settings_soon()
+        if not previous and not st.welcomed:
+            return "Welcome to Kasa. Kasa is ready."  # a new installation, not an update
+        self.log(f"updated from {previous or 'an older version'} to {__version__}")
+        from ..core.whats_new import summary
+        news = summary(__version__)
+        if news:
+            def later() -> None:
+                if self._stop.wait(7):
+                    return
+                self.sr.speech.speak(f"What is new in Kasa {__version__}: {news}",
+                                     priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+            threading.Thread(target=later, name="kasa-whats-new", daemon=True).start()
+        return f"Kasa is updated to version {__version__}, and ready."
+
+    def _update_installer_args(self) -> list:
+        """So the installer speaks like Kasa did: the same Windows voice at your speed, if you use one.
+        (Eloquence and the natural voices cannot run inside the installer; Windows' default voice is used.)"""
+        args = []
+        engine = self.sr.speech
+        try:
+            if engine.backend_name == "sapi5":
+                voice = getattr(engine, "system_voice_override", None) or self.sr.settings.system_voice
+                if voice:
+                    args.append(f'/KASAVOICE={voice}')
+            rate = round(max(-10, min(10, (getattr(engine, "rate_multiplier", 1.0) or 1.0) * 10 - 10)))
+            args.append(f"/KASARATE={rate}")
+            args.append(f"/KASAVOLUME={max(10, min(100, int(engine.volume)))}")
+        except Exception:
+            pass
+        return args
 
     def _prepare_for_close(self) -> None:
         """Save settings and places and note a normal close, before something outside Kasa ends it."""
@@ -1957,7 +2050,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
-            text = describe_selection(getattr(self, "_last_edit_selection", None), selection, vk in (VK_LEFT, VK_UP, VK_HOME))
+            if selection is None:
+                # The program does not tell screen readers what is selected: at least say what the caret moved
+                # over, instead of nothing.
+                text = speakable_text(reader.read_caret(unit))
+            else:
+                text = describe_selection(getattr(self, "_last_edit_selection", None), selection,
+                                          vk in (VK_LEFT, VK_UP, VK_HOME))
             self._last_edit_selection = selection
         else:
             text = speakable_text(reader.read_caret(unit))
@@ -3547,6 +3646,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         started = time.monotonic()
         self.log(f"browse buffer: reading page '{title[:40]}'")
         try:
+            reader.line_length = int(getattr(self.sr.settings, "browse_line_length", 100) or 0)
             buffer = reader.build_browse_buffer(doc)
         except Exception as exc:
             self.log(f"browse buffer failed after {int((time.monotonic() - started) * 1000)} ms: {exc}")
@@ -5243,8 +5343,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._start_mouse_thread()
 
         boundary = sr.platform.check_security_boundary()
-        sr.speech.speak("Welcome to Kasa. Kasa is ready.", priority=SpeechPriority.URGENT_ALERT,
-                        defer_if_busy=True)
+        sr.speech.speak(self._welcome_line(), priority=SpeechPriority.URGENT_ALERT, defer_if_busy=True)
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message

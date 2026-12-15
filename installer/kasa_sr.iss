@@ -2,7 +2,7 @@
 ; Supports per-user least-privilege install, Safe Mode shortcut, and clean rollback/uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.45.1"
+  #define MyAppVersion "0.45.2"
 #endif
 #ifndef MyArch
   #define MyArch "x64"
@@ -115,9 +115,12 @@ var
   SetupVoice: Variant;
   PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished: Boolean;
   LastSpokenProgress: Integer;
+  LastSpokenTick: Cardinal;
 
 function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
   external 'PlaySoundW@winmm.dll stdcall';
+function GetTickCount(): Cardinal;
+  external 'GetTickCount@kernel32.dll stdcall';
 
 
 function InitializeSetup(): Boolean;
@@ -142,14 +145,64 @@ begin
   Result := not PreserveChoices;
 end;
 
+// During an update Kasa passes its own Windows voice, speed and volume (/KASAVOICE, /KASARATE, /KASAVOLUME),
+// so the few words the installer says sound like Kasa did. Eloquence and the natural voices cannot run inside
+// the installer; then Windows' default voice is used.
+procedure PrepareVoice();
+var
+  Tokens: Variant;
+  Wanted, Description: String;
+  I: Integer;
+begin
+  if VarType(SetupVoice) <> varEmpty then
+    Exit;
+  SetupVoice := CreateOleObject('SAPI.SpVoice');
+  Wanted := Lowercase(ExpandConstant('{param:KASAVOICE|}'));
+  if Wanted <> '' then
+  try
+    Tokens := SetupVoice.GetVoices('', '');
+    for I := 0 to Tokens.Count - 1 do
+    begin
+      Description := Tokens.Item(I).GetDescription(0);
+      if Pos(Wanted, Lowercase(Description)) > 0 then
+      begin
+        SetupVoice.Voice := Tokens.Item(I);
+        Break;
+      end;
+    end;
+  except
+    Log('The Kasa voice was not found; using the Windows default voice.');
+  end;
+  try
+    SetupVoice.Rate := StrToIntDef(ExpandConstant('{param:KASARATE|0}'), 0);
+    SetupVoice.Volume := StrToIntDef(ExpandConstant('{param:KASAVOLUME|100}'), 100);
+  except
+  end;
+end;
+
+function VoiceBusy(): Boolean;
+var
+  State: Integer;
+begin
+  Result := False;
+  try
+    if VarType(SetupVoice) <> varEmpty then
+    begin
+      State := SetupVoice.Status.RunningState;
+      Result := State = 2;
+    end;
+  except
+  end;
+end;
+
 procedure SpeakSetupWithFlags(Message: String; Flags: Integer);
 begin
   if UpdateInProgress and (Message <> '') then
     Log('Kasa update speech: ' + Message);
   try
-    if VarType(SetupVoice) = varEmpty then
-      SetupVoice := CreateOleObject('SAPI.SpVoice');
+    PrepareVoice();
     SetupVoice.Speak(Message, Flags);
+    LastSpokenTick := GetTickCount();
   except
     Log('Windows speech is unavailable during setup.');
   end;
@@ -294,7 +347,7 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaHotkey.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(400);
   if UpdateInProgress then
-    SpeakSetup('Installing the Kasa update. Please wait.');
+    SpeakSetupWithFlags('Installing.', 1);
   Result := '';
 end;
 
@@ -311,7 +364,11 @@ begin
   if (Bucket > LastSpokenProgress) and (Bucket < 100) then
   begin
     LastSpokenProgress := Bucket;
-    SpeakSetup('Installing. ' + IntToStr(Bucket) + ' percent.');
+    Log('Kasa update progress: ' + IntToStr(Bucket) + ' percent');
+    // A short update says nothing more until it is done. A slow one says how far it is, at most every
+    // five seconds, and never cuts off its own words.
+    if (GetTickCount() - LastSpokenTick > 5000) and not VoiceBusy() then
+      SpeakSetupWithFlags(IntToStr(Bucket) + ' percent.', 1);
   end;
 end;
 
@@ -320,15 +377,30 @@ begin
   if UpdateInProgress and (CurStep = ssPostInstall) then
   begin
     UpdateFinished := True;
+    Log('Kasa update progress: 100 percent');
     if LaunchRequested() then
-      SpeakSetupWithFlags('100 percent. Update installed. Restarting Kasa.', 2)
+      SpeakSetupWithFlags('Done. Starting Kasa.', 2)
     else
-      SpeakSetupWithFlags('100 percent. Kasa update installed.', 2);
+      SpeakSetupWithFlags('Kasa update installed.', 2);
   end;
 end;
 
 procedure DeinitializeSetup();
+var
+  Code: Integer;
 begin
   if UpdateInProgress and not UpdateFinished then
-    SpeakSetupWithFlags('The Kasa update did not finish.', 2);
+  begin
+    // Setup has put the old files back. Never leave someone without their screen reader: start it again.
+    SpeakSetupWithFlags('The Kasa update did not finish. Starting your current Kasa again.', 2);
+    if LaunchRequested() then
+    try
+      if FileExists(ExpandConstant('{app}\KasaScreenReader.exe')) then
+        Exec(ExpandConstant('{app}\KasaScreenReader.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+      if FileExists(ExpandConstant('{app}\Browser\KasaHotkey.exe')) then
+        Exec(ExpandConstant('{app}\Browser\KasaHotkey.exe'), '', '', SW_HIDE, ewNoWait, Code);
+    except
+      Log('Kasa could not be started again after the failed update.');
+    end;
+  end;
 end;

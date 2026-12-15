@@ -969,10 +969,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return None
 
+    line_length = 100  # set from Kasa's settings (browse_line_length)
+
     def build_browse_buffer(self, doc: Any):
         """Read the whole document once (one cross-process call with a cache request)."""
         from ..reading.browse_buffer import (BrowseBuffer, BrowseItem, BUTTON, CHECKBOX, COMBO, EDIT, GRAPHIC,
-                                             HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, TABLE, TEXT)
+                                             HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, TABLE, TEXT,
+                                             wrap_line)
+        line_length = int(getattr(self, "line_length", 100) or 0)
         from ..core.names import fallback_name
         type_kind = {50020: TEXT, 50005: LINK, 50000: BUTTON, 50031: BUTTON, 50004: EDIT, 50003: COMBO,
                      50002: CHECKBOX, 50013: RADIO, 50008: LIST, 50007: LIST_ITEM, 50006: GRAPHIC, 50036: TABLE,
@@ -1049,13 +1053,18 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 items.append(BrowseItem(kind, "", key=self.runtime_key(e), handle=e))
                 container_text = ""
                 continue
-            if kind == TEXT and ("\n" in name or "\r" in name):
+            if kind == TEXT and ("\n" in name or "\r" in name or len(name) > line_length > 0):
+                # One item per line, and long paragraphs spread over lines of at most line_length
+                # characters, as in NVDA, so an arrow key never reads a whole paragraph at once.
                 key = self.runtime_key(e)
-                for index, line in enumerate(name.splitlines()):
-                    item = BrowseItem(TEXT, line.strip(), key=f"{key}#{index}" if index else key, handle=e)
-                    if index == 0 and cell is not None:
-                        item.cell, cell = cell, None
-                    items.append(item)
+                index = 0
+                for paragraph in name.splitlines():
+                    for line in wrap_line(paragraph, line_length):  # a blank line stays: Kasa says "blank"
+                        item = BrowseItem(TEXT, line, key=f"{key}#{index}" if index else key, handle=e)
+                        if index == 0 and cell is not None:
+                            item.cell, cell = cell, None
+                        items.append(item)
+                        index += 1
                 container_text = ""
                 continue
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
