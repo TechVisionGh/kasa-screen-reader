@@ -375,8 +375,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _assistant_summon(self) -> str:
-        if not self.sr.settings.offline_assistant:
-            return "Enable the Kasa Assistant microphone in Kasa settings first."
+        settings = self.sr.settings
+        if not settings.offline_assistant:
+            # Pressing the assistant key is asking for it: allow the microphone for the assistant now.
+            settings.offline_assistant = True
+            self._save_settings_soon()
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
@@ -384,8 +387,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return blocked
         if self._assistant_busy:
             return "Kasa Assistant is already in a conversation."
+        from ..speech.natural_voices import unsupported_reason
+        if (not self._accurate_listening() and not getattr(self, "_accurate_offered", False)
+                and not unsupported_reason()):
+            # Windows' desktop recognizer understood very little; offer the accurate one once per session.
+            self._accurate_offered = True
+            threading.Thread(target=self._offer_accurate_then_summon, name="kasa-assistant-setup",
+                             daemon=True).start()
+            return ""
         self._assistant_summoned.set()
         return ""
+
+    def _offer_accurate_then_summon(self) -> None:
+        st = self.sr.settings
+        from ..speech import natural_voices as nv
+        if not nv.unsupported_reason() and not self._natural_installed("listening"):
+            if self._offer_natural("listening", "Kasa Assistant understands people much better with its accurate "
+                                                "speech recognizer. It"):
+                st.natural_listening = True
+        elif self._natural_installed("listening"):
+            st.natural_listening = True
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        self._assistant_summoned.set()
 
     def _assistant_wake_toggle(self) -> str:
         settings = self.sr.settings
@@ -434,17 +458,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if manual:
                     self._assistant_summoned.clear()
                     self._alog("assistant opened from the keyboard")
-                else:
-                    heard = listen("", wake=True, canceled=lambda: self._assistant_summoned.is_set()
-                                   or self._assistant_wake_canceled())
-                    if self._assistant_summoned.is_set() or self._assistant_wake_canceled():
-                        continue
-                    if heard.casefold() not in ("hello assistant", "hello kasa"):
-                        continue
+                first = None
+                if not manual:
+                    stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
+                    if self._accurate_listening():
+                        # The accurate recognizer hears "Hello Kasa" far better than Windows' desktop recognizer
+                        # (which heard 1 to 8 percent of requests on 14 December 2026), and takes a request said in
+                        # the same breath: "Hey Kasa, what time is it?"
+                        from ..speech import natural_listen
+                        first = natural_listen.listen_for_wake(stop_waiting)
+                        if first is None or stop_waiting():
+                            continue
+                    else:
+                        heard = listen("", wake=True, canceled=stop_waiting)
+                        if stop_waiting():
+                            continue
+                        if heard.casefold() not in ("hello assistant", "hello kasa"):
+                            continue
                     self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
                 self.sr.speech.stop()
-                self._assistant_conversation(listen)
+                if first:
+                    self._assistant_conversation(listen, first)
+                else:
+                    self._assistant_conversation(listen)
                 last_error = ""
                 retry_at = 0.0
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -459,7 +496,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._assistant_busy = self._assistant_manual_session = False
                 self._offline_assistant_lock.release()
 
-    def _assistant_conversation(self, listen) -> None:
+    def _accurate_listening(self) -> bool:
+        return bool(getattr(self.sr.settings, "natural_listening", False) and self._natural_installed("listening"))
+
+    def _assistant_conversation(self, listen, first_request: str | None = None) -> None:
         from ..speech.assistant_commands import control_target, interpret_request
 
         from .offline_dictation import last as heard_info
@@ -468,7 +508,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
-            request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
+            if first_request:
+                request, first_request = first_request, None  # said together with the wake phrase
+                heard_info.update(heard=True, words=len(request.split()))
+            else:
+                request = listen(prompt, command=True, canceled=self._assistant_wake_canceled)
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "

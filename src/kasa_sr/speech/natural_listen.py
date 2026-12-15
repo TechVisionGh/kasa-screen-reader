@@ -8,6 +8,7 @@ for short yes/no confirmations, which it does well with a fixed list of phrases.
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Callable, Iterable, Optional
 
@@ -116,3 +117,48 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
     with Microphone(RATE) as mic:
         return listen_from(mic.chunks(canceled), canceled, pause=1.2 if dictation else 0.7,
                            longest=30.0 if dictation else 12.0)
+
+
+_WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello|okay|ok|yo)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
+                   re.IGNORECASE | re.S)
+
+
+def wake_words(text: str) -> Optional[str]:
+    """If ``text`` starts with a wake phrase ("Hello Kasa", "Hey Kasa", "Hello Assistant"), what was said after
+    it ('' if nothing), otherwise None. A bare "Kasa" alone does not count, so talk about Kasa does not wake it."""
+    match = _WAKE.match(text.strip())
+    if not match:
+        return None
+    if not re.match(r"^\W*(?:hey|hi|hello|okay|ok|yo)\b", text.strip(), re.IGNORECASE) and match[1].strip():
+        return None
+    return match[1].strip(" ,.!?")
+
+
+def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False) -> Optional[str]:
+    """Listen until someone says the wake phrase. Returns what followed it in the same breath ('' if
+    nothing), or None if canceled. Only short stretches of speech are recognized, so it stays light."""
+    recognizer()
+    vad = _vad(0.5)
+    pending: list = []
+    for chunk in chunks:
+        if canceled():
+            return None
+        pending.extend(chunk)
+        while len(pending) >= WINDOW:
+            vad.accept_waveform(pending[:WINDOW])
+            del pending[:WINDOW]
+        while not vad.empty():
+            samples = vad.front.samples
+            vad.pop()
+            if len(samples) > 8 * RATE:
+                continue  # a long stretch of talk is a conversation in the room, not someone calling Kasa
+            rest = wake_words(transcribe(samples))
+            if rest is not None:
+                return rest
+    return None
+
+
+def listen_for_wake(canceled: Callable[[], bool] = lambda: False) -> Optional[str]:
+    from ..platform_win.wave_in import Microphone
+    with Microphone(RATE) as mic:
+        return wait_for_wake(mic.chunks(canceled), canceled)

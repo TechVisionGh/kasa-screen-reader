@@ -145,3 +145,13 @@ class TestArchivePacks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWakePhrase(unittest.TestCase):
+    def test_wake_phrase_and_request_in_one_breath(self):
+        from kasa_sr.speech.natural_listen import wake_words
+        self.assertEqual(wake_words("Hello Kasa"), "")
+        self.assertEqual(wake_words("Hey, Casa, what time is it?"), "what time is it")
+        self.assertEqual(wake_words("hello assistant"), "")
+        self.assertIsNone(wake_words("Kasa is a screen reader"))
+        self.assertIsNone(wake_words("I like hello kitty"))

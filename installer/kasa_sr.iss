@@ -151,7 +151,7 @@ end;
 procedure PrepareVoice();
 var
   Tokens: Variant;
-  Wanted: String;
+  Wanted, Description: String;
   I: Integer;
 begin
   if VarType(SetupVoice) <> varEmpty then
@@ -162,11 +162,14 @@ begin
   try
     Tokens := SetupVoice.GetVoices('', '');
     for I := 0 to Tokens.Count - 1 do
-      if Pos(Wanted, Lowercase(Tokens.Item(I).GetDescription(0))) > 0 then
+    begin
+      Description := Tokens.Item(I).GetDescription(0);
+      if Pos(Wanted, Lowercase(Description)) > 0 then
       begin
         SetupVoice.Voice := Tokens.Item(I);
         Break;
       end;
+    end;
   except
     Log('The Kasa voice was not found; using the Windows default voice.');
   end;
@@ -178,11 +181,16 @@ begin
 end;
 
 function VoiceBusy(): Boolean;
+var
+  State: Integer;
 begin
   Result := False;
   try
     if VarType(SetupVoice) <> varEmpty then
-      Result := SetupVoice.Status.RunningState = 2;
+    begin
+      State := SetupVoice.Status.RunningState;
+      Result := State = 2;
+    end;
   except
   end;
 end;
