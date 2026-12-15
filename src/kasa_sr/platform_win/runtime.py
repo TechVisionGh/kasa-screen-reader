@@ -2831,6 +2831,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         protected = bool(node and node.is_protected)
         return self._router().choose(app, protected, self.sr.security.private_mode, picture=picture), app
 
+    def _ai_provider_asking(self):
+        """Like _ai_provider, but when an AI key is saved and this app is not allowed yet, ask instead of refusing
+        (on 15 December Kasa said no AI was available in places it could not read, with a Gemini key saved)."""
+        provider, app = self._ai_provider()
+        if provider is not None or not app:
+            return provider, app
+        node = self._focus_node()
+        if (node is not None and node.is_protected) or self.sr.security.private_mode:
+            return None, app  # never ask to send a password box or anything in private mode
+        router = self._router()
+        own = router.cloud()
+        if own is None:
+            self.log(f"AI: no {router.cloud_provider} key saved")
+            return None, app
+        name = router.cloud_provider.title()
+        answer = self._ask_user(f"Send a picture of this {app} window to {name} so I can read it? Password fields "
+                                "are never sent.", "Kasa AI",
+                                choices=["Yes, this time", f"Yes, always for {app}", "No"])
+        if answer.startswith("Yes, always"):
+            if app not in self.sr.settings.ai_cloud_apps:
+                self.sr.settings.ai_cloud_apps.append(app)
+                self._save_settings_soon()
+        elif not answer.startswith("Yes"):
+            return None, app
+        return own, app
+
+    def _no_ai_words(self) -> str:
+        from ..ai.providers import load_key
+        if not load_key(self.sr.settings.ai_cloud_provider):
+            return ("No AI key is saved. Press Kasa plus Shift plus K and paste your Gemini key, or install a local "
+                    "AI model.")
+        return "Okay, nothing was sent."
+
     def _window_shot(self):
         from ..vision_comm.windows_ocr import foreground_window_rect
         _, x, y, w, h = foreground_window_rect()
@@ -2886,7 +2919,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..ai.providers import parse_elements, prompt_recognize
         from ..reading.browse_buffer import (BUTTON, CHECKBOX, COMBO, EDIT, GRAPHIC, HEADING, LINK, RADIO, TEXT,
                                              BrowseBuffer, BrowseItem)
-        provider, _ = self._ai_provider()
+        provider, _ = self._ai_provider_asking()
         if provider is None:
             self._ocr_review()  # no model available: OCR text is the best we can do
             return
@@ -3138,10 +3171,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _ai_ask(self) -> None:
         from ..ai.providers import PROMPT_ASK
-        provider, app = self._ai_provider()
+        provider, app = self._ai_provider_asking()
         if provider is None:
-            self.say("No AI is available. Install Ollama with a vision model, or allow cloud AI for this app with "
-                     "Kasa plus Shift plus C.", SpeechPriority.DIRECT_REQUEST)
+            self.say(self._no_ai_words(), SpeechPriority.DIRECT_REQUEST)
             return
         png = self._window_shot()[0]  # take the picture before the question box covers the screen
         question = self._ask_user("Ask about the screen:", "Kasa AI")
@@ -3159,7 +3191,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if b is None or b.width < 4 or b.height < 4:
             return
         guess = ""
-        provider, _ = self._ai_provider()
+        provider, _ = self._ai_provider(picture=True)  # only a small crop around this one control is sent
         try:
             if provider is not None:
                 pad = 40
