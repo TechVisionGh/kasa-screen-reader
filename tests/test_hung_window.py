@@ -124,3 +124,22 @@ class TestInnerNamesIsBounded(unittest.TestCase):
         root = El("", 0)
         self.assertEqual(reader.inner_names(root), [])
         self.assertLessEqual(visits[0], 62)
+
+
+class TestStaleFocusAfterKey(unittest.TestCase):
+    def test_waits_once_just_after_a_key(self):
+        from kasa_sr.platform_win.runtime import wait_for_focus_move
+        self.assertTrue(wait_for_focus_move(0.03, False))
+        self.assertFalse(wait_for_focus_move(0.03, True))   # waited already: read it
+        self.assertFalse(wait_for_focus_move(0.4, False))   # no key just now: nothing to wait for
+
+
+class TestHookCheck(unittest.TestCase):
+    def test_keys_after_the_hook_went_quiet_mean_lost(self):
+        from kasa_sr.platform_win.keyboard_hook import hook_seems_lost
+        # raw keys at 10 s, hook last heard at 5 s, now 11 s: lost
+        self.assertTrue(hook_seems_lost(10000, 5000, 11000, 0, False))
+        # raw keys at 5.1 s, hook heard at 5 s: alive
+        self.assertFalse(hook_seems_lost(5100, 5000, 11000, 0, False))
+        # no raw key for a long time (mouse only): never a repair
+        self.assertFalse(hook_seems_lost(1000, 5000, 60000, 0, False))

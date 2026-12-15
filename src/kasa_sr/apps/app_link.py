@@ -151,35 +151,47 @@ class Server:
         self._stop = threading.Event()
 
     def start(self) -> bool:
+        """Listen on this computer only: 127.0.0.1, and ::1 too, because Windows often turns "localhost" into
+        ::1 first and the plugin connects to "localhost"."""
         for p in self._ports:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
-                s.bind(("127.0.0.1", p))  # this computer only
+                s.bind(("127.0.0.1", p))
                 s.listen(4)
             except OSError:
                 s.close()
                 continue
             self._sock, self.port = s, s.getsockname()[1]
-            threading.Thread(target=self._accept, name="kasa-link", daemon=True).start()
+            self._socks = [s]
+            try:
+                s6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+                s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                s6.bind(("::1", self.port))
+                s6.listen(4)
+                self._socks.append(s6)
+            except (OSError, AttributeError):
+                pass  # no IPv6 here: 127.0.0.1 is enough
+            for listener in self._socks:
+                threading.Thread(target=self._accept, args=(listener,), name="kasa-link", daemon=True).start()
             return True
         return False
 
     def stop(self) -> None:
         self._stop.set()
-        if self._sock is not None:
-            self._sock.close()
+        for listener in getattr(self, "_socks", []):
+            listener.close()
 
     def link(self, app: str) -> Optional[Link]:
         link = self.links.get(app)
         return None if link is None or link.closed else link
 
-    def _accept(self) -> None:
+    def _accept(self, listener: socket.socket) -> None:
         while not self._stop.is_set():
             try:
-                conn, addr = self._sock.accept()
+                conn, addr = listener.accept()
             except OSError:
                 return
-            if addr[0] != "127.0.0.1":
+            if addr[0] not in ("127.0.0.1", "::1"):
                 conn.close()
                 continue
             threading.Thread(target=self._serve, args=(conn,), name="kasa-link-conn", daemon=True).start()

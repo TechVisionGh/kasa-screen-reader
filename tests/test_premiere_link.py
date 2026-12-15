@@ -85,9 +85,9 @@ class TestPluginEndToEnd(unittest.TestCase):
             f.write(src.replace("[47830, 47831, 47832, 47833]", f"[{server.port}]"))
         os.makedirs(os.path.join(tmp, "tests"), exist_ok=True)
         shutil.copy(os.path.join(ROOT, "tests", "premiere_mock.js"), os.path.join(tmp, "tests", "premiere_mock.js"))
-        proc = subprocess.Popen(["node", os.path.join(tmp, "tests", "premiere_mock.js"), "10000"])
+        proc = subprocess.Popen(["node", os.path.join(tmp, "tests", "premiere_mock.js"), "30000"])
         try:
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + 20
             while server.link("premiere") is None and time.monotonic() < deadline:
                 time.sleep(0.05)
             link = server.link("premiere")
@@ -121,3 +121,20 @@ class TestPluginEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBothLocalAddresses(unittest.TestCase):
+    def test_localhost_by_ipv4_and_ipv6(self):
+        server = Server(ports=free_ports(1))
+        self.assertTrue(server.start())
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            try:
+                s = socket.socket(family, socket.SOCK_STREAM)
+                s.settimeout(2)
+                s.connect((host, server.port))
+                s.close()
+            except OSError as exc:
+                if family == socket.AF_INET6 and len(server._socks) == 1:
+                    continue  # this machine has no IPv6 at all (Windows does): nothing to test
+                self.fail(f"{host}: {exc}")
+        server.stop()

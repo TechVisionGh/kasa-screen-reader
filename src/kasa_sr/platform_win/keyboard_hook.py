@@ -306,6 +306,13 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.last_repair_tick = 0
         self.repairs = 0
         self._last_pointer = None
+        # Raw keyboard input: Windows reports every real key here, apart from hooks. GetLastInputInfo also
+        # counts mouse clicks, wheel and touchpad taps, which made Kasa "repair" a healthy hook up to six
+        # times a minute (183 times in three hours on 15 December). With raw input only keys count.
+        self.raw_ok = False
+        self.last_raw_key_tick = 0
+        self._raw_proc = None
+        self._raw_hwnd = None
 
         class KBDLLHOOKSTRUCT(ctypes.Structure):
             _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
@@ -353,6 +360,12 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             self.last_hook_tick = self.k32.GetTickCount()
             if n_code == 0:
                 kb = self.ctypes.cast(l_param, self.ctypes.POINTER(self.KBD)).contents
+                stamp = (int(kb.vkCode), int(kb.scanCode), int(kb.flags), int(kb.time), int(w_param))
+                if stamp == getattr(self, "_last_stamp", None):
+                    # While a repaired hook replaces the old one both are installed for a moment, and the same
+                    # key reaches Kasa twice: handle it once.
+                    return self.u32.CallNextHookEx(None, n_code, w_param, l_param)
+                self._last_stamp = stamp
                 down = w_param in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN)
                 swallow, gesture, action = self.tracker.on_key(
                     int(kb.vkCode), down, bool(kb.flags & self.LLKHF_INJECTED), extended=bool(kb.flags & 0x01))
@@ -475,11 +488,66 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             raise OSError(self.ctypes.get_last_error(), "SetWindowsHookExW failed")
         self.last_hook_tick = self.k32.GetTickCount()
 
+    def _raw_input_start(self) -> None:
+        """A message-only window on the hook thread that receives raw keyboard input (WM_INPUT) from every
+        program. Any failure leaves the older check in place."""
+        ctypes, wintypes = self.ctypes, self.wintypes
+        LRESULT = ctypes.c_ssize_t
+        WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        u32, k32 = self.u32, self.k32
+        u32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u32.DefWindowProcW.restype = LRESULT
+
+        def proc(hwnd, msg, wparam, lparam):
+            if msg == 0x00FF:  # WM_INPUT: a real key, from any program
+                self.last_raw_key_tick = k32.GetTickCount()
+            return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+        self._raw_proc = WNDPROC(proc)
+
+        class WNDCLASSW(ctypes.Structure):
+            _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                        ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HANDLE),
+                        ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HANDLE),
+                        ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+        class RAWINPUTDEVICE(ctypes.Structure):
+            _fields_ = [("usUsagePage", wintypes.USHORT), ("usUsage", wintypes.USHORT),
+                        ("dwFlags", wintypes.DWORD), ("hwndTarget", wintypes.HWND)]
+        instance = k32.GetModuleHandleW(None)
+        wc = WNDCLASSW()
+        wc.lpfnWndProc = self._raw_proc
+        wc.hInstance = instance
+        wc.lpszClassName = "KasaRawKeys"
+        u32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+        u32.RegisterClassW(ctypes.byref(wc))  # 0 when already registered: CreateWindow still works
+        u32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                        wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+        u32.CreateWindowExW.restype = wintypes.HWND
+        hwnd = u32.CreateWindowExW(0, "KasaRawKeys", None, 0, 0, 0, 0, 0, wintypes.HWND(-3), None, instance, None)
+        if not hwnd:
+            return
+        device = RAWINPUTDEVICE(1, 6, 0x00000100, hwnd)  # generic desktop keyboard, RIDEV_INPUTSINK
+        u32.RegisterRawInputDevices.argtypes = [ctypes.POINTER(RAWINPUTDEVICE), wintypes.UINT, wintypes.UINT]
+        if u32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(RAWINPUTDEVICE)):
+            self._raw_hwnd = hwnd
+            self.raw_ok = True
+
     def check_alive(self) -> bool:
         """Called about once a second from the watchdog thread. Asks the hook thread to reinstall the hook
         when keys seem to have stopped reaching Kasa. Returns True when a repair was requested."""
         if not self.thread_id or not self._hook:
             return False
+        if self.raw_ok:
+            # Real keys arrived but the hook heard none of them for three seconds: the hook is gone.
+            now = self.k32.GetTickCount()
+            if not self.last_raw_key_tick or not hook_seems_lost(self.last_raw_key_tick, self.last_hook_tick, now,
+                                                                 self.last_repair_tick, False):
+                return False
+            self.last_repair_tick = now
+            self.repairs += 1
+            self.u32.PostThreadMessageW(self.thread_id, self.WM_APP_REHOOK, 0, 0)
+            return True
         info = self.LASTINPUTINFO()
         info.cbSize = self.ctypes.sizeof(info)
         if not self.u32.GetLastInputInfo(self.ctypes.byref(info)):
@@ -501,6 +569,10 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         """Install the hook and pump messages on this thread until stop()."""
         self.thread_id = self.k32.GetCurrentThreadId()
         self._install()
+        try:
+            self._raw_input_start()
+        except Exception:
+            self.raw_ok = False  # the older check stays
         msg = self.wintypes.MSG()
         try:
             while self.u32.GetMessageW(self.ctypes.byref(msg), None, 0, 0) > 0:
