@@ -460,6 +460,14 @@ keys in section 7 work in it too.
 | S | Read the subtitles aloud on or off. |
 | Escape | Close the player. |
 
+**Kasa Player on its own.** Kasa Player has its own shortcut on the desktop and in the Start menu, beside
+Kasa Browser. It opens straight into the media player; the keys above work the same.
+
+**Ad blocking.** Kasa Browser blocks adverts the way AdGuard does, with the same public filter lists
+(AdGuard Base, AdGuard Social media and EasyList), refreshed every few days. Ad servers are never contacted,
+and ad boxes on pages are hidden, so you never have to read past them. Untick "Block ads and unwanted
+pop-ups" in the toolbar for a site that needs them.
+
 Kasa Browser also warns you about fake bank and mobile money sites, unsafe sign-in pages and program
 files before you download them.
 

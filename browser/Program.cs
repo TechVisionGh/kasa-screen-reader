@@ -15,8 +15,50 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.FirstOrDefault() == "--browser-self-test")
             return BrowserSelfTest.Run(args.ElementAtOrDefault(1));
+        if (args.FirstOrDefault() == "--player")
+        {
+            // Kasa Player on its own, from its desktop and Start menu shortcut (files given after --player open in it).
+            Application.Run(new PlayerHost(args.Skip(1).Where(File.Exists).ToArray()));
+            return 0;
+        }
         Application.Run(new BrowserWindow(args.FirstOrDefault()));
         return 0;
+    }
+}
+
+/// <summary>Starts the media player without the browser: an invisible window that prepares the web engine,
+/// opens Kasa Player, and ends the program when the player is closed.</summary>
+internal sealed class PlayerHost : Form
+{
+    private static readonly string Data = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KasaBrowser");
+
+    internal PlayerHost(string[] files)
+    {
+        Text = "Kasa Player";
+        ShowInTaskbar = false;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(-32000, -32000);
+        Size = new Size(1, 1);
+        Opacity = 0;
+        Load += async (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Data);
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
+                var player = new MediaPlayerWindow(environment, Data, files.Length > 0 ? files : null);
+                player.FormClosed += (_, _) => Close();
+                player.Show();
+                player.Activate();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Kasa Player could not start: " + ex.Message, "Kasa Player");
+                Close();
+            }
+        };
     }
 }
 
@@ -141,6 +183,7 @@ internal sealed class BrowserWindow : Form
             try
             {
                 Directory.CreateDirectory(Data);
+                _ = LoadAdFilters();
                 environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
                 var previous = restoreTabs.Checked ? session.Read() : new TabSession.Snapshot([], 0);
                 foreach (var saved in previous.Addresses)
@@ -376,6 +419,33 @@ internal sealed class BrowserWindow : Form
 
     private ConvertWindow? converter;
     private MediaPlayerWindow? player;
+    private volatile AdFilters? adFilters;  // AdGuard's and EasyList's rules, once loaded
+
+    private async Task LoadAdFilters()
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("KasaBrowser/1.0");
+            var loaded = await Task.Run(() => AdFilters.LoadAsync(Path.Combine(Data, "filters"), http, closing.Token));
+            adFilters = loaded;
+        }
+        catch (Exception) { }  // Kasa's own short list stays in use
+    }
+
+    private bool BlocksAd(string host) => adFilters?.Blocks(host) ?? SiteSafety.IsAdHost(host);
+
+    internal static string JsString(string text)
+    {
+        var sb = new System.Text.StringBuilder("\"");
+        foreach (char c in text)
+            sb.Append(c switch
+            {
+                '"' => "\\\"", '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '<' => "\\u003c", '\u2028' => "\\u2028",
+                '\u2029' => "\\u2029", _ => c.ToString()
+            });
+        return sb.Append('"').ToString();
+    }
 
     private void ShowPlayer(string? file)
     {
@@ -525,11 +595,15 @@ internal sealed class BrowserWindow : Form
             AddSafety(core);
             Directory.CreateDirectory(DocumentFolder);
             core.SetVirtualHostNameToFolderMapping(DocumentsHost, DocumentFolder, CoreWebView2HostResourceAccessKind.Deny);
+            string? opening = null;  // the page this tab is opening (never blocked, even on a listed host)
+            core.NavigationStarting += (_, e) => opening = e.Uri;
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
             {
                 if (!blockAds.Checked || !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
-                if (SiteSafety.IsAdHost(uri.Host))
+                // A page you asked for yourself always opens; what it loads from ad servers does not.
+                if (e.ResourceContext == CoreWebView2WebResourceContext.Document && e.Request.Uri == opening) return;
+                if (BlocksAd(uri.Host))
                     e.Response = environment.CreateWebResourceResponse(null, 403, "Blocked by Kasa", "");
             };
             core.NewWindowRequested += (_, e) =>
@@ -637,7 +711,19 @@ internal sealed class BrowserWindow : Form
             {
                 UpdateSkip(null, EventArgs.Empty);
                 UpdateRepair(null, EventArgs.Empty);
+                HideAdBoxes();
             };
+            void HideAdBoxes()
+            {
+                // The page's ad boxes, by the lists' element rules: hidden boxes are never read by a screen reader.
+                if (!blockAds.Checked || adFilters is not { } filters) return;
+                if (!Uri.TryCreate(core.Source, UriKind.Absolute, out var page) || page.Scheme != "https") return;
+                string css = filters.HidingCss(page.Host);
+                if (css.Length == 0) return;
+                _ = core.ExecuteScriptAsync("(() => { if (document.getElementById('kasa-adguard')) return; "
+                    + "const s = document.createElement('style'); s.id = 'kasa-adguard'; s.textContent = "
+                    + JsString(css) + "; (document.head || document.documentElement).appendChild(s); })()");
+            }
             if (IsWebAddress(location)) core.Navigate(location!);
             address.Focus();
         }
