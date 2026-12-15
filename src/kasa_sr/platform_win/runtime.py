@@ -185,6 +185,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 target=self._wa_action, args=(op,), name="kasa-wa", daemon=True).start(), "")[1])
         im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
         im.register_handler("toggle_whatsapp_numbers", self._whatsapp_numbers_toggle)
+        im.register_handler("keyboard_profile_chooser", self._keyboard_profile_request)
+        im.register_handler("read_line_nvda", self._read_line_nvda)
+        im.register_handler("report_navigator_object", self._report_navigator_object)
+        im.register_handler("elements_headings", lambda: self._elements_of("heading"))
+        im.register_handler("elements_links", lambda: self._elements_of("link"))
+        im.register_handler("pc_cursor", self._pc_cursor)
+        im.register_handler("review_cursor", self._review_cursor)
         im.register_handler("vdj_mapper", lambda: (threading.Thread(
             target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
         im.register_handler("open_settings", lambda: (threading.Thread(
@@ -4132,6 +4139,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.buffer.sync_to_key(reader.runtime_key(el))
                 elif op == "explore_start":
                     self._explore_start(reader)
+                elif op == "explore_say":
+                    if getattr(self, "_explore_el", None) is not None:
+                        self.say(reader.describe(self._explore_el), SpeechPriority.DIRECT_REQUEST)
                 elif op == "explore":
                     self._explore_key(reader, req[1])
                 elif op == "state_check":
@@ -5695,6 +5705,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _close_transient_mode(self, why: str) -> None:
         """Lists and object navigation belong to the window they were opened in: leave them when you switch
         window, so arrow keys go back to the program."""
+        im = getattr(getattr(self, "sr", None), "input_manager", None)
+        if im is not None:
+            im.cancel_layer()  # a new window never inherits a half-entered layered command
         if self.mode not in ("pick", "elements", "explore"):
             return
         back = {"pick": "_pick_back_mode", "explore": "_explore_back_mode",
@@ -6192,6 +6205,109 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ("Phone numbers hidden: senders are read by name." if st.whatsapp_hide_numbers
                 else "Phone numbers read with the sender's name.")
 
+    # ------------------------------------------------------------- keyboard profiles
+    def _profile_choice(self):
+        """(profile, layout, modifier) in use."""
+        st = self.sr.settings
+        profile = getattr(st, "keyboard_profile", "standard")
+        if profile not in ("classic", "navigator"):
+            return "standard", "desktop", st.kasa_keys
+        return profile, getattr(st, f"{profile}_layout", "desktop"), getattr(st, f"{profile}_modifier", "insert")
+
+    def _apply_keyboard_profile(self) -> set:
+        """Give the profile's keys to the input manager and its modifier to the keyboard hook, at once."""
+        from ..core.keyboard_profiles import QUICK_NAV_CHANGES
+        from ..reading import browse_buffer
+        profile, layout, modifier = self._profile_choice()
+        self.sr.input_manager.apply_profile(profile, layout)
+        browse_buffer.PROFILE_QUICK_NAV.clear()
+        browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
+        keys = {KASA_KEY_CHOICES[k.strip()] for k in modifier.split(",") if k.strip() in KASA_KEY_CHOICES} \
+            or {VK_CAPITAL, VK_INSERT}
+        if self.hook is not None:
+            self.hook.tracker.kasa_vks = keys
+        return keys
+
+    def _keyboard_profile_request(self) -> str:
+        threading.Thread(target=self._keyboard_profile_chooser, name="kasa-profile", daemon=True).start()
+        return ""
+
+    def _keyboard_profile_chooser(self) -> None:
+        """Kasa+Ctrl+Shift+K: choose a keyboard profile, then its layout and modifier. Speech never restarts;
+        focus goes back where you were."""
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER, PROFILES, announcement
+        st = self.sr.settings
+        current, cur_layout, _ = self._profile_choice()
+        order = ["standard", "classic", "navigator"]
+        labels = [f"{PROFILES[p][0]}. {PROFILES[p][1]}" for p in order]
+        answer = self._ask_user("Choose a keyboard profile. Your voice and settings stay as they are.",
+                                "Kasa keyboard profile", choices=labels, selected=order.index(current))
+        if answer not in labels:
+            self._say_after_box("Keyboard profile unchanged.")
+            return
+        profile = order[labels.index(answer)]
+        if profile != "standard":
+            layouts = ["Desktop layout: a keyboard with a number pad", "Laptop layout: a keyboard without one"]
+            pick = self._ask_user("Which layout?", "Kasa keyboard profile", choices=layouts,
+                                  selected=0 if getattr(st, f"{profile}_layout", "desktop") == "desktop" else 1)
+            if pick not in layouts:
+                self._say_after_box("Keyboard profile unchanged.")
+                return
+            layout = "desktop" if pick == layouts[0] else "laptop"
+            mods = ["insert", "capslock", "capslock,insert"]
+            names = ["Insert", "Caps Lock", "Caps Lock and Insert"]
+            saved = getattr(st, f"{profile}_modifier", "")
+            default = saved if (layout == getattr(st, f"{profile}_layout", "") and saved in mods) \
+                else DEFAULT_MODIFIER[(profile, layout)]
+            mod = self._ask_user("Which key is the screen reader key?", "Kasa keyboard profile", choices=names,
+                                 selected=mods.index(default))
+            if mod not in names:
+                self._say_after_box("Keyboard profile unchanged.")
+                return
+            setattr(st, f"{profile}_layout", layout)
+            setattr(st, f"{profile}_modifier", mods[names.index(mod)])
+        st.keyboard_profile = profile
+        self._apply_keyboard_profile()
+        self._save_settings_soon()
+        p, layout, modifier = self._profile_choice()
+        self.log(f"keyboard profile: {p} {layout} {modifier}")
+        self._say_after_box(announcement(p, layout, modifier))
+
+    def _read_line_nvda(self) -> str:
+        """Kasa Navigator's read line: once reads it, twice spells it, three times spells it with words."""
+        now = time.monotonic()
+        last, at = getattr(self, "_line_presses", (0, 0.0))
+        presses = last + 1 if now - at < 0.5 else 1
+        self._line_presses = (presses if presses < 3 else 0, now)
+        if presses >= 3 and self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current:
+            from ..reading.reading_tools import phonetic
+            return ", ".join(phonetic(c) for c in self.buffer.current.speech()[:120] if not c.isspace())
+        return self._read_unit_request("line")
+
+    def _report_navigator_object(self) -> str:
+        if self.mode == "explore" and getattr(self, "_explore_el", None) is not None:
+            self._request("explore_say")
+            return ""
+        handler = self.sr.input_manager._handlers.get("say_focus")  # the navigator follows focus
+        return handler() if handler else ""
+
+    def _elements_of(self, kind: str) -> str:
+        said = self._elements_request()
+        if self.mode != "elements":
+            return said
+        return self._elements.switch(kind) + ". Up and Down to move, Enter to go, Escape to close."
+
+    def _pc_cursor(self) -> str:
+        if self.mode == "explore":
+            self._close_transient_mode("pc cursor")
+        handler = self.sr.input_manager._handlers.get("say_focus")
+        return "Focus. " + (handler() or "") if handler else "Focus."
+
+    def _review_cursor(self) -> str:
+        if self.mode == "explore":
+            return "Review cursor already on."
+        return self._explore_request()
+
     def _usage_hints_toggle(self) -> str:
         st = self.sr.settings
         st.usage_hints = not st.usage_hints
@@ -6281,11 +6397,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                             priority=SpeechPriority.URGENT_ALERT)
         self._register_runtime_handlers()
 
-        keys = {KASA_KEY_CHOICES[k.strip()] for k in sr.settings.kasa_keys.split(",")
-                if k.strip() in KASA_KEY_CHOICES} or {VK_CAPITAL, VK_INSERT}
         im = sr.input_manager
+        keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
-                               mode=self._keyboard_mode, intercept=self._intercept_key)
+                               mode=self._keyboard_mode, intercept=self._intercept_key,
+                               layer_pending=lambda: bool(im.pending_layer),
+                               numpad_free=lambda: not self._focus_state()[1])
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
 
         try:

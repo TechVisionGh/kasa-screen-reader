@@ -32,7 +32,12 @@ class UserSettings:
     voice_preset: str = "studio_kwame_gh_en"
     rate_multiplier: Optional[float] = None
     punctuation: str = "some"
-    kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier
+    kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
+    keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
+    classic_layout: str = "desktop"     # each profile keeps its own layout and modifier
+    classic_modifier: str = "insert"
+    navigator_layout: str = "desktop"
+    navigator_modifier: str = "insert"
     announce_window_changes: bool = True
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True

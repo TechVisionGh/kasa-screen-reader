@@ -39,6 +39,10 @@ for _i in range(10):
     _KEY_NAMES[0x60 + _i] = f"Numpad{_i}"
 for _i in range(24):
     _KEY_NAMES[0x70 + _i] = f"F{_i + 1}"
+_KEY_NAMES.update({0x6A: "NumpadStar", 0x6B: "NumpadPlus", 0x6D: "NumpadMinus", 0x6E: "NumpadDecimal",
+                   0x6F: "NumpadSlash"})
+#: Numpad keys a profile may take without the Kasa key (Kasa Classic desktop: Numpad Plus and Minus switch cursors).
+NUMPAD_COMMAND_KEYS = {"numpadplus", "numpadminus"}
 
 VK_NUMLOCK, VK_SCROLL = 0x90, 0x91
 LOCK_KEY_NAMES = {VK_CAPITAL: "Caps Lock", VK_NUMLOCK: "Num Lock", VK_SCROLL: "Scroll Lock"}
@@ -66,7 +70,11 @@ class ChordTracker:
         kasa_vks: Optional[Set[int]] = None,
         mode: Callable[[], str] = lambda: "app",
         intercept: Callable[[int, Set[str]], Optional[str]] = lambda vk, mods: None,
+        layer_pending: Callable[[], bool] = lambda: False,
+        numpad_free: Callable[[], bool] = lambda: True,
     ) -> None:
+        self.layer_pending = layer_pending  # a layered command waits for its next key (Kasa Classic: Insert+Space)
+        self.numpad_free = numpad_free      # False while typing in a text box: the numpad types there
         self.intercept = intercept  # app-specific keys (WhatsApp: Escape in the message box, Ctrl+W)
         self.mode = mode  # "browse" | "focus" (inside a web page) | "app"
         self.is_bound = is_bound
@@ -162,6 +170,13 @@ class ChordTracker:
 
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
+        if self.layer_pending():
+            # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
+            self._swallowed_down.add(vk)
+            return True, gesture, None
+        if gesture in NUMPAD_COMMAND_KEYS and self.is_bound(gesture) and self.numpad_free():
+            self._swallowed_down.add(vk)
+            return True, gesture, None
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
             self._swallowed_down.add(vk)
             self.mask_menu = "Alt" in mods
