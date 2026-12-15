@@ -116,3 +116,25 @@ class TestActivateHarder(unittest.TestCase):
         reader.activate.return_value = "invoke"
         self.assertEqual(rt._activate_harder(reader, old), "invoke")
         reader.activate.assert_called_once_with(fresh)
+
+
+class TestBackspaceByComparing(unittest.TestCase):
+    def test_deleted_letters_are_found(self):
+        from kasa_sr.platform_win.runtime import deleted_tail
+        self.assertEqual(deleted_tail("hello", "hell"), "o")
+        self.assertEqual(deleted_tail("x" * 30 + " hello", "y" + "x" * 30 + " hell"), "o")
+        self.assertEqual(deleted_tail("hello world", "hello "), "world")
+        self.assertEqual(deleted_tail("abc", ""), "abc")
+        self.assertEqual(deleted_tail("same", "same"), "")
+        self.assertEqual(deleted_tail("abc", None), "")
+
+    def test_unseen_letter_is_said_after_backspace(self):
+        from unittest.mock import patch
+        rt = bare()
+        rt.say = Mock()
+        rt._text_before_caret = ("field", "Thank you")
+        reader = Mock()
+        reader.text_before_caret.return_value = "Thank yo"
+        with patch.object(time, "sleep"):
+            rt._say_deleted_by_comparing(reader, "field")
+        self.assertEqual(rt.say.call_args[0][0], "u")

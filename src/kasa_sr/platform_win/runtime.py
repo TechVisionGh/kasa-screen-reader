@@ -66,6 +66,24 @@ def clipboard_has_text() -> bool:  # pragma: no cover - Windows only
         return True
 
 
+def deleted_tail(old: Optional[str], new: Optional[str]) -> str:
+    """What Backspace removed, from the text before the caret before and after it: "hello" then "hell" is "o".
+    Both are windows of the last few characters, so after a deletion an earlier letter can come into view at the
+    start of ``new``; only their ends are compared. '' when it cannot be told."""
+    if not old or new is None or old == new:
+        return ""
+    if new == "":
+        return old
+    for k in range(1, len(old) + 1):
+        rest = old[:-k]
+        m = min(len(rest), len(new), 20)
+        if m == 0:
+            return old[-k:] if not rest else ""
+        if rest[-m:] == new[-m:]:
+            return old[-k:]
+    return ""
+
+
 def state_change_words(before, after) -> str:
     """What changed when a control was pressed, in NVDA's words: "checked", "not checked", "partially checked",
     "pressed" / "not pressed" for toggle buttons, "expanded", "collapsed", "selected"."""
@@ -2290,6 +2308,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     known = getattr(self, "_char_before_caret", None)
                     if known and known[0] == node.runtime_id and known[1]:
                         res.speak = speakable_char(known[1])
+                    else:
+                        self._backspace_unsaid = True  # Kasa compares the text after the deletion instead
                 self._char_before_caret = None
                 self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift))  # look again
                 self._wake.set()
@@ -2324,6 +2344,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
             return
         if unit is None:  # only note the character before the caret (after Backspace)
+            if getattr(self, "_backspace_unsaid", False) and vk == VK_BACK:
+                self._backspace_unsaid = False
+                self._say_deleted_by_comparing(reader, runtime_id)
             self._remember_char_before_caret(reader, runtime_id)
             return
         try:
@@ -2337,6 +2360,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             before = None
         self._char_before_caret = (runtime_id, before) if before else None
+        try:
+            tail = reader.text_before_caret(40)
+        except Exception:
+            tail = None
+        self._text_before_caret = (runtime_id, tail) if tail is not None else None
+
+    def _say_deleted_by_comparing(self, reader, runtime_id) -> None:
+        """Backspace when Kasa had not seen the letter beforehand (text you did not type just now, or Backspace
+        held down faster than Kasa looks): compare the text before the caret with what it was, and say what went
+        (15 December: Backspace deleted in silence)."""
+        from ..core.typing_echo import speakable_char
+        old = getattr(self, "_text_before_caret", None)
+        if not old or old[0] != runtime_id or not old[1]:
+            return
+        gone = ""
+        for _ in range(4):  # the program has the key: let it delete first (web editors take a moment)
+            time.sleep(0.04)
+            try:
+                new = reader.text_before_caret(40)
+            except Exception:
+                new = None
+            gone = deleted_tail(old[1], new)
+            if gone or new is None:
+                break
+        if not gone:
+            return
+        text = speakable_char(gone) if len(gone) == 1 else (gone if len(gone) <= 12 else f"{len(gone)} characters")
+        self.say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _say_editing_key(self, reader, node, request) -> None:
         runtime_id, unit, vk, ctrl, shift = request
@@ -5849,6 +5900,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr = self.sr
         if event.event_type == EventType.FOCUS_CHANGED:
             sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
+            if node.role == Role.EDIT and not node.is_protected and hasattr(self, "_caret_requests"):
+                # Note the text before the caret now, so the first Backspace can say what it deletes.
+                self._caret_requests.append((node.runtime_id, None, 0, False, False))
             sr.navigator.auto_switch_for_node(node)
             sr.braille.render_node(node)
             sr.magnifier.track_node(node)

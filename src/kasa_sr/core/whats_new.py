@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.50.4": "Backspace says what it deletes in more places, including text you did not just type and Backspace held down: Kasa compares the text before and after.",
     "0.50.3": "Fewer \"Could not activate\": when a page refuses the usual press, Kasa reads the page again and presses the fresh item, or clicks it with the mouse, as NVDA does.",
     "0.50.2": "Document camera: the box stays full screen, Windows camera prompts are no longer covered, and what is read opens in Notepad, saved in Documents, Kasa Scans, and is read from the top, instead of the page behind.",
     "0.50.1": "The document camera opens full screen with the live picture, the page outlined in green, and finds pages more easily. WhatsApp typing and recording are found in more places in the chat header.",
