@@ -98,3 +98,48 @@ class TestFullScreenCameraBox(unittest.TestCase):
                                 "if ($e.Count) { $e | % { $_.Message }; exit 1 }"],
                                env={**__import__("os").environ, "KASA_S": script}, capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
+
+class TestBoxAndSystemPrompts(unittest.TestCase):
+    def test_windows_prompts_are_not_covered_by_the_box(self):
+        from kasa_sr.core.dialog_focus import outside_box
+        self.assertFalse(outside_box("Kasa camera", "", "ShellExperienceHost"))
+        self.assertTrue(outside_box("Kasa camera", "Google Chrome", "chrome"))
+
+
+class TestScanOpensInNotepad(unittest.TestCase):
+    def test_scan_is_saved_and_opened(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.say, rt.log, rt._say_all_pieces = Mock(), Mock(), Mock()
+        with tempfile.TemporaryDirectory() as home, \
+                patch("pathlib.Path.home", return_value=Path(home)), \
+                patch("subprocess.Popen") as popen, \
+                patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=1), \
+                patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="notepad"), \
+                patch("time.sleep"):
+            rt._open_scan(["Line one", "Line two"], 0)
+            files = list((Path(home) / "Documents" / "Kasa Scans").glob("Scan *.txt"))
+            self.assertEqual(len(files), 1)
+            self.assertEqual(files[0].read_bytes().decode("utf-8-sig"), "Line one\r\nLine two")
+            self.assertEqual(popen.call_args[0][0][0], "notepad.exe")
+        rt._say_all_pieces.assert_called_once()
+
+
+@unittest.skipUnless(__import__("sys").platform == "win32", "shows a real window on Windows")
+class TestCameraBoxShowsFullScreen(unittest.TestCase):
+    def test_form_opens_maximized(self):
+        import subprocess
+        script = TestFullScreenCameraBox().script()[1]
+        shown = "$f.Add_Shown({$f.Activate(); $t.Focus()});"
+        self.assertIn(shown, script)
+        script = script.replace(shown, "$f.Add_Shown({[Console]::Out.WriteLine('STATE ' + $f.WindowState); "
+                                       "$f.Close()});")
+        out = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True,
+                             text=True, timeout=60)
+        self.assertIn("STATE Maximized", out.stdout, out.stderr)

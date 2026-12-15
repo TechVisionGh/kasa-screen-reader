@@ -2564,6 +2564,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not lines or not any(line.strip() for line in lines):
                 self.say("No text was recognized. If using a camera, adjust the light and align the page.")
                 return
+            if camera or path is not None and title != "Typed document":
+                self._open_scan(lines, run)
+                return
             self._show_lines(title, lines, newest_first=False)
             buffer = self.buffer
             if len(lines) > 1 and self._wait_spoken(run, lines[0]) and not canceled() and self.buffer is buffer:
@@ -2574,6 +2577,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Kasa could not read the document. Check that the file is readable or the camera is ready.")
         finally:
             self._document_lock.release()
+
+    def _open_scan(self, lines, run) -> None:
+        """Put what was read in a text file in Documents, Kasa Scans, open it in Notepad and read it from the top.
+        A list inside Kasa was lost the moment focus went back to the browser behind the box, and the page you
+        were on was read instead (15 December). In Notepad it stays, you read it with the usual keys, and you
+        can save, copy or send it."""
+        import subprocess
+        from datetime import datetime
+        from pathlib import Path
+        from .uia_adapter import foreground_process_id, process_name
+        folder = Path.home() / "Documents" / "Kasa Scans"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"Scan {datetime.now():%Y-%m-%d %H-%M-%S}.txt"
+        text = "\r\n".join(lines)
+        path.write_bytes(text.encode("utf-8-sig"))  # exact Windows line ends, never translated twice
+        subprocess.Popen(["notepad.exe", str(path)], creationflags=0x08000000)
+        self.log("document reader: scan saved and opened in Notepad")
+        self.say("Opened in Notepad and saved in Documents, Kasa Scans. Reading.", SpeechPriority.DIRECT_REQUEST)
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline and "notepad" not in process_name(foreground_process_id()).lower():
+            time.sleep(0.2)
+        time.sleep(0.6)  # let Notepad's own window and line be read first
+        run = getattr(self, "_say_all_run", 0)
+        self._say_all_pieces(run, text)
 
     def _camera_capture_when_ready(self):
         """Open the camera and guide you while you place the page; capture only when you choose Capture
@@ -3459,7 +3486,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     mine = ctypes.windll.kernel32.GetCurrentThreadId()
                     joined = bool(other) and other != mine and u32.AttachThreadInput(mine, other, True)
                     try:
-                        u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                        # Restore only a minimised box: SW_RESTORE also un-maximised the full-screen camera box.
+                        u32.ShowWindow(hwnd, 9 if u32.IsIconic(hwnd) else 5)  # SW_RESTORE or SW_SHOW
                         u32.BringWindowToTop(hwnd)
                         u32.SetForegroundWindow(hwnd)
                     finally:
