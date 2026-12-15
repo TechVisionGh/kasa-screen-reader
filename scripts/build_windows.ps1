@@ -152,14 +152,15 @@ if (-not $SkipInstaller) {
             try {
                 New-Item -ItemType File -Path (Join-Path $updateSmoke "KasaScreenReader.exe") | Out-Null
                 $updateLog = Join-Path $updateSmoke "installer.log"
-                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $updateLog
+                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /KASAVOICE="Microsoft" /KASARATE=2 /KASAVOLUME=80 /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $updateLog
                 $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
                 if ($smoke.ExitCode -ne 0) { throw "Silent installer test returned $($smoke.ExitCode)." }
                 $output = Get-Content -LiteralPath $updateLog -Raw
-                if ($output -notmatch 'Kasa update speech: Installing the Kasa update' -or
-                    $output -notmatch 'Kasa update speech: Installing[.] [1-9]0 percent' -or
-                    $output -notmatch 'Kasa update speech: 100 percent') {
-                    throw "Silent installer test did not record start, progress and completion speech."
+                if ($output -notmatch 'Kasa update speech: Installing[.]' -or
+                    $output -notmatch 'Kasa update progress: [1-9]0 percent' -or
+                    $output -notmatch 'Kasa update progress: 100 percent' -or
+                    $output -notmatch 'Kasa update speech: Kasa update installed[.]') {
+                    throw "Silent installer test did not record start, progress and completion."
                 }
                 Write-Host "Silent installer verified the update speech events."
             } finally {

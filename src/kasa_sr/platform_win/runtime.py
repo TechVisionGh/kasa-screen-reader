@@ -1528,7 +1528,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def progress(percent: int) -> None:
             self._updating = f"Downloading the update, {percent} percent."
             if percent in (25, 50, 75):
-                self.sr.speech.speak(f"{percent} percent.", priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+                self.sr.speech.speak(f"Update {percent} percent.", priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True)
+
+        def sized(total: int) -> None:
+            megabytes = max(1, round(total / 1_000_000))
+            self.say(f"About {megabytes} megabytes. You can keep working.", SpeechPriority.BACKGROUND)
 
         def run():
             try:
@@ -1547,24 +1552,68 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not info:
                 self.say(f"Kasa is up to date, version {__version__}.", SpeechPriority.DIRECT_REQUEST)
                 return
-            self.say(f"Downloading Kasa {info.version}. Please wait.", SpeechPriority.DIRECT_REQUEST)
+            self.say(f"Downloading Kasa {info.version}.", SpeechPriority.DIRECT_REQUEST)
             try:
                 self._updating = "Downloading the update."
-                path = updater.download(info, progress=progress)
+                path = updater.download(info, progress=progress, sized=sized)
             except Exception as exc:
                 self.log(f"update download failed: {exc}")
                 self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
                 return
-            self.say("Installing the update. Kasa will start again by itself.", SpeechPriority.DIRECT_REQUEST)
+            line = "Download complete. Installing now. Kasa will be back in a few seconds."
+            self.sr.speech.stop(clear_pending=True)
+            self.say(line, SpeechPriority.URGENT_ALERT)
             self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
-            time.sleep(2.5)
+            self._wait_spoken(getattr(self, "_say_all_run", 0), line)
             try:
-                updater.install(path, shutdown_chime=self.sr.settings.startup_sound)
+                updater.install(path, shutdown_chime=self.sr.settings.startup_sound,
+                                extra_args=self._update_installer_args())
             except OSError as exc:
                 self.log(f"update installer launch failed: {type(exc).__name__}")
                 self.say("Kasa could not start the update installer.", SpeechPriority.URGENT_ALERT)
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
         return "Checking for updates."
+
+    def _welcome_line(self) -> str:
+        """"Kasa is ready", or, the first time after an update, which version you now have. What is new
+        follows a little later, once Kasa has said where you are."""
+        from .. import __version__
+        st = self.sr.settings
+        previous = st.last_run_version
+        if previous == __version__:
+            return "Welcome to Kasa. Kasa is ready."
+        st.last_run_version = __version__
+        self._save_settings_soon()
+        if not previous and not st.welcomed:
+            return "Welcome to Kasa. Kasa is ready."  # a new installation, not an update
+        self.log(f"updated from {previous or 'an older version'} to {__version__}")
+        from ..core.whats_new import summary
+        news = summary(__version__)
+        if news:
+            def later() -> None:
+                if self._stop.wait(7):
+                    return
+                self.sr.speech.speak(f"What is new in Kasa {__version__}: {news}",
+                                     priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+            threading.Thread(target=later, name="kasa-whats-new", daemon=True).start()
+        return f"Kasa is updated to version {__version__}, and ready."
+
+    def _update_installer_args(self) -> list:
+        """So the installer speaks like Kasa did: the same Windows voice at your speed, if you use one.
+        (Eloquence and the natural voices cannot run inside the installer; Windows' default voice is used.)"""
+        args = []
+        engine = self.sr.speech
+        try:
+            if engine.backend_name == "sapi5":
+                voice = getattr(engine, "system_voice_override", None) or self.sr.settings.system_voice
+                if voice:
+                    args.append(f'/KASAVOICE={voice}')
+            rate = round(max(-10, min(10, (getattr(engine, "rate_multiplier", 1.0) or 1.0) * 10 - 10)))
+            args.append(f"/KASARATE={rate}")
+            args.append(f"/KASAVOLUME={max(10, min(100, int(engine.volume)))}")
+        except Exception:
+            pass
+        return args
 
     def _prepare_for_close(self) -> None:
         """Save settings and places and note a normal close, before something outside Kasa ends it."""
@@ -5243,8 +5292,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._start_mouse_thread()
 
         boundary = sr.platform.check_security_boundary()
-        sr.speech.speak("Welcome to Kasa. Kasa is ready.", priority=SpeechPriority.URGENT_ALERT,
-                        defer_if_busy=True)
+        sr.speech.speak(self._welcome_line(), priority=SpeechPriority.URGENT_ALERT, defer_if_busy=True)
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._startup_done.set()  # the focus thread now says where you are, after this message

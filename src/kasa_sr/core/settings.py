@@ -75,6 +75,7 @@ class UserSettings:
     start_at_sign_in: bool = True       # Kasa starts by itself when you sign in to Windows
     setup_applied: dict = field(default_factory=dict)  # installer choices already applied (see setup_choices.py)
     welcomed: bool = False              # the first-start welcome was said
+    last_run_version: str = ""          # so Kasa can say "updated to version ..." once after an update
     offline_assistant: bool = False
     assistant_wake_phrase: bool = False
     natural_assistant_voice: bool = False  # the assistant speaks with a downloaded natural voice (Kokoro)
