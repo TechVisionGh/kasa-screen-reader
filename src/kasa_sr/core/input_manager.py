@@ -116,6 +116,7 @@ class InputManager:
             GestureBinding("Kasa+F12", "log_barrier", "Log an accessibility barrier at this exact place"),
             GestureBinding("Kasa+Shift+F12", "log_barrier_sighted_help", "Log a barrier where sighted help was needed"),
             GestureBinding("Kasa+Ctrl+F12", "send_problem_report", "Send a problem report to the Kasa team (asks first)"),
+            GestureBinding("Kasa+Shift+U", "toggle_whatsapp_numbers", "WhatsApp: say or hide the phone numbers of senders not in your contacts"),
             GestureBinding("Kasa+Shift+H", "toggle_usage_hints", "Usage hints on or off (Press Enter to open, and so on)"),
             GestureBinding("Kasa+Ctrl+I", "kasa_modifier_settings", "Choose Caps Lock, Insert, or both as the Kasa key"),
             GestureBinding("Kasa+Ctrl+S", "open_settings", "Kasa settings: start at sign in, keyboard layout, mouse, hints and more"),

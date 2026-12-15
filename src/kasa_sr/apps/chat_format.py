@@ -19,7 +19,9 @@ PLURAL_SENDER = re.compile(r"\band\b|^\d+\s+(?:people|participants|members)\b", 
 
 def clean_sender(name):
     """Tidy a WhatsApp sender label, including group senders shown as '~ Name'."""
+    from .chat_rows import hide_sender_number
     name = " ".join((name or "").split()).strip(" ,.:;–-")
+    name = hide_sender_number(name).strip(" :")
     if "~" in name:
         before, _sep, after = name.partition("~")
         name = after.strip(" ,.:;–-") or before.strip(" ,.:;–-")

@@ -9,7 +9,7 @@ from kasa_sr.speech.text_cleanup import clean_for_speech
 
 class TestEmoji(unittest.TestCase):
     def test_names_and_sequences(self):
-        self.assertEqual(clean_for_speech("Thanks 👍🏾"), "Thanks thumbs up, medium dark skin tone")
+        self.assertEqual(clean_for_speech("Thanks 👍🏾"), "Thanks thumbs up")
         self.assertEqual(clean_for_speech("🇬🇭 Black Stars"), "Ghana flag, Black Stars")
         self.assertIn("family man woman girl", clean_for_speech("👨‍👩‍👧"))
         self.assertEqual(clean_for_speech("❤️"), "red heart")  # not "heavy black heart"

@@ -166,6 +166,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             im.register_handler(cmd, lambda op=op: (threading.Thread(
                 target=self._wa_action, args=(op,), name="kasa-wa", daemon=True).start(), "")[1])
         im.register_handler("toggle_usage_hints", self._usage_hints_toggle)
+        im.register_handler("toggle_whatsapp_numbers", self._whatsapp_numbers_toggle)
         im.register_handler("vdj_mapper", lambda: (threading.Thread(
             target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
         im.register_handler("open_settings", lambda: (threading.Thread(
@@ -1490,6 +1491,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 setattr(settings, key, value)
                 if key == "mouse_reading":
                     settings.mouse_tracking = value
+                if key == "whatsapp_hide_numbers":
+                    from ..apps import chat_rows
+                    chat_rows.HIDE_SENDER_NUMBERS = value
                 self._apply_setting(key)
         self._save_settings_soon()
         self.say(result)
@@ -5905,6 +5909,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return
         threading.Thread(target=run, name="kasa-hint", daemon=True).start()
 
+    def _whatsapp_numbers_toggle(self) -> str:
+        from ..apps import chat_rows
+        st = self.sr.settings
+        st.whatsapp_hide_numbers = not st.whatsapp_hide_numbers
+        chat_rows.HIDE_SENDER_NUMBERS = st.whatsapp_hide_numbers
+        self._save_settings_soon()
+        return ("Phone numbers hidden: senders are read by name." if st.whatsapp_hide_numbers
+                else "Phone numbers read with the sender's name.")
+
     def _usage_hints_toggle(self) -> str:
         st = self.sr.settings
         st.usage_hints = not st.usage_hints
@@ -5974,6 +5987,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._audio_awake = KeepAudioAwake(self.log)
         installed_setup = self._apply_setup_choices()
         sr.speech.speak_emoji = sr.settings.speak_emoji
+        from ..apps import chat_rows as _chat_rows
+        _chat_rows.HIDE_SENDER_NUMBERS = getattr(sr.settings, "whatsapp_hide_numbers", True)
         if sr.settings.keep_audio_awake:
             self._audio_awake.start()  # before any speech, so even the first phrase finds the device awake
         if sr.settings.startup_sound and os.environ.get("KASA_CHIME_PLAYED") != "1":

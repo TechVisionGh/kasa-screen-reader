@@ -65,8 +65,21 @@ def tokens(text: str) -> List[Tuple[bool, str]]:
     return out
 
 
+_SKIN = __import__("re").compile(r",\s*(?:light|medium-light|medium|medium-dark|dark|medium light|medium dark)"
+                                 r"(?:\s+skin\s+tone)?(?=,|$)", __import__("re").IGNORECASE)
+MAX_KINDS_IN_A_ROW = 3  # a row of many different emoji: the first three kinds, then how many more
+
+
+def _short(name: str) -> str:
+    """'folded hands, medium dark skin tone' -> 'folded hands': the tone adds words, not meaning, in a message."""
+    return _SKIN.sub("", name).strip(" ,")
+
+
 def speak_emoji(text: str, on: bool = True) -> str:
-    """Replace emoji with their names (on) or remove them (off). Text without emoji comes back unchanged."""
+    """Replace emoji with their names (on) or remove them (off). Text without emoji comes back unchanged.
+    A row of emoji is read counted: "😊😊😊😊" is "4 smiling face with smiling eyes", "😂🤣😂🤣" is
+    "2 face with tears of joy, 2 rolling on the floor laughing", and a long mixed row names its first three
+    kinds and says how many more (15 December: announcements full of emoji were read one by one)."""
     if not text or all(ord(c) < 0x2000 for c in text):
         return text
     parts = tokens(text)
@@ -80,16 +93,26 @@ def speak_emoji(text: str, on: bool = True) -> str:
             out.append(piece)
             k += 1
             continue
-        count, j = 1, k + 1
-        while j + 1 < len(parts) + 1:  # the same emoji again, with or without spaces between
-            if j < len(parts) and parts[j] == (True, piece):
-                count, j = count + 1, j + 1
-            elif j + 1 < len(parts) and not parts[j][0] and not parts[j][1].strip() and parts[j + 1] == (True, piece):
-                count, j = count + 1, j + 2
+        run: List[str] = [_short(piece)]  # emoji in a row, with or without spaces between
+        j = k + 1
+        while j < len(parts):
+            if parts[j][0]:
+                run.append(_short(parts[j][1]))
+                j += 1
+            elif j + 1 < len(parts) and not parts[j][1].strip() and parts[j + 1][0]:
+                j += 1
             else:
                 break
         if on:
-            out.append(f" {count} {piece}, " if count > 1 else f" {piece}, ")
+            counts: Dict[str, int] = {}
+            for name in run:
+                counts[name] = counts.get(name, 0) + 1
+            kinds = list(counts.items())
+            said = [f"{n} {name}" if n > 1 else name for name, n in kinds[:MAX_KINDS_IN_A_ROW]]
+            rest = sum(n for _, n in kinds[MAX_KINDS_IN_A_ROW:])
+            if rest:
+                said.append(f"and {rest} more emoji")
+            out.append(" " + ", ".join(said) + ", ")
         k = j
     spoken = "".join(out)
     spoken = " ".join(spoken.split())

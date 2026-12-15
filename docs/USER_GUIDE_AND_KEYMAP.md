@@ -221,6 +221,7 @@ new messages ("Kofi: see you at 5"), messages you send ("You sent: on my way"), 
 | Kasa+Alt+Shift+W | Go to the newest message; Up and Down arrows then read the conversation |
 | Escape or Ctrl+W | Close the chat |
 | Kasa+Shift+W | Inbox: messages received in this chat this session (arrows, Escape to finish) |
+| Kasa+Shift+U | Say or hide the phone numbers of group senders not in your contacts (hidden by default: "Ama", not "Maybe Ama +233 ...") |
 | Kasa+Alt+W | Read the newest received message |
 | Kasa+Alt+H | Recent chat announcements from every chat |
 | Kasa+Ctrl+W | Automatic chat announcements on or off |
