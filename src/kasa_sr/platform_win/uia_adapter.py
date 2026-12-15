@@ -1431,6 +1431,23 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return None
 
+    def text_before_caret(self, count: int = 40) -> Optional[str]:
+        """Up to ``count`` characters just before the caret, or None (never in password fields). Compared before
+        and after Backspace, it tells which letters were deleted even when Kasa had not looked beforehand."""
+        try:
+            el = self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return None
+            rng = self._active_caret_range(el)
+            if not rng:
+                return None
+            before = rng.Clone()
+            before.MoveEndpointByRange(1, before, 0)
+            before.MoveEndpointByUnit(0, 0, -count)
+            return before.GetText(count + 2) or ""
+        except Exception:
+            return None
+
     def read_selection(self) -> Optional[str]:
         """Read the app selection, where an empty string is a valid collapsed selection."""
         from ..core.typing_echo import SELECTION_LIMIT
