@@ -2868,7 +2868,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------- automatic image descriptions
     def _pictures_in_focus(self, reader, node) -> None:
         """A message, post, link or card that holds a sticker, photo or GIF: describe the picture inside it."""
-        from ..ai.media_focus import media_kind, worth_looking
+        from ..ai.media_focus import media_kind, unlabelled_media, worth_looking
         if not self.sr.settings.auto_describe_images or node.is_protected or self.sr.security.private_mode:
             return
         b = node.bounds
@@ -2878,8 +2878,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         el = getattr(reader, "last_focus_el", None)
         if el is None:
             return
+        kind = media_kind(node.name) or unlabelled_media(node.app_name, node.name, rect)
         self._describe_image_later(node.runtime_id, "", rect, node.app_name, False, element=el, delay=0.25,
-                                   inside=True, kind=media_kind(node.name))
+                                   inside=True, kind=kind)
 
     def sr_reader(self):
         """The focus thread's UI Automation reader (free threaded), for picture lookups on other threads."""
@@ -3603,12 +3604,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return False
 
+    PAGE_SETTLE_SECONDS = 6.0
+
+    def _settling_page(self) -> bool:
+        """A page opened in the last few seconds and you have pressed nothing since. Like NVDA, Kasa says the
+        page's title and where you are, then waits: pages announce their own loading, cookie banners and
+        chat widgets as they finish, which talked over the page you had just arrived at."""
+        loaded = getattr(self, "_page_loaded_at", 0.0)
+        return (time.monotonic() - loaded < self.PAGE_SETTLE_SECONDS
+                and getattr(self, "_last_key_time", 0.0) < loaded)
+
     def _read_notification(self, node) -> None:
         from ..core.calm import is_notification_container_label, notification_speech
         text = notification_speech(node.name or node.window_title or "")
         if not text or is_notification_container_label(text):
             return
         speak = self.notice_history.add(text, node.app_name)
+        if speak and self._settling_page() and (node.app_name or "").lower() not in ("shellexperiencehost",
+                                                                                     "shellhost", "explorer"):
+            speak = False  # the page's own "loading" and "loaded" notices, kept in history, not spoken
         if self.sr.settings.debug_log:
             self.log(f"notification read without moving focus: chars={len(text)} app={node.app_name}")
         if self.sr.settings.read_notifications and speak:
@@ -3887,11 +3901,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif op == "voice_activate":
                     self._assistant_activate_now(reader, *req[1:])
                 elif op == "refresh_bg":
-                    try:
-                        if self.buffer is not None and self.mode in ("browse", "focus"):
-                            self._rebuild(reader, keep_position=True)
-                    finally:
-                        self._rebuilding = False
+                    self._start_background_rebuild(reader)
                 elif op in ("refresh", "refresh_more"):
                     self._rebuild(reader, keep_position=True, announce_new=(op == "refresh_more"))
                 elif op in ("rebuild_move", "rebuild_sync"):
@@ -3981,6 +3991,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif result == "failed":
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
 
+    def _start_background_rebuild(self, reader) -> None:
+        """Read a changed page again on its own thread, so focus, keys and speech never wait for it (a 3,500-item
+        Claude conversation took 4.5 to 7.3 s on the reading thread on 15 December, and Kasa answered nothing
+        meanwhile). The next refresh waits about twice as long as the last one took, so a slow page is not read
+        again and again while it streams; a fast page is refreshed at once."""
+        if getattr(self, "_bg_rebuild_running", False):
+            self._rebuilding = False
+            return
+        cost = getattr(self, "_last_rebuild_s", 0.0)
+        wait = max(0.0, getattr(self, "_last_rebuild_end", 0.0) + min(2 * cost, 20.0) - time.monotonic())
+        self._bg_rebuild_running = True
+
+        def run():
+            try:
+                try:
+                    import comtypes
+                    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+                except Exception:
+                    pass
+                if wait:
+                    time.sleep(wait)
+                started = time.monotonic()
+                try:
+                    if self.buffer is not None and self.mode in ("browse", "focus"):
+                        self._rebuild(reader, keep_position=True)
+                except Exception:
+                    self.log("background page refresh failed:\n" + traceback.format_exc())
+                finally:
+                    self._last_rebuild_s = time.monotonic() - started
+                    self._last_rebuild_end = time.monotonic()
+            finally:
+                self._bg_rebuild_running = False
+                self._rebuilding = False
+        threading.Thread(target=run, name="kasa-page-refresh", daemon=True).start()
+
     def _rebuild(self, reader, keep_position: bool, announce_new: bool = False) -> None:
         old = self.buffer
         caret = getattr(self, "_caret", None)
@@ -4007,6 +4052,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable) -> None:
         started = time.monotonic()
+        self._page_loaded_at = started
         self.log(f"browse buffer: reading page '{title[:40]}'")
         try:
             reader.line_length = int(getattr(self.sr.settings, "browse_line_length", 100) or 0)
@@ -4120,12 +4166,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._buffer_page, self._buffer_focus_key = page, focus_key
                 self._typing_field = mode == "focus"
                 self._building_key = None
-                self._page_changed = time.monotonic()  # refreshed in the background, keeping your place
+                # Refreshed when you next read (in the background, keeping your place), not now: a large page
+                # took up to 7 s to read again on every return to Claude Desktop, which slowed the app itself.
+                self._page_changed = time.monotonic()
                 self._override_text = f"{title or 'Page'}. {buffer.current.speech()}"
                 if self.sr.settings.debug_log:
                     self.log(f"browse buffer: back to a remembered page, {len(buffer.items)} items, "
                              f"item {buffer.index + 1}, {mode} mode")
-                self._request("refresh_bg")
                 return
             # Read the page in the background: a big page must never stop Kasa from speaking.
             # Keep reading mode while the buffer loads so autofocus cannot open typing mode.
@@ -4892,6 +4939,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.chat.wake()  # WhatsApp has an independent current-chat reader
                 continue
             self._page_changed = time.monotonic()
+            if not alert and self._settling_page():
+                continue  # a page that just opened: its title and first line were said; it waits for you
             identity = (document, reader.runtime_key(sender), text)
             last = getattr(self, "_last_live", (None, 0.0))
             if last[0] == identity and created - last[1] < 2:
@@ -5630,6 +5679,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = tidy  # a message: just the message, no "press Enter" hint
                 elif tidy and tidy != node.name.strip():
                     text = text.replace(node.name, tidy)
+            if node.class_name in ("Progman", "WorkerW") and node.role in (Role.REGION, Role.WINDOW):
+                # Windows+D: Explorer moves focus between the desktop itself ("Program Manager") and its first
+                # icon several times. Each move cut off the last, so "Desktop" was lost and only an icon was
+                # heard. The desktop itself is never read out: its icon is, after the word Desktop.
+                self._desktop_echo = time.monotonic()
+                return
+            if (node.window_title == "Desktop" and node.role == Role.LIST_ITEM
+                    and time.monotonic() - getattr(self, "_desktop_said", 0.0) < 2.0
+                    and getattr(self, "_desktop_item", None) == node.name):
+                return  # the same icon again after one of those moves: already said
             prev = getattr(self, "_prev_spoken_node", None)
             self._prev_spoken_node = node
             if (not row and node.role in (Role.REGION, Role.LANDMARK, Role.DOCUMENT, Role.LIST)
@@ -5657,6 +5716,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 after = int((time.monotonic() - getattr(self, "_last_key_time", 0.0)) * 1000)
                 self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}"
                          + (f" after_key={after}ms" if after < 5000 else ""))
+            if node.window_title == "Desktop" and node.role == Role.LIST_ITEM:
+                self._desktop_said = time.monotonic()
+                self._desktop_item = node.name
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
                 self._close_transient_mode("window switch")
