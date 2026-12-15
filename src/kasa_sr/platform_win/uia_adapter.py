@@ -898,6 +898,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return None, el
         walker = self._uia.ControlViewWalker
+        found = self._web_document_cached(el, walker)
+        if found is not None:
+            return (found or None), el
         cur, doc, depth = el, None, 0
         self.last_application_role = False
         while cur and depth < 80:
@@ -917,6 +920,39 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 break
             depth += 1
         return doc, el
+
+    def _web_document_cached(self, el: Any, walker: Any):
+        """The outermost web document above ``el``, fetching each parent with its control type, framework and
+        ARIA role in one call (a UI Automation cache request). The plain walk asks four times per level, which
+        cost up to a third of a second per focus change in Claude Desktop. None when the cached walk fails (the
+        plain walk runs instead); otherwise the document, or False when there is none."""
+        try:
+            req = getattr(self, "_doc_walk_request", None)
+            if req is None:
+                req = self._uia.CreateCacheRequest()
+                for pid in (30003, 30024, UIA_ARIA_ROLE):  # ControlType, FrameworkId, AriaRole
+                    req.AddProperty(pid)
+                self._doc_walk_request = req
+            cur = el.BuildUpdatedCache(req)
+            doc, depth = None, 0
+            self.last_application_role = False
+            while cur and depth < 80:
+                if doc is None:
+                    try:
+                        if str(cur.GetCachedPropertyValue(UIA_ARIA_ROLE) or "").lower() == "application":
+                            self.last_application_role = True
+                    except Exception:
+                        pass
+                if cur.CachedControlType == 50030 and cur.CachedFrameworkId in self.WEB_FRAMEWORKS:
+                    doc = cur
+                try:
+                    cur = walker.GetParentElementBuildCache(cur, req)
+                except Exception:
+                    break
+                depth += 1
+            return doc if doc is not None else False
+        except Exception:
+            return None
 
     def live_document_key(self, sender: Any) -> Optional[str]:
         """Resolve a live event's browser document without changing the focus cache."""
