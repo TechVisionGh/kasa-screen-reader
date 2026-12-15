@@ -23,6 +23,7 @@ internal static class BrowserSelfTest
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
+                Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
                 result = 0;
             }
             catch (Exception exception)
@@ -155,6 +156,50 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('video').muted && document.querySelector('button').dataset.clicked === 'true'");
         await core.ExecuteScriptAsync("document.querySelector('.ad-showing').classList.remove('ad-showing')");
         await WaitUntil(core, "!document.querySelector('video').muted");
+        await VerifyDownloads(core, directory);
+    }
+
+    private static async Task VerifyDownloads(CoreWebView2 core, string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "report.txt"), new string('k', 4096));
+        File.WriteAllText(Path.Combine(directory, "download.html"),
+            "<!doctype html><title>Download</title><a id=\"file\" href=\"report.txt\" download=\"report.txt\">Report</a>");
+        string history = Path.Combine(directory, "downloads");
+        Directory.CreateDirectory(history);
+        var manager = new DownloadManager(history);
+        string saved = Path.Combine(directory, "saved-report.txt");
+        var spoken = new List<string>();
+        manager.Changed += (_, say) => { if (say is not null) lock (spoken) spoken.Add(say); };
+        void Starting(object? sender, CoreWebView2DownloadStartingEventArgs e)
+        {
+            e.ResultFilePath = saved;
+            e.Handled = true;
+            manager.Track(e.DownloadOperation);
+        }
+        core.DownloadStarting += Starting;
+        try
+        {
+            await Navigate(core, "https://kasa-test.invalid/download.html");
+            await core.ExecuteScriptAsync("document.querySelector('#file').click()");
+            for (int i = 0; i < 120 && (manager.Entries.Count == 0 || manager.Entries[0].State != DownloadManager.Status.Done); i++)
+                await Task.Delay(100);
+        }
+        finally { core.DownloadStarting -= Starting; }
+        if (manager.Entries.Count != 1 || manager.Entries[0].State != DownloadManager.Status.Done)
+            throw new InvalidOperationException("The download did not complete in Kasa's downloads list: "
+                + string.Join("; ", manager.Entries.Select(e => e.Line())));
+        var entry = manager.Entries[0];
+        if (!File.Exists(saved) || new FileInfo(saved).Length != 4096 || entry.Line() != "saved-report.txt, 4 kilobytes, complete")
+            throw new InvalidDataException("The finished download was not saved or not described: " + entry.Line());
+        lock (spoken)
+            if (!spoken.Contains("Downloading saved-report.txt.") || !spoken.Contains("Download complete: saved-report.txt."))
+                throw new InvalidDataException("The download was not announced: " + string.Join(" | ", spoken));
+        var reopened = new DownloadManager(history);
+        if (reopened.Entries.Count != 1 || reopened.Entries[0].State != DownloadManager.Status.Done
+            || reopened.Entries[0].FilePath != saved || !DownloadManager.CanOpen(reopened.Entries[0]))
+            throw new InvalidDataException("The downloads history was not kept between sessions.");
+        if (reopened.ClearFinished() != 1 || new DownloadManager(history).Entries.Count != 0)
+            throw new InvalidDataException("Clear finished did not remove the finished download.");
     }
 
     private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)
