@@ -1037,6 +1037,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         container_text = ""
         controls: dict[str, BrowseItem] = {}
         ancestry_budget = 128
+        container_heading = False
         pending_control = None
         count = min(elements.Length, self.MAX_BROWSE_ELEMENTS) if elements else 0
 
@@ -1082,6 +1083,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         owner.name = name
                     if not name or (owner is not None and name == owner.name):
                         continue
+            if (kind == BUTTON and name and pending_control is not None and pending_control.kind == LINK
+                    and ancestry_budget):
+                # A link wrapped around a button (<a href><button>Log in</button></a>, common on sites built with
+                # React, such as netwavesolution.net): one "Log in link", not an empty "link" then "Log in button".
+                ancestry_budget -= 1
+                parent = self._action_ancestor(e)
+                if parent is not None and self.runtime_key(parent) == pending_control.key:
+                    pending_control.name = name
+                    pending_control = None
+                    continue
             if kind == TEXT:
                 if pending_control is not None and name and ancestry_budget:
                     ancestry_budget -= 1
@@ -1090,8 +1101,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         pending_control.name = name
                         pending_control = None
                         continue
-                # Skip text that repeats its link/button/heading/list item ("Home link" then "Home").
-                if not name or name == container_text:
+                # Skip text that repeats its link/button/heading/list item ("Home link" then "Home"), or a part of
+                # it that the page styles separately ("lowest prices" inside the heading "Buy data at the lowest
+                # prices in Ghana", netwavesolution.net): it was read twice.
+                if not name or name == container_text or (container_heading and len(name) < len(container_text)
+                                                          and name in container_text):
                     continue
             if kind == LIST_ITEM and len(name) > 150:
                 # A long list item (a whole chat answer, a post) names itself with all its text. Read its own
@@ -1138,6 +1152,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if toggle in (0, 1):
                     item.states.append("pressed" if toggle == 1 else "not pressed")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
+            container_heading = kind == HEADING
             items.append(item)
             pending_control = None
             if ctype in self._ACTION_TYPES and item.key:
