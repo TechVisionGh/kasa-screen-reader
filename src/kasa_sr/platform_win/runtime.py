@@ -645,6 +645,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         return
                 self._assistant_later(lambda: self._assistant_edit(intent))
                 return
+            if intent and intent.startswith("pc_"):
+                if intent in self._PC_CONFIRM:
+                    answer = listen(self._PC_CONFIRM[intent], confirm=True, canceled=self._assistant_wake_canceled)
+                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
+                        self.say("Okay, I left it.")
+                        return
+                self._assistant_later(lambda: self._assistant_pc(intent))
+                return
             if intent in ("download_media", "inspect_controls"):
                 from .uia_adapter import foreground_process_id, process_name
                 if process_name(foreground_process_id()).casefold() != "kasabrowser" or self.hook is None:
@@ -803,6 +811,56 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         "edit_cut": "Cut.", "edit_paste": "Pasted.", "edit_new_line": "New line.", "edit_new_paragraph": "New paragraph.",
         "edit_end": "At the end.", "edit_start": "At the start.", "edit_tab": "", "edit_escape": "", "edit_save": "Saved.",
     }
+
+    # Everyday computer tasks the assistant does with Windows' own keys (VK codes) or its settings pages.
+    _PC_KEYS = {
+        "pc_volume_up": [[0xAF], [0xAF], [0xAF]], "pc_volume_down": [[0xAE], [0xAE], [0xAE]], "pc_mute": [[0xAD]],
+        "pc_play_pause": [[0xB3]], "pc_next_track": [[0xB0]], "pc_previous_track": [[0xB1]],
+        "pc_minimize": [[0x5B, 0x28]], "pc_maximize": [[0x5B, 0x26]], "pc_switch_window": [[0x12, 0x09]],
+        "pc_show_desktop": [[0x5B, 0x44]], "pc_close_window": [[0x12, 0x73]], "pc_lock": [[0x5B, 0x4C]],
+        "pc_screenshot": [[0x5B, 0x2C]], "pc_new_tab": [[0x11, 0x54]], "pc_close_tab": [[0x11, 0x57]],
+        "pc_next_tab": [[0x11, 0x09]], "pc_previous_tab": [[0x11, 0x10, 0x09]], "pc_reload": [[0x74]],
+        "pc_back": [[0x12, 0x25]], "pc_forward": [[0x12, 0x27]], "pc_address_bar": [[0x11, 0x4C]],
+    }
+    _PC_SETTINGS = {
+        "pc_wifi_settings": ("ms-settings:network-wifi", "Wi-Fi settings opened."),
+        "pc_bluetooth_settings": ("ms-settings:bluetooth", "Bluetooth settings opened."),
+        "pc_sound_settings": ("ms-settings:sound", "Sound settings opened."),
+        "pc_display_settings": ("ms-settings:display", "Display settings opened."),
+        "pc_windows_update": ("ms-settings:windowsupdate", "Windows Update opened."),
+    }
+    _PC_DONE = {
+        "pc_volume_up": "Louder.", "pc_volume_down": "Softer.", "pc_mute": "Sound muted or unmuted.",
+        "pc_play_pause": "", "pc_next_track": "Next track.", "pc_previous_track": "Previous track.",
+        "pc_minimize": "", "pc_maximize": "", "pc_switch_window": "", "pc_show_desktop": "", "pc_close_window": "",
+        "pc_lock": "", "pc_screenshot": "Screenshot saved in Pictures, Screenshots.", "pc_new_tab": "",
+        "pc_close_tab": "", "pc_next_tab": "", "pc_previous_tab": "", "pc_reload": "Reloading.", "pc_back": "",
+        "pc_forward": "", "pc_address_bar": "",
+    }
+    _PC_CONFIRM = {
+        "pc_close_window": "Close this window? Anything not saved may be lost. Say yes to close it, or no.",
+        "pc_lock": "Lock the computer? Say yes to lock it, or no.",
+    }
+
+    def _assistant_pc(self, intent: str) -> str:
+        """Do an everyday computer task for the assistant: the same keys a person would press."""
+        if intent in self._PC_SETTINGS:
+            page, done = self._PC_SETTINGS[intent]
+            os.startfile(page)  # noqa: S606 - fixed Windows settings address
+            return done
+        if intent == "pc_lock":
+            import ctypes
+            ctypes.windll.user32.LockWorkStation()  # Windows does not accept a pretend Windows+L
+            return ""
+        if self.hook is None:
+            return "I can't press keys right now."
+        if self._focus_state()[0] and intent not in ("pc_volume_up", "pc_volume_down", "pc_mute"):
+            return "Not while you are in a password box."
+        for chord in self._PC_KEYS[intent]:
+            self.hook.send_chord(chord)
+            time.sleep(0.05)
+        self._alog(f"assistant pressed: {intent}")
+        return self._PC_DONE.get(intent, "")
 
     def _assistant_edit_problem(self, intent: str) -> str:
         if intent in ("edit_tab", "edit_escape", "edit_save"):

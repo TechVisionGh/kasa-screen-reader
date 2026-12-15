@@ -49,7 +49,20 @@ KASA_COMMANDS = {
     "sound_recorder": {"start recording", "record my voice", "record audio", "make a recording", "record a voice note",
                        "test my microphone"},
     "restart_speech": {"restart speech", "fix speech", "speech is not working", "reset speech"},
-    "read_window_title": {"read the title", "what is the title"},
+    "read_window_title": {"read the title", "what is the title", "what window is this", "which window am i in"},
+    "where_am_i": {"where am i", "where is my cursor", "what am i on", "what is focused"},
+    "time_and_battery": {"battery level", "how much battery", "what is my battery", "battery percentage",
+                         "how much charge is left", "is my laptop charging"},
+    "speech_rate_up": {"speak faster", "talk faster", "read faster", "increase the speech rate", "faster please"},
+    "speech_rate_down": {"speak slower", "talk slower", "read slower", "slow down", "reduce the speech rate"},
+    "repeat_last_spoken": {"repeat that", "repeat the last thing", "what was that", "say it again"},
+    "open_help_search": {"keyboard help", "what keys can i use", "list kasa keys", "kasa commands"},
+    "tab_list": {"list my tabs", "what tabs are open", "show my tabs", "which tabs are open"},
+    "report_formatting": {"what font is this", "read the formatting", "is this bold", "what is the font size"},
+    "ai_ask": {"ask about the screen", "ask a question about the screen", "i have a question about the screen"},
+    "explore_objects": {"explore the screen", "explore this window", "let me explore the screen"},
+    "chat_toggle": {"stop reading whatsapp messages", "start reading whatsapp messages",
+                    "turn whatsapp announcements on", "turn whatsapp announcements off"},
 }
 
 # Folders people ask for by name, opened through Windows' own names (they follow OneDrive and moved folders).
@@ -201,7 +214,9 @@ def help_text() -> str:
             "you; to read from here, read the selection, read my notifications or describe this picture; to read "
             "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
             "to left click, right click or move the mouse here; to edit what you type, like delete the last word, undo, "
-            "select all, copy, paste or save; and to help draft a WhatsApp message.")
+            "select all, copy, paste or save; to turn the volume up or down, pause or skip music, minimise or switch "
+            "windows, open or close tabs, take a screenshot, or open Wi-Fi and Bluetooth settings; to tell you the "
+            "battery or speak faster; and to help draft a WhatsApp message.")
 
 
 def all_phrases(groups: Sequence[dict]) -> List[str]:
