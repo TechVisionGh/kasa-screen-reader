@@ -607,6 +607,22 @@ The estimated size is shown before you start. Files are converted one after anot
 the way and the result, and every result stays in the Results list. New files are saved beside the original
 (or in a folder you choose) and never replace an existing file. Stop removes the unfinished file.
 
+### Safety in Kasa Browser
+
+Kasa Browser keeps Microsoft Defender SmartScreen on (it blocks known phishing and harmful sites and
+downloads) and adds its own spoken checks, because a padlock or an odd address cannot be seen:
+
+- Before a page opens, Kasa warns when an address uses the name of a bank, mobile money service or big company
+  but does not belong to it (for example mtn-momo-verify.xyz), when a sign-in page is on a bare number address,
+  or when an address uses international letters that can imitate another site. You choose whether to go on;
+  No is the default.
+- A page that asks for a password without a secure connection is announced.
+- A site with an invalid security certificate is not opened, and Kasa says so.
+- Program and script files (.exe, .msi, .bat, .ps1 and the like) are saved only after you say yes.
+- When a site asks for the camera, microphone, location, notifications or your clipboard, Kasa names the site
+  and asks; No is the default.
+- Pages can never send commands to Kasa or reach files on the computer.
+
 ### Media player
 
 Press **Ctrl+Shift+P**, choose **Media player**, or choose **Play** on a finished download. It plays MP3, MP4,

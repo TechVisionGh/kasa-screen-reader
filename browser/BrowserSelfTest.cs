@@ -18,6 +18,7 @@ internal static class BrowserSelfTest
             try
             {
                 VerifySession(directory);
+                VerifySafety();
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
@@ -25,6 +26,7 @@ internal static class BrowserSelfTest
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
                 Record("Media player verified playback, subtitles, seeking, and the position and bookmark kept between sessions.");
+                Record("Site safety verified look-alike, number-address, disguised-name and insecure-password warnings, program-file and ad-server lists.");
                 result = 0;
             }
             catch (Exception exception)
@@ -62,6 +64,28 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("Restoring tabs did not preserve the selected page or protect URL details.");
         if (!writer.Clear() || writer.Read().Addresses.Length != 0)
             throw new InvalidOperationException("Turning off session storage did not clear saved URLs.");
+    }
+
+    private static void VerifySafety()
+    {
+        var cases = new (string Address, SiteSafety.Risk Risk)[]
+        {
+            ("https://mtn-momo-verify.xyz/login", SiteSafety.Risk.Lookalike), ("https://mtnmomo.top/", SiteSafety.Risk.Lookalike),
+            ("https://www.mtn.com.gh/momo", SiteSafety.Risk.None), ("https://gramophone.com/", SiteSafety.Risk.None),
+            ("https://absalom.org/", SiteSafety.Risk.None), ("https://secureabsa.net/", SiteSafety.Risk.Lookalike),
+            ("https://microsoftsupport.help/", SiteSafety.Risk.Lookalike), ("https://login.microsoftonline.com/", SiteSafety.Risk.None),
+            ("https://google-docs-login.ru/", SiteSafety.Risk.Lookalike), ("http://192.168.4.20/bank/login", SiteSafety.Risk.IpLogin),
+            ("https://xn--pypal-4ve.com/", SiteSafety.Risk.Disguised), ("https://ecobank-online-gh.com/", SiteSafety.Risk.Lookalike),
+            ("https://web.whatsapp.com/", SiteSafety.Risk.None), ("https://www.gra.gov.gh/", SiteSafety.Risk.None),
+            ("https://gra-refund.com/", SiteSafety.Risk.Lookalike), ("https://claude.ai/", SiteSafety.Risk.None),
+        };
+        foreach (var (address, risk) in cases)
+            if (SiteSafety.Check(address).Risk != risk)
+                throw new InvalidDataException($"Site safety judged {address} as {SiteSafety.Check(address).Risk}, expected {risk}.");
+        if (SiteSafety.Check("http://shop.example.com/login", hasPassword: true).Risk != SiteSafety.Risk.InsecurePassword
+            || !SiteSafety.ProgramFiles.Contains(".exe") || SiteSafety.ProgramFiles.Contains(".pdf")
+            || !SiteSafety.IsAdHost("securepubads.g.doubleclick.net") || SiteSafety.IsAdHost("claude.ai"))
+            throw new InvalidDataException("Site safety checks failed.");
     }
 
     private static async Task Verify(WebView2 view, string directory)
