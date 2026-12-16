@@ -57,6 +57,9 @@ LOCK_KEY_NAMES = {VK_CAPITAL: "Caps Lock", VK_NUMLOCK: "Num Lock", VK_SCROLL: "S
 
 KASA_KEY_CHOICES = {"capslock": VK_CAPITAL, "insert": VK_INSERT}
 # Caret-moving keys: after these the runtime reads the character / word / line at the caret.
+# Kasa marks the keys it presses itself, so its hook can tell them from keys other programs send.
+KASA_KEY_MARK = 0x4B415341  # "KASA"
+
 NAV_VKS = {VK_BACK, VK_RETURN, VK_TAB, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, VK_DELETE}
 
 
@@ -101,12 +104,26 @@ class ChordTracker:
         # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
         self.mask_menu = False
 
+    def _injected_action(self, vk: int, down: bool, from_kasa: bool, mods: frozenset) -> Optional[str]:
+        """Keys sent by another program: the on-screen keyboard, Voice Access, AnyDesk or TeamViewer. They are
+        never Kasa commands and always reach the app, but an arrow, Home, End, Tab or Enter still moves the caret or
+        focus, so Kasa reads where it went, as NVDA does. Kasa's own keys and browse mode are left alone."""
+        if from_kasa or not down or vk not in NAV_VKS or "Alt" in mods:
+            return None
+        try:
+            if self.mode() in ("browse", "ocr", "elements", "explore", "pick"):
+                return None
+        except Exception:
+            return None
+        return f"key:{vk}" + "".join(f":{mod.lower()}" for mod in ("Ctrl", "Shift") if mod in mods)
+
     def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
-               extended: bool = True) -> Tuple[bool, Optional[str], Optional[str]]:
+               extended: bool = True, from_kasa: bool = False,
+               injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Return (swallow, gesture, action). gesture -> InputManager; action -> runtime built-ins."""
         now = time.monotonic() if now is None else now
         if injected:
-            return False, None, None
+            return False, None, self._injected_action(vk, down, from_kasa, injected_mods)
 
         # Kasa modifier key
         if vk in self.kasa_vks:
@@ -367,8 +384,16 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                     return self.u32.CallNextHookEx(None, n_code, w_param, l_param)
                 self._last_stamp = stamp
                 down = w_param in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN)
+                injected = bool(kb.flags & self.LLKHF_INJECTED)
+                from_kasa = injected and int(kb.dwExtraInfo or 0) == KASA_KEY_MARK
+                mods = frozenset()
+                if injected and not from_kasa:
+                    held = self.u32.GetAsyncKeyState
+                    mods = frozenset(name for vk_, name in ((0x11, "Ctrl"), (0x10, "Shift"), (0x12, "Alt"))
+                                     if held(vk_) & 0x8000)
                 swallow, gesture, action = self.tracker.on_key(
-                    int(kb.vkCode), down, bool(kb.flags & self.LLKHF_INJECTED), extended=bool(kb.flags & 0x01))
+                    int(kb.vkCode), down, injected, extended=bool(kb.flags & 0x01), from_kasa=from_kasa,
+                    injected_mods=mods)
                 if action and action.startswith("key:"):
                     action = self._translate(int(kb.vkCode), int(kb.scanCode), action)
                 if self.tracker.mask_menu:
@@ -401,8 +426,8 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         return None
 
     def send_key(self, vk: int) -> None:
-        self.u32.keybd_event(vk, 0, 0, 0)
-        self.u32.keybd_event(vk, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+        self.u32.keybd_event(vk, 0, 0, KASA_KEY_MARK)
+        self.u32.keybd_event(vk, 0, 0x0002, KASA_KEY_MARK)  # KEYEVENTF_KEYUP
 
     def send_chord(self, vks) -> None:
         """Press keys together (Ctrl+Backspace, Shift+End): down in order, up in reverse."""
@@ -411,9 +436,9 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         extended = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C,
                     0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3}
         for vk in vks:
-            self.u32.keybd_event(vk, 0, 0x0001 if vk in extended else 0, 0)
+            self.u32.keybd_event(vk, 0, 0x0001 if vk in extended else 0, KASA_KEY_MARK)
         for vk in reversed(vks):
-            self.u32.keybd_event(vk, 0, 0x0002 | (0x0001 if vk in extended else 0), 0)
+            self.u32.keybd_event(vk, 0, 0x0002 | (0x0001 if vk in extended else 0), KASA_KEY_MARK)
 
     def send_text(self, text: str) -> bool:
         """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press
@@ -437,14 +462,14 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         events = []
         for ch in text.replace("\r\n", "\n"):
             if ch == "\n":
-                events += [Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0, 0, 0))),
-                           Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0x0002, 0, 0)))]
+                events += [Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0, 0, KASA_KEY_MARK))),
+                           Input(1, InputEvent(keyboard=KeyboardInput(VK_RETURN, 0, 0x0002, 0, KASA_KEY_MARK)))]
                 continue
             units = ch.encode("utf-16-le")
             for i in range(0, len(units), 2):
                 unit = int.from_bytes(units[i:i + 2], "little")
-                events += [Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004, 0, 0))),
-                           Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004 | 0x0002, 0, 0)))]
+                events += [Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004, 0, KASA_KEY_MARK))),
+                           Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004 | 0x0002, 0, KASA_KEY_MARK)))]
         sent = 0
         for start in range(0, len(events), 200):  # in batches, so a long message does not flood the queue
             batch = events[start:start + 200]

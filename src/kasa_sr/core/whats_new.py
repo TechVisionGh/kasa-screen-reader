@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.7": "Arrows, Home, End and Tab sent by the on-screen keyboard, Voice Access, AnyDesk or TeamViewer now move Kasa's reading too, so you hear where the cursor went. They are never taken as Kasa commands.",
     "0.55.6": "WhatsApp Read more works again: long messages open and Kasa reads the rest, even when WhatsApp hides how a message is marked. In the classic PowerShell and Command Prompt window, Kasa now reads new output as it appears.",
     "0.55.5": "Faster focus in WhatsApp and File Explorer: when Windows reports focus on a list item, Kasa now reads that item straight away instead of falling back to a slower search.",
     "0.55.4": "When you leave a Kasa box, such as the update question, Kasa brings you back at most three times. After that it reads the window you are in and tells you once that the box is still open, instead of pulling you back every second.",
