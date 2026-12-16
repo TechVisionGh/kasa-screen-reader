@@ -110,3 +110,17 @@ class TestWhatsAppActivation(unittest.TestCase):
              patch("kasa_sr.platform_win.uia_adapter.process_name",
                    side_effect=lambda pid: {32: "chrome", 42: "explorer"}[pid]):
             self.assertFalse(reader._accept_event(element))
+
+
+def test_link_focus_does_not_read_the_web_address():
+    from kasa_sr.core.models import AccessibleNode, Role
+    link = AccessibleNode("1", "Home", Role.LINK, value="https://www.w3.org/WAI/demos/bad/before/home.html")
+    assert "https" not in link.to_summary()
+    assert "Home" in link.to_summary()
+    field = AccessibleNode("2", "Search", Role.EDIT, value="accessibility")
+    assert "accessibility" in field.to_summary()
+
+
+def test_kasa_browser_empty_frame_is_silent():
+    from kasa_sr.platform_win.uia_adapter import UIAReader
+    assert UIAReader.is_silent_container("ClientView", "region", "")
