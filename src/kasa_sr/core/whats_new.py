@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.8": "WhatsApp Read more: Kasa now also finds the Read more button next to a long message, not only inside it, so the whole message opens and is read.",
     "0.55.7": "Arrows, Home, End and Tab sent by the on-screen keyboard, Voice Access, AnyDesk or TeamViewer now move Kasa's reading too, so you hear where the cursor went. They are never taken as Kasa commands. Excel no longer reads an empty pane when you start a formula. Links no longer read their web address on focus.",
     "0.55.6": "WhatsApp Read more works again: long messages open and Kasa reads the rest, even when WhatsApp hides how a message is marked. In the classic PowerShell and Command Prompt window, Kasa now reads new output as it appears.",
     "0.55.5": "Faster focus in WhatsApp and File Explorer: when Windows reports focus on a list item, Kasa now reads that item straight away instead of falling back to a slower search.",
