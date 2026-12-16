@@ -42,6 +42,8 @@ def test_webview2_control_and_desktop_root_are_hosts():
 def test_transient_containers_are_not_announced():
     assert UIAReader.is_silent_container("Windows.UI.Input.InputSite.WindowClass", "region", "")
     assert UIAReader.is_silent_container("#32769", "region", "Desktop 1")
+    assert UIAReader.is_silent_container("EXCEL6", "region", "")  # Excel's in-cell editor while typing =
+    assert not UIAReader.is_silent_container("EXCEL6", "region", "Formula Bar")
     assert not UIAReader.is_silent_container("Microsoft.UI.Content.DesktopChildSiteBridge", "region", "Chats")
     assert not UIAReader.is_silent_container("", "list item", "")
 

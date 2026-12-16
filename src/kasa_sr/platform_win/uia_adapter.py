@@ -354,8 +354,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
     # Empty containers Windows sometimes reports for a moment while switching windows. Saying "region" for
     # them is noise; NVDA and JAWS stay quiet and wait for the real control.
+    # EXCEL6: Excel's in-cell editor. Typing = in a cell gave it focus for a moment and Kasa read an empty pane
+    # in the middle of the formula (16 December).
     SILENT_CLASSES = frozenset({"Windows.UI.Input.InputSite.WindowClass", "ForegroundStaging", "#32769",
-                                "ApplicationManager_DesktopShellWindow"})
+                                "ApplicationManager_DesktopShellWindow", "EXCEL6"})
 
     @classmethod
     def is_silent_container(cls, class_name: str, role_value: str, name: str) -> bool:
