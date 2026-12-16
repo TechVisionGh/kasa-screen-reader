@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.5": "Faster focus in WhatsApp and File Explorer: when Windows reports focus on a list item, Kasa now reads that item straight away instead of falling back to a slower search.",
     "0.55.4": "When you leave a Kasa box, such as the update question, Kasa brings you back at most three times. After that it reads the window you are in and tells you once that the box is still open, instead of pulling you back every second.",
     "0.55.3": "Kasa Assistant understands you better: open settings opens Windows Settings, what app is this works, say no or goodbye to finish, search or google anything, close an app by name, and scroll up or down. Questions it cannot answer now point you to web search.",
     "0.55.2": "New keys: caret line and column, Comma to leave a list or table, and describe a copied picture. Kasa Link now also answers on IPv6, so the Premiere plugin connects on every PC.",

@@ -579,13 +579,28 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if not acc:
                 return None
             child_id = child.value if isinstance(child.value, int) else 0
-            el = self._uia.ElementFromIAccessible(acc, child_id)
+            el = self._element_from_accessible(acc, child_id)
             if not el or self._is_host(el):
                 return None
             return el
         except Exception as exc:
             self.last_error = f"WinEvent focus not usable: {exc}"
             return None
+
+    def _element_from_accessible(self, acc, child_id: int) -> Any:
+        """UI Automation from an MSAA object. When focus is on a child that is its own object (child id not 0),
+        ElementFromIAccessible refuses the pair with "The parameter is incorrect" (103 times in one evening's
+        log, each sending Kasa to a slower search). Ask the parent for that child first and use it directly."""
+        if child_id:
+            try:
+                sub = acc.accChild(child_id)
+                if sub:
+                    whole = sub.QueryInterface(self._IAccessible)
+                    if whole:
+                        return self._uia.ElementFromIAccessible(whole, 0)
+            except Exception:
+                pass  # a simple child (no object of its own): the pair below is the right way to ask
+        return self._uia.ElementFromIAccessible(acc, child_id)
 
     def _search_near_last_focus(self, cond) -> Any:
         """Arrowing through a list moves focus to a neighbour, so look two levels above the last focused item
