@@ -111,6 +111,16 @@ def state_change_words(before, after) -> str:
     return " ".join(words)
 
 
+
+BOX_PULL_LIMIT = 3      # times focus is brought back to a Kasa box ...
+BOX_PULL_WINDOW = 15.0  # ... within this many seconds, before Kasa stops pulling
+
+
+def box_should_pull(recent_pulls, now: float, last_pull: float, gave_up: bool = False) -> bool:
+    """Whether focus outside a Kasa box should be brought back to it now. After BOX_PULL_LIMIT tries Kasa gives
+    up until you return to the box yourself."""
+    return not gave_up and now - last_pull > 1.0 and len(recent_pulls) < BOX_PULL_LIMIT
+
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def __init__(self, sr: "KasaScreenReader", log=None) -> None:
         self.sr = sr
@@ -1585,6 +1595,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Kasa could not open the settings dialog.")
         finally:
             self._box_title = ""
+            self._box_pulls, self._box_left_said = [], ""  # the next box starts afresh
         if configure_virtualdj:
             self._vdj_setup()
 
@@ -3082,6 +3093,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return out.decode("utf-8", "replace").strip()
         finally:
             self._box_title = ""
+            self._box_pulls, self._box_left_said = [], ""  # the next box starts afresh
             if before:
                 self._front_hwnd(before)
 
@@ -3594,6 +3606,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     break
         finally:
             self._box_title = ""
+            self._box_pulls, self._box_left_said = [], ""  # the next box starts afresh
             self._secret_box_open = False
             if proc is not None:
                 try:
@@ -5485,13 +5498,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node is not None and box:
                 from ..core.dialog_focus import outside_box
                 if outside_box(box, node.window_title, node.app_name):
-                    # A Kasa box is open: never read the desktop or the window behind it. Bring the box back.
-                    if time.monotonic() - getattr(self, "_box_pulled", 0.0) > 1.0:
-                        self._box_pulled = time.monotonic()
-                        self.log(f"focus left the box for {node.app_name}: bringing the box back")
+                    # A Kasa box is open: focus that slips to the desktop or the window behind is brought back.
+                    # But only a few times: on 16 December an always-on-top Task Manager and the box swapped every
+                    # second for minutes. When focus keeps leaving, you meant it (or the other window will not
+                    # move): Kasa reads where you are and says once that the box is still open.
+                    now = time.monotonic()
+                    pulls = [t for t in getattr(self, "_box_pulls", []) if now - t < BOX_PULL_WINDOW]
+                    gave_up = getattr(self, "_box_left_said", "") == box
+                    if box_should_pull(pulls, now, getattr(self, "_box_pulled", 0.0), gave_up):
+                        pulls.append(now)
+                        self._box_pulls = pulls
+                        self._box_pulled = now
+                        self.log(f"focus left the box for {node.app_name}: bringing the box back ({len(pulls)})")
                         threading.Thread(target=self._bring_to_front, args=(box,), name="kasa-ask-front",
                                          daemon=True).start()
-                    node = None
+                        node = None
+                    elif not gave_up and len(pulls) < BOX_PULL_LIMIT:
+                        node = None  # within a second of the last pull: wait for it
+                    elif not gave_up:
+                        self._box_left_said = box  # stays given up until you go back to the box yourself
+                        self.log(f"focus stays outside the box in {node.app_name}: reading it, box left open")
+                        self.say("The Kasa box is still open. Press Alt plus Tab to go back to it.",
+                                 SpeechPriority.DIRECT_REQUEST)
+                elif getattr(self, "_box_left_said", ""):
+                    self._box_left_said, self._box_pulls = "", []  # back in the box: start counting afresh
             previous_hwnd = getattr(self, "_focused_hwnd", 0)
             if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
                 st["last_id"] = st["last_sig"] = None

@@ -143,3 +143,25 @@ class TestHookCheck(unittest.TestCase):
         self.assertFalse(hook_seems_lost(5100, 5000, 11000, 0, False))
         # no raw key for a long time (mouse only): never a repair
         self.assertFalse(hook_seems_lost(1000, 5000, 60000, 0, False))
+
+
+class BoxPullLimit(unittest.TestCase):
+    """16 December: an always-on-top Task Manager and Kasa's update box swapped focus every second for minutes."""
+
+    def test_pulls_back_a_few_times_then_stops(self):
+        from kasa_sr.platform_win.runtime import BOX_PULL_LIMIT, box_should_pull
+        pulls, last, gave_up = [], 0.0, False
+        for second in range(1, 100):  # two minutes of focus leaving the box
+            now = float(second) * 1.2
+            recent = [t for t in pulls if now - t < 15.0]
+            if box_should_pull(recent, now, last, gave_up):
+                pulls.append(now)
+                last = now
+            elif len(recent) >= BOX_PULL_LIMIT:
+                gave_up = True
+        self.assertEqual(len(pulls), BOX_PULL_LIMIT)
+
+    def test_waits_a_second_between_pulls(self):
+        from kasa_sr.platform_win.runtime import box_should_pull
+        self.assertFalse(box_should_pull([10.0], 10.5, 10.0))
+        self.assertTrue(box_should_pull([10.0], 11.2, 10.0))
