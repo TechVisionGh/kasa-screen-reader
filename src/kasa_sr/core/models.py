@@ -225,7 +225,9 @@ class AccessibleNode:
             parts.append(self.localized_role)
         elif self.role not in (Role.UNKNOWN, Role.TEXT):
             parts.append(self.role.value)
-        if self.value is not None and not (self.is_protected or self.states & State.PASSWORD):
+        # A web link's value is its address: NVDA does not read it on focus (16 December: every link in Kasa
+        # Browser carried about 90 letters of address). The link destination key still says where it goes.
+        if self.value is not None and self.role != Role.LINK and not (self.is_protected or self.states & State.PASSWORD):
             if self.value != display_name and self.value != "":
                 parts.append(str(self.value))
         state_strs = self.describe_states()

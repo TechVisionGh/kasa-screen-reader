@@ -169,6 +169,22 @@ class TestKeyboardChords(unittest.TestCase):
             self.assertEqual(tracker.on_key(key, False), (False, None, f"lock_state:{key}"))
             self.assertEqual(tracker.on_key(key, False, injected=True), (False, None, None))
 
+    def test_keys_from_other_programs_move_the_caret_reading(self):
+        """On-screen keyboard, Voice Access, AnyDesk: their arrows are read, never taken as Kasa commands."""
+        tracker = ChordTracker(self.im.is_bound, kasa_vks={VK_INSERT}, mode=lambda: "app")
+        self.assertEqual(tracker.on_key(0x28, True, injected=True), (False, None, "key:40"))
+        self.assertEqual(tracker.on_key(0x24, True, injected=True, injected_mods=frozenset({"Ctrl"})),
+                         (False, None, "key:36:ctrl"))
+        self.assertEqual(tracker.on_key(0x28, False, injected=True), (False, None, None))  # key up
+        self.assertEqual(tracker.on_key(0x41, True, injected=True), (False, None, None))  # letters: no echo
+        from kasa_sr.platform_win.keyboard_hook import KASA_KEY_MARK
+        self.assertTrue(KASA_KEY_MARK)
+        self.assertEqual(tracker.on_key(0x28, True, injected=True, from_kasa=True), (False, None, None))
+        self.assertEqual(tracker.on_key(0x28, True, injected=True, injected_mods=frozenset({"Alt"})),
+                         (False, None, None))
+        browse = ChordTracker(self.im.is_bound, kasa_vks={VK_INSERT}, mode=lambda: "browse")
+        self.assertEqual(browse.on_key(0x28, True, injected=True), (False, None, None))
+
     def test_announces_windows_lock_state(self):
         from unittest.mock import Mock
         from kasa_sr.platform_win.keyboard_hook import VK_NUMLOCK
