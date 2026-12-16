@@ -56,3 +56,17 @@ def belongs_to_foreground(source_process: str, foreground_process: str) -> bool:
     if src == fg:
         return True  # VS Code, Cursor, Slack, Discord: a renderer of the same program
     return src in HELPER_ENGINES and fg in HELPER_ENGINES  # a browser's helper while a browser is in front
+
+
+# The classic console (PowerShell, Command Prompt, WSL in their own window): its text area often reports no class
+# name of its own; the window does. Windows Terminal's text is found by "TermControl", never by its window class,
+# because its settings page and command palette have ordinary edit boxes.
+CONSOLE_WINDOW_CLASSES = {"ConsoleWindowClass"}
+_TEXT_AREA_ROLES = {"document", "edit", "pane", "unknown", "text"}
+
+
+def is_console_text(element_class: str, window_class: str, role: str) -> bool:
+    """True for the text area of a classic console window."""
+    if element_class in ("ConsoleWindowClass", "TermControl", "WindowsTerminal.TermControl"):
+        return True
+    return window_class in CONSOLE_WINDOW_CLASSES and (role or "").casefold() in _TEXT_AREA_ROLES

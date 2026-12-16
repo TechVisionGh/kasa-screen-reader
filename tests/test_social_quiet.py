@@ -45,3 +45,19 @@ class TestReadMore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadMoreCandidates(unittest.TestCase):
+    """15 December: Read more never opened because WhatsApp reported most long messages without class names."""
+
+    def test_long_message_without_classes_is_checked(self):
+        from kasa_sr.apps.chat_rows import may_be_shortened
+        self.assertTrue(may_be_shortened("", "region", "Kofi: " + "news " * 80))
+        self.assertTrue(may_be_shortened("x1 focusable-list-item", "region", "x" * 300))
+        self.assertTrue(may_be_shortened("", "region", "the long news is Read more 9:05 AM Delivered"))
+
+    def test_short_or_other_items_are_left_alone(self):
+        from kasa_sr.apps.chat_rows import may_be_shortened
+        self.assertFalse(may_be_shortened("", "region", "Ama: ok 12:01"))
+        self.assertFalse(may_be_shortened("", "button", "x" * 300))
+        self.assertFalse(may_be_shortened("html-div", "region", "x" * 300))

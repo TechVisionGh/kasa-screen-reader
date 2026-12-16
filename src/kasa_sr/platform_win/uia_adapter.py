@@ -916,10 +916,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if press:
                 walker = self._uia.ControlViewWalker
                 queue_, seen, button = [row], 0, None
-                while queue_ and seen < 60 and button is None:
+                while queue_ and seen < 150 and button is None:  # the button sits after the text spans
                     cur = queue_.pop(0)
                     child = walker.GetFirstChildElement(cur)
-                    while child and seen < 60:
+                    while child and seen < 150:
                         seen += 1
                         if is_read_more_button(child.CurrentName or ""):
                             button = child
@@ -2028,7 +2028,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         node = self.adapter.normalize_from_raw(raw, SemanticOrigin.UIA)
         if level and 80051 <= level <= 80059:
             node.role = Role.HEADING
-        if raw.get("class_name") in TERMINAL_CLASSES:
+        from ..core.terminals import is_console_text
+        if is_console_text(raw.get("class_name") or "", foreground_window_class(), node.role.value):
             node.role = Role.TERMINAL  # PowerShell, Command Prompt, WSL: in Windows Terminal or the classic console
         from ..core.office_roles import fix_role
         fix_role(node, raw.get("class_name") or "")
@@ -2036,6 +2037,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
 
 # ----------------------------------------------------------------- win32 helpers
+def foreground_window_class() -> str:  # pragma: no cover - Windows only
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return ""
+    cls = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, cls, 64)
+    return cls.value
+
+
 def process_name(pid: int) -> str:  # pragma: no cover - Windows only
     if sys.platform != "win32" or not pid:
         return ""

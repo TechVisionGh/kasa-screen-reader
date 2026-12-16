@@ -6307,15 +6307,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _watch_read_more(self, reader, node) -> None:
         """WhatsApp's Read more. On a shortened message: read it, press Read more for you and read the rest.
         On the Read more button itself: remember its message, so Enter on it reads the whole message."""
-        from ..apps.chat_rows import has_read_more, is_marked_row, is_read_more_button
+        from ..apps.chat_rows import is_read_more_button, may_be_shortened
         self._read_more_button = None
         el = getattr(reader, "last_focus_el", None)
         if el is None:
             return
         if node.role == Role.BUTTON and is_read_more_button(node.name):
             self._read_more_button = (reader, el)
-        elif is_marked_row(node.class_name) and self.sr.settings.whatsapp_auto_read_more and (
-                has_read_more(node.name) or len(node.name or "") > 250):
+        elif self.sr.settings.whatsapp_auto_read_more and may_be_shortened(node.class_name, node.role.value,
+                                                                            node.name):
             # The Read more button is often not in the message's name (15 December: only one long message was
             # opened all day), so every long message is checked for one, once you stay on it for a moment.
             threading.Thread(target=self._expand_when_settled, args=(reader, el, node), name="kasa-read-more",

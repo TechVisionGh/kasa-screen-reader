@@ -348,6 +348,14 @@ READ_MORE_TAIL = re.compile(r"[\s.…]*\bread more\b[\s.…]*(?=(?:[0-2]?\d:[0-5
                             r"(?:[\s,]+(?:read|delivered|sent|seen|edited|pending))*[\s.…]*$)", re.IGNORECASE)
 
 
+def may_be_shortened(classes: str, role: str, label: str) -> bool:
+    """A focused WhatsApp item that may hide the rest of its message behind Read more. WhatsApp often reports a
+    message without its class names (15 December: 70 of 85 long messages had none), so a nameless-class region
+    counts too. Checking is cheap: Kasa only looks for a Read more button inside it."""
+    row = is_marked_row(classes) or (not (classes or "").strip() and (role or "").casefold() == "region")
+    return row and (has_read_more(label) or len(label or "") > 250)
+
+
 def is_read_more_button(name: str) -> bool:
     return bool(re.fullmatch(r"\s*read more\s*", name or "", re.IGNORECASE))
 

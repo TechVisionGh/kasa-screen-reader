@@ -72,3 +72,18 @@ class TestRuntimeFollowsTerminals(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClassicConsoleText(unittest.TestCase):
+    """The classic PowerShell and Command Prompt window: its text area often has no class name of its own."""
+
+    def test_console_window_text_area_is_a_terminal(self):
+        from kasa_sr.core.terminals import is_console_text
+        self.assertTrue(is_console_text("", "ConsoleWindowClass", "document"))
+        self.assertTrue(is_console_text("TermControl", "CASCADIA_HOSTING_WINDOW_CLASS", "document"))
+
+    def test_windows_terminal_settings_boxes_are_not(self):
+        from kasa_sr.core.terminals import is_console_text
+        self.assertFalse(is_console_text("TextBox", "CASCADIA_HOSTING_WINDOW_CLASS", "edit"))
+        self.assertFalse(is_console_text("", "ConsoleWindowClass", "button"))
+        self.assertFalse(is_console_text("", "WindowsForms10.Window.8.app.0.141b42a_r6_ad1", "list item"))
