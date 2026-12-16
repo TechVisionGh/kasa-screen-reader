@@ -165,3 +165,52 @@ class BoxPullLimit(unittest.TestCase):
         from kasa_sr.platform_win.runtime import box_should_pull
         self.assertFalse(box_should_pull([10.0], 10.5, 10.0))
         self.assertTrue(box_should_pull([10.0], 11.2, 10.0))
+
+
+class AccessibleChild(unittest.TestCase):
+    """A focused child with its own MSAA object is converted through that object, not the refused pair."""
+
+    def _adapter(self, calls):
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+        reader = UIAReader.__new__(UIAReader)
+
+        class Uia:
+            def ElementFromIAccessible(self, acc, child):
+                calls.append((acc, child))
+                if child:
+                    raise OSError(-2147024809, "The parameter is incorrect.")
+                return "element:" + acc.name
+
+        reader._uia, reader._IAccessible = Uia(), object
+        return reader
+
+    def test_child_object_is_used(self):
+        calls = []
+
+        class Child:
+            name = "child"
+
+            def QueryInterface(self, _iface):
+                return self
+
+        class Parent:
+            name = "parent"
+
+            def accChild(self, _cid):
+                return Child()
+
+        self.assertEqual(self._adapter(calls)._element_from_accessible(Parent(), 3), "element:child")
+
+    def test_simple_child_keeps_old_behaviour(self):
+        calls = []
+
+        class Parent:
+            name = "parent"
+
+            def accChild(self, _cid):
+                return None
+
+        reader = self._adapter(calls)
+        with self.assertRaises(OSError):
+            reader._element_from_accessible(Parent(), 3)
+        self.assertEqual(reader._element_from_accessible(Parent(), 0), "element:parent")
