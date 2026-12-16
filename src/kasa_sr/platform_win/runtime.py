@@ -6346,7 +6346,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _expand_and_read(self, reader, row, short_label: str, press: bool, focus_row: bool) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
+        reader.last_read_more = ""
         full = reader.expand_read_more(row, press=press)
+        if not full and self.sr.settings.debug_log:
+            self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
+                     f"label chars={len(short_label or '')}")
         if not full:
             if focus_row:
                 self.say("The message did not open. Press Enter on Read more again.", SpeechPriority.DIRECT_REQUEST)
