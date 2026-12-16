@@ -547,6 +547,7 @@ between edits, I and O set in and out, C is the razor, V the selection tool.
 | Kasa+Shift+F12 | Note a place where you needed sighted help. |
 | Kasa+Ctrl+F12 | Send a problem report to the Kasa team. Kasa asks first; nothing you read is sent. |
 | Kasa+Alt+F12 | Share a small daily health summary of Kasa (on or off; off unless you turn it on). |
+| Kasa+Ctrl+Shift+F12 | Speech viewer on or off: what Kasa says is also written to speech_viewer.txt in Kasa's folder, to check or share. Off unless you turn it on. |
 | Kasa+Alt+J | Join the Kasa testers community on WhatsApp. |
 
 ---

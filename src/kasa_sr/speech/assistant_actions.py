@@ -43,6 +43,8 @@ KASA_COMMANDS = {
     "elements_list": {"show the elements list", "list links", "list the links", "list headings", "list the headings"},
     "open_speech_history": {"speech history", "what did you say", "repeat what you said", "say that again"},
     "check_update": {"check for updates", "update kasa", "is there an update"},
+    "speech_viewer": {"turn on the speech viewer", "turn off the speech viewer", "speech viewer",
+                      "show what you say"},
     "open_settings": {"open kasa settings", "kasa settings", "change kasa settings"},
     "vdj_install_bridge": {"install virtual dj bridge", "install virtualdj bridge", "install kasa bridge",
                            "install the virtual dj plugin", "fix virtual dj"},

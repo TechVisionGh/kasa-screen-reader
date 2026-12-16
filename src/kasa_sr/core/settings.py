@@ -126,6 +126,9 @@ class UserSettings:
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
+    # Speech viewer, like NVDA's: what Kasa says is also written to speech_viewer.txt in Kasa's folder, to check
+    # or share. Off unless you turn it on (Kasa+Ctrl+Shift+F12); the file is emptied each time Kasa starts.
+    speech_viewer: bool = False
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British
 
 

@@ -236,7 +236,11 @@ class SpeechEngine:
         )
         self._next_id += 1
         self.history.append(rec)
+        if self.viewer_path and status in (UtteranceStatus.SPOKEN, UtteranceStatus.DEFERRED):
+            write_viewer_line(self.viewer_path, norm.original_text, status == UtteranceStatus.DEFERRED, app_name)
         return rec
+
+    viewer_path: str = ""  # speech viewer file while that setting is on
 
     def speak(
         self,
@@ -546,3 +550,17 @@ class SpeechEngine:
             items = list(self.deferred_queue)
             self.deferred_queue.clear()
             return items
+
+
+def write_viewer_line(path: str, text: str, waiting: bool = False, app: str = "") -> None:
+    """One line of the speech viewer: the time, then what Kasa says ("(next)" when it waits its turn)."""
+    import datetime as _dt
+    words = " ".join((text or "").split())
+    if not words:
+        return
+    stamp = _dt.datetime.now().strftime("%H:%M:%S")
+    try:
+        with open(path, "a", encoding="utf-8") as out:
+            out.write(f"{stamp} {'(next) ' if waiting else ''}{words}\n")
+    except OSError:
+        pass

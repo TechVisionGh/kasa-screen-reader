@@ -260,6 +260,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
         im.register_handler("ai_set_key", lambda: self._ai_start(self._ai_set_key, ""))
+        im.register_handler("speech_viewer", self._toggle_speech_viewer)
+        self._sync_speech_viewer(fresh=True)
         im.register_handler("open_speech_history", lambda: (
             "Use Kasa plus Shift plus Up arrow and Down arrow to step through speech history."))
         # These features exist only as tested models so far. In the live reader they must never claim
@@ -1725,6 +1727,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._apply_setting("layout")
             self._save_settings_soon()
             self._say_after_box(answer + ". The change is active now.")
+
+    def _speech_viewer_file(self):
+        from ..core.settings import default_config_dir
+        return default_config_dir() / "speech_viewer.txt"
+
+    def _sync_speech_viewer(self, fresh: bool = False) -> None:
+        """Point the speech engine at the viewer file while the setting is on (emptied when Kasa starts)."""
+        on = bool(getattr(self.sr.settings, "speech_viewer", False))
+        path = self._speech_viewer_file()
+        if on and fresh:
+            try:
+                path.write_text("", encoding="utf-8")
+            except OSError:
+                pass
+        self.sr.speech.viewer_path = str(path) if on else ""
+
+    def _toggle_speech_viewer(self) -> str:
+        st = self.sr.settings
+        st.speech_viewer = not getattr(st, "speech_viewer", False)
+        try:
+            from ..core.settings import save_settings
+            save_settings(self.sr.capture_settings())
+        except Exception:
+            pass
+        self._sync_speech_viewer(fresh=st.speech_viewer)
+        if st.speech_viewer:
+            return "Speech viewer on. What I say is written to speech viewer dot t x t in Kasa's folder."
+        return "Speech viewer off."
 
     def _apply_setting(self, changed: str) -> None:
         st = self.sr.settings
