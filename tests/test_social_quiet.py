@@ -61,3 +61,62 @@ class ReadMoreCandidates(unittest.TestCase):
         self.assertFalse(may_be_shortened("", "region", "Ama: ok 12:01"))
         self.assertFalse(may_be_shortened("", "button", "x" * 300))
         self.assertFalse(may_be_shortened("html-div", "region", "x" * 300))
+
+
+class ReadMoreInRow(unittest.TestCase):
+    """16 December: the focused bubble had no Read more inside; the button sits in the message row around it."""
+
+    def _reader(self, tree, classes):
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+        reader = UIAReader.__new__(UIAReader)
+
+        class El:
+            def __init__(self, name):
+                self.name = name
+
+            @property
+            def CurrentName(self):
+                return self.name
+
+            @property
+            def CurrentClassName(self):
+                return classes.get(self.name, "")
+
+        els = {}
+
+        def el(name):
+            return els.setdefault(name, El(name))
+
+        parents = {c: p for p, kids in tree.items() for c in kids}
+
+        class Walker:
+            def GetFirstChildElement(self, e):
+                kids = tree.get(e.name, [])
+                return el(kids[0]) if kids else None
+
+            def GetNextSiblingElement(self, e):
+                p = parents.get(e.name)
+                kids = tree.get(p, [])
+                i = kids.index(e.name) + 1 if p else len(kids)
+                return el(kids[i]) if i < len(kids) else None
+
+            def GetParentElement(self, e):
+                p = parents.get(e.name)
+                return el(p) if p else None
+
+        class Uia:
+            ControlViewWalker = Walker()
+
+        reader._uia = Uia()
+        return reader, el
+
+    def test_button_found_in_the_surrounding_row(self):
+        tree = {"list": ["row1", "row2"], "row1": ["bubble1", "Read more"], "bubble1": ["text"],
+                "row2": ["bubble2", "Read more "]}
+        reader, el = self._reader(tree, {"row1": "x focusable-list-item", "row2": "x focusable-list-item"})
+        button, _ = reader._read_more_under(el("bubble1"))
+        self.assertIsNone(button)
+        row = reader.message_row_of(el("bubble1"))
+        self.assertEqual(row.name, "row1")
+        button, _ = reader._read_more_under(row)
+        self.assertEqual(button.name, "Read more")  # this row's button, never the next message's

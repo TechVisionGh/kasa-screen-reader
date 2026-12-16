@@ -906,29 +906,42 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         return None
 
+    def _read_more_under(self, top: Any, limit: int = 150):
+        """(the Read more button inside ``top`` or None, how many parts were looked at)."""
+        from ..apps.chat_rows import is_read_more_button
+        walker = self._uia.ControlViewWalker
+        queue_, seen = [top], 0
+        while queue_ and seen < limit:  # the button sits after the text spans
+            cur = queue_.pop(0)
+            child = walker.GetFirstChildElement(cur)
+            while child and seen < limit:
+                seen += 1
+                if is_read_more_button(child.CurrentName or ""):
+                    return child, seen
+                queue_.append(child)
+                child = walker.GetNextSiblingElement(child)
+        return None, seen
+
     def expand_read_more(self, row: Any, press: bool = True, timeout: float = 1.5) -> Optional[str]:
         """Press the Read more button inside a message row (unless it was already pressed) and wait for the row
         to grow. Returns the row's new full label, or None if nothing changed in time."""
         import time as _time
-        from ..apps.chat_rows import has_read_more, is_read_more_button
+        from ..apps.chat_rows import has_read_more
         if row is None:
             return None
         try:
             before = row.CurrentName or ""
             if press:
-                walker = self._uia.ControlViewWalker
-                queue_, seen, button = [row], 0, None
-                while queue_ and seen < 150 and button is None:  # the button sits after the text spans
-                    cur = queue_.pop(0)
-                    child = walker.GetFirstChildElement(cur)
-                    while child and seen < 150:
-                        seen += 1
-                        if is_read_more_button(child.CurrentName or ""):
-                            button = child
-                            break
-                        queue_.append(child)
-                        child = walker.GetNextSiblingElement(child)
+                button, seen = self._read_more_under(row)
                 if button is None:
+                    # WhatsApp often focuses the message bubble while Read more sits in the row around it
+                    # (16 December: a 1092-letter message never opened). Look in that one row, never wider.
+                    outer = self.message_row_of(row)
+                    if outer is not None:
+                        button, more = self._read_more_under(outer)
+                        seen += more
+                if button is None:
+                    self.last_read_more = f"no Read more button in {seen} parts"
                     return None  # not a shortened message
                 try:
                     from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
