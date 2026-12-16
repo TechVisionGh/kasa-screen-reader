@@ -53,7 +53,7 @@ KASA_COMMANDS = {
     "restart_speech": {"restart speech", "fix speech", "speech is not working", "reset speech"},
     "read_window_title": {"read the title", "what is the title", "what window is this", "which window am i in"},
     "where_am_i": {"where am i", "where is my cursor", "what am i on", "what is focused"},
-    "time_and_battery": {"battery level", "how much battery", "what is my battery", "battery percentage",
+    "time_and_battery": {"how much battery do i have", "how much battery is left", "what is the battery", "battery level", "how much battery", "what is my battery", "battery percentage",
                          "how much charge is left", "is my laptop charging"},
     "speech_rate_up": {"speak faster", "talk faster", "read faster", "increase the speech rate", "faster please"},
     "speech_rate_down": {"speak slower", "talk slower", "read slower", "slow down", "reduce the speech rate"},
@@ -95,7 +95,7 @@ PROGRAM_EXTENSIONS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".
 
 _OPEN = re.compile(r"^(?:open|launch|start|run|show me|show|bring up|take me to|go to|visit|browse to|navigate to)"
                    r"\s+(?:up\s+)?(.+)$")
-_TYPE = re.compile(r"^(?:type|write|enter|input|dictate)\s+(?:this\s+|the words?\s+|in\s+)?(.+)$", re.S)
+_TYPE = re.compile(r"^(?:type|write|enter|input|dictate)[\s,:;.-]+(?:this\s+|the words?\s+|in\s+)?(.+)$", re.S)
 _ADDRESS = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?$")
 
 
@@ -128,6 +128,9 @@ def open_target(text: str) -> Optional[Tuple[str, str]]:
     lowered = raw.casefold().replace("’", "'")
     lowered = re.sub(r"\s+dot\s+", ".", lowered)  # "google dot com"
     lowered = re.sub(r"^(?:(?:hey|ok|okay|please|kasa|assistant|could you|can you|would you)[ ,]+)+", "", lowered)
+    from .assistant_commands import _SPELLINGS
+    for pattern, word in _SPELLINGS:
+        lowered = pattern.sub(word, lowered)  # "open whats app" is WhatsApp, not a program called "whats"
     match = _OPEN.match(lowered)
     if not match:
         return None
@@ -159,6 +162,27 @@ _SPOKEN_PUNCTUATION = (
     (r"\bopen bracket\s*", "("), (r"\s*\bclose bracket\b", ")"), (r"\s*\bat sign\b\s*", "@"),
     (r"\bdash\b", "-"), (r"\bhyphen\b", "-"),
 )
+
+
+def split_and(text: str) -> Tuple[str, str]:
+    """"open notepad and type hello" -> ("open notepad", "type hello"). One request at a time: Kasa does the first
+    part and says what is left, so nothing unexpected runs (a second step may land in the wrong window)."""
+    match = re.match(r"^(.+?)\s*(?:,\s*)?\b(?:and then|and|then)\b\s+(.+)$", text.strip(), re.IGNORECASE)
+    if not match or not _OPEN.match(match[1].casefold().strip()):
+        return text, ""
+    return match[1].strip(" ,"), match[2].strip()
+
+
+_CLOSE = re.compile(r"^(?:close|quit|exit|shut)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|application|program|window))?$")
+
+
+def close_target(text: str) -> Optional[str]:
+    """"close WhatsApp" -> "whatsapp". This window / the window are the plain close command."""
+    from .assistant_commands import normalize_request
+    match = _CLOSE.match(normalize_request(text))
+    if not match or match[1] in ("this", "it", "that", "window", "this window", "the window", "tab", "this tab"):
+        return None
+    return match[1]
 
 
 def typed_text(text: str) -> Optional[str]:
@@ -216,8 +240,8 @@ def help_text() -> str:
             "you; to read from here, read the selection, read my notifications or describe this picture; to read "
             "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
             "to left click, right click or move the mouse here; to edit what you type, like delete the last word, undo, "
-            "select all, copy, paste or save; to turn the volume up or down, pause or skip music, minimise or switch "
-            "windows, open or close tabs, take a screenshot, or open Wi-Fi and Bluetooth settings; to tell you the "
+            "select all, copy, paste or save; to turn the volume up or down, pause or skip music, scroll up or down, minimise, switch "
+            "or close windows, open or close tabs, take a screenshot, or open Wi-Fi and Bluetooth settings; to tell you the "
             "battery or speak faster; and to help draft a WhatsApp message.")
 
 

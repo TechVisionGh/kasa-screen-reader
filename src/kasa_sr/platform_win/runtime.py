@@ -680,6 +680,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif not self._assistant_wake_canceled():
                     self.hook.send_key(0x77 if intent == "download_media" else 0x78)
                 return
+            if intent is None:
+                closing = self._assistant_close_named(request)
+                if closing is not None:
+                    if closing == "pc_close_window":
+                        answer = listen(self._PC_CONFIRM[closing], confirm=True, canceled=self._assistant_wake_canceled)
+                        if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
+                            self.say("Okay, I left it.")
+                            return
+                        self._assistant_later(lambda: self._assistant_pc(closing))
+                    else:
+                        self.say(closing)
+                    return
             activation_target = control_target(request, activate=True)
             if intent == "activate_control" or activation_target:
                 self._assistant_confirm_activation(listen, activation_target)
@@ -688,6 +700,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if reply == ASSISTANT_DONE:
                 return  # a Kasa command or typing runs now that the microphone is closed
             if reply is None:
+                from ..speech.assistant_commands import is_question
+                if is_question(request):
+                    # A question Kasa has no answer for: say how to look it up instead of "I didn't recognize".
+                    retry = False
+                    prompt = ("I can't answer that myself. To look it up, say search for, then your question. "
+                              "Anything else?")
+                    continue
                 if retry:
                     self.say("I don't know how to do that yet. Say Hello Assistant and ask what I can do.")
                     return
@@ -783,9 +802,35 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._assistant_more(request)
 
     # ------------------------------------------------------------------ assistant: commands, opening, typing
+    def _assistant_close_named(self, request: str) -> str | None:
+        """"Close WhatsApp": "pc_close_window" when that app is the window in front, a reply when it is not, None
+        when the request names nothing to close. Kasa never closes a window you are not on."""
+        from ..speech.assistant_actions import close_target
+        name = close_target(request)
+        if not name:
+            return None
+        from .uia_adapter import foreground_process_id, process_name
+        try:
+            front = process_name(foreground_process_id()) or ""
+            title = self._read_window_title() or ""
+        except Exception:
+            front, title = "", ""
+        plain = lambda text: "".join(ch for ch in text.casefold() if ch.isalnum())
+        wanted = plain(name)
+        if wanted and (wanted in plain(front) or wanted in plain(title)):
+            return "pc_close_window"
+        return (f"{name} is not the window in front, so I left it open. Switch to it, then say close this window.")
+
     def _assistant_more(self, request: str) -> str | None:
         """Kasa's own commands by voice, typing, and opening anything by name."""
-        from ..speech.assistant_actions import kasa_command, open_target, typed_text
+        from ..speech.assistant_actions import kasa_command, open_target, split_and, typed_text
+        first, rest = split_and(request)
+        if rest:
+            target = open_target(first)
+            if target:
+                reply = self._assistant_open(*target)
+                # One step at a time: the second part could land in the wrong window while the first opens.
+                return f"{reply} When it is open, ask me for the next part." if reply else reply
         command = kasa_command(request)
         if command:
             handler = self.sr.input_manager._handlers.get(command)
@@ -841,6 +886,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         "pc_screenshot": [[0x5B, 0x2C]], "pc_new_tab": [[0x11, 0x54]], "pc_close_tab": [[0x11, 0x57]],
         "pc_next_tab": [[0x11, 0x09]], "pc_previous_tab": [[0x11, 0x10, 0x09]], "pc_reload": [[0x74]],
         "pc_back": [[0x12, 0x25]], "pc_forward": [[0x12, 0x27]], "pc_address_bar": [[0x11, 0x4C]],
+        "pc_scroll_down": [[0x22]], "pc_scroll_up": [[0x21]],
     }
     _PC_SETTINGS = {
         "pc_wifi_settings": ("ms-settings:network-wifi", "Wi-Fi settings opened."),
@@ -855,7 +901,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         "pc_minimize": "", "pc_maximize": "", "pc_switch_window": "", "pc_show_desktop": "", "pc_close_window": "",
         "pc_lock": "", "pc_screenshot": "Screenshot saved in Pictures, Screenshots.", "pc_new_tab": "",
         "pc_close_tab": "", "pc_next_tab": "", "pc_previous_tab": "", "pc_reload": "Reloading.", "pc_back": "",
-        "pc_forward": "", "pc_address_bar": "",
+        "pc_forward": "", "pc_address_bar": "", "pc_scroll_down": "", "pc_scroll_up": "",
     }
     _PC_CONFIRM = {
         "pc_close_window": "Close this window? Anything not saved may be lost. Say yes to close it, or no.",

@@ -3,10 +3,10 @@ import re
 
 
 COMMAND_PHRASES = {
-    "cancel": {"cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
+    "cancel": {"cancel that", "never mind that", "no", "no thank you", "that is all", "nothing else", "i am done", "goodbye", "bye", "exit", "quit", "stop listening", "cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
     "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say"},
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},
-    "window": {"read the window title", "what window am i in", "what window is open", "read window title"},
+    "window": {"what app is open", "what app is this", "which app is this", "what program is this", "what app am i in", "which app am i in", "read the window title", "what window am i in", "what window is open", "read window title"},
     "date": {"what is today s date", "what is the date", "tell me the date", "what day is it"},
     "downloads": {"open downloads", "open my downloads", "open the downloads folder", "open my downloaded documents",
                   "open my downloaded files"},
@@ -19,10 +19,10 @@ COMMAND_PHRASES = {
                       "read the error message and move me to the affected field"},
     "find_upload": {"locate the upload button", "find the upload button", "where is the upload button",
                     "find the attach button", "where do i upload"},
-    "latest_message": {"find the latest message", "go to the latest message", "read the latest message",
+    "latest_message": {"read my last message on whatsapp", "read the last whatsapp message", "read the latest whatsapp message", "read my latest message", "find the latest message", "go to the latest message", "read the latest message",
                        "find the latest message in this conversation", "last message"},
     "documents": {"open documents", "open my documents", "open the documents folder"},
-    "settings": {"open windows settings", "open system settings"},
+    "settings": {"open settings", "settings", "open the settings", "windows settings", "open computer settings", "open windows settings", "open system settings"},
     "page_overview": {"what is on this page", "describe this page", "read this page", "scan this page"},
     "screen_ocr": {"what is on the screen", "what is on my screen", "scan the screen",
                    "read visible text", "read the screen", "check the screen"},
@@ -68,9 +68,9 @@ COMMAND_PHRASES = {
     "edit_escape": {"press escape", "escape"},
     "edit_save": {"save", "save the file", "save this", "save my work", "save it"},
     # Everyday computer tasks: sound, music, windows, browser tabs and Windows settings.
-    "pc_volume_up": {"volume up", "turn up the volume", "louder", "increase the volume", "raise the volume",
+    "pc_volume_up": {"volume up a bit", "a bit louder", "little louder", "volume up", "turn up the volume", "louder", "increase the volume", "raise the volume",
                      "make it louder", "turn the volume up"},
-    "pc_volume_down": {"volume down", "turn down the volume", "softer", "reduce the volume", "lower the volume",
+    "pc_volume_down": {"volume down a bit", "a bit softer", "little softer", "volume down", "turn down the volume", "softer", "reduce the volume", "lower the volume",
                        "make it softer", "turn the volume down", "quieter"},
     "pc_mute": {"mute", "mute the sound", "unmute", "unmute the sound", "turn off the sound", "turn on the sound",
                 "mute the computer"},
@@ -87,6 +87,8 @@ COMMAND_PHRASES = {
                          "go to the other window", "change window"},
     "pc_show_desktop": {"show the desktop", "go to the desktop", "minimize everything", "show desktop",
                         "take me to the desktop"},
+    "pc_scroll_down": {"scroll down", "page down", "scroll down a page", "move down a page"},
+    "pc_scroll_up": {"scroll up", "page up", "scroll up a page", "move up a page"},
     "pc_close_window": {"close this window", "close the window", "close this app", "close this program",
                         "close this application"},
     "pc_lock": {"lock the computer", "lock my computer", "lock the screen", "lock my pc", "lock the pc"},
@@ -147,7 +149,10 @@ _KEYWORD_RULES = (
 
 
 # How recognizers tend to write Kasa's own words.
-_SPELLINGS = ((re.compile(r"\b(?:what'?s|whats|watts?|wats|what|awards?) ?app\b|\bwhat sap\b|\bwatsapp\b"), "whatsapp"),
+# "What app is this" is a question, not WhatsApp: a question word after "what app" keeps the words as they are.
+_SPELLINGS = ((re.compile(r"\b(?:what'?s|whats|watts?|wats|what|awards?) ?app\b(?!\s+(?:is|am|are|was|do|does|did|"
+                          r"should|can|could|would|will|has|have|opens?|plays?|this|that|i|am)\b)"
+                          r"|\bwhat sap\b|\bwatsapp\b"), "whatsapp"),
               (re.compile(r"\b(?:casa|kassa|kaza|kasah|kasser)\b"), "kasa"))
 
 
@@ -167,6 +172,10 @@ _FILLER = {"what", "is", "the", "a", "an", "my", "this", "that", "to", "of", "on
            "am", "are", "can", "do", "for", "with", "at", "s", "now", "please", "go", "tell"}
 
 
+_SOFT = {"open", "read", "find", "go", "show", "start", "launch", "take", "tell", "get", "check", "write", "help",
+         "say", "give", "draft", "please", "list", "make"}
+
+
 def _similar(a: str, b: str) -> bool:
     from difflib import SequenceMatcher
     return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.75)
@@ -182,7 +191,11 @@ def _key_words_match(said: set, alias: str) -> bool:
         return True
     found = sum(1 for k in keys if any(_similar(k, w) for w in content))
     unknown = sum(1 for w in content if not any(_similar(k, w) for k in keys))
-    return found >= len(keys) - (1 if len(keys) >= 3 else 0) and unknown <= 1
+    missing = [k for k in keys if not any(_similar(k, w) for w in content)]
+    # Only a general verb may be missing ("graph a whatsapp message" is still a draft), never the word that tells
+    # two commands apart: "open settings" once became "open wifi settings" by missing "wifi".
+    allowed = 1 if len(keys) >= 3 and all(k in _SOFT for k in missing) else 0
+    return len(missing) <= allowed and found >= len(keys) - allowed and unknown <= 1
 
 
 def interpret_request(text: str) -> str | None:
@@ -241,12 +254,25 @@ def section_topic(text: str) -> str | None:
 def web_search_query(text: str) -> str | None:
     match = re.fullmatch(
         r"(?:please\s+)?(?:(?:could|can|would) you\s+)?(?:please\s+)?"
-        r"(?:search(?: the (?:web|internet))? for|look up)\s+(.+)",
+        r"(?:search(?: the (?:web|internet|google))?(?: for)?|google|look up|find out)\s+(.+)",
         text.strip(), re.IGNORECASE,
     )
     if not match:
         return None
+    rest = " ".join(re.findall(r"[a-z0-9]+", match[1].casefold()))
+    # "search this page" is Kasa's own find; "google" alone opens the site.
+    if re.fullmatch(r"(?:(?:on |in )?(?:this|the) (?:page|document|website|site|window|box)|it|that|again)", rest):
+        return None
     return " ".join(match[1].split()).rstrip("?.!")[:300] or None
+
+
+_QUESTION = re.compile(r"^(?:what|who|whom|whose|where|when|why|how|which|is|are|was|were|can|could|does|do|did|"
+                       r"will|would|should|tell me)\b")
+
+
+def is_question(text: str) -> bool:
+    """A question Kasa has no built-in answer for ("what is the weather"): the reply can point to web search."""
+    return bool(_QUESTION.match(normalize_request(text)))
 
 
 def without_prompt_echo(heard: str, prompt: str) -> str:
