@@ -85,22 +85,21 @@ def deleted_tail(old: Optional[str], new: Optional[str]) -> str:
 
 
 def state_change_words(before, after) -> str:
-    """What changed when a control was pressed, in NVDA's words: "checked", "not checked", "partially checked",
-    "pressed" / "not pressed" for toggle buttons, "expanded", "collapsed", "selected"."""
+    """Speak actual changes, not duplicate or unrelated selection flags."""
     from ..core.models import Role as _Role, State as _State
     words = []
     on = lambda node, flag: bool(node.states & flag)  # noqa: E731
-    if (on(before, _State.CHECKED), on(before, _State.MIXED)) != (on(after, _State.CHECKED), on(after, _State.MIXED)):
-        if after.role == _Role.BUTTON:
-            words.append("pressed" if on(after, _State.CHECKED) else "not pressed")
-        elif on(after, _State.MIXED):
-            words.append("partially checked")
-        else:
-            words.append("checked" if on(after, _State.CHECKED) else "not checked")
-    if on(before, _State.SELECTED) != on(after, _State.SELECTED):
-        if after.role == _Role.RADIO:
-            words.append("checked" if on(after, _State.SELECTED) else "not checked")
-        elif on(after, _State.SELECTED):
+    if after.role in (_Role.CHECKBOX, _Role.RADIO):
+        label = after.check_state_word()
+        if label != before.check_state_word():
+            words.append(label)
+    else:
+        if on(before, _State.CHECKED) != on(after, _State.CHECKED):
+            if after.role == _Role.BUTTON:
+                words.append("pressed" if on(after, _State.CHECKED) else "not pressed")
+            else:
+                words.append("checked" if on(after, _State.CHECKED) else "not checked")
+        if not on(before, _State.SELECTED) and on(after, _State.SELECTED):
             words.append("selected")
     if on(before, _State.EXPANDED) != on(after, _State.EXPANDED) or \
             on(before, _State.COLLAPSED) != on(after, _State.COLLAPSED):
@@ -431,7 +430,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         try:
             self.sr.speech.stop()
-            self.say(self._assistant_make_draft(listen))
+            def canceled():
+                return (getattr(self, "_stop", None) is not None and self._stop.is_set()
+                        or not self.sr.settings.offline_assistant or self._focus_state()[0])
+            self.say(self._assistant_make_draft(self._assistant_turn_listener(
+                lambda prompt, **kwargs: listen(prompt, canceled=canceled, **kwargs))))
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             self.log(f"offline assistant unavailable: {type(exc).__name__}")
             self.say("Kasa Assistant could not use offline speech recognition. Check your microphone and "
@@ -471,17 +474,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_summon(self) -> str:
         settings = self.sr.settings
+        if not self._assistant_microphone_allowed():
+            return "Kasa Assistant is unavailable in this session or protected field."
         if not settings.offline_assistant:
             # Pressing the assistant key is asking for it: allow the microphone for the assistant now.
             settings.offline_assistant = True
             self._save_settings_soon()
-        if not self._assistant_microphone_allowed():
-            return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
         if blocked:
             return blocked
         if self._assistant_busy:
-            return "Kasa Assistant is already in a conversation."
+            self._assistant_restart_requested = True
+            self._assistant_summoned.set()
+            return "Restarting Kasa Assistant."
+        if getattr(self, "_assistant_action_pending", False):
+            return "Kasa Assistant is finishing a command."
         from ..speech.natural_voices import unsupported_reason
         if (not self._accurate_listening() and not getattr(self, "_accurate_offered", False)
                 and not unsupported_reason()):
@@ -530,18 +537,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_wake_canceled(self) -> bool:
         settings = self.sr.settings
-        return (self._stop.is_set() or not settings.offline_assistant or (not settings.assistant_wake_phrase
+        return (self._stop.is_set() or getattr(self, "_assistant_restart_requested", False)
+                or not settings.offline_assistant or (not settings.assistant_wake_phrase
                     and not getattr(self, "_assistant_manual_session", False))
                 or not self._assistant_microphone_allowed())
 
     def _assistant_wake_worker(self) -> None:
-        import subprocess
         from .offline_dictation import RecognitionUnavailable, listen
 
         retry_at = 0.0
         last_error = ""
         while not self._stop.wait(0.25):
             manual = self._assistant_summoned.is_set()
+            if getattr(self, "_assistant_action_pending", False):
+                continue
             if not self._offline_assistant_lock.acquire(blocking=False):
                 continue
             self._assistant_manual_session = manual
@@ -550,11 +559,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if manual:
                         self._assistant_summoned.clear()
                     continue
+                from . import offline_dictation as _od
                 if manual:
                     self._assistant_summoned.clear()
+                    _od.reset_mic_failure()  # explicit retry uses the current default device
                     self._alog("assistant opened from the keyboard")
+                blocked = _od.microphone_block()
+                if blocked:
+                    raise RecognitionUnavailable(blocked)
                 first = None
                 if not manual:
+                    utterance = getattr(self.sr.speech, "current_utterance", None)
+                    words = str(getattr(utterance, "original_text", "") or "").casefold()
+                    if "hello assistant" in words or "hello kasa" in words:
+                        continue  # don't listen to Kasa's own wake-phrase instruction
                     stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
                     from . import offline_dictation as _od
                     if self._accurate_listening() and _od.accurate_mic_usable():
@@ -565,7 +583,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         try:
                             first = natural_listen.listen_for_wake(stop_waiting)
                         except OSError as exc:
-                            _od.note_mic_failure(exc)  # Windows recognition listens for the wake phrase meanwhile
+                            _od.note_mic_failure(exc)
+                            continue
+                        except Exception as exc:
+                            _od.note_recognizer_failure(exc)
                             continue
                         if first is None or stop_waiting():
                             continue
@@ -577,28 +598,78 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             continue
                     self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
-                self.sr.speech.stop()
+                self.sr.speech.stop(clear_pending=True)
                 if first:
                     self._assistant_conversation(listen, first)
                 else:
                     self._assistant_conversation(listen)
                 last_error = ""
                 retry_at = 0.0
-            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            except Exception as exc:
                 stage = exc.stage if isinstance(exc, RecognitionUnavailable) else type(exc).__name__
-                self.log(f"assistant recognition unavailable: {stage}"
-                         + ("" if isinstance(exc, RecognitionUnavailable) else f" ({exc})"))
-                retry_at = time.monotonic() + 30
+                self._alog(f"assistant recognition unavailable: {stage}")  # never log transcript/child output
+                retry_at = time.monotonic() + 5
                 if manual or stage != last_error:
                     self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
-                             "Kasa Assistant could not start Windows speech recognition. Check your microphone.")
+                             "Kasa Assistant could not complete listening. Press the assistant key to try again.")
                 last_error = stage
             finally:
                 self._assistant_busy = self._assistant_manual_session = False
+                self._assistant_restart_requested = False
                 self._offline_assistant_lock.release()
 
     def _accurate_listening(self) -> bool:
         return bool(getattr(self.sr.settings, "natural_listening", False) and self._natural_installed("listening"))
+
+    def _assistant_turn_listener(self, listen):
+        """Only suppress automatic narration during an intentional prompt/listening turn, not idle wake listening."""
+        def run(prompt, **kwargs):
+            engine = getattr(getattr(self, "sr", None), "speech", None)
+            if engine is None:
+                return listen(prompt, **kwargs)
+            old = getattr(engine, "assistant_listening", False)
+            engine.assistant_listening = True
+            try:
+                quiet = (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING, SpeechPriority.BACKGROUND)
+                for priority in quiet:
+                    engine.drop_stale(priority)
+                current = getattr(engine, "current_utterance", None)
+                if current is not None and getattr(current, "priority", None) in quiet:
+                    engine.stop()
+                from .offline_dictation import RecognitionUnavailable
+                try:
+                    return listen(prompt, **kwargs)
+                except RecognitionUnavailable as exc:
+                    canceled = kwargs.get("canceled") or (lambda: False)
+                    if exc.stage not in ("microphone", "recognizer-response") or canceled():
+                        raise
+                    self._alog("assistant retrying a fresh recognition session")
+                    return listen(prompt if exc.stage == "microphone" else "I'm listening.", **kwargs)
+            finally:
+                engine.assistant_listening = old
+        return run
+
+    def _assistant_target(self):
+        from .winevents import foreground_window
+        node = self._focus_node()
+        return foreground_window(), getattr(node, "runtime_id", None)
+
+    def _assistant_target_current(self, context, *, editor=False):
+        if self._assistant_wake_canceled():
+            return False
+        from .winevents import foreground_window
+        hwnd, rid = context
+        if hwnd != foreground_window():
+            return False
+        if editor:
+            node = self._focus_node()
+            return (node is not None and node.runtime_id == rid and self._keyboard_focus_is_current()
+                    and not self._focus_state()[0])
+        return True
+
+    @staticmethod
+    def _assistant_yes(answer):
+        return " ".join((answer or "").casefold().strip(" .!?").split()) == "yes"
 
     def _assistant_conversation(self, listen, first_request: str | None = None) -> None:
         from ..speech.assistant_commands import control_target, interpret_request
@@ -607,6 +678,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         from .offline_dictation import ATTENTION
         prompt = ATTENTION  # a "talk now" tone with the accurate recognizer, these words with Windows'
+        listen = self._assistant_turn_listener(listen)
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
@@ -622,19 +694,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._alog(f"assistant removed its own prompt from the start: "
                                    f"{len(request.split()) - len(cleaned.split())} words")
                         request = cleaned
-                        heard_info.update(words=len(request.split()))
+                        heard_info.update(heard=bool(request), words=len(request.split()))
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
                      f"unsure={bool(heard_info.get('unsure'))}")
-            if heard_info.get("words"):
-                from . import offline_dictation as _odw
-                _odw.MIC_FAILED_AT, _odw.MIC_PROBLEM = 0.0, ""  # sound arrives again: the accurate recognizer may try
             if self._assistant_wake_canceled():
                 return
             if not request:
                 from . import offline_dictation as _od
-                mic_failed = not _od.accurate_mic_usable()
+                mic_failed = bool(_od.MIC_PROBLEM) and not _od.accurate_mic_usable()
                 if not heard_info.get("words") and (retry or mic_failed):
                     # No words at all, twice, or the microphone just failed: say what is wrong, not "try again".
                     # Checked afresh each time: on 15 December Kasa kept naming the USB microphone after the user
@@ -652,7 +721,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say("I can't hear any sound from your microphone. " + problem)
                         return
                 if retry:
-                    self.say("I'll wait for Hello Assistant.")
+                    settings = getattr(getattr(self, "sr", None), "settings", None)
+                    self.say("I'll wait for Hello Assistant." if getattr(settings, "assistant_wake_phrase", True)
+                             else "Listening ended. Press the Kasa Assistant shortcut to start again.")
                     return
                 retry = True
                 prompt = "I didn't catch the request. Try a short command like, what time is it. I'm listening."
@@ -665,24 +736,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if intent and intent.startswith("edit_"):
                 problem = self._assistant_edit_problem(intent)
                 if problem:
-                    self.say(problem)
-                    return
+                    prompt, retry = problem + " Anything else?", False
+                    continue
+                context = self._assistant_target()
                 if intent == "edit_delete_all":
                     answer = listen("Delete all the text in this box? Say yes to delete, or no.", confirm=True,
-                                    canceled=self._assistant_wake_canceled)
-                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "delete", "ok")):
-                        self.say("Okay, nothing was deleted.")
+                                    confirmation="yes_no", canceled=self._assistant_wake_canceled)
+                    if not self._assistant_yes(answer):
+                        prompt, retry = "Nothing deleted. Anything else?", False
+                        continue
+                if not self._assistant_target_current(context, editor=intent not in ("edit_tab", "edit_escape", "edit_save")):
+                    if self._assistant_wake_canceled():
                         return
-                self._assistant_later(lambda: self._assistant_edit(intent))
-                return
+                    prompt, retry = "The focused field changed. Nothing was edited. Anything else?", False
+                    continue
+                reply = self._assistant_edit(intent)
+                prompt, retry = (f"{reply} Anything else?" if reply else "Anything else?"), False
+                continue
             if intent and intent.startswith("pc_"):
+                context = self._assistant_target()
                 if intent in self._PC_CONFIRM:
-                    answer = listen(self._PC_CONFIRM[intent], confirm=True, canceled=self._assistant_wake_canceled)
-                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
-                        self.say("Okay, I left it.")
+                    answer = listen(self._PC_CONFIRM[intent], confirm=True, confirmation="yes_no",
+                                    canceled=self._assistant_wake_canceled)
+                    if not self._assistant_yes(answer):
+                        prompt, retry = "Okay, I left it. Anything else?", False
+                        continue
+                if not self._assistant_target_current(context):
+                    if self._assistant_wake_canceled():
                         return
-                self._assistant_later(lambda: self._assistant_pc(intent))
-                return
+                    prompt, retry = "The window changed. I left it alone. Anything else?", False
+                    continue
+                reply = self._assistant_pc(intent)
+                if intent in ("pc_lock", "pc_mute"):
+                    return  # no listening cues on a locked desktop or muted output
+                prompt, retry = (f"{reply} Anything else?" if reply else "Anything else?"), False
+                continue
             if intent in ("download_media", "inspect_controls"):
                 from .uia_adapter import foreground_process_id, process_name
                 if process_name(foreground_process_id()).casefold() != "kasabrowser" or self.hook is None:
@@ -694,14 +782,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 closing = self._assistant_close_named(request)
                 if closing is not None:
                     if closing == "pc_close_window":
-                        answer = listen(self._PC_CONFIRM[closing], confirm=True, canceled=self._assistant_wake_canceled)
-                        if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
-                            self.say("Okay, I left it.")
-                            return
-                        self._assistant_later(lambda: self._assistant_pc(closing))
+                        context = self._assistant_target()
+                        answer = listen(self._PC_CONFIRM[closing], confirm=True, confirmation="yes_no",
+                                        canceled=self._assistant_wake_canceled)
+                        if self._assistant_yes(answer) and self._assistant_target_current(context):
+                            reply = self._assistant_pc(closing)
+                            prompt = f"{reply} Anything else?" if reply else "Anything else?"
+                        else:
+                            prompt = "Okay, I left it. Anything else?"
                     else:
-                        self.say(closing)
-                    return
+                        prompt = f"{closing} Anything else?"
+                    retry = False
+                    continue
             activation_target = control_target(request, activate=True)
             if intent == "activate_control" or activation_target:
                 self._assistant_confirm_activation(listen, activation_target)
@@ -782,7 +874,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return "Open WhatsApp Desktop, then ask me to draft a message."
             from .offline_dictation import listen
             return self._assistant_make_draft(
-                lambda prompt, **kwargs: listen(prompt, canceled=self._assistant_wake_canceled, **kwargs)
+                self._assistant_turn_listener(lambda prompt, **kwargs: listen(
+                    prompt, canceled=self._assistant_wake_canceled, **kwargs))
             )
         shell_locations = {"downloads": ("shell:Downloads", "Downloads"),
                            "documents": ("shell:Personal", "Documents"),
@@ -851,6 +944,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return ASSISTANT_DONE
         text = typed_text(request)
         if text is not None:
+            if getattr(self, "_assistant_busy", False):
+                if self._assistant_wake_canceled() or not self._keyboard_focus_is_current():
+                    return "The focused field changed. I did not type anything."
+                return self._assistant_type(text)
             self._assistant_later(lambda: self._assistant_type(text))
             return ASSISTANT_DONE
         target = open_target(request)
@@ -859,16 +956,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return None
 
     def _assistant_later(self, action) -> None:
-        """Run once the conversation has ended and the microphone is released, then say any answer."""
+        """Finish an action after the recognizer closes; the wake worker must not reopen it mid-command."""
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        guarded = hasattr(self, "_stop") and hasattr(self.sr, "settings")
+        self._assistant_action_pending = True
+
         def run() -> None:
-            time.sleep(0.4)
             try:
-                said = action()
-            except Exception:
-                self.log("assistant action failed:\n" + traceback.format_exc())
-                said = "That did not work."
-            if isinstance(said, str) and said:
-                self.say(said, SpeechPriority.DIRECT_REQUEST)
+                lock = getattr(self, "_offline_assistant_lock", None)
+                if lock is not None:
+                    if not lock.acquire(timeout=3.0):
+                        return
+                    lock.release()  # handlers may themselves need the lock
+                else:
+                    time.sleep(0.05)
+                if guarded and (self._stop.is_set() or not self.sr.settings.offline_assistant
+                                or not self._assistant_microphone_allowed() or foreground_window() != hwnd):
+                    return
+                try:
+                    said = action()
+                except Exception:
+                    self._alog("assistant action failed")  # never put typed content into a diagnostic
+                    said = "That did not work."
+                if isinstance(said, str) and said:
+                    self.say(said, SpeechPriority.DIRECT_REQUEST)
+            finally:
+                self._assistant_action_pending = False
         threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
 
     _EDIT_KEYS = {  # what each editing request presses: a list of chords
@@ -1131,13 +1245,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Opening Windows Sound Recorder."
 
     def _recorder_request(self) -> str:
-        if self._focus_state()[0] or getattr(self, "_mic_test_active", False):
+        lock = self.__dict__.setdefault("_recorder_dialog_lock", threading.Lock())
+        if self._focus_state()[0] or getattr(self, "_mic_test_active", False) or not lock.acquire(blocking=False):
             return "Sound Recorder review is unavailable right now."
-        threading.Thread(target=self._recorder_dialog, name="kasa-recorder", daemon=True).start()
+        def run():
+            try:
+                self._recorder_dialog()
+            finally:
+                lock.release()
+        try:
+            threading.Thread(target=run, name="kasa-recorder", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
         return ""
 
     def _recorder_dialog(self) -> None:
-        from ..apps.sound_recorder import is_sound_recorder, recorder_label
+        from ..apps.sound_recorder import is_sound_recorder, REVIEW_TYPES
         from .uia_adapter import UIAReader, foreground_process_id, foreground_window_title, process_name
         from .winevents import foreground_window
 
@@ -1157,29 +1281,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return
                 reader = UIAReader()
                 root = reader._uia.ElementFromHandle(hwnd)
-                conditions = [reader._uia.CreatePropertyCondition(30003, kind) for kind in (50000, 50007, 50011)]
-                cond = reader._uia.CreateOrCondition(reader._uia.CreateOrCondition(*conditions[:2]), conditions[2])
-                found = root.FindAll(4, cond)
-                controls = {}
-                for index in range(min(found.Length if found else 0, 60)):
-                    element = found.GetElement(index)
-                    if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
-                        continue
-                    label = recorder_label(element.CurrentName, element.CurrentAutomationId)
-                    if label:
-                        controls[f"{len(controls) + 1}. {label}"] = element
+                if not root:
+                    self._say_after_box("Sound Recorder is no longer available.")
+                    return
+                controls = reader.recorder_controls(root, REVIEW_TYPES)
                 if not controls:
-                    self._say_after_box("Windows exposed no named recording controls. Control R starts recording. "
-                                        "You can also use Kasa's microphone sample.")
+                    self._say_after_box("Windows exposed no available recording controls. "
+                                        "You can try Tab, or use Kasa's microphone sample.")
                     return
                 answer = self._ask_user("Choose a control to move focus to it.", "Sound Recorder controls",
                                         choices=list(controls) + ["Cancel"])
-                if answer in controls and foreground_window() == hwnd:
-                    controls[answer].SetFocus()
-                    self._say_after_box(answer)
+                if answer in controls:
+                    if foreground_window() != hwnd:
+                        self._say_after_box("Return to Sound Recorder and try again.")
+                        return
+                    element = controls[answer]
+                    if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
+                        self._say_after_box("That control is no longer available. Review the controls again.")
+                        return
+                    element.SetFocus()  # never invoke or start a recording on the user's behalf
+                    self._say_after_box("Focus moved to " + answer.split(". ", 1)[-1])
             except Exception as exc:
                 self.log(f"Sound Recorder control review failed: {type(exc).__name__}")
-                self._say_after_box("Kasa could not read the recording controls. Control R starts recording.")
+                self._say_after_box("Kasa could not read the recording controls. Try Tab or use Kasa's microphone sample.")
 
     def _recorder_microphone_test(self) -> None:
         from .microphone_check import record_and_play
@@ -1432,7 +1556,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("whatsapp: could not list windows:\n" + traceback.format_exc())
         return out
 
-    def _wa_press(self, reader, scopes, wanted, label: str) -> bool:
+    def _wa_press(self, reader, scopes, wanted, label: str, guard=None) -> bool:
         from ..apps.wa_actions import best_match
         controls = self._wa_controls(reader, scopes)
         i = best_match([n for n, _ in controls], wanted)
@@ -1441,13 +1565,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"whatsapp: no {label} button among {len(controls)} controls: "
                          + "; ".join(sorted({n[:30] for n, _ in controls if n})[:40]))
             return False
+        if guard is not None and not guard():
+            return False
         el = controls[i][1]
         from types import SimpleNamespace
         result = reader.activate(SimpleNamespace(handle=el))
         self.log(f"whatsapp: pressed {label} ({result})")
         return result != "failed"
 
-    def _wa_close_chat(self, hwnd: int) -> None:
+    def _wa_close_chat(self, hwnd: int, requested_at=None) -> None:
         from .winevents import foreground_window
         from ..apps.wa_actions import close_chat
 
@@ -1456,7 +1582,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         try:
             def still_here() -> bool:
-                return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set())
+                return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set()
+                            and (requested_at is None or getattr(self, "_last_move_key", 0.0) <= requested_at))
 
             def modifiers_down() -> bool:
                 return any(hook.u32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
@@ -1465,21 +1592,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 node = self._focus_node()
                 return node is not None and self._is_wa_message(node)
 
+            sent_at = [0.0]
+            original = self._focus_node()
             def in_chat() -> bool:
                 node = self._focus_node()
-                return node is not None and (self._is_wa_message(node) or (
-                    node.role == Role.EDIT and (node.name or "").strip().casefold()
-                    in ("type a message", "message", "message input")))
+                return (getattr(self, "_focus_observed_at", 0.0) > sent_at[0] and node is not None
+                        and original is not None and node.runtime_id == original.runtime_id
+                        and node.name == original.name and self._is_wa_message(node))
 
-            close_chat(still_here, modifiers_down, lambda: hook.send_key(0x1B), in_message, in_chat, self._stop.wait)
+            def escape():
+                sent_at[0] = time.monotonic()
+                hook.send_key(0x1B)
+                self._wake.set()
+                chat = getattr(self, "chat", None)
+                if chat is not None:
+                    chat.invalidate()
+                else:
+                    self._chat_changed("", "")
+            close_chat(still_here, modifiers_down, escape, in_message, in_chat, self._stop.wait)
         finally:
             self._wa_close_lock.release()
 
-    def _wa_action(self, op: str) -> None:
+    def _wa_action(self, op: str, context=None) -> None:
         from ..apps import wa_actions as wa
         try:
             if op.startswith("close:"):
                 self._wa_close_chat(int(op.partition(":")[2]))
+                return
+            from .winevents import foreground_window
+            def still_here():
+                if context is None:
+                    return True
+                hwnd, original, received = context
+                return (hwnd == foreground_window() and original is not None
+                        and getattr(self, "_last_move_key", 0.0) <= received
+                        and self._focus_node() is original)
+            if not still_here():
                 return
             node = self._focus_node()
             if op == "copy":
@@ -1487,22 +1635,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._copy_text(wa.message_text(node.name))
                 return
             reader = self.sr_reader()
-            if op in ("home", "end"):
-                target = self._wa_edge_row(reader, getattr(reader, "last_focus_el", None), op == "end")
+            if op in ("home", "row_end"):
+                target = self._wa_edge_row(reader, getattr(reader, "last_focus_el", None), op == "row_end")
+                if not still_here():
+                    return
                 if target is None:
                     self.say("Top." if op == "home" else "Bottom.", SpeechPriority.KEYBOARD_NAV)
                 else:
                     target.SetFocus()  # the focus announcement reads the chat
                 return
             if op == "menu":
+                if not still_here():
+                    return
                 self.hook.send_key(0x0D)  # WhatsApp's own Enter: the message's options
                 return
             if op == "reply":
+                if not still_here():
+                    return
                 self.hook.send_key(0x0D)  # opens the message's options; Kasa then chooses Reply for you
                 deadline = time.monotonic() + 2.0
+                hwnd = foreground_window()
                 while time.monotonic() < deadline:
-                    time.sleep(0.15)
-                    if self._wa_press(reader, self._wa_windows(reader), wa.REPLY, "reply"):
+                    time.sleep(0.1)
+                    if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
+                        return
+                    root = reader.foreground_root()
+                    if root is not None and self._wa_press(reader, [root], wa.REPLY, "reply",
+                            guard=lambda: hwnd == foreground_window() and
+                            (not context or getattr(self, "_last_move_key", 0.0) <= context[2])):
                         self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
                         return
                 self.say("Reply was not found in this message's options. They are open: arrow to choose.",
@@ -2109,15 +2269,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         value = not getattr(self.sr.settings, key)
         setattr(self.sr.settings, key, value)
         if getattr(self, "chat", None) is not None:
-            self.chat.tracker.reset()  # what is on screen now counts as read: no burst of old messages
+            self.chat.invalidate()  # what is on screen now counts as read: no burst of old messages
         return f"{label} {'on' if value else 'off'}."
 
     def _chat_speak(self, text: str, urgent: bool) -> None:
-        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp",
+        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp chat announcements",
                              defer_if_busy=not urgent)
 
     def _chat_changed(self, old: str, new: str) -> None:
-        dropped = self.sr.speech.drop_from("WhatsApp")  # chat announcements, not focus reading (WhatsApp.Root)
+        dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
 
@@ -2136,7 +2296,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         mode = self.mode
         if getattr(getattr(getattr(self, "sr", None), "speech", None), "asleep", False):
             return "app"  # sleep mode: every key goes to the program
-        if mode in ("browse", "focus") and not self._keyboard_focus_is_current():
+        if mode in ("browse", "focus") and (not self._keyboard_focus_is_current() or self._browser_transition_active()):
             return "app"
         buf = getattr(self, "buffer", None)
         if mode == "browse" and (buf is None or not buf.items):
@@ -2165,15 +2325,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._commands.put((None, ("vdjkey", vk)))  # VirtualDJ still gets the key; Kasa reads after it
                 self._wake.set()
         caret = getattr(self, "_caret", None)
-        if vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None \
-                and getattr(self, "_caret_buffer", None) is self.buffer and caret.selecting:
+        if (vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None
+                and not self._browser_transition_active()
+                and getattr(self, "_caret_buffer", None) is self.buffer and caret.selecting):
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
             return None
         if vk == 0x57 and mods == {"Ctrl"}:
             return f"wa:close:{self._focused_hwnd}"
-        if vk == 0x1B and not mods and self.mode == "focus":
-            return f"wa:close:{self._focused_hwnd}"
+        if vk == 0x1B and not mods:
+            if self.mode == "focus":
+                return f"wa:close:{self._focused_hwnd}"
+            if self.mode == "app":
+                # Native Escape reaches WhatsApp immediately; cancel old chat speech independently.
+                self._last_nav_key = self._last_move_key = self._last_key_time = time.monotonic()
+                self._urgent.put(("wa_escape", getattr(self, "_focused_hwnd", 0)))
+                self._wake.set()
         if vk in (0x24, 0x23) and not mods and not getattr(self, "_wa_composer", False):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node):
@@ -2227,10 +2394,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return is_marked_row(node.class_name) or is_message_label(node.name)
 
     @staticmethod
+    def _focus_identity(node):
+        # Runtime IDs can be recycled by virtualized lists and web frameworks. Distinguish
+        # actual controls/rows, but never treat typing or checkbox state changes as focus moves.
+        cell = node.table_cell
+        name = node.name if node.role not in (Role.DOCUMENT, Role.REGION, Role.TEXT, Role.TERMINAL) else None
+        return (node.app_name, node.window_title, node.role.value, name, node.class_name, node.framework_id,
+                node.automation_id, node.position_in_set,
+                (cell.row, cell.column) if cell else None, node.is_protected)
+
+    @staticmethod
     def _focus_signature(node):
         b = node.bounds
-        return (node.app_name, node.window_title, node.role.value, node.name, node.class_name, node.framework_id,
-                node.is_protected, node.states,
+        return (WindowsRuntime._focus_identity(node), node.name, node.states, node.set_size,
+                node.value if not node.is_protected and node.role not in _TEXT_ROLES | {Role.PASSWORD_EDIT} else None,
                 (b.left, b.top, b.width, b.height) if b else None)
 
     def _same_focus_again(self, st, node) -> bool:
@@ -2253,6 +2430,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return False
         return owner in TOAST_HOSTS and owner != (node.app_name or "").lower()
 
+    def _browser_transition_active(self) -> bool:
+        from .winevents import foreground_window
+        transition = getattr(self, "_browser_transition", None)
+        if not transition or transition[0] != foreground_window():
+            return False
+        if time.monotonic() < transition[1]:
+            return True
+        # If the browser changed title before UIA caught up, never reactivate the old page's controls.
+        if len(transition) > 2:
+            from .uia_adapter import foreground_window_title
+            title = foreground_window_title()
+            return bool(title and title != transition[2])
+        return False
+
     def _browser_key(self, vk: int, mods) -> None:
         """In the keyboard hook: a browser tab or address key. Never swallowed; browse mode lets go at once when
         the cursor is going to a typing box, so what you type next reaches the browser."""
@@ -2265,9 +2456,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         kind, to_field = hit
         self._last_field_tab = None
-        if to_field and self.mode == "browse":
-            self.mode = "app"
-        self._tab_request = (kind, node.window_title, node.runtime_id)
+        from .winevents import foreground_window
+        hwnd, now = foreground_window(), time.monotonic()
+        self._browser_transition = (hwnd, now + 1.2, node.window_title)
+        self._last_field_tab = now if to_field else None
+        self._last_nav_key = self._last_move_key = self._last_key_time = now
+        self._building_key = self._building_token = None
+        self._tab_request = (kind, node.window_title, node.runtime_id, hwnd)
+        self._urgent.put(("nav_stop", time.perf_counter()))
         self._tab_wake.set()
         self._wake.set()
 
@@ -2290,21 +2486,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.browser_tabs import SAY_FIRST, is_browser, tab_title
         from .uia_adapter import foreground_window_title
 
-        kind, title_before, focus_before = request
+        from .winevents import foreground_window
+        kind, title_before, focus_before = request[:3]
+        hwnd = request[3] if len(request) > 3 else foreground_window()
+        def current():
+            return self._tab_request is request and hwnd == foreground_window()
         first = SAY_FIRST.get(kind)
-        if first and self._tab_request is request:
+        if first and current():
+            if kind in ("tab closed", "tab reopened"):
+                first = "Closing tab" if kind == "tab closed" else "Reopening tab"
             self.say(first, SpeechPriority.KEYBOARD_NAV)
         if kind not in ("tab", "tab reopened", "tab closed"):
             return
-        deadline = time.monotonic() + 0.35
-        while self._tab_request is request and time.monotonic() < deadline:
+        deadline = time.monotonic() + 1.2
+        while current() and time.monotonic() < deadline:
             if self._stop.wait(0.025):
                 return
             node = self._focus_node()
             if node is not None and (node.runtime_id != focus_before or not is_browser(node.app_name)):
                 return
             title = foreground_window_title()
-            if title and title != title_before and self._tab_request is request:
+            if title and title != title_before and current():
+                self._tab_title_feedback = (hwnd, title, time.monotonic())
                 self.say(tab_title(title), SpeechPriority.KEYBOARD_NAV)
                 return
 
@@ -2432,12 +2635,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
+        if action and action.startswith(("char:", "nav:", "edit:")):
+            self._pending_paste = None  # later typing or navigation makes a paste result ambiguous
+            if action.startswith(("char:", "edit:mutation", "nav:8", "nav:46", "nav:13")):
+                self._last_editor_change_key = self._last_key_time
+        if action == "paste":
+            self._pending_paste = None
         if action == "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
-            node = self._focus_node()
+            state = getattr(self, "_loop_state", None)
+            node = state.get("last_node") if state is not None else self._focus_node()
             if node is not None and node.role in (Role.EDIT, Role.COMBOBOX) and clipboard_has_text():
                 # Only text changes the field's text: a pasted picture or file becomes an attachment, and the app
                 # says so itself ("Pasted screenshot"); 'did not report a change' was wrong there (15 December).
-                self._pending_paste = (node.runtime_id, node.value, self._last_key_time)
+                # Rapid typing followed by paste may precede the next editor snapshot.
+                # Do not misreport the previous typing as paste success.
+                baseline = node.value
+                if getattr(self, "_last_editor_change_key", 0.0) > getattr(self, "_last_editor_read_at", 0.0):
+                    baseline = None
+                self._pending_paste = (node.runtime_id, baseline, self._last_key_time)
+            self._last_editor_change_key = self._last_key_time
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time
         if action and action.startswith("nav:"):
@@ -2457,6 +2673,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action and (action in URGENT_ACTIONS or action.startswith("lock_state:")) and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
+            if gesture and gesture.startswith("wa:close:"):
+                threading.Thread(target=self._wa_close_chat, args=(int(gesture.rsplit(":", 1)[1]), self._last_key_time),
+                                 name="kasa-wa-close", daemon=True).start()
+                return
+            if gesture and gesture.startswith("wa:"):
+                from .winevents import foreground_window
+                action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
+            elif gesture and gesture.startswith("browse:"):
+                from .winevents import foreground_window
+                action = ("browse_context", foreground_window(), self.buffer, self.mode)
+            elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
+                from .winevents import foreground_window
+                action = ("edit_context", action, foreground_window(), self._last_key_time)
             self._commands.put((gesture, action))
         self._wake.set()
 
@@ -2471,7 +2700,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     STATE_ROLES = (Role.CHECKBOX, Role.RADIO, Role.BUTTON, Role.TREE_ITEM, Role.MENU_ITEM, Role.LIST_ITEM,
                    Role.COMBOBOX, Role.TAB)
 
-    def _handle_typing(self, action: str) -> None:
+    def _handle_typing(self, action: str, *, key_context=None) -> None:
+        if action == "paste" or action.startswith("edit:"):
+            self.echo.reset()
+            self._last_edit_selection = None
+            self._char_before_caret = self._text_before_caret = None
+            self._backspace_unsaid = False
+            protected, editable = self._focus_state()
+            node = self._focus_node()
+            if not protected and editable and node is not None:
+                # Ctrl+A passes through to the editor and reads the actual resulting selection.
+                unit = UNIT_LINE if action == "edit:select_all" else None
+                self._caret_requests.append((node.runtime_id, unit, VK_END if unit is not None else 0,
+                                             True, unit is not None, key_context))
+                self._wake.set()
+            return
         if action == "nav:13" and getattr(self, "_read_more_button", None) is not None:
             self._read_more_pressed()
         protected, editable = self._focus_state()
@@ -2481,8 +2724,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Space or Enter on a check box, radio button, toggle or expandable item: say what changed
             # ("checked", "not checked", "expanded"), as NVDA does. Many programs send no event for it.
             threading.Timer(0.15, self._request, args=("state_check", node)).start()
+            if action == "char: " and node.role in (Role.CHECKBOX, Role.RADIO):
+                return  # Space operates the control; it is not typed into an editor.
         if action.startswith("char:"):
             self._last_edit_selection = None
+            self._char_before_caret = self._text_before_caret = None
+            self._backspace_unsaid = False
             self._last_char_time = time.monotonic()
             if self.sr.settings.interrupt_on_typing:
                 self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
@@ -2491,11 +2738,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             _, key, *modifiers = action.split(":")
             vk = int(key)
             ctrl, shift = "ctrl" in modifiers, "shift" in modifiers
+            had_selection = bool(getattr(self, "_last_edit_selection", None))
             if not shift or protected:
                 self._last_edit_selection = None
+            if vk == VK_BACK and had_selection and not protected:
+                self.echo.reset()
             res = self.echo.on_nav(vk, ctrl=ctrl, protected=protected, editable=editable, shift=shift)
             if vk == VK_BACK and not protected and editable and node is not None:
-                if res.speak is None and not ctrl:
+                if had_selection:
+                    self._backspace_unsaid = False
+                    self._text_before_caret = None
+                    res.speak = None  # deletion of selected text is not a single character
+                elif res.speak is None and not ctrl and not shift:
                     # Text that was not typed just now: say the character Kasa saw before the caret, as NVDA
                     # does. If Kasa has not looked again since the last Backspace, say nothing rather than a
                     # wrong letter.
@@ -2504,11 +2758,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         res.speak = speakable_char(known[1])
                     else:
                         self._backspace_unsaid = True  # Kasa compares the text after the deletion instead
+                elif ctrl:
+                    self._backspace_unsaid = True
                 self._char_before_caret = None
-                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift))  # look again
+                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))  # look again
                 self._wake.set()
             if res.caret_unit is not None and node is not None:
-                self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift))
+                self._char_before_caret = self._text_before_caret = None
+                self._backspace_unsaid = False
+                self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
         if res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
@@ -2526,29 +2784,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node = reader.focused_node()
         if node is None or node.runtime_id != runtime_id or node.is_protected or node.role == Role.PASSWORD_EDIT:
             return
+        from .winevents import foreground_window
+        hwnd, received = foreground_window(), getattr(self, "_last_key_time", 0.0)
+        events = getattr(reader, "focus_event_count", 0)
         selected = reader.read_selection()
+        if (hwnd != foreground_window() or received != getattr(self, "_last_key_time", 0.0)
+                or events != getattr(reader, "focus_event_count", 0) or self._focus_state()[0]):
+            return
         if not selected:
             self.say("Nothing selected." if selected == "" else "The editor did not expose its selection.")
             return
         from ..core.typing_echo import describe_selection
         self.say(describe_selection(None, selected, False))
 
+    def _editing_request_current(self, request) -> bool:
+        context = request[5] if len(request) > 5 else None
+        if len(request) > 7 and getattr(request[6], "focus_event_count", 0) != request[7]:
+            return False
+        if context is None:
+            return True
+        from .winevents import foreground_window
+        hwnd, received = context
+        return hwnd == foreground_window() and received >= getattr(self, "_last_key_time", 0.0)
+
     def _read_editing_key(self, reader, node, request) -> None:
-        runtime_id, unit, vk, ctrl, shift = request
-        if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
+        runtime_id, unit, vk, ctrl, shift = request[:5]
+        if (node is None or node.runtime_id != runtime_id or node.is_protected
+                or node.role == Role.PASSWORD_EDIT or self._focus_state()[0]
+                or not self._editing_request_current(request)):
             return
+        from .winevents import foreground_window
+        context = request[5] if len(request) > 5 else None
+        context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
+        request = (*request[:5], context, reader, getattr(reader, "focus_event_count", 0))
         if unit is None:  # only note the character before the caret (after Backspace)
             if getattr(self, "_backspace_unsaid", False) and vk == VK_BACK:
                 self._backspace_unsaid = False
-                self._say_deleted_by_comparing(reader, runtime_id)
-            self._remember_char_before_caret(reader, runtime_id)
+                self._say_deleted_by_comparing(reader, runtime_id, request)
+            if self._editing_request_current(request):
+                self._remember_char_before_caret(reader, runtime_id, request)
             return
         try:
             self._say_editing_key(reader, node, request)
         finally:
-            self._remember_char_before_caret(reader, runtime_id)
+            if self._editing_request_current(request):
+                self._remember_char_before_caret(reader, runtime_id, request)
 
-    def _remember_char_before_caret(self, reader, runtime_id) -> None:
+    def _remember_char_before_caret(self, reader, runtime_id, request=None) -> None:
         try:
             before = reader.char_before_caret()
         except Exception:
@@ -2559,8 +2841,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             tail = None
         self._text_before_caret = (runtime_id, tail) if tail is not None else None
+        if request is not None and not self._editing_request_current(request):
+            self._char_before_caret = self._text_before_caret = None
 
-    def _say_deleted_by_comparing(self, reader, runtime_id) -> None:
+    def _say_deleted_by_comparing(self, reader, runtime_id, request=None) -> None:
         """Backspace when Kasa had not seen the letter beforehand (text you did not type just now, or Backspace
         held down faster than Kasa looks): compare the text before the caret with what it was, and say what went
         (15 December: Backspace deleted in silence)."""
@@ -2578,19 +2862,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             gone = deleted_tail(old[1], new)
             if gone or new is None:
                 break
-        if not gone:
+        if not gone or (request is not None and not self._editing_request_current(request)):
             return
         text = speakable_char(gone) if len(gone) == 1 else (gone if len(gone) <= 12 else f"{len(gone)} characters")
         self.say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _say_editing_key(self, reader, node, request) -> None:
-        runtime_id, unit, vk, ctrl, shift = request
+        runtime_id, unit, vk, ctrl, shift = request[:5]
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
+            if not self._editing_request_current(request):
+                return
             if selection is None:
-                # The program does not tell screen readers what is selected: at least say what the caret moved
-                # over, instead of nothing.
-                text = speakable_text(reader.read_caret(unit))
+                # Do not imply a character is selected when the app exposed no selection.
+                text = "Selection unavailable."
             else:
                 text = describe_selection(getattr(self, "_last_edit_selection", None), selection,
                                           vk in (VK_LEFT, VK_UP, VK_HOME))
@@ -2601,14 +2886,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # The program gave no text at the caret. An empty box: say "blank", as NVDA does (Claude's
                 # message box was silent on every arrow). A short single line: say it, rather than nothing.
                 value = (node.value or "") if not node.is_protected else ""
-                if not value.strip():
+                if node.value == "":
                     text = "blank"
-                elif "\n" not in value and len(value) <= 300:
+                elif node.value is None:
+                    text = "Caret text unavailable."
+                elif unit == UNIT_LINE and "\n" not in value and len(value) <= 300:
                     text = speakable_text(value)
+                elif value.strip():
+                    text = "Caret text unavailable."
+                else:
+                    text = "blank"
             if text and vk in (VK_HOME, VK_END):
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
-        if text:
+        if text and self._editing_request_current(request):
             self.say(text, SpeechPriority.KEYBOARD_NAV)
             if not shift and unit == UNIT_LINE:
                 self._describe_caret_pictures(reader)
@@ -2627,7 +2918,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except queue.Empty:
                 continue
             try:
-                if isinstance(action, tuple) and action[0] == "nav_stop":
+                if isinstance(action, tuple) and action[0] == "wa_escape":
+                    from .winevents import foreground_window
+                    if action[1] == foreground_window():
+                        chat = getattr(self, "chat", None)
+                        if chat is not None:
+                            threading.Thread(target=chat.invalidate, name="kasa-chat-reset", daemon=True).start()
+                elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif action == "stop_speech":
                     self.sr.speech.stop(clear_pending=True)
@@ -2649,6 +2946,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 gesture, action = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
+            if isinstance(action, tuple) and action[0] == "browse_context":
+                from .winevents import foreground_window
+                _, hwnd, source_buffer, mode = action
+                same_page = (source_buffer is self.buffer or
+                             (getattr(source_buffer, "doc_key", None) and
+                              source_buffer.doc_key == getattr(self.buffer, "doc_key", None)))
+                if (hwnd != foreground_window() or mode != self.mode or not same_page or self._browser_transition_active()
+                        or (gesture in ("browse:enter", "browse:space", "browse:copy")
+                            and source_buffer is not self.buffer)):
+                    continue
+                action = None
+            wa_context = None
+            if isinstance(action, tuple) and action[0] == "wa_context":
+                wa_context = action[1:]
+                action = None
+            key_context = None
+            if isinstance(action, tuple) and action[0] == "edit_context":
+                _, action, hwnd, received = action
+                from .winevents import foreground_window
+                if hwnd != foreground_window() or not self._keyboard_focus_is_current():
+                    continue
+                if action.startswith("char:") and received < getattr(self, "_last_nav_key", 0.0):
+                    continue  # never echo old typing after moving to another control
+                key_context = (hwnd, received)
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
@@ -2662,13 +2983,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.pause_or_resume()
                 elif action == "send_insert":
                     self.hook.send_key(VK_INSERT)
-                elif action and action.startswith(("char:", "nav:")):
-                    self._handle_typing(action)
+                elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
+                    self._handle_typing(action, key_context=key_context)
                 if gesture == "restart:shortcut":
                     threading.Thread(target=self._restart_speech, args=(True,), name="kasa-hotkey-restart",
                                      daemon=True).start()
                 elif gesture and gesture.startswith("wa:"):
-                    threading.Thread(target=self._wa_action, args=(gesture[3:],), name="kasa-wa",
+                    op = "row_end" if gesture == "wa:end" else gesture[3:]
+                    threading.Thread(target=self._wa_action, args=(op, wa_context), name="kasa-wa",
                                      daemon=True).start()
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
@@ -2692,9 +3014,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
 
         hwnd = foreground_window()
-        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "rebuild_move", "rebuild_sync", "sync"):
+        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync"):
             hwnd = getattr(self, "_focused_hwnd", 0) or hwnd
-        self._uia_requests.put((hwnd, req))
+        self._uia_requests.put((hwnd, req, getattr(self, "buffer", None)))
         self._wake.set()
 
     def _announce_input_mode(self, typing: bool, *, explicit: bool = False) -> bool:
@@ -3528,12 +3850,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         before = ctypes.windll.user32.GetForegroundWindow()
         if choices:
             items = ",".join(f"'{q(c)}'" for c in choices)
-            field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * len(choices) + 8}); "
+            visible_rows = min(len(choices), 12)
+            field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * visible_rows + 8}); "
                      f"$t.AccessibleName='{q(message)}'; $t.Items.AddRange(@({items})); "
                      f"$t.SelectedIndex={max(0, min(selected, len(choices) - 1))}; "
                      "$t.Add_DoubleClick({$f.DialogResult='OK'}); ")
             result = "$t.SelectedItem"
-            height = 120 + 24 * len(choices)
+            height = 134 + 24 * visible_rows
         else:
             field = (f"$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,76,436,24); $t.AccessibleName='{q(message)}'; "
                      + ("$t.UseSystemPasswordChar=$true; " if secret else ""))
@@ -4255,17 +4578,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         scroll_item = None
         for _ in range(8):
             try:
-                hwnd, req = self._uia_requests.get_nowait()
+                hwnd, req, source_buffer = self._uia_requests.get_nowait()
             except queue.Empty:
                 break
             op = req[0]
-            if hwnd != foreground_window():
-                if op in ("rebuild_move", "rebuild_sync"):
+            page_ops = ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync")
+            if hwnd != foreground_window() or (op in page_ops and (
+                    source_buffer is not getattr(self, "buffer", None) or self._browser_transition_active())):
+                if op in ("refresh_bg", "rebuild_move", "rebuild_sync"):
                     self._rebuilding = False
                 continue
             try:
                 if op == "scroll":
-                    scroll_item = hwnd, req[1]
+                    scroll_item = hwnd, req[1], source_buffer
                 elif op == "tab_list":
                     self._tab_list(reader)
                 elif op == "formatting":
@@ -4279,8 +4604,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._assistant_activate_now(reader, *req[1:])
                 elif op == "refresh_bg":
                     self._start_background_rebuild(reader)
-                elif op in ("refresh", "refresh_more"):
-                    self._rebuild(reader, keep_position=True, announce_new=(op == "refresh_more"))
+                elif op == "refresh_more":
+                    if not getattr(self, "_bg_rebuild_running", False):
+                        self._rebuilding = True
+                        self._start_background_rebuild(reader, announce_new=True)
+                elif op == "refresh":
+                    self._rebuild(reader, keep_position=True)
                 elif op in ("rebuild_move", "rebuild_sync"):
                     try:
                         if self.buffer is not None and self.mode in ("browse", "focus"):
@@ -4320,6 +4649,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_window(reader)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
+                elif op == "browse_check_state":
+                    _, buffer, item, request = req
+                    if (self.buffer is buffer and buffer is not None and self.mode == "browse"
+                            and self._check_request == request and buffer.line_action_item() is item):
+                        self._browse_check_state(reader, item)
                 elif op == "mouse_key":
                     self._mouse_key(reader, req[1])
                 elif op == "mouse_point":
@@ -4360,7 +4694,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._announce_input_mode(False, explicit=True)
             except Exception:
                 self.log(f"browse request {op} failed:\n" + traceback.format_exc())
-        if scroll_item is not None and scroll_item[0] == foreground_window():
+        if (scroll_item is not None and scroll_item[0] == foreground_window()
+                and scroll_item[2] is getattr(self, "buffer", None) and not self._browser_transition_active()):
             reader.scroll_into_view(scroll_item[1])
 
     def _activate(self, reader, item) -> None:
@@ -4372,7 +4707,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self._announce_input_mode(True, explicit=True)
             return
-        before = self._button_state(item.handle)
+        checkable = item.kind in ("checkbox", "radio button")
+        before = None if checkable else self._button_state(item.handle)
         result = reader.activate(item)
         if result == "failed":
             result = self._activate_harder(reader, item)
@@ -4380,15 +4716,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if item.kind not in ("checkbox", "radio button") and before is not None:
             threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
                              name="kasa-pressed", daemon=True).start()
-        if result == "toggle" and item.kind in ("checkbox", "radio button"):
-            new = "not checked" if "checked" in item.states else "checked"
-            item.states = [s for s in item.states if s not in ("checked", "not checked", "half checked")] + [new]
-            self.say(new, SpeechPriority.KEYBOARD_NAV)
+        if result in ("toggle", "select", "invoke", "clicked") and checkable:
+            # Read the provider again on the UIA thread. A three-state control does not simply invert,
+            # and Select on a radio need not change it at all.
+            # Give the provider time to publish its state without blocking keyboard navigation.
+            buffer = self.buffer
+            fresh = buffer.line_action_item() if buffer is not None else None
+            if fresh is not None and fresh.kind == item.kind and fresh.name == item.name:
+                item = fresh
+            request = getattr(self, "_check_request", 0) + 1
+            self._check_request = request
+            timer = threading.Timer(0.15, self._request, args=("browse_check_state", buffer, item, request))
+            timer.daemon = True
+            timer.start()
+        elif result == "focused" and checkable:
+            self.mode = "focus"
+            self._typing_field = True
+            self._announce_input_mode(True, explicit=True)
+            self.say("Press Space to change the selection.", SpeechPriority.KEYBOARD_NAV)
         elif result == "failed":
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
         if result != "failed" and item.kind in ("button", "link", "list item", "other"):
             threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
                              name="kasa-after-press", daemon=True).start()
+
+    def _browse_check_state(self, reader, item) -> None:
+        try:
+            node = reader.element_to_node(item.handle)
+            label = node.check_state_word()
+        except Exception:
+            label = None
+        label = label or "check state unavailable"
+        check_words = {"checked", "not checked", "mixed selection", "half checked", "partially checked",
+                       "check state unavailable", "selected"}
+        item.states = [s for s in item.states if s not in check_words] + [label]
+        self.say(label, SpeechPriority.KEYBOARD_NAV)
 
     def _activate_harder(self, reader, item) -> str:
         """The page refused the usual press (no Invoke, Toggle or Select, and no focus): text made clickable by
@@ -4445,10 +4807,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass
         from ..reading.page_news import new_items, news_speech
+        from .winevents import foreground_window
+        hwnd = foreground_window()
         started = time.monotonic()
         for at in self.AFTER_PRESS_CHECKS:
             time.sleep(max(0.0, started + at - time.monotonic()))
-            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+            if (self.buffer is not before or foreground_window() != hwnd
+                    or getattr(self, "_last_key_time", 0.0) > started):
                 return  # you moved on, or the page changed into another page: that is announced already
             try:
                 doc, _ = reader.web_document_for_focus()
@@ -4457,12 +4822,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 after = reader.build_browse_buffer(doc)
             except Exception:
                 return
+            if before.doc_key and after.doc_key and before.doc_key != after.doc_key:
+                return
             fresh = new_items(before.items, after.items)
             if not fresh:
                 continue
-            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+            if (self.buffer is not before or foreground_window() != hwnd
+                    or getattr(self, "_last_key_time", 0.0) > started):
                 return
-            after.doc_key = getattr(before, "doc_key", None)
+            after.doc_key = after.doc_key or before.doc_key
             after.index = fresh[0]
             self.buffer = after
             text = news_speech([after.items[i] for i in fresh])
@@ -4471,7 +4839,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
             return
 
-    def _start_background_rebuild(self, reader) -> None:
+    def _start_background_rebuild(self, reader, announce_new: bool = False) -> None:
         """Read a changed page again on its own thread, so focus, keys and speech never wait for it (a 3,500-item
         Claude conversation took 4.5 to 7.3 s on the reading thread on 15 December, and Kasa answered nothing
         meanwhile). The next refresh waits about twice as long as the last one took, so a slow page is not read
@@ -4482,6 +4850,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         cost = getattr(self, "_last_rebuild_s", 0.0)
         wait = max(0.0, getattr(self, "_last_rebuild_end", 0.0) + min(2 * cost, 20.0) - time.monotonic())
         self._bg_rebuild_running = True
+        from .winevents import foreground_window
+        source, hwnd = self.buffer, foreground_window()
 
         def run():
             try:
@@ -4494,8 +4864,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     time.sleep(wait)
                 started = time.monotonic()
                 try:
-                    if self.buffer is not None and self.mode in ("browse", "focus"):
-                        self._rebuild(reader, keep_position=True)
+                    if (self.buffer is source and source is not None and hwnd == foreground_window()
+                            and self.mode in ("browse", "focus") and not self._browser_transition_active()):
+                        if announce_new:
+                            self._rebuild(reader, keep_position=True, announce_new=True)
+                        else:
+                            self._rebuild(reader, keep_position=True)
                 except Exception:
                     self.log("background page refresh failed:\n" + traceback.format_exc())
                 finally:
@@ -4507,7 +4881,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=run, name="kasa-page-refresh", daemon=True).start()
 
     def _rebuild(self, reader, keep_position: bool, announce_new: bool = False) -> None:
-        old = self.buffer
+        from .winevents import foreground_window
+        old, hwnd = self.buffer, foreground_window()
+        if self._browser_transition_active():
+            return
         caret = getattr(self, "_caret", None)
         if caret is not None and getattr(self, "_caret_buffer", None) is old and caret.selecting:
             return
@@ -4517,11 +4894,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         old_len = len(old.items) if old is not None else 0
         started = time.monotonic()
         new = reader.build_browse_buffer(doc)
-        if self.buffer is not old:
-            return  # you moved to another page meanwhile
+        if self.buffer is not old or foreground_window() != hwnd or self._browser_transition_active():
+            return  # you moved to another page or window meanwhile
         # Where you are now, not where you were when the rebuild began: keys move the old copy meanwhile.
         keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
-        new.doc_key = getattr(old, "doc_key", None)
+        old_key = getattr(old, "doc_key", None)
+        if old_key and new.doc_key and old_key != new.doc_key:
+            return  # a different document is now focused in the same window
+        new.doc_key = new.doc_key or old_key
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -4530,7 +4910,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if announce_new and len(new.items) > old_len:
             self.say(f"{len(new.items) - old_len} more items", SpeechPriority.BACKGROUND)
 
-    def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable) -> None:
+    def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable, *, token=None, hwnd=None) -> None:
+        from .winevents import foreground_window
+        def current():
+            owns_build = (getattr(self, "_building_key", None) == doc_key
+                          and (token is None or token is getattr(self, "_building_token", None)))
+            if owns_build and hwnd is not None and hwnd != foreground_window():
+                self._building_key = None  # let returning to this page start a fresh build
+                return False
+            return owns_build
+        if not current():
+            return
         started = time.monotonic()
         self._page_loaded_at = started
         self.log(f"browse buffer: reading a page, title of {len(title)} letters")  # never what is on screen
@@ -4540,7 +4930,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             buffer = reader.build_browse_buffer(doc)
         except Exception as exc:
             self.log(f"browse buffer failed after {int((time.monotonic() - started) * 1000)} ms: {exc}")
-            if self._building_key == doc_key:
+            if current():
                 self._building_key = None
                 self.say("This page is too large for browse mode. Using focus mode.", SpeechPriority.BACKGROUND)
             return
@@ -4553,9 +4943,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"browse buffer: {reader.ads_skipped} sponsored posts left out")
         self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms, long={long_items} "
                  + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
-        if self._building_key != doc_key:
+        if not current():
             return  # the user moved to another page meanwhile
-        self._building_key = None
         buffer.doc_key = doc_key
         synced = buffer.sync_to_key(focus_key)
         if not synced:
@@ -4570,21 +4959,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             back = self.places.recall(page, [i.name for i in buffer.items], focus_key if synced else "")
             if back is not None:
                 buffer.index = back
-        self._buffer_page, self._buffer_focus_key = page, focus_key
         remembered = self.sr.settings.per_app_mode.get(app)
         mode = "focus" if editable else "browse"
         if remembered in ("browse", "focus"):
             mode = remembered
-        self._typing_field = mode == "focus" and editable
         if getattr(self, "_last_key_time", 0.0) > started:
             # You were already working while Kasa read the page (a long Claude conversation takes seconds,
             # after a restart above all). Join you where you are, silently, rather than talk over you.
             _, el = reader.web_document_for_focus()
             if el is not None:
                 buffer.sync_to_key(reader.runtime_key(el))
+            if not current():
+                return
+            self._building_key = None
+            self._buffer_page, self._buffer_focus_key = page, focus_key
+            self._typing_field = mode == "focus" and editable
             self.buffer, self.mode = buffer, mode
             self.log("browse buffer: ready while you were busy, not announced")
             return
+        if not current():
+            return
+        self._building_key = None
+        self._buffer_page, self._buffer_focus_key = page, focus_key
+        self._typing_field = mode == "focus" and editable
         self.buffer, self.mode = buffer, mode
         sounded = self._announce_input_mode(mode == "focus")
         first = buffer.current.speech() if buffer.current else "empty page"
@@ -4623,9 +5020,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         default_app_mode = is_whatsapp(node.app_name) or (
             is_browser(node.app_name) and "whatsapp" in node.window_title.casefold()
         )
+        app = node.app_name
+        # WhatsApp's native keyboard does not need a full document walk for every message.
+        if (default_app_mode and self.sr.settings.per_app_mode.get(app) != "browse"
+                and getattr(self, "_forced_browse_app", None) != app):
+            self._remember_place()
+            self.mode, self.buffer = "app", None
+            self._suppressed_doc = True
+            self._building_key = self._building_token = None
+            self._set_live_document("")
+            return
         doc, el = reader.web_document_for_focus()
         self._set_live_document(reader.runtime_key(doc) if doc is not None else "")
-        app = node.app_name
         self._suppressed_doc = None
         off = any(a.lower() in app.lower() for a in self.sr.settings.browse_mode_off_apps if a)
         remembered = self.sr.settings.per_app_mode.get(app)
@@ -4648,8 +5054,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             pass
         doc_key = reader.runtime_key(doc) + "|" + title
         if self.buffer is None or self.buffer.doc_key != doc_key:
-            if getattr(self, "_building_key", None) == doc_key:
-                return  # already being read in the background
+            from .winevents import foreground_window
+            if (getattr(self, "_building_key", None) == doc_key
+                    and getattr(self, "_building_hwnd", None) == foreground_window()):
+                return  # this page in this window is already being read in the background
             cached = self._cached_buffer(doc_key)
             if cached is not None:
                 self._remember_place()  # the page you are leaving, if any
@@ -4673,10 +5081,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = False
             self.buffer = None
             self._building_key = doc_key
+            self._building_token = object()
+            self._building_hwnd = foreground_window()
             editable = (node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
                         and self.sr.settings.focus_mode_on_focus and self._consume_field_tab())
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
+                             kwargs={"token": self._building_token, "hwnd": self._building_hwnd},
                              name="kasa-browse-build", daemon=True).start()
             return
         self._buffer_focus_key = node.runtime_id
@@ -4697,12 +5108,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 near = reader.nearest_buffer_index(self.buffer)
                 if near is not None:
                     self.buffer.index = near
-                elif time.monotonic() - self.buffer.built_at > 2:
-                    self._rebuild(reader, keep_position=True)
-                    if not self.buffer.sync_to_key(node.runtime_id):
-                        near = reader.nearest_buffer_index(self.buffer)
-                        if near is not None:
-                            self.buffer.index = near
+                elif time.monotonic() - self.buffer.built_at > 2 and not getattr(self, "_rebuilding", False):
+                    self._rebuilding = True
+                    self._request("refresh_bg")
         elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
                 and self.sr.settings.auto_browse_when_leaving_field \
                 and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
@@ -4722,11 +5130,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             pressed = expanded = None
             try:
-                pressed = int(el.GetCurrentPropertyValue(30086))  # ToggleToggleState: 0 off, 1 on, 2 mixed
+                from .uia_adapter import _state_property, UIA_TOGGLE_STATE
+                pressed = _state_property(el, False, UIA_TOGGLE_STATE, (int,))
             except Exception:
                 pass
             try:
-                expanded = int(el.GetCurrentPropertyValue(30070))  # ExpandCollapseState: 0 collapsed, 1 expanded
+                from .uia_adapter import _state_property, UIA_EXPAND_COLLAPSE_STATE
+                expanded = _state_property(el, False, UIA_EXPAND_COLLAPSE_STATE, (int,))
             except Exception:
                 pass
             return (el.CurrentName or "", pressed, expanded)
@@ -5463,11 +5873,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not entering_window and request is None and not self._focus_query_allowed(st, hwnd):
                 return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
-            reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
+            nav_at_start = getattr(self, "_last_nav_key", 0.0)
+            reader.last_nav_key = nav_at_start
+            event_count = getattr(reader, "focus_event_count", 0)
+            def stale_focus():
+                return (hwnd != foreground_window()
+                        or getattr(self, "_last_nav_key", 0.0) != nav_at_start
+                        or getattr(reader, "focus_event_count", 0) != event_count)
             node = self._java_focus() or reader.focused_node()
             read_ms = int((time.monotonic() - started) * 1000)
-            self._note_focus_query(st, hwnd, read_ms)
-            if hwnd != foreground_window():
+            if hwnd == foreground_window():
+                self._note_focus_query(st, hwnd, read_ms)
+            if stale_focus():
                 self._wake.set()
                 return
             if st.get("switch_started") is not None:
@@ -5524,7 +5941,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._box_left_said, self._box_pulls = "", []  # back in the box: start counting afresh
             previous_hwnd = getattr(self, "_focused_hwnd", 0)
             if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
-                st["last_id"] = st["last_sig"] = None
+                st["last_id"] = st["last_sig"] = st["last_identity"] = None
             if (node is not None and node.runtime_id != st["last_id"] and st.get("last_sig") is not None
                     and self._focus_signature(node) == st["last_sig"] and not self._same_focus_again(st, node)):
                 # A key was just pressed and Windows still reports the item already read (Windows Forms
@@ -5543,8 +5960,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
                 self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
-                if node.runtime_id != st["last_id"]:
+                identity = self._focus_identity(node)
+                if (node.runtime_id != st["last_id"] or
+                        (st.get("last_identity") is not None and identity != st["last_identity"])):
+                    previous_node, previous_value = st["last_node"], st["last_value"]
                     st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
+                    st["last_identity"] = identity
                     st["last_sig"], st["sig_time"] = self._focus_signature(node), time.monotonic()
                     from ..apps.whatsapp import is_whatsapp
                     self._wa_active = is_whatsapp(node.app_name)
@@ -5559,24 +5980,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         threading.Thread(target=self._vdj_greet, name="kasa-vdj", daemon=True).start()
                     chat = getattr(self, "chat", None)
                     # Escape is Kasa's only in the chat's message box (not the chat-list search box).
-                    self._wa_composer = self._wa_active and node.role == Role.EDIT
+                    from ..apps.whatsapp import is_composer
+                    self._wa_composer = (self._wa_active and node.role == Role.EDIT
+                                         and is_composer(node.name, node.automation_id))
                     self.echo.reset()
                     self._last_edit_selection = None
+                    self._char_before_caret = self._text_before_caret = None
+                    self._backspace_unsaid = False
+                    def discard_if_stale():
+                        if not stale_focus():
+                            return False
+                        st["last_id"] = st["last_sig"] = st["last_identity"] = None
+                        st["last_node"], st["last_value"] = previous_node, previous_value
+                        self._context_text = self._override_text = ""
+                        self._focus_containers = []
+                        self._last_dialog_key = None
+                        if hwnd != foreground_window():
+                            self._building_key = self._building_token = None
+                        self._wake.set()
+                        return True
                     _steps = [("start", time.monotonic())]
                     try:
                         self._update_document(reader, node)
                     except Exception:
                         self.log("browse mode update failed:\n" + traceback.format_exc())
-                    self._focused_hwnd = hwnd
-                    self._announce_input_mode(
-                        self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
-                    )
                     _steps.append(("doc", time.monotonic()))
+                    if discard_if_stale():
+                        return
                     try:
                         self._enrich(reader, node)
                     except Exception:
                         self.log("enrich failed:\n" + traceback.format_exc())
                     _steps.append(("enrich", time.monotonic()))
+                    if discard_if_stale():
+                        return
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
                     if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
@@ -5604,6 +6041,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  f"fw={node.framework_id} nameLen={len(node.name or '')} mode={self.mode} "
                                  f"via={getattr(reader, 'deep_source', '') or 'uia'} "
                                  f"read={read_ms}ms total={int((time.monotonic() - started) * 1000)}ms")
+                    # A slow dialog/context lookup may finish after another key or focus event.
+                    if discard_if_stale():
+                        return
+                    self._focused_hwnd = hwnd
+                    self._browser_transition = None
+                    self._announce_input_mode(
+                        self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
+                    )
                     if not reader.is_silent_container(node.class_name, node.role.value, node.name) and not (
                             node.role == Role.UNKNOWN and not (node.name or "").strip()):
                         pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node,
@@ -5625,6 +6070,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     st["last_value"] = node.value
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
+                # Keep snapshots current even when a text edit retains the same runtime ID.
+                if node.role in _TEXT_ROLES:
+                    self._last_editor_read_at = started
+                    previous = st.get("last_node")
+                    if previous is not None and previous.runtime_id == node.runtime_id:
+                        previous.value = node.value
+                    else:
+                        st["last_node"] = node
+                    self.sr.place_tracker.set_cursor(CursorKind.FOCUS, st["last_node"])
+                self._focus_observed_at = started
                 pipe.drain_ready(self._handle_event)
                 self._check_paste_feedback(node, previous_hwnd, hwnd)
                 if request is not None:
@@ -5638,7 +6093,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._drain_live_regions(reader)
             now = time.monotonic()
             pending_paste = getattr(self, "_pending_paste", None)
-            if node is None and pending_paste and now - pending_paste[2] >= 0.55:
+            if node is None and pending_paste and now - pending_paste[2] >= 1.5:
                 self._pending_paste = None
             last_node = st["last_node"]
             if last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]:
@@ -5657,9 +6112,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if before is not None and node.value is not None and node.value != before:
             self._pending_paste = None
             self.say("Pasted.", SpeechPriority.KEYBOARD_NAV)
-        elif time.monotonic() - received >= 0.55:
+        elif time.monotonic() - received >= 1.5:
             self._pending_paste = None
-            self.say("The field did not report a text change after paste.", SpeechPriority.KEYBOARD_NAV)
+            if before is None or node.value is None:
+                self.say("Paste sent. The editor does not expose its text.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                self.say("Paste sent. No text change was confirmed.", SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------ event sources
     @staticmethod
@@ -5720,11 +6178,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 continue
             if pid and pid != self._foreground_pid() and not self._from_foreground_program(pid):
                 continue
+            if getattr(self, "_wa_active", False) and getattr(self, "chat", None) is not None:
+                self.chat.wake()
+                continue
+            if self._browser_transition_active():
+                continue
             document = reader.live_document_key(sender)
             if document is not None and (not document or document != getattr(self, "_live_document", "")):
-                continue
-            if getattr(self, "_wa_active", False) and getattr(self, "chat", None) is not None:
-                self.chat.wake()  # WhatsApp has an independent current-chat reader
                 continue
             self._page_changed = time.monotonic()
             if not alert and self._settling_page():
@@ -5997,14 +6457,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
     def _state_check(self, reader, before) -> None:
-        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
-        if el is None:
-            return
+        # A delayed check must not announce the previous control after the user tabs away.
         try:
+            el = reader.focused_element(poll=True)
+            if el is None:
+                return
             after = reader.element_to_node(el)
         except Exception:
             return
-        if after.runtime_id != before.runtime_id:
+        if after.runtime_id != before.runtime_id or after.role != before.role:
             return  # focus moved (a dialog opened): the focus announcement says what matters
         words = state_change_words(before, after)
         if words:
@@ -6212,11 +6673,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self.sr.settings.clipboard_history:
             return
         seq = clipboard_sequence()
+        if self._focus_state()[0]:
+            self._clip_seq = seq
+            return  # never retain a protected-field copy or private-mode clipboard
         if seq == getattr(self, "_clip_seq", None):
             return
+        text = get_clipboard_text(retry_busy=True)
+        if text is None or clipboard_sequence() != seq:
+            return  # another copy arrived while reading; retry the new one on the next pass
         self._clip_seq = seq
-        text = get_clipboard_text()
-        if text and text != getattr(self, "_clip_skip", None):
+        if text and not self._focus_state()[0] and text != getattr(self, "_clip_skip", None):
             self.clip_history.add(text)
         self._clip_skip = None
 
@@ -6318,21 +6784,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                                             node.name):
             # The Read more button is often not in the message's name (15 December: only one long message was
             # opened all day), so every long message is checked for one, once you stay on it for a moment.
-            threading.Thread(target=self._expand_when_settled, args=(reader, el, node), name="kasa-read-more",
-                             daemon=True).start()
+            from .winevents import foreground_window
+            context = (foreground_window(), getattr(self, "_last_key_time", 0.0))
+            threading.Thread(target=self._expand_when_settled, args=(reader, el, node, context),
+                             name="kasa-read-more", daemon=True).start()
 
-    def _expand_when_settled(self, reader, el, node) -> None:
-        time.sleep(0.35)  # arrowing past messages quickly: do nothing for the ones you only passed
-        last = getattr(self, "_loop_state", {}).get("last_node")
-        if last is not None and last.runtime_id != node.runtime_id:
-            return
-        self._expand_and_read(reader, el, node.name, True, False)
+    def _expand_when_settled(self, reader, el, node, context=None) -> None:
+        from .winevents import foreground_window
+        context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
+        def current():
+            last = getattr(self, "_loop_state", {}).get("last_node")
+            return (context == (foreground_window(), getattr(self, "_last_key_time", 0.0))
+                    and (last is None or (last.runtime_id == node.runtime_id
+                         and (last.name == node.name or last.name.startswith(node.name.split("…", 1)[0])))))
+        time.sleep(0.35)
+        if current():
+            self._expand_and_read(reader, el, node.name, True, False, guard=current)
 
     def _read_more_pressed(self) -> None:
         reader, button = self._read_more_button
         self._read_more_button = None
+        from .winevents import foreground_window
+        context = (foreground_window(), getattr(self, "_last_key_time", 0.0))
+        def current():
+            return context == (foreground_window(), getattr(self, "_last_key_time", 0.0))
 
         def run():
+            if not current():
+                return
             row = reader.message_row_of(button)
             if row is None:
                 return
@@ -6341,13 +6820,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 short = ""
             time.sleep(0.15)  # let WhatsApp handle the Enter first
-            self._expand_and_read(reader, row, short, False, True)
+            if current():
+                self._expand_and_read(reader, row, short, False, True, guard=current)
         threading.Thread(target=run, name="kasa-read-more", daemon=True).start()
 
-    def _expand_and_read(self, reader, row, short_label: str, press: bool, focus_row: bool) -> None:
+    def _expand_and_read(self, reader, row, short_label: str, press: bool, focus_row: bool, guard=None) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
         reader.last_read_more = ""
-        full = reader.expand_read_more(row, press=press)
+        if guard is not None and not guard():
+            return
+        full = reader.expand_read_more(row, press=press, guard=guard)
+        if guard is not None and not guard():
+            return
         if not full and self.sr.settings.debug_log:
             self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
                      f"label chars={len(short_label or '')}")
@@ -6367,7 +6851,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.sr.settings.debug_log:
             self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
         if text:
-            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row)
+            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row,
+                                 app_name="WhatsApp chat announcements")
 
     def _check_terminal(self, reader) -> None:
         if self._focus_state()[0]:
@@ -6414,10 +6899,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
         from ..apps.whatsapp import is_whatsapp
-        if node.window_title != self._last_window and not is_whatsapp(node.app_name) \
-                and not self._is_desktop_focus(node) \
-                and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"):
-            self._dialog_text = reader.dialog_text()  # Windows message boxes; web apps have none
+        native = (not is_whatsapp(node.app_name) and not self._is_desktop_focus(node)
+                  and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"))
+        if native and not node.is_protected:
+            snapshot = getattr(reader, "dialog_snapshot", None)
+            if snapshot is not None:
+                self._last_dialog_key, self._dialog_text = snapshot(
+                    getattr(self, "_last_dialog_key", None), focused=getattr(reader, "last_focus_el", None))
+            elif node.window_title != self._last_window:
+                self._dialog_text = reader.dialog_text()
+        else:
+            self._last_dialog_key = None
         from ..core.access_recovery import apply_label
         settings = self.sr.settings
         labeled = False
@@ -6570,19 +7062,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node.window_title == "Desktop" and node.role == Role.LIST_ITEM:
                 self._desktop_said = time.monotonic()
                 self._desktop_item = node.name
+            dialog, self._dialog_text = getattr(self, "_dialog_text", ""), ""
+            if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
+                text = f"{dialog} {text}"
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
                 self._close_transient_mode("window switch")
-                dialog = getattr(self, "_dialog_text", "")
-                if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
-                    text = f"{dialog} {text}"
+                from .winevents import foreground_window
+                feedback = getattr(self, "_tab_title_feedback", None)
+                title_already_said = (feedback is not None and feedback[:2] == (foreground_window(), node.window_title)
+                                      and time.monotonic() - feedback[2] < 2.0)
                 if (sr.settings.announce_window_changes and node.window_title != node.name
-                        and not is_task_switcher_label(node.window_title)):
+                        and not is_task_switcher_label(node.window_title) and not title_already_said):
                     text = f"{node.window_title}. {text}"
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
                 return  # an empty Office pane, or Excel's typing box: nothing worth saying
-            if not self._repeat.allow(text, node.runtime_id):
+            if not self._repeat.allow(text, node.runtime_id) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
             if dropped and sr.settings.debug_log:
@@ -6627,7 +7123,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sp = self.sr.speech
             if rec is not None and sp.current_utterance is rec and sp.deferred_queue:
                 self.log("start-up: loading phrase still marked as speaking after 2.8 s, saying Kasa ready now")
-                sp._on_backend_idle()
+                sp._on_backend_idle(expected_record=rec)
         threading.Thread(target=run, name="kasa-ready-on-time", daemon=True).start()
 
     def _usage_hint_later(self, node) -> None:
@@ -7131,7 +7627,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 msg = self.sr.speech.check_health()
                 if msg:
                     self.log(msg)
-                    self.say("Speech restarted after the voice stopped responding.", SpeechPriority.URGENT_ALERT)
+                    # The recovered engine plays pending speech; an urgent diagnostic here would cut it off.
+                    # Keep the recovery message in the log, and let user navigation speak normally.
                 reloaded = self.sr.check_dictionaries()
                 if reloaded:
                     self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
@@ -7201,11 +7698,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             from ..apps.whatsapp import WhatsAppMonitor
             from .uia_adapter import foreground_process_id, process_name
+            from .winevents import foreground_window
             self.chat = WhatsAppMonitor(
                 speak=self._chat_speak, log=self.log, settings=lambda: self.sr.settings,
                 foreground_app=lambda: process_name(foreground_process_id()),
                 composer_focused=lambda: getattr(self, "_wa_composer", False), show_lines=self._show_lines,
-                on_chat_change=self._chat_changed)
+                on_chat_change=self._chat_changed, foreground_window=foreground_window)
             self.chat.start()
         except Exception:
             self.chat = None
@@ -7381,7 +7879,7 @@ def clipboard_sequence() -> int:  # pragma: no cover - Windows only
     return int(ctypes.windll.user32.GetClipboardSequenceNumber())
 
 
-def get_clipboard_text() -> str:  # pragma: no cover - Windows only
+def get_clipboard_text(*, retry_busy: bool = False) -> Optional[str]:  # pragma: no cover - Windows only
     """The clipboard's text, or '' when it holds none or a password manager marked it private."""
     if sys.platform != "win32":
         return ""
@@ -7399,8 +7897,14 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
     private = [u32.RegisterClipboardFormatW(n) for n in (
         "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")]
     can_keep = u32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")
-    if not u32.OpenClipboard(None):
-        return ""
+    for _ in range(5):
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.025)
+    else:
+        return None if retry_busy else ""
+    k32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalSize.restype = ctypes.c_size_t
     try:
         if any(f and u32.IsClipboardFormatAvailable(f) for f in private):
             return ""  # password managers mark their copies like this: never keep them
@@ -7409,7 +7913,7 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
             pk = k32.GlobalLock(hk) if hk else None
             if pk:
                 try:
-                    if ctypes.c_uint32.from_address(pk).value == 0:
+                    if k32.GlobalSize(hk) >= 4 and ctypes.c_uint32.from_address(pk).value == 0:
                         return ""
                 finally:
                     k32.GlobalUnlock(hk)
@@ -7420,7 +7924,10 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
         if not p:
             return ""
         try:
-            return ctypes.wstring_at(p)[:100_000]
+            # Never search past the actual allocation if an application omitted the terminator.
+            size = min(int(k32.GlobalSize(h)), 200_000)
+            raw = ctypes.string_at(p, size - size % 2)
+            return raw.decode("utf-16-le", errors="replace").split("\0", 1)[0]
         finally:
             k32.GlobalUnlock(h)
     finally:

@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import array
 import sys
+import time
 from typing import Callable, Iterator, List
 
 CALLBACK_EVENT = 0x00050000
 WAVE_MAPPER = 0xFFFFFFFF
+# Keep failed-close buffers alive until Windows releases them; never free memory still owned by a driver.
+_retired = []
 
 
 class Microphone:  # pragma: no cover - Windows only
@@ -29,6 +32,7 @@ class Microphone:  # pragma: no cover - Windows only
         self._event = None
         self._headers: List[tuple] = []
         self.buffers_heard = 0
+        self._next_buffer = 0
 
     def _check(self, result: int, what: str) -> None:
         if result:
@@ -40,6 +44,12 @@ class Microphone:  # pragma: no cover - Windows only
             raise OSError(f"{what} failed with Windows error {result}: {text.value or 'unknown'}")
 
     def __enter__(self) -> "Microphone":
+        for previous in _retired[:]:
+            if previous._release():
+                _retired.remove(previous)
+        if _retired:
+            raise OSError("Windows has not released the previous microphone session.")
+        self._next_buffer = self.buffers_heard = 0
         import ctypes
         from ctypes import wintypes
         self._ctypes = ctypes
@@ -100,49 +110,82 @@ class Microphone:  # pragma: no cover - Windows only
                             "Giving a buffer to the microphone")
             self._check(winmm.waveInStart(self._handle), "Starting the microphone")
         except OSError:
-            self.__exit__()
+            self.__exit__(OSError, None, None)
             raise
         return self
 
+    def _requeue(self, hdr) -> None:
+        hdr.dwFlags &= ~self.WHDR_DONE
+        hdr.dwBytesRecorded = 0
+        self._check(self._winmm.waveInAddBuffer(self._handle, self._ctypes.byref(hdr),
+                                               self._ctypes.sizeof(hdr)),
+                    "Giving a buffer back to the microphone")
+        self._next_buffer = (self._next_buffer + 1) % len(self._headers)
+
+    def discard_buffered(self) -> None:
+        """Drop completed buffers from the talk cue, not the in-progress buffer with the user's first words."""
+        for _ in range(len(self._headers)):
+            hdr, _buf = self._headers[self._next_buffer]
+            if not hdr.dwFlags & self.WHDR_DONE:
+                break
+            self._requeue(hdr)
+
     def chunks(self, canceled: Callable[[], bool] = lambda: False) -> Iterator[list]:
         """Float samples (-1..1), a tenth of a second at a time, until canceled or the caller stops."""
-        ctypes, winmm = self._ctypes, self._winmm
-        index = 0
-        waited = 0.0
+        ctypes = self._ctypes
+        last_data = time.monotonic()
         while not canceled():
-            hdr, buf = self._headers[index]
+            hdr, buf = self._headers[self._next_buffer]
             if not hdr.dwFlags & self.WHDR_DONE:
-                self._kernel.WaitForSingleObject(self._event, 200)  # woken when Windows fills a buffer
+                result = self._kernel.WaitForSingleObject(self._event, 200)
+                if result == 0xFFFFFFFF:
+                    raise OSError("Waiting for microphone audio failed.")
+                if canceled():
+                    return
                 if not hdr.dwFlags & self.WHDR_DONE:
-                    waited += 0.2
-                    if waited >= self.NO_SOUND_SECONDS:
-                        raise OSError(f"The microphone sent no sound for {self.NO_SOUND_SECONDS:.0f} seconds "
-                                      f"(buffers heard: {self.buffers_heard}; flags {hdr.dwFlags:#x}). Check the "
-                                      "default recording device in Windows sound settings.")
+                    if time.monotonic() - last_data >= self.NO_SOUND_SECONDS:
+                        raise OSError("The microphone stopped returning audio buffers.")
                     continue
-            waited = 0.0
+            count = min(int(hdr.dwBytesRecorded), int(hdr.dwBufferLength))
+            data = ctypes.string_at(buf, count - count % 2)
+            self._requeue(hdr)
+            if not data:
+                if time.monotonic() - last_data >= self.NO_SOUND_SECONDS:
+                    raise OSError("The microphone returned empty audio buffers.")
+                continue  # zero-length buffers are not recorded silence
+            last_data = time.monotonic()
             self.buffers_heard += 1
-            data = ctypes.string_at(buf, hdr.dwBytesRecorded)
             samples = array.array("h")
-            samples.frombytes(data[: len(data) // 2 * 2])
+            samples.frombytes(data)
             if sys.byteorder != "little":
                 samples.byteswap()
-            hdr.dwFlags &= ~self.WHDR_DONE
-            hdr.dwBytesRecorded = 0
-            self._check(winmm.waveInAddBuffer(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)),
-                        "Giving a buffer back to the microphone")
-            index = (index + 1) % len(self._headers)
-            yield [s / 32768.0 for s in samples]
+            yield [sample / 32768.0 for sample in samples]
 
-    def __exit__(self, *exc) -> None:
+    def _release(self) -> bool:
         ctypes, winmm = self._ctypes, self._winmm
         if self._handle is not None:
-            winmm.waveInReset(self._handle)
-            for hdr, _buf in self._headers:
-                winmm.waveInUnprepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
-            winmm.waveInClose(self._handle)
-            self._handle = None
+            for _ in range(3):
+                winmm.waveInReset(self._handle)
+                remaining = []
+                for hdr, buf in self._headers:
+                    if winmm.waveInUnprepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
+                        remaining.append((hdr, buf))
+                self._headers = remaining
+                if not remaining and not winmm.waveInClose(self._handle):
+                    self._handle = None
+                    break
+                time.sleep(0.025)
+        if self._handle is not None:
+            return False
         self._headers.clear()
         if self._event:
             self._kernel.CloseHandle(self._event)
             self._event = None
+        return True
+
+    def __exit__(self, *exc) -> None:
+        if not self._release():
+            if self not in _retired:
+                _retired.append(self)
+            if not exc or exc[0] is None:
+                raise OSError("Windows could not release the recording device. The next listen will retry.")

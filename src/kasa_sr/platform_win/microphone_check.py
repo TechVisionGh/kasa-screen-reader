@@ -73,7 +73,8 @@ def privacy_problem(read=None) -> str:
         return PRIVACY_ALL
     if read("HKCU", _CONSENT).casefold() == "deny":
         return PRIVACY_APPS
-    if read("HKCU", _CONSENT + r"\NonPackaged").casefold() == "deny":
+    if (read("HKCU", _CONSENT + r"\NonPackaged").casefold() == "deny"
+            or read("HKLM", _CONSENT + r"\NonPackaged").casefold() == "deny"):
         return PRIVACY_DESKTOP
     return ""
 
@@ -92,11 +93,18 @@ def recording_device() -> tuple:  # pragma: no cover - Windows only
     if count == 0:
         return 0, ""
     device, flags = wintypes.DWORD(0), wintypes.DWORD(0)
-    try:  # DRVM_MAPPER_PREFERRED_GET: the device Windows uses as default for recording
-        winmm.waveInMessage(wintypes.HANDLE(0xFFFFFFFF), 0x2015, ctypes.byref(device), ctypes.byref(flags))
+    try:  # DRVM_MAPPER_PREFERRED_GET: ask Windows, rather than assuming device 0 is the default
+        winmm.waveInMessage.argtypes = [wintypes.HANDLE, wintypes.UINT, ctypes.c_size_t, ctypes.c_size_t]
+        winmm.waveInMessage.restype = wintypes.DWORD
+        result = winmm.waveInMessage(wintypes.HANDLE(0xFFFFFFFF), 0x2015,
+                                    ctypes.addressof(device), ctypes.addressof(flags))
+        if result:
+            return count, ""
     except Exception:
-        pass
+        return count, ""
     caps = Caps()
+    winmm.waveInGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.POINTER(Caps), wintypes.UINT]
+    winmm.waveInGetDevCapsW.restype = wintypes.UINT
     if winmm.waveInGetDevCapsW(device.value, ctypes.byref(caps), ctypes.sizeof(caps)):
         return count, ""
     return count, caps.szPname.strip()

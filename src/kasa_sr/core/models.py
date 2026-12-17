@@ -78,6 +78,7 @@ class State(Flag):
     OFFSCREEN = auto()
     MODAL = auto()
     BUSY = auto()
+    CHECK_UNKNOWN = auto()  # provider did not expose a usable check state
 
 
 class CursorKind(str, Enum):
@@ -185,19 +186,31 @@ class AccessibleNode:
     def get_property_origin(self, prop_name: str) -> SemanticOrigin:
         return self.property_origins.get(prop_name, self.origin)
 
+    def check_state_word(self) -> Optional[str]:
+        """One authoritative check/selection label for focus, browse and state-change speech."""
+        if self.role not in (Role.CHECKBOX, Role.RADIO):
+            return None
+        if self.states & State.CHECK_UNKNOWN:
+            return "check state unavailable"
+        if self.states & State.CHECKED or (self.role == Role.RADIO and self.states & State.SELECTED):
+            return "checked"
+        if self.role == Role.CHECKBOX and self.states & State.MIXED:
+            return "mixed selection"
+        return "not checked"
+
     def describe_states(self) -> List[str]:
         labels: List[str] = []
         if self.states & State.DISABLED:
             labels.append("disabled")
-        if self.states & State.SELECTED:
-            labels.append("selected")
-        if self.states & State.CHECKED:
-            labels.append("checked")
-        elif self.states & State.MIXED and self.role not in (Role.LIST_ITEM, Role.TREE_ITEM, Role.MENU_ITEM):
-            # Desktop icons and some lists report "half checked" for items that have no check box at all.
-            labels.append("partially checked")
-        elif self.role == Role.CHECKBOX:
-            labels.append("not checked")
+        check_word = self.check_state_word()
+        if check_word is not None:
+            labels.append(check_word)
+        else:
+            if self.states & State.SELECTED:
+                labels.append("selected")
+            if self.states & State.CHECKED:
+                labels.append("pressed" if self.role == Role.BUTTON else "checked")
+            # MIXED on ordinary list items, desktop icons or unrelated controls is not a checkbox.
         if self.states & State.EXPANDED:
             labels.append("expanded")
         elif self.states & State.COLLAPSED:

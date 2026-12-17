@@ -93,7 +93,7 @@ class TestArrowsInEmptyBox(unittest.TestCase):
 
     def test_empty_message_box_says_blank(self):
         rt, reader = self.make()
-        node = AccessibleNode("box", "Write your prompt", Role.EDIT)
+        node = AccessibleNode("box", "Write your prompt", Role.EDIT, value="")
         rt._read_editing_key(reader, node, ("box", 3, 0x28, False, False))
         self.assertEqual(rt.say.call_args.args[0], "blank")
 

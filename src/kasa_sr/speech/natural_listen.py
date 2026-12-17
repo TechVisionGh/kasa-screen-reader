@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from typing import Callable, Iterable, Optional
 
 from . import natural_voices as nv
@@ -66,17 +67,16 @@ def transcribe(samples) -> str:
 
 
 def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, *, wait_for_speech: float = 8.0,
-                longest: float = 12.0, pause: float = 0.7) -> str:
+                longest: float = 12.0, pause: float = 0.9, vad=None) -> str:
     """Recognize one spoken request from an iterable of 16 kHz float sample chunks.
 
     Waits up to ``wait_for_speech`` seconds for speech to start, ends after a ``pause`` of silence, and never
     takes more than ``longest`` seconds of speech. Returns '' if nothing was said or it was canceled."""
     recognizer()  # load before listening, so the first words are not lost
-    vad = _vad(pause)
+    vad = vad if vad is not None else _vad(pause)
     pending: list = []
     speech: list = []
     heard_at: Optional[int] = None  # all timing is in audio received, so a slow computer never cuts you off
-    ended_at: Optional[int] = None  # when the last piece of speech ended
     received = 0
     for chunk in chunks:
         if canceled():
@@ -91,17 +91,17 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
         while not vad.empty():
             speech.extend(vad.front.samples)
             vad.pop()
-            ended_at = received
-        if vad.is_speech_detected():
-            ended_at = None  # still talking (a comma or a breath is not the end)
-        elif speech and ended_at is not None and received - ended_at >= pause * RATE:
-            break  # a real pause after the request
+            if heard_at is None:
+                heard_at = received
+        if speech and not vad.is_speech_detected():
+            break  # Silero has already waited for the configured pause; don't wait twice.
         if heard_at is None and received > wait_for_speech * RATE:
             return ""
         if heard_at is not None and received - heard_at > (longest + 1) * RATE:
             break
-    else:
-        vad.flush()
+    if canceled():
+        return ""
+    vad.flush()  # also flush when the maximum duration was reached during continuous speech
     while not vad.empty():
         speech.extend(vad.front.samples)
         vad.pop()
@@ -110,13 +110,24 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
     return transcribe(speech[: int(longest * RATE)])
 
 
-def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = False) -> str:
+def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = False,
+           on_ready: Callable[[], None] | None = None) -> str:
     """Listen on the default microphone for one request (or, with ``dictation``, a message with longer
     pauses allowed)."""
     from ..platform_win.wave_in import Microphone
+    recognizer()
+    pause = 1.2 if dictation else 0.9
+    vad = _vad(pause)
+    if canceled():
+        return ""
     with Microphone(RATE) as mic:
-        return listen_from(mic.chunks(canceled), canceled, pause=1.2 if dictation else 0.7,
-                           longest=30.0 if dictation else 12.0)
+        if canceled():
+            return ""
+        if on_ready:
+            on_ready()  # model, VAD and actual microphone are ready before the talk cue
+            mic.discard_buffered()
+        return listen_from(mic.chunks(canceled), canceled, pause=pause,
+                           longest=30.0 if dictation else 12.0, vad=vad)
 
 
 _WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello|okay|ok|yo)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
@@ -129,16 +140,16 @@ def wake_words(text: str) -> Optional[str]:
     match = _WAKE.match(text.strip())
     if not match:
         return None
-    if not re.match(r"^\W*(?:hey|hi|hello|okay|ok|yo)\b", text.strip(), re.IGNORECASE) and match[1].strip():
+    if not re.match(r"^\W*(?:hey|hi|hello|okay|ok|yo)\b", text.strip(), re.IGNORECASE):
         return None
     return match[1].strip(" ,.!?")
 
 
-def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False) -> Optional[str]:
+def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, *, vad=None) -> Optional[str]:
     """Listen until someone says the wake phrase. Returns what followed it in the same breath ('' if
     nothing), or None if canceled. Only short stretches of speech are recognized, so it stays light."""
     recognizer()
-    vad = _vad(0.5)
+    vad = vad if vad is not None else _vad(0.5)
     pending: list = []
     for chunk in chunks:
         if canceled():
@@ -148,17 +159,27 @@ def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False
             vad.accept_waveform(pending[:WINDOW])
             del pending[:WINDOW]
         while not vad.empty():
+            if canceled():
+                return None
             samples = vad.front.samples
             vad.pop()
             if len(samples) > 8 * RATE:
                 continue  # a long stretch of talk is a conversation in the room, not someone calling Kasa
             rest = wake_words(transcribe(samples))
-            if rest is not None:
+            if rest is not None and not canceled():
                 return rest
     return None
 
 
 def listen_for_wake(canceled: Callable[[], bool] = lambda: False) -> Optional[str]:
     from ..platform_win.wave_in import Microphone
+    # Periodically reopen the default endpoint, even if a disconnected old device still returns silence.
+    if canceled():
+        return None
+    recognizer()
+    vad = _vad(0.5)
+    deadline = time.monotonic() + 30.0
+    def stop():
+        return canceled() or time.monotonic() >= deadline
     with Microphone(RATE) as mic:
-        return wait_for_wake(mic.chunks(canceled), canceled)
+        return wait_for_wake(mic.chunks(stop), stop, vad=vad)

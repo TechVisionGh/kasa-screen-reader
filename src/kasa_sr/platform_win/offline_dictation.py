@@ -43,6 +43,7 @@ try {
     if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
         $phrases = if ($request.wake) { @('hello assistant', 'hello kasa') }
                    elseif ($request.activate) { @('activate control', 'cancel') }
+                   elseif ($request.confirm -and $request.confirmation -eq 'yes_no') { @('yes', 'no', 'cancel') }
                    elseif ($request.confirm) { @('copy draft', 'cancel') }
                    else { $request.commands }
         $choices = [System.Speech.Recognition.Choices]::new([string[]] $phrases)
@@ -69,6 +70,9 @@ try {
         $stage = 'recognition'
         $result = $recognizer.EmulateRecognize([string] $request.emulate)
     } else {
+        # Resolve the recording endpoint before announcing that it is ready.
+        $stage = 'microphone'
+        $recognizer.SetInputToDefaultAudioDevice()
         if ($request.prompt) {
             $stage = 'speech-output'
             $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
@@ -76,17 +80,17 @@ try {
             try { $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female) } catch { }
             $voice.Speak([string] $request.prompt)
         }
-        $stage = 'microphone'
-        $recognizer.SetInputToDefaultAudioDevice()
         $stage = 'recognition'
         # Wake words need a sure match. Free dictation is confirmed by the member afterwards ("copy draft") and
         # commands are matched loosely, so a lower bar keeps Windows from throwing away what it half heard.
         $threshold = if ($request.wake) { 0.60 } elseif ($request.confirm -or $request.activate) { 0.50 } else { 0.40 }
         $best = 0.0
+        $wakeDeadline = [DateTime]::UtcNow.AddSeconds(25)
         do {
             $result = $recognizer.Recognize([TimeSpan]::FromSeconds(9))
             if ($result -and $result.Confidence -gt $best) { $best = [double] $result.Confidence }
-        } while ($request.wake -and (-not $result -or $result.Confidence -lt $threshold))
+        } while ($request.wake -and [DateTime]::UtcNow -lt $wakeDeadline -and
+                 (-not $result -or $result.Confidence -lt $threshold))
         if ($result -and $result.Confidence -lt $threshold) { $result = $null }
     }
     # The answer carries how sure Windows was, never any audio; "unsure" means words were heard but not clearly.
@@ -114,7 +118,7 @@ ATTENTION = "Yes. How may I help you?"
 
 
 def listening_tone(first: bool = False) -> None:
-    """A short rising tone that means "talk now". Played right before the microphone opens."""
+    """A short rising tone that means "talk now". Played only after the microphone opens."""
     try:
         import winsound
         if first:
@@ -126,14 +130,27 @@ def listening_tone(first: bool = False) -> None:
 NATURAL_LISTEN: bool = False
 # Kasa's log (set by the runtime): why the accurate recognizer could not use the microphone, never any audio.
 LOG: Callable[[str], None] | None = None
-# When the accurate recognizer last failed to get sound: Windows recognition is used for ten minutes after.
+# Retry the accurate recognizer promptly after a device change, without hot-looping a broken device.
 MIC_FAILED_AT = 0.0
+MIC_RETRY_SECONDS = 15.0
 
 
 def accurate_mic_usable() -> bool:
     # 0 means it never failed. (Windows' monotonic clock starts at boot, so "now - 0" is under ten minutes just
     # after the PC starts: comparing without this check called a fresh microphone broken.)
-    return not MIC_FAILED_AT or time.monotonic() - MIC_FAILED_AT > 600
+    return not MIC_FAILED_AT or time.monotonic() - MIC_FAILED_AT >= MIC_RETRY_SECONDS
+
+
+def reset_mic_failure() -> None:
+    global MIC_FAILED_AT, MIC_PROBLEM
+    MIC_FAILED_AT, MIC_PROBLEM = 0.0, ""
+
+
+def note_recognizer_failure(exc: BaseException) -> None:
+    global MIC_FAILED_AT, MIC_PROBLEM
+    MIC_FAILED_AT, MIC_PROBLEM = time.monotonic(), ""
+    if LOG is not None:
+        LOG(f"accurate recognizer failed, Windows recognition used instead: {type(exc).__name__}")
 
 
 # Words saying why the microphone gives no sound (Windows privacy, no device, a silent device), or "".
@@ -201,47 +218,75 @@ class RecognitionUnavailable(OSError):
                                        "Privacy and security, Microphone, and turn on Let desktop apps access "
                                        "your microphone.",
             "speech-output": "Check that a Windows system voice can speak.",
+            "recognizer-response": "The speech recognizer did not return a valid response. Try Kasa Assistant again.",
         }.get(self.stage, "Windows speech recognition could not start. Try opening Kasa Assistant again.")
 
 
 def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: bool = False,
-           command: bool = False, emulate: str | None = None, canceled: Callable[[], bool] | None = None) -> str:
+           command: bool = False, emulate: str | None = None, canceled: Callable[[], bool] | None = None,
+           confirmation: str = "draft") -> str:
     """Speak before listening. Wake mode waits silently until recognized or canceled."""
     last.update(heard=False, words=0, conf=None, unsure=False)
+    stop = canceled or (lambda: False)
+    if stop():
+        return ""
     if emulate is None:
         blocked = microphone_block()
         if blocked:
             raise RecognitionUnavailable(blocked)
     accurate = NATURAL_LISTEN and accurate_mic_usable() and emulate is None and not (wake or confirm or activate)
-    # The tone only when the accurate recognizer listens: it opens at once. Windows recognition needs seconds
-    # to start, so there the prompt is still spoken by the same PowerShell that then listens.
-    attention = prompt == ATTENTION and accurate
-    if attention:
-        prompt = ""
-    if prompt and emulate is None and NATURAL_VOICE:
-        # Speak with the natural voice first and wait until it has been heard, so the microphone (opened
-        # next) never hears the assistant itself. If that voice cannot speak, Windows speaks as before.
-        from ..speech.natural_backend import say_and_wait
-        stop = canceled or (lambda: False)
-        if say_and_wait(prompt, stop, NATURAL_VOICE):
-            prompt = ""
-            time.sleep(0.15)  # the voice's last sound leaves the speakers
-            attention = attention or accurate
-        elif stop():
-            return ""
-    if attention:
-        listening_tone(first=True)
+    original_prompt = prompt
     if accurate:
-        heard = _listen_natural(prompt, command, canceled)
-        if heard is not None:
-            return heard
-        prompt = ""  # already said; Windows recognition takes over
+        from ..speech import natural_listen
+        try:
+            if not natural_listen.ready():
+                accurate = False
+            else:
+                natural_listen.recognizer()
+        except Exception as exc:
+            note_recognizer_failure(exc)
+            accurate = False
+    if accurate and prompt == ATTENTION:
+        prompt = ""  # the ready tone replaces the greeting only after the actual microphone opens
+    prompt_spoken = False
+    if prompt and emulate is None and NATURAL_VOICE:
+        from ..speech.natural_backend import say_and_wait
+        try:
+            prompt_spoken = say_and_wait(prompt, stop, NATURAL_VOICE)
+        except Exception:
+            prompt_spoken = False
+        if stop():
+            return ""
+        if prompt_spoken:
+            prompt = ""
+            time.sleep(0.15)
+    if accurate:
+        if prompt:
+            prompt_spoken = _say_with_windows(prompt, canceled)
+            if stop():
+                return ""
+            if prompt_spoken:
+                prompt = ""
+            else:
+                accurate = False
+        if accurate:
+            heard = _listen_natural("", command, canceled)
+            if heard is not None:
+                return heard
+        # A failed model/device must never silently drop the answer/prompt.
+        prompt = "I'm listening." if prompt_spoken else original_prompt
+    if not accurate and prompt_spoken and not prompt and not wake:
+        prompt = "I'm listening."  # Windows speaks this after its endpoint is configured
+    if stop():
+        return ""
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / (
         "System32/WindowsPowerShell/v1.0/powershell.exe"
     )
     script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
     args = [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
     request = {"prompt": prompt, "confirm": confirm}
+    if confirm and confirmation == "yes_no":
+        request["confirmation"] = "yes_no"
     if wake:
         request["wake"] = True
     if activate:
@@ -257,7 +302,7 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     if canceled is None:
         try:
             result = subprocess.run(args, input=payload, capture_output=True, encoding="utf-8",
-                                    timeout=35, creationflags=flags, check=True)
+                                    timeout=_session_timeout(payload), creationflags=flags, check=True)
         except subprocess.TimeoutExpired:
             return ""  # 35 seconds with no result is silence, not a broken recognizer
         output = result.stdout
@@ -267,7 +312,12 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         output = _listen_cancellable(args, payload, flags, canceled, wake)
         if output is None:
             return ""
-    text = json.loads(output.strip())
+    if stop():
+        return ""
+    try:
+        text = json.loads(output.strip())
+    except (ValueError, AttributeError):
+        raise RecognitionUnavailable("recognizer-response") from None
     if isinstance(text, dict) and isinstance(text.get("error"), str):
         raise RecognitionUnavailable(text["error"])
     if isinstance(text, dict):   # {"text": ..., "conf": ..., "unsure": ...}
@@ -279,12 +329,21 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     return heard
 
 
-def _say_with_windows(prompt: str) -> None:
+def _say_with_windows(prompt: str, canceled=None) -> bool:
     powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
-    subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
-                   input=json.dumps({"prompt": prompt, "speak_only": True}), capture_output=True, encoding="utf-8",
-                   timeout=35, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+    args = [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
+    payload = json.dumps({"prompt": prompt, "speak_only": True})
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        if canceled is not None:
+            output = _listen_cancellable(args, payload, flags, canceled, False)
+            return output is not None and json.loads(output.strip()) == ""
+        result = subprocess.run(args, input=payload, capture_output=True, encoding="utf-8",
+                                timeout=_session_timeout(payload), creationflags=flags, check=True)
+        return json.loads(result.stdout.strip()) == ""
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | None) -> str | None:
@@ -299,27 +358,39 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
     except Exception:
         return None
     if prompt:
-        _say_with_windows(prompt)
-        time.sleep(0.2)  # let the prompt's sound die away in the speakers before the microphone opens
-        listening_tone()
+        if not _say_with_windows(prompt, canceled):
+            return None
+        time.sleep(0.15)
     if stop():
         return ""
     try:
-        heard = natural_listen.listen(stop, dictation=not command)
+        heard = natural_listen.listen(stop, dictation=not command, on_ready=listening_tone)
     except OSError as exc:
         note_mic_failure(exc)
         return None  # Windows recognition listens instead (the prompt has already been said)
     except Exception as exc:
-        if LOG is not None:
-            LOG(f"accurate recognizer failed, Windows recognition used instead: {type(exc).__name__}: {exc}")
+        note_recognizer_failure(exc)
         return None
+    if stop():
+        return ""
+    reset_mic_failure()
     heard = " ".join(heard.split())
     last.update(heard=bool(heard), words=len(heard.split()), conf=None, unsure=False)
     return heard
 
 
+def _session_timeout(payload: str) -> float:
+    # A follow-up answer can be much longer than the opening greeting. Give it time to finish
+    # before the recognizer's own listen timeout, while still bounding stalled processes.
+    try:
+        prompt = json.loads(payload).get("prompt", "")
+    except (ValueError, AttributeError):
+        prompt = ""
+    return min(180.0, 35.0 + len(prompt or "") / 8.0)
+
+
 def _listen_cancellable(args, payload, flags, canceled, wake) -> str | None:
-    deadline = None if wake else time.monotonic() + 35
+    deadline = time.monotonic() + _session_timeout(payload)
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           encoding="utf-8", creationflags=flags) as process:
         first_input = payload

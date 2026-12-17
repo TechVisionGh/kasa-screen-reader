@@ -61,6 +61,7 @@ class Tracker:
         self.history.clear()
         self.streams.clear()
         self.received.clear()
+        self.recorded.clear()
         self.activity = None
         self.last_activity_at = 0.0
         self.ever_seen = set()
