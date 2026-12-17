@@ -261,6 +261,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("cancel_recognition", self._cancel_recognition)
         im.register_handler("cycle_mouse_echo_unit", self._cycle_mouse_echo_unit)
         im.register_handler("classic_skim_read", self._classic_skim_request)
+        im.register_handler("classic_text_colour", lambda: self._profile_control_request("colour"))
+        im.register_handler("classic_virtual_control", lambda: self._profile_control_request("virtual"))
+        im.register_handler("classic_rate_save_up", lambda: self._classic_save_rate(1))
+        im.register_handler("classic_rate_save_down", lambda: self._classic_save_rate(-1))
+        im.register_handler("navigator_containing_document", lambda: self._profile_control_request("containing"))
         im.register_handler("classic_element_display", lambda: self._classic_element_info(False))
         im.register_handler("classic_element_details", lambda: self._classic_element_info(True))
         im.register_handler("kasa_modifier_settings", self._kasa_modifier_request)
@@ -5096,6 +5101,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             self.say(message, SpeechPriority.DIRECT_REQUEST)
                 elif op == "review":
                     self._review_now(reader, *req[1:])
+                elif op == "profile_control":
+                    self._profile_control_now(reader, *req[1:], source_buffer, hwnd)
                 elif op == "reader_info":
                     self._reader_info_now(reader, req[1])
                 elif op == "read_window":
@@ -6961,6 +6968,84 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._char_pos = 0
         self._request("scroll", buffer.current)
         return f"Line {number}. {buffer.line_speech()}"
+
+    def _classic_save_rate(self, step: int) -> str:
+        speech = self.sr.speech
+        words = speech.adjust_rate(step)
+        profile = getattr(self.sr.settings, "app_profiles", {}).get(getattr(self, "_profile_app", ""))
+        if profile is not None and getattr(self.sr, "_speech_profile_base", None) is not None:
+            profile["rate"] = speech.rate_multiplier
+            description = "Saved for this application."
+        else:
+            self.sr.settings.rate_multiplier = speech.rate_multiplier
+            description = "Saved."
+        self._save_settings_soon()
+        return f"{words} {description}"
+
+    def _profile_control_request(self, operation: str) -> str:
+        if self._focus_state()[0] or not self._keyboard_focus_is_current():
+            return "No unprotected control is available."
+        if operation == "containing" and self.mode not in ("browse", "focus", "app"):
+            return "No containing document available."
+        node = self._focus_node()
+        if node is None:
+            return "No focused control."
+        b = self.buffer
+        item = b.current if operation != "containing" and self.mode == "browse" and b is not None else None
+        if item is not None and item.protected:
+            return "Protected input."
+        self._request("profile_control", operation, node.runtime_id, getattr(self, "_key_event_sequence", 0), item)
+        return ""
+
+    def _profile_control_now(self, reader, operation, runtime_id, sequence, item, source_buffer, hwnd):
+        from .winevents import foreground_window
+        def valid():
+            node = self._focus_node()
+            if (node is None or node.runtime_id != runtime_id or self._focus_state()[0]
+                    or sequence != getattr(self, "_key_event_sequence", 0) or hwnd != foreground_window()):
+                return False
+            return (item is None or (source_buffer is self.buffer and self.mode == "browse"
+                    and self.buffer.current is item and not item.protected))
+        if not valid():
+            return
+        if item is None:
+            try:
+                element = reader.focused_element(poll=True)
+                if element is None or reader.runtime_key(element) != runtime_id or element.CurrentIsPassword:
+                    return
+            except Exception:
+                return
+        else:
+            element = item.handle
+        if operation == "colour":
+            # A browse item without a caret has no trustworthy character colour. Do not use an unrelated focus.
+            words = reader.colour_at_caret(element) if item is None or element is not None else ""
+            if valid():
+                self.say(words or "Text colour is unavailable here.", SpeechPriority.DIRECT_REQUEST)
+        elif operation == "virtual":
+            words = (reader.virtual_control_text(element) if item is None or element is not None else "")
+            if not words and item is not None:
+                words = item.speech()
+            if valid():
+                from ..reading.browse_buffer import wrap_line
+                lines = [part for line in words.splitlines() if line.strip()
+                         for part in wrap_line(line, 100)]
+                if lines:
+                    self._show_lines("Control review", lines, newest_first=False)
+                else:
+                    self.say("No control text available.", SpeechPriority.DIRECT_REQUEST)
+        elif operation == "containing":
+            parent = reader.containing_browse_document(element)
+            if not valid():
+                return
+            if parent is None:
+                self.say("No containing document available.", SpeechPriority.DIRECT_REQUEST)
+                return
+            # Focus once; normal focus events rebuild the correct buffer.
+            ok = reader.set_focus_to(parent)
+            if hwnd == foreground_window():
+                self.say("Requested focus in containing document." if ok else "The containing document cannot take focus.",
+                         SpeechPriority.DIRECT_REQUEST)
 
     def _classic_element_info(self, detailed: bool) -> str:
         if self._focus_state()[0]:

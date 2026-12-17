@@ -378,8 +378,8 @@ describes stickers and photos. While you scroll, old messages are not read out a
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+Alt+W | Read the newest message you received in this chat. |
-| Kasa+Alt+Shift+W | Move to the newest message. |
+| Kasa+Alt+W | Read the newest message you received in this chat (Classic uses Kasa+Ctrl+Alt+W). |
+| Kasa+Alt+Shift+W | Move to the newest message (Classic uses Kasa+Ctrl+Alt+Shift+W). |
 | Kasa+Shift+W | Inbox: the messages received in this chat. Arrows read them, Escape closes. |
 | Kasa+Alt+H | Recent messages Kasa read out, from every chat. |
 | Kasa+Ctrl+W | Read new messages by themselves (on or off). |
@@ -459,6 +459,13 @@ headphones", "check for Windows updates", "how much battery", "speak faster", "s
 it closes a window or locks the computer.
 
 ---
+
+**Advanced profile reading commands**
+
+- Classic: Kasa+5 reports text and background colours when the focused text caret exposes colour attributes. Kasa does not guess colours of browse items without a real caret.
+- Classic: Kasa+Alt+Shift+W opens a read-only control review. Use arrows, Control+C for selected text, and Escape to leave. The review is limited to the selected control's text or its accessible summary, with a 16,000-character limit.
+- Classic: Ctrl+Alt+Windows+PageUp/PageDown changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Navigator: Kasa+Ctrl+Space requests focus in the outer web document when Windows exposes an embedded document or web application. If the provider refuses focus, Kasa reports that instead.
 
 ## 14. Mouse and exploring the screen
 

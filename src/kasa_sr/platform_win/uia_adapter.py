@@ -1111,6 +1111,41 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             depth += 1
         return doc, el
 
+    def containing_browse_document(self, element=None):
+        """Find the enclosing document of a nested document or explicit embedded web application."""
+        try:
+            cur = element if element is not None else self.focused_element(poll=True)
+            if cur is None or cur.CurrentIsPassword:
+                return None
+            walker = self._uia.ControlViewWalker
+            embedded = False
+            seen = set()
+            for _ in range(80):
+                if cur is None:
+                    break
+                key = self.runtime_key(cur)
+                if key in seen:
+                    break
+                seen.add(key)
+                ctype = cur.CurrentControlType
+                framework = cur.CurrentFrameworkId
+                web = framework in self.WEB_FRAMEWORKS | {"WebView", "MSHTML"}
+                if ctype == 50030 and web:
+                    if embedded:
+                        return cur
+                    embedded = True
+                elif web:
+                    try:
+                        role = str(cur.GetCurrentPropertyValue(UIA_ARIA_ROLE) or "").lower()
+                    except Exception:
+                        role = ""
+                    if role in ("application", "iframe", "embed", "object"):
+                        embedded = True
+                cur = walker.GetParentElement(cur)
+        except Exception:
+            pass
+        return None
+
     def foreground_root(self) -> Any:
         """The window in front, as an automation element (for desktop programs such as Telegram)."""
         try:
@@ -2213,13 +2248,56 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return None
 
+    def colour_at_caret(self, element=None) -> str:
+        """Read text colours from the provider, not a screenshot or guessed HTML style."""
+        from ..reading.colours import describe_colours
+        try:
+            el = element if element is not None else self.focused_element(poll=True)
+            if el is None or el.CurrentIsPassword:
+                return ""
+            rng = self._editing_caret_range(el)
+            if rng is None:
+                return ""
+            rng.ExpandToEnclosingUnit(0)
+            def attr(aid):
+                try:
+                    return rng.GetAttributeValue(aid)
+                except Exception:
+                    return None
+            return describe_colours(attr(40008), attr(40001))
+        except Exception:
+            return ""
+
+    def virtual_control_text(self, element=None, limit=16000) -> str:
+        """Read the selected control only; do not traverse its descendants for arbitrary text."""
+        try:
+            el = element if element is not None else self.focused_element(poll=True)
+            if el is None or el.CurrentIsPassword:
+                return ""
+            node = self.element_to_node(el)
+            if node.is_protected or node.role == Role.PASSWORD_EDIT:
+                return ""
+            # TextPattern, when supplied, provides the control's document, not just the current line.
+            try:
+                from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
+                pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+                if pat:
+                    text = pat.QueryInterface(IUIAutomationTextPattern).DocumentRange.GetText(limit + 1)
+                    if text and text.strip():
+                        return text[:limit] + (f"\nText limited to the first {limit} characters." if len(text) > limit else "")
+            except Exception:
+                pass
+            return node.to_summary()[:limit]
+        except Exception:
+            return ""
+
     def formatting_at_caret(self) -> Optional[str]:
         """Kasa+F: the formatting where the caret is (font, size, bold, italic, underline, style, alignment)."""
         from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
-        el = getattr(self, "last_focus_el", None) or self.focused_element()
-        if el is None:
-            return None
         try:
+            el = self.focused_element(poll=True)
+            if el is None or el.CurrentIsPassword:
+                return None
             pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
             if not pat:
                 return None

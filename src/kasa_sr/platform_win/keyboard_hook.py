@@ -235,6 +235,13 @@ class ChordTracker:
             return False, None, None
 
         if self.win_down:
+            if (vk in (0x21, 0x22) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.layer_pending()):
+                gesture = "ctrl+alt+win+" + ("pageup" if vk == 0x21 else "pagedown")
+                if self.is_bound(gesture):
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, gesture, None
             contextual = ((vk == 0x4B and self.mods == {"Ctrl"})
                           or (vk == 0x4A and self.mods in ({"Ctrl"}, {"Ctrl", "Shift"}))
                           or (vk in (0x25, 0x26, 0x27, 0x28) and self.mods == {"Alt"})

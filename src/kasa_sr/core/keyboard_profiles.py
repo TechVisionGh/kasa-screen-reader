@@ -145,6 +145,8 @@ def _rows() -> List[Row]:
     add("classic", "laptop", "Kasa+Shift+A", "read_edit_selection", "Read selected text (alternate laptop key).", J, "Reading")
     add("classic", "laptop", "Kasa+Shift+Y", "review_top", "Review the top line (alternate laptop key).", J, "Reading")
     add("classic", "laptop", "Kasa+Shift+N", "review_bottom", "Review the bottom line (alternate laptop key).", J, "Reading")
+    add("classic", "both", "Kasa+Ctrl+Alt+W", "chat_latest", "WhatsApp: read the newest message.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Ctrl+Alt+Shift+W", "chat_focus_messages", "WhatsApp: move focus to the newest message.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Alt+Shift+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
     add("navigator", "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
     for layout in LAYOUTS:
@@ -192,7 +194,7 @@ def bindable(gesture: str) -> bool:
     first = gesture.split(" ")[0].lower()
     return (first.startswith("kasa+") or
             (first.split("+")[-1].startswith("numpad") and "kasa+" not in first)
-            or first in {"ctrl+alt+pageup", "ctrl+alt+pagedown", "ctrl+win+8", "ctrl+win+9", "alt+delete"})
+            or first in {"ctrl+alt+pageup", "ctrl+alt+pagedown", "ctrl+alt+win+pageup", "ctrl+alt+win+pagedown", "ctrl+win+8", "ctrl+win+9", "alt+delete"})
 
 
 def _where(section: str) -> str:
