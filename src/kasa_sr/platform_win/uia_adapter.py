@@ -94,6 +94,9 @@ MSAA_ROLE_MAP: Dict[int, Role] = {
 # --- UIA property IDs used by the live reader ---------------------------------
 UIA_VALUE_VALUE = 30045
 UIA_VALUE_IS_READONLY = 30046
+UIA_RANGE_VALUE = 30047
+UIA_RANGE_MINIMUM = 30049
+UIA_RANGE_MAXIMUM = 30050
 UIA_TOGGLE_STATE = 30086
 UIA_LEGACY_NAME = 30092
 UIA_LEGACY_STATE = 30096
@@ -307,6 +310,20 @@ def _state_property(el: Any, cached: bool, pid: int, expected: tuple) -> Any:
         return None
 
 
+def range_value_text(value, minimum, maximum, *, progress=False) -> Optional[str]:
+    """Use RangeValue for native sliders/progress controls without ValuePattern."""
+    import math
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return None
+    if progress:
+        if (type(minimum) not in (int, float) or type(maximum) not in (int, float)
+                or not math.isfinite(minimum) or not math.isfinite(maximum)
+                or not minimum <= value <= maximum or minimum >= maximum):
+            return None
+        return f"{100 * (value - minimum) / (maximum - minimum):.0f}%"
+    return f"{value:g}"
+
+
 def _check_flags(role: Role, toggle: Any, selection: Any, legacy: Any) -> Dict[str, bool]:
     """UIA Toggle is authoritative for checkboxes; radios normally use SelectionItem.
     Fallback to actual MSAA check bits only for checkable controls.
@@ -441,8 +458,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return False
         fg = foreground_process_id()
-        return (pid == fg or (process_name(fg).lower() != "explorer"
-                             and process_name(pid).lower() in self.WEB_HOST_PROCESSES))
+        if pid == fg:
+            return True
+        from ..apps.sound_recorder import is_sound_recorder
+        fg_app, owner = process_name(fg).lower(), process_name(pid).lower()
+        if fg_app == "applicationframehost" and is_sound_recorder(fg_app, foreground_window_title()):
+            return is_sound_recorder(owner)
+        return fg_app != "explorer" and owner in self.WEB_HOST_PROCESSES
 
     def focused_element(self, poll: bool = False) -> Any:
         """The focused UIA element, looking inside hosts that hide the real focus. Raises like GetFocusedElement."""
@@ -495,6 +517,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         if pid == fg:
             return True
         name = process_name(pid).lower()
+        from ..apps.sound_recorder import is_sound_recorder
+        if (process_name(fg).lower() == "applicationframehost"
+                and is_sound_recorder("applicationframehost", foreground_window_title()) and is_sound_recorder(name)):
+            return True
         return (name in self.SHELL_PROCESSES
                 or (process_name(fg).lower() != "explorer" and name in self.WEB_HOST_PROCESSES))
 
@@ -531,9 +557,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self._webview_needs_wake = False
             from .winevents import foreground_window, wake_web_accessibility
             from ..apps.whatsapp import is_whatsapp
+            from ..apps.sound_recorder import is_sound_recorder
             import threading
 
             app = process_name(foreground_process_id()).casefold()
+            if is_sound_recorder(app, foreground_window_title()):
+                el = self._find_keyboard_focus()
+                if el is not None:
+                    self._deep_el, self.deep_source = el, "recorder activation"
+                    return el
+                self.activation_retry_at = _time.monotonic() + 0.22
+                return None
             if app == "explorer":
                 return None  # the desktop root is a transition state, never scan the shell.
             thread = getattr(self, "_webview_wake_thread", None)
@@ -553,9 +587,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         retry_at = getattr(self, "activation_retry_at", 0.0)
         if retry_at and _time.monotonic() >= retry_at:
             self.activation_retry_at = 0.0
-            if getattr(self, "_webview_el", None) is None:
+            from ..apps.sound_recorder import is_sound_recorder
+            native_recorder = is_sound_recorder(process_name(foreground_process_id()), foreground_window_title())
+            if not native_recorder and getattr(self, "_webview_el", None) is None:
                 self._wake_webview(host)
-            el = self._find_keyboard_focus(scoped_only=True)
+            el = self._find_keyboard_focus() if native_recorder else self._find_keyboard_focus(scoped_only=True)
             if el is not None:
                 self._deep_el, self.deep_source = el, "activation retry"
                 return el
@@ -773,12 +809,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if not cur or self._uia.CompareElements(cur, root) or _time.monotonic() - started > budget_s:
                     break
                 ct = int(cur.CurrentControlType or 0)
-                if ct in ROLE_WORDS:
-                    try:
-                        dialog = bool(cur.GetCurrentPropertyValue(30174))  # IsDialog (Windows 10 1809+)
-                    except Exception:
-                        dialog = False
-                    out.append(Container(self.runtime_key(cur), ct, cur.CurrentName or "",
+                dialog = _state_property(cur, False, UIA_IS_DIALOG, (bool,)) is True or cur.CurrentClassName == "#32770"
+                if ct in ROLE_WORDS or dialog:
+                    out.append(Container(self.runtime_key(cur), 50032 if dialog else ct, cur.CurrentName or "",
                                          cur.CurrentClassName or "", None, dialog))
                 cur = walker.GetParentElement(cur)
         except Exception as exc:
@@ -1209,7 +1242,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                                              HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, TABLE, TEXT,
                                              wrap_line)
         line_length = int(getattr(self, "line_length", 100) or 0)
-        from ..core.names import fallback_name
+        from ..core.names import fallback_name, generic_control_name
         type_kind = {50020: TEXT, 50005: LINK, 50000: BUTTON, 50031: BUTTON, 50004: EDIT, 50003: COMBO,
                      50002: CHECKBOX, 50013: RADIO, 50008: LIST, 50007: LIST_ITEM, 50006: GRAPHIC, 50036: TABLE,
                      50028: TABLE, 50038: SEPARATOR, 50011: BUTTON, 50019: BUTTON}
@@ -1274,8 +1307,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 markers.append((len(items), start))
             if kind is None:
                 continue
-            if not name and ctype in self._ACTION_TYPES | {50004}:
-                name = self._related_label(e, cached=True) or fallback_name(
+            if generic_control_name(name) and ctype in self._ACTION_TYPES | {50004}:
+                name = fallback_name(self._related_label(e, cached=True)) or fallback_name(
                     cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)), cached(e, 30011, (str,))
                 )
             if kind == GRAPHIC and not cached(e, 30009, (bool,)) and ancestry_budget:
@@ -1599,35 +1632,75 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
-    def dialog_text(self, max_lines: int = 8) -> str:
-        """Static text of the dialog that has focus (message boxes, warnings), like NVDA reads on open."""
+    def recorder_controls(self, root, control_types) -> dict:
+        """Return a bounded, focusable list; no invocation, OCR guesses or off-screen controls."""
+        conditions = [self._uia.CreatePropertyCondition(30003, kind) for kind in control_types]
+        cond = conditions[0]
+        for other in conditions[1:]:
+            cond = self._uia.CreateOrCondition(cond, other)
+        found = root.FindAll(4, cond)
+        controls = {}
+        for index in range(min(found.Length if found else 0, 120)):
+            try:
+                element = found.GetElement(index)
+                if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
+                    continue
+                node = self.element_to_node(element)
+                if node.is_protected:
+                    label = "Protected field"
+                else:
+                    label = node.to_summary() if node.name else f"Unnamed {node.role.value}"
+                controls[f"{len(controls) + 1}. {label}"] = element
+                if len(controls) >= 60:
+                    break
+            except Exception:
+                continue  # one stale element must not hide all the other controls
+        return controls
+
+    def dialog_snapshot(self, previous_key=None, max_lines: int = 8, *, focused=None):
+        """Identify the nearest native dialog, even a WinUI pane, and read its text once on entry."""
         try:
-            el = self.focused_element()
+            import time
+            from .winevents import foreground_window
+            el = focused if focused is not None else self.focused_element()
             walker = self._uia.ControlViewWalker
-            cur, depth = el, 0
-            dialog = None
-            while cur and depth < 30:
-                if cur.CurrentControlType == 50032 and (cur.CurrentClassName == "#32770" or
-                                                         bool(cur.GetCurrentPropertyValue(UIA_IS_DIALOG) is True)):
+            cur, dialog = el, None
+            start = time.monotonic()
+            for _ in range(20):
+                if not cur or time.monotonic() - start > 0.10:
+                    break
+                if (cur.CurrentClassName == "#32770"
+                        or _state_property(cur, False, UIA_IS_DIALOG, (bool,)) is True):
                     dialog = cur
                     break
                 cur = walker.GetParentElement(cur)
-                depth += 1
             if dialog is None:
-                return ""
-            cond = self._uia.CreatePropertyCondition(30003, 50020)  # ControlType == Text
+                return None, ""
+            key = (foreground_window(), self.runtime_key(dialog))
+            if key[1] and key == previous_key:
+                return key, ""
+            cond = self._uia.CreatePropertyCondition(30003, 50020)
             texts = dialog.FindAll(4, cond)
             focused_name = el.CurrentName or ""
             lines: List[str] = []
-            for i in range(min(texts.Length, 40)):
-                name = (texts.GetElement(i).CurrentName or "").strip()
+            for i in range(min(texts.Length if texts else 0, 40)):
+                try:
+                    item = texts.GetElement(i)
+                    if item.CurrentIsOffscreen or item.CurrentIsPassword:
+                        continue
+                    name = (item.CurrentName or "").strip()
+                except Exception:
+                    continue
                 if name and name != focused_name and name not in lines:
                     lines.append(name)
                 if len(lines) >= max_lines:
                     break
-            return " ".join(lines)[:600]
+            return key, " ".join(lines)[:600]
         except Exception:
-            return ""
+            return None, ""
+
+    def dialog_text(self, max_lines: int = 8) -> str:
+        return self.dialog_snapshot(max_lines=max_lines)[1]
 
     TEXT_PATTERN_ID = 10014
     UNIT_CHARACTER, UNIT_WORD, UNIT_LINE = 0, 2, 3
@@ -2019,7 +2092,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                   30011, 30002, UIA_VALUE_VALUE, UIA_VALUE_IS_READONLY, UIA_TOGGLE_STATE, UIA_EXPAND_COLLAPSE_STATE,
                   UIA_SELECTION_ITEM_IS_SELECTED, UIA_IS_REQUIRED_FOR_FORM, UIA_IS_DIALOG, UIA_HEADING_LEVEL,
                   UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
-                  UIA_LEGACY_STATE, UIA_LEGACY_NAME)  # LegacyIAccessible name: a fallback for controls with no name
+                  UIA_LEGACY_STATE, UIA_LEGACY_NAME, UIA_RANGE_VALUE, UIA_RANGE_MINIMUM, UIA_RANGE_MAXIMUM)  # LegacyIAccessible name: a fallback for controls with no name
 
     def _node_cache_request(self):
         cr = getattr(self, "_node_cr", None)
@@ -2061,12 +2134,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         raw["name"] = text(30005)
         raw["control_type_id"] = prop(30003, (int,)) or 0
         raw["description"] = text(30013)
-        if not raw["name"].strip():
+        fg_pid = foreground_process_id()
+        raw["app_name"] = process_name(fg_pid or pid_proc) if (fg_pid or pid_proc) else ""
+        raw["window_title"] = foreground_window_title()
+        raw["automation_id"] = text(30011)
+        from ..apps.sound_recorder import is_sound_recorder, recorder_label
+        from ..core.names import generic_control_name, fallback_name
+        if is_sound_recorder(raw["app_name"], raw["window_title"]):
+            raw["name"] = recorder_label(raw["name"], raw["automation_id"])
+        actionable = raw["control_type_id"] in self._ACTION_TYPES | {50004, 50015, 50016, 50031}
+        if (actionable and generic_control_name(raw["name"])) or (
+                not raw["name"].strip() and raw["control_type_id"] not in self.HOST_CONTROL_TYPES):
             # A control with no name (Office ribbon buttons, some apps' icons): its tooltip, the older
             # accessibility name, or a readable automation id, as NVDA and JAWS fall back to them.
-            from ..core.names import fallback_name
-            related = self._related_label(el, cached=False) if raw["control_type_id"] in self._ACTION_TYPES | {50004} else ""
-            raw["name"] = related or fallback_name(raw["description"], text(UIA_LEGACY_NAME), text(30011))
+            related = self._related_label(el, cached=False) if actionable else ""
+            raw["name"] = fallback_name(related, "") or fallback_name(
+                raw["description"], text(UIA_LEGACY_NAME), raw["automation_id"])
         enabled = prop(30010, (bool,))
         raw["disabled"] = enabled is False
         raw["is_password"] = bool(prop(30019, (bool,)))
@@ -2075,6 +2158,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         value = prop(UIA_VALUE_VALUE, (str,))
         if value is not None and not raw["is_password"]:
             raw["value"] = value
+        if raw["control_type_id"] in (50012, 50015, 50016) and not raw["is_password"] and not raw.get("value"):
+            raw["value"] = range_value_text(
+                _state_property(el, cached, UIA_RANGE_VALUE, (int, float)),
+                _state_property(el, cached, UIA_RANGE_MINIMUM, (int, float)),
+                _state_property(el, cached, UIA_RANGE_MAXIMUM, (int, float)),
+                progress=raw["control_type_id"] == 50012)
         raw["readonly"] = bool(prop(UIA_VALUE_IS_READONLY, (bool,))) and raw["control_type_id"] == 50004
         role = UIA_CONTROL_TYPE_MAP.get(raw["control_type_id"], Role.UNKNOWN)
         toggle = _state_property(el, cached, UIA_TOGGLE_STATE, (int,))
@@ -2112,18 +2201,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         raw["localized_role"] = text(30004)
         raw["class_name"] = text(30012)
         raw["framework_id"] = text(30024)
-        raw["automation_id"] = text(30011)
         lvl = prop(UIA_LEVEL, (int,))
         if lvl:
             raw["tree_level"] = lvl
         if row is not None and col is not None:
             raw.update(self._table_headers(el))
-        pid = pid_proc
-        # The app is the program that owns the window, not the engine drawing inside it (WhatsApp, Teams and
-        # the new Outlook draw with msedgewebview2.exe; that name would mean nothing to the user).
-        fg_pid = foreground_process_id()
-        raw["app_name"] = process_name(fg_pid or pid) if (fg_pid or pid) else ""
-        raw["window_title"] = foreground_window_title()
         node = self.adapter.normalize_from_raw(raw, SemanticOrigin.UIA)
         if level and 80051 <= level <= 80059:
             node.role = Role.HEADING

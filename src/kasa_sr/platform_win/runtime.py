@@ -1245,13 +1245,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Opening Windows Sound Recorder."
 
     def _recorder_request(self) -> str:
-        if self._focus_state()[0] or getattr(self, "_mic_test_active", False):
+        lock = self.__dict__.setdefault("_recorder_dialog_lock", threading.Lock())
+        if self._focus_state()[0] or getattr(self, "_mic_test_active", False) or not lock.acquire(blocking=False):
             return "Sound Recorder review is unavailable right now."
-        threading.Thread(target=self._recorder_dialog, name="kasa-recorder", daemon=True).start()
+        def run():
+            try:
+                self._recorder_dialog()
+            finally:
+                lock.release()
+        try:
+            threading.Thread(target=run, name="kasa-recorder", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
         return ""
 
     def _recorder_dialog(self) -> None:
-        from ..apps.sound_recorder import is_sound_recorder, recorder_label
+        from ..apps.sound_recorder import is_sound_recorder, REVIEW_TYPES
         from .uia_adapter import UIAReader, foreground_process_id, foreground_window_title, process_name
         from .winevents import foreground_window
 
@@ -1271,29 +1281,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return
                 reader = UIAReader()
                 root = reader._uia.ElementFromHandle(hwnd)
-                conditions = [reader._uia.CreatePropertyCondition(30003, kind) for kind in (50000, 50007, 50011)]
-                cond = reader._uia.CreateOrCondition(reader._uia.CreateOrCondition(*conditions[:2]), conditions[2])
-                found = root.FindAll(4, cond)
-                controls = {}
-                for index in range(min(found.Length if found else 0, 60)):
-                    element = found.GetElement(index)
-                    if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
-                        continue
-                    label = recorder_label(element.CurrentName, element.CurrentAutomationId)
-                    if label:
-                        controls[f"{len(controls) + 1}. {label}"] = element
+                if not root:
+                    self._say_after_box("Sound Recorder is no longer available.")
+                    return
+                controls = reader.recorder_controls(root, REVIEW_TYPES)
                 if not controls:
-                    self._say_after_box("Windows exposed no named recording controls. Control R starts recording. "
-                                        "You can also use Kasa's microphone sample.")
+                    self._say_after_box("Windows exposed no available recording controls. "
+                                        "You can try Tab, or use Kasa's microphone sample.")
                     return
                 answer = self._ask_user("Choose a control to move focus to it.", "Sound Recorder controls",
                                         choices=list(controls) + ["Cancel"])
-                if answer in controls and foreground_window() == hwnd:
-                    controls[answer].SetFocus()
-                    self._say_after_box(answer)
+                if answer in controls:
+                    if foreground_window() != hwnd:
+                        self._say_after_box("Return to Sound Recorder and try again.")
+                        return
+                    element = controls[answer]
+                    if not element.CurrentIsEnabled or element.CurrentIsOffscreen or not element.CurrentIsKeyboardFocusable:
+                        self._say_after_box("That control is no longer available. Review the controls again.")
+                        return
+                    element.SetFocus()  # never invoke or start a recording on the user's behalf
+                    self._say_after_box("Focus moved to " + answer.split(". ", 1)[-1])
             except Exception as exc:
                 self.log(f"Sound Recorder control review failed: {type(exc).__name__}")
-                self._say_after_box("Kasa could not read the recording controls. Control R starts recording.")
+                self._say_after_box("Kasa could not read the recording controls. Try Tab or use Kasa's microphone sample.")
 
     def _recorder_microphone_test(self) -> None:
         from .microphone_check import record_and_play
@@ -3840,12 +3850,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         before = ctypes.windll.user32.GetForegroundWindow()
         if choices:
             items = ",".join(f"'{q(c)}'" for c in choices)
-            field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * len(choices) + 8}); "
+            visible_rows = min(len(choices), 12)
+            field = (f"$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,76,436,{24 * visible_rows + 8}); "
                      f"$t.AccessibleName='{q(message)}'; $t.Items.AddRange(@({items})); "
                      f"$t.SelectedIndex={max(0, min(selected, len(choices) - 1))}; "
                      "$t.Add_DoubleClick({$f.DialogResult='OK'}); ")
             result = "$t.SelectedItem"
-            height = 120 + 24 * len(choices)
+            height = 134 + 24 * visible_rows
         else:
             field = (f"$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,76,436,24); $t.AccessibleName='{q(message)}'; "
                      + ("$t.UseSystemPasswordChar=$true; " if secret else ""))
@@ -5983,6 +5994,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         st["last_node"], st["last_value"] = previous_node, previous_value
                         self._context_text = self._override_text = ""
                         self._focus_containers = []
+                        self._last_dialog_key = None
                         if hwnd != foreground_window():
                             self._building_key = self._building_token = None
                         self._wake.set()
@@ -6887,10 +6899,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
         from ..apps.whatsapp import is_whatsapp
-        if node.window_title != self._last_window and not is_whatsapp(node.app_name) \
-                and not self._is_desktop_focus(node) \
-                and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"):
-            self._dialog_text = reader.dialog_text()  # Windows message boxes; web apps have none
+        native = (not is_whatsapp(node.app_name) and not self._is_desktop_focus(node)
+                  and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"))
+        if native and not node.is_protected:
+            snapshot = getattr(reader, "dialog_snapshot", None)
+            if snapshot is not None:
+                self._last_dialog_key, self._dialog_text = snapshot(
+                    getattr(self, "_last_dialog_key", None), focused=getattr(reader, "last_focus_el", None))
+            elif node.window_title != self._last_window:
+                self._dialog_text = reader.dialog_text()
+        else:
+            self._last_dialog_key = None
         from ..core.access_recovery import apply_label
         settings = self.sr.settings
         labeled = False
@@ -7043,12 +7062,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node.window_title == "Desktop" and node.role == Role.LIST_ITEM:
                 self._desktop_said = time.monotonic()
                 self._desktop_item = node.name
+            dialog, self._dialog_text = getattr(self, "_dialog_text", ""), ""
+            if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
+                text = f"{dialog} {text}"
             if node.window_title and node.window_title != self._last_window:
                 self._last_window = node.window_title
                 self._close_transient_mode("window switch")
-                dialog = getattr(self, "_dialog_text", "")
-                if dialog and not is_task_switcher_label(node.window_title) and dialog not in text:
-                    text = f"{dialog} {text}"
                 from .winevents import foreground_window
                 feedback = getattr(self, "_tab_title_feedback", None)
                 title_already_said = (feedback is not None and feedback[:2] == (foreground_window(), node.window_title)

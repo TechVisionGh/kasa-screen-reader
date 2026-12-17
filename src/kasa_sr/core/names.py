@@ -17,14 +17,24 @@ def humanize_id(aid: str) -> str:
     return words[:1].upper() + words[1:]
 
 
+def generic_control_name(name: str) -> bool:
+    """Names which only repeat a control type or admit that it has no label."""
+    return " ".join((name or "").casefold().split()) in {
+        "", "button", "push button", "icon", "graphic", "image", "control", "unnamed",
+        "unlabelled", "unlabeled", "unlabelled button", "unlabeled button",
+        "unlabelled graphic", "unlabeled graphic", "svg", "path", "slider",
+        "edit box", "text box", "combo box", "checkbox", "check box", "radio button",
+        "menu item", "list item",
+    }
+
+
 def fallback_name(help_text: str = "", legacy_name: str = "", automation_id: str = "") -> str:
     for candidate in (help_text, legacy_name):
         c = " ".join((candidate or "").split())
-        if c:
+        if not generic_control_name(c):
             return c[:120]
     readable = humanize_id(automation_id)
-    return "" if readable.casefold() in {"icon", "button", "graphic", "image", "control", "unnamed", "unlabelled",
-                                         "unlabeled", "svg", "path"} else readable
+    return "" if generic_control_name(readable) else readable
 
 
 def link_name(name: str) -> str:
