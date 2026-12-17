@@ -2226,10 +2226,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return is_marked_row(node.class_name) or is_message_label(node.name)
 
     @staticmethod
+    def _focus_identity(node):
+        # Runtime IDs can be recycled by virtualized lists and web frameworks. Distinguish
+        # actual controls/rows, but never treat typing or checkbox state changes as focus moves.
+        cell = node.table_cell
+        name = node.name if node.role not in (Role.DOCUMENT, Role.REGION, Role.TEXT, Role.TERMINAL) else None
+        return (node.app_name, node.window_title, node.role.value, name, node.class_name, node.framework_id,
+                node.automation_id, node.position_in_set,
+                (cell.row, cell.column) if cell else None, node.is_protected)
+
+    @staticmethod
     def _focus_signature(node):
         b = node.bounds
-        return (node.app_name, node.window_title, node.role.value, node.name, node.class_name, node.framework_id,
-                node.is_protected, node.states,
+        return (WindowsRuntime._focus_identity(node), node.name, node.states, node.set_size,
+                node.value if not node.is_protected and node.role not in _TEXT_ROLES | {Role.PASSWORD_EDIT} else None,
                 (b.left, b.top, b.width, b.height) if b else None)
 
     def _same_focus_again(self, st, node) -> bool:
@@ -2456,6 +2466,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action and (action in URGENT_ACTIONS or action.startswith("lock_state:")) and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
+            if gesture and gesture.startswith("browse:"):
+                from .winevents import foreground_window
+                action = ("browse_context", foreground_window(), self.buffer, self.mode)
             self._commands.put((gesture, action))
         self._wake.set()
 
@@ -2650,6 +2663,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 gesture, action = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
+            if isinstance(action, tuple) and action[0] == "browse_context":
+                from .winevents import foreground_window
+                _, hwnd, source_buffer, mode = action
+                same_page = (source_buffer is self.buffer or
+                             (getattr(source_buffer, "doc_key", None) and
+                              source_buffer.doc_key == getattr(self.buffer, "doc_key", None)))
+                if (hwnd != foreground_window() or mode != self.mode or not same_page
+                        or (gesture in ("browse:enter", "browse:space", "browse:copy")
+                            and source_buffer is not self.buffer)):
+                    continue
+                action = None
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
@@ -2693,9 +2717,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
 
         hwnd = foreground_window()
-        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "rebuild_move", "rebuild_sync", "sync"):
+        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync"):
             hwnd = getattr(self, "_focused_hwnd", 0) or hwnd
-        self._uia_requests.put((hwnd, req))
+        self._uia_requests.put((hwnd, req, getattr(self, "buffer", None)))
         self._wake.set()
 
     def _announce_input_mode(self, typing: bool, *, explicit: bool = False) -> bool:
@@ -4256,17 +4280,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         scroll_item = None
         for _ in range(8):
             try:
-                hwnd, req = self._uia_requests.get_nowait()
+                hwnd, req, source_buffer = self._uia_requests.get_nowait()
             except queue.Empty:
                 break
             op = req[0]
-            if hwnd != foreground_window():
-                if op in ("rebuild_move", "rebuild_sync"):
+            page_ops = ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync")
+            if hwnd != foreground_window() or (op in page_ops and source_buffer is not getattr(self, "buffer", None)):
+                if op in ("refresh_bg", "rebuild_move", "rebuild_sync"):
                     self._rebuilding = False
                 continue
             try:
                 if op == "scroll":
-                    scroll_item = hwnd, req[1]
+                    scroll_item = hwnd, req[1], source_buffer
                 elif op == "tab_list":
                     self._tab_list(reader)
                 elif op == "formatting":
@@ -4366,7 +4391,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._announce_input_mode(False, explicit=True)
             except Exception:
                 self.log(f"browse request {op} failed:\n" + traceback.format_exc())
-        if scroll_item is not None and scroll_item[0] == foreground_window():
+        if (scroll_item is not None and scroll_item[0] == foreground_window()
+                and scroll_item[2] is getattr(self, "buffer", None)):
             reader.scroll_into_view(scroll_item[1])
 
     def _activate(self, reader, item) -> None:
@@ -4478,10 +4504,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass
         from ..reading.page_news import new_items, news_speech
+        from .winevents import foreground_window
+        hwnd = foreground_window()
         started = time.monotonic()
         for at in self.AFTER_PRESS_CHECKS:
             time.sleep(max(0.0, started + at - time.monotonic()))
-            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+            if (self.buffer is not before or foreground_window() != hwnd
+                    or getattr(self, "_last_key_time", 0.0) > started):
                 return  # you moved on, or the page changed into another page: that is announced already
             try:
                 doc, _ = reader.web_document_for_focus()
@@ -4490,12 +4519,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 after = reader.build_browse_buffer(doc)
             except Exception:
                 return
+            if before.doc_key and after.doc_key and before.doc_key != after.doc_key:
+                return
             fresh = new_items(before.items, after.items)
             if not fresh:
                 continue
-            if self.buffer is not before or getattr(self, "_last_key_time", 0.0) > started:
+            if (self.buffer is not before or foreground_window() != hwnd
+                    or getattr(self, "_last_key_time", 0.0) > started):
                 return
-            after.doc_key = getattr(before, "doc_key", None)
+            after.doc_key = after.doc_key or before.doc_key
             after.index = fresh[0]
             self.buffer = after
             text = news_speech([after.items[i] for i in fresh])
@@ -4515,6 +4547,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         cost = getattr(self, "_last_rebuild_s", 0.0)
         wait = max(0.0, getattr(self, "_last_rebuild_end", 0.0) + min(2 * cost, 20.0) - time.monotonic())
         self._bg_rebuild_running = True
+        from .winevents import foreground_window
+        source, hwnd = self.buffer, foreground_window()
 
         def run():
             try:
@@ -4527,7 +4561,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     time.sleep(wait)
                 started = time.monotonic()
                 try:
-                    if self.buffer is not None and self.mode in ("browse", "focus"):
+                    if (self.buffer is source and source is not None and hwnd == foreground_window()
+                            and self.mode in ("browse", "focus")):
                         self._rebuild(reader, keep_position=True)
                 except Exception:
                     self.log("background page refresh failed:\n" + traceback.format_exc())
@@ -4540,7 +4575,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=run, name="kasa-page-refresh", daemon=True).start()
 
     def _rebuild(self, reader, keep_position: bool, announce_new: bool = False) -> None:
-        old = self.buffer
+        from .winevents import foreground_window
+        old, hwnd = self.buffer, foreground_window()
         caret = getattr(self, "_caret", None)
         if caret is not None and getattr(self, "_caret_buffer", None) is old and caret.selecting:
             return
@@ -4550,11 +4586,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         old_len = len(old.items) if old is not None else 0
         started = time.monotonic()
         new = reader.build_browse_buffer(doc)
-        if self.buffer is not old:
-            return  # you moved to another page meanwhile
+        if self.buffer is not old or foreground_window() != hwnd:
+            return  # you moved to another page or window meanwhile
         # Where you are now, not where you were when the rebuild began: keys move the old copy meanwhile.
         keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
-        new.doc_key = getattr(old, "doc_key", None)
+        old_key = getattr(old, "doc_key", None)
+        if old_key and new.doc_key and old_key != new.doc_key:
+            return  # a different document is now focused in the same window
+        new.doc_key = new.doc_key or old_key
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -4563,7 +4602,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if announce_new and len(new.items) > old_len:
             self.say(f"{len(new.items) - old_len} more items", SpeechPriority.BACKGROUND)
 
-    def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable) -> None:
+    def _build_buffer_async(self, reader, doc, doc_key, focus_key, title, app, editable, *, token=None, hwnd=None) -> None:
+        from .winevents import foreground_window
+        def current():
+            owns_build = (getattr(self, "_building_key", None) == doc_key
+                          and (token is None or token is getattr(self, "_building_token", None)))
+            if owns_build and hwnd is not None and hwnd != foreground_window():
+                self._building_key = None  # let returning to this page start a fresh build
+                return False
+            return owns_build
+        if not current():
+            return
         started = time.monotonic()
         self._page_loaded_at = started
         self.log(f"browse buffer: reading a page, title of {len(title)} letters")  # never what is on screen
@@ -4573,7 +4622,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             buffer = reader.build_browse_buffer(doc)
         except Exception as exc:
             self.log(f"browse buffer failed after {int((time.monotonic() - started) * 1000)} ms: {exc}")
-            if self._building_key == doc_key:
+            if current():
                 self._building_key = None
                 self.say("This page is too large for browse mode. Using focus mode.", SpeechPriority.BACKGROUND)
             return
@@ -4586,9 +4635,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"browse buffer: {reader.ads_skipped} sponsored posts left out")
         self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms, long={long_items} "
                  + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
-        if self._building_key != doc_key:
+        if not current():
             return  # the user moved to another page meanwhile
-        self._building_key = None
         buffer.doc_key = doc_key
         synced = buffer.sync_to_key(focus_key)
         if not synced:
@@ -4603,21 +4651,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             back = self.places.recall(page, [i.name for i in buffer.items], focus_key if synced else "")
             if back is not None:
                 buffer.index = back
-        self._buffer_page, self._buffer_focus_key = page, focus_key
         remembered = self.sr.settings.per_app_mode.get(app)
         mode = "focus" if editable else "browse"
         if remembered in ("browse", "focus"):
             mode = remembered
-        self._typing_field = mode == "focus" and editable
         if getattr(self, "_last_key_time", 0.0) > started:
             # You were already working while Kasa read the page (a long Claude conversation takes seconds,
             # after a restart above all). Join you where you are, silently, rather than talk over you.
             _, el = reader.web_document_for_focus()
             if el is not None:
                 buffer.sync_to_key(reader.runtime_key(el))
+            if not current():
+                return
+            self._building_key = None
+            self._buffer_page, self._buffer_focus_key = page, focus_key
+            self._typing_field = mode == "focus" and editable
             self.buffer, self.mode = buffer, mode
             self.log("browse buffer: ready while you were busy, not announced")
             return
+        if not current():
+            return
+        self._building_key = None
+        self._buffer_page, self._buffer_focus_key = page, focus_key
+        self._typing_field = mode == "focus" and editable
         self.buffer, self.mode = buffer, mode
         sounded = self._announce_input_mode(mode == "focus")
         first = buffer.current.speech() if buffer.current else "empty page"
@@ -4681,8 +4737,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             pass
         doc_key = reader.runtime_key(doc) + "|" + title
         if self.buffer is None or self.buffer.doc_key != doc_key:
-            if getattr(self, "_building_key", None) == doc_key:
-                return  # already being read in the background
+            from .winevents import foreground_window
+            if (getattr(self, "_building_key", None) == doc_key
+                    and getattr(self, "_building_hwnd", None) == foreground_window()):
+                return  # this page in this window is already being read in the background
             cached = self._cached_buffer(doc_key)
             if cached is not None:
                 self._remember_place()  # the page you are leaving, if any
@@ -4706,10 +4764,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = False
             self.buffer = None
             self._building_key = doc_key
+            self._building_token = object()
+            self._building_hwnd = foreground_window()
             editable = (node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
                         and self.sr.settings.focus_mode_on_focus and self._consume_field_tab())
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
+                             kwargs={"token": self._building_token, "hwnd": self._building_hwnd},
                              name="kasa-browse-build", daemon=True).start()
             return
         self._buffer_focus_key = node.runtime_id
@@ -5498,11 +5559,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not entering_window and request is None and not self._focus_query_allowed(st, hwnd):
                 return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
-            reader.last_nav_key = getattr(self, "_last_nav_key", 0.0)
+            nav_at_start = getattr(self, "_last_nav_key", 0.0)
+            reader.last_nav_key = nav_at_start
+            event_count = getattr(reader, "focus_event_count", 0)
+            def stale_focus():
+                return (hwnd != foreground_window()
+                        or getattr(self, "_last_nav_key", 0.0) != nav_at_start
+                        or getattr(reader, "focus_event_count", 0) != event_count)
             node = self._java_focus() or reader.focused_node()
             read_ms = int((time.monotonic() - started) * 1000)
-            self._note_focus_query(st, hwnd, read_ms)
-            if hwnd != foreground_window():
+            if hwnd == foreground_window():
+                self._note_focus_query(st, hwnd, read_ms)
+            if stale_focus():
                 self._wake.set()
                 return
             if st.get("switch_started") is not None:
@@ -5559,7 +5627,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._box_left_said, self._box_pulls = "", []  # back in the box: start counting afresh
             previous_hwnd = getattr(self, "_focused_hwnd", 0)
             if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
-                st["last_id"] = st["last_sig"] = None
+                st["last_id"] = st["last_sig"] = st["last_identity"] = None
             if (node is not None and node.runtime_id != st["last_id"] and st.get("last_sig") is not None
                     and self._focus_signature(node) == st["last_sig"] and not self._same_focus_again(st, node)):
                 # A key was just pressed and Windows still reports the item already read (Windows Forms
@@ -5578,8 +5646,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
                 self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
-                if node.runtime_id != st["last_id"]:
+                identity = self._focus_identity(node)
+                if (node.runtime_id != st["last_id"] or
+                        (st.get("last_identity") is not None and identity != st["last_identity"])):
+                    previous_node, previous_value = st["last_node"], st["last_value"]
                     st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
+                    st["last_identity"] = identity
                     st["last_sig"], st["sig_time"] = self._focus_signature(node), time.monotonic()
                     from ..apps.whatsapp import is_whatsapp
                     self._wa_active = is_whatsapp(node.app_name)
@@ -5597,21 +5669,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._wa_composer = self._wa_active and node.role == Role.EDIT
                     self.echo.reset()
                     self._last_edit_selection = None
+                    def discard_if_stale():
+                        if not stale_focus():
+                            return False
+                        st["last_id"] = st["last_sig"] = st["last_identity"] = None
+                        st["last_node"], st["last_value"] = previous_node, previous_value
+                        self._context_text = self._override_text = ""
+                        self._focus_containers = []
+                        if hwnd != foreground_window():
+                            self._building_key = self._building_token = None
+                        self._wake.set()
+                        return True
                     _steps = [("start", time.monotonic())]
                     try:
                         self._update_document(reader, node)
                     except Exception:
                         self.log("browse mode update failed:\n" + traceback.format_exc())
-                    self._focused_hwnd = hwnd
-                    self._announce_input_mode(
-                        self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
-                    )
                     _steps.append(("doc", time.monotonic()))
+                    if discard_if_stale():
+                        return
                     try:
                         self._enrich(reader, node)
                     except Exception:
                         self.log("enrich failed:\n" + traceback.format_exc())
                     _steps.append(("enrich", time.monotonic()))
+                    if discard_if_stale():
+                        return
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
                     if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
@@ -5639,6 +5722,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  f"fw={node.framework_id} nameLen={len(node.name or '')} mode={self.mode} "
                                  f"via={getattr(reader, 'deep_source', '') or 'uia'} "
                                  f"read={read_ms}ms total={int((time.monotonic() - started) * 1000)}ms")
+                    # A slow dialog/context lookup may finish after another key or focus event.
+                    if discard_if_stale():
+                        return
+                    self._focused_hwnd = hwnd
+                    self._announce_input_mode(
+                        self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
+                    )
                     if not reader.is_silent_container(node.class_name, node.role.value, node.name) and not (
                             node.role == Role.UNKNOWN and not (node.name or "").strip()):
                         pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node,
@@ -6618,7 +6708,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
                 return  # an empty Office pane, or Excel's typing box: nothing worth saying
-            if not self._repeat.allow(text, node.runtime_id):
+            if not self._repeat.allow(text, node.runtime_id) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV)
             if dropped and sr.settings.debug_log:

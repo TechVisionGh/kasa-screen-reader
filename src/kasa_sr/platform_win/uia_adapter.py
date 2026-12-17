@@ -409,9 +409,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def _record_focus_event(self, el: Any) -> None:
         import threading as _th
         import time as _time
+        from .winevents import foreground_window
         lock = self.__dict__.setdefault("_fe_lock", _th.Lock())
         with lock:
-            self._focus_event = (el, _time.monotonic()) if el is not None else None
+            self._focus_event = (el, _time.monotonic(), foreground_window()) if el is not None else None
             self.focus_event_count = getattr(self, "focus_event_count", 0) + 1
 
     def _take_focus_event(self, max_age: float = 3.0) -> Any:
@@ -421,8 +422,15 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         with lock:
             ev, self._focus_event = getattr(self, "_focus_event", None), None
+        from .winevents import foreground_window
+        self._taken_focus_at = 0.0
         if ev is None or _time.monotonic() - ev[1] > max_age:
             return None
+        if len(ev) > 2 and ev[2] and ev[2] != foreground_window():
+            return None
+        if ev[1] < self.last_nav_key:
+            return None  # the user has already made another navigation request
+        self._taken_focus_at = ev[1]
         return ev[0]
 
     WEB_HOST_PROCESSES = frozenset({"msedgewebview2", "chrome", "msedge", "firefox"})
@@ -455,13 +463,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             # web pages), which made Kasa late or silent until a key was released.
             ev = self._take_focus_event(max_age=1.0)
             if ev and not self._is_host(ev) and self._accept_event(ev):
-                self._event_el, self._event_time, self._event_hwnd = ev, now, hwnd
+                self._event_el, self._event_time, self._event_hwnd = ev, getattr(self, "_taken_focus_at", now), hwnd
                 self._deep_el, self.deep_source = ev, "event"
                 self.activation_retry_at = 0.0
                 return ev
         last = getattr(self, "_event_el", None)
         if (last and hwnd and hwnd == getattr(self, "_event_hwnd", None)
-                and now - getattr(self, "_event_time", 0.0) < 1.5):
+                and now - getattr(self, "_event_time", 0.0) < 1.5
+                and getattr(self, "_event_time", 0.0) >= self.last_nav_key):
             return last  # no newer event: keep it rather than flip back to a stale answer
         self._event_el = None
         el = self._uia.GetFocusedElement()
@@ -511,7 +520,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.activation_retry_at = 0.0
             return uev
         ev = self.winevents.take() if self.winevents is not None else None
-        if ev is not None:
+        if ev is not None and ev[3] >= self.last_nav_key:
             el = self._element_from_winevent(ev)
             if el:
                 self._deep_el, self.deep_source = el, "winevent"
