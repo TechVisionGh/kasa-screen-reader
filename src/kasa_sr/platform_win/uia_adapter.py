@@ -1376,6 +1376,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             except Exception:
                 return None
 
+        from ..apps.wa_actions import call_control_label, is_whatsapp_web_url
+        try:
+            whatsapp_web = is_whatsapp_web_url(doc.GetCurrentPropertyValue(self._P_VALUE))
+        except Exception:
+            whatsapp_web = False
+
         table_no, cell = -1, None  # the table cell the following items are in (row, column from 0)
         posts = []
         markers = []  # (position, container): an article, block quote, frame... begins at the next item
@@ -1419,6 +1425,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     continue
                 kind = TEXT
             flags = [label for label, enabled in (("annotation", annotation), ("clickable", clickable)) if enabled]
+            if whatsapp_web and kind == BUTTON:
+                name = call_control_label(name, cached(e, 30011, (str,)),
+                                          cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)))
             if generic_control_name(name) and ctype in self._ACTION_TYPES | {50004}:
                 name = fallback_name(self._related_label(e, cached=True)) or fallback_name(
                     cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)), cached(e, 30011, (str,))
@@ -2467,6 +2476,20 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self._node_cr = cr
         return cr
 
+    def _in_whatsapp_web_document(self, element: Any) -> bool:
+        from ..apps.wa_actions import is_whatsapp_web_url
+        try:
+            walker = self._uia.ControlViewWalker
+            for _ in range(32):
+                if not element:
+                    break
+                if element.CurrentControlType == 50030:
+                    return is_whatsapp_web_url(element.GetCurrentPropertyValue(self._P_VALUE))
+                element = walker.GetParentElement(element)
+        except Exception:
+            pass
+        return False
+
     def element_to_node(self, el: Any) -> AccessibleNode:
         raw: Dict[str, Any] = {}
         cached = False
@@ -2504,10 +2527,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         if is_sound_recorder(raw["app_name"], raw["window_title"]):
             raw["name"] = recorder_label(raw["name"], raw["automation_id"])
         from ..apps.whatsapp import is_whatsapp
-        if is_whatsapp(raw["app_name"]) and raw["control_type_id"] in (50000, 50011, 50031):
+        if raw["control_type_id"] in (50000, 50011, 50031):
             from ..apps.wa_actions import call_control_label
-            raw["name"] = call_control_label(raw["name"], raw["automation_id"],
-                                             raw["description"], text(UIA_LEGACY_NAME))
+            label = call_control_label(raw["name"], raw["automation_id"],
+                                       raw["description"], text(UIA_LEGACY_NAME))
+            if label != raw["name"] and (is_whatsapp(raw["app_name"]) or
+                    (text(30024) in self.WEB_FRAMEWORKS and self._in_whatsapp_web_document(el))):
+                raw["name"] = label
         actionable = raw["control_type_id"] in self._ACTION_TYPES | {50004, 50015, 50016, 50031}
         if (actionable and generic_control_name(raw["name"])) or (
                 not raw["name"].strip() and raw["control_type_id"] not in self.HOST_CONTROL_TYPES):

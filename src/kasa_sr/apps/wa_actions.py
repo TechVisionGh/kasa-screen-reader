@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 import time
 from typing import Optional, Sequence
+from urllib.parse import urlsplit
 
 from .chat_rows import READ_MORE_TAIL, SENT_ROW_LABEL, USAGE_HINT
 
@@ -31,10 +32,27 @@ _CALL_LABELS = {
     "startvoicecallbutton": "Voice call", "audiocall": "Voice call", "audiocallbutton": "Voice call",
     "videocall": "Video call", "videocallbutton": "Video call", "startvideocall": "Video call",
     "startvideocallbutton": "Video call",
+    "groupcall": "Group call", "groupcallbutton": "Group call", "startgroupcall": "Group call",
+    "startgroupcallbutton": "Group call",
+    "groupvoicecall": "Group voice call", "groupvoicecallbutton": "Group voice call",
+    "startgroupvoicecall": "Group voice call", "startgroupvoicecallbutton": "Group voice call",
+    "groupvideocall": "Group video call", "groupvideocallbutton": "Group video call",
+    "startgroupvideocall": "Group video call", "startgroupvideocallbutton": "Group video call",
     "call": "Call", "callbutton": "Call", "startcall": "Call",
     "calloptions": "Call options", "calloptionsbutton": "Call options",
     "callmenu": "Call options", "callmenubutton": "Call options",
 }
+
+
+def is_whatsapp_web_url(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        url = urlsplit(value)
+        return (url.scheme == "https" and url.hostname == "web.whatsapp.com"
+                and url.username is None and url.password is None and url.port in (None, 443))
+    except ValueError:
+        return False
 
 
 def call_control_label(name: str, automation_id: str = "", help_text: str = "",
@@ -49,9 +67,8 @@ def call_control_label(name: str, automation_id: str = "", help_text: str = "",
     current = (name or "").strip()
     key = lambda value: re.sub(r"[\s_.-]+", "", (value or "").casefold())
     current_key = key(current)
-    if not generic_control_name(current) and current_key not in {
-            "call", "callbutton", "startcall", "voicecallbutton", "videocallbutton",
-            "audiocallbutton", "calloptionsbutton", "callmenubutton"}:
+    compact_id = not any(c.isspace() for c in current) and current_key in _CALL_LABELS
+    if not generic_control_name(current) and not compact_id:
         return current
     explicit = _CALL_LABELS.get(current_key)
     if explicit and explicit != "Call":

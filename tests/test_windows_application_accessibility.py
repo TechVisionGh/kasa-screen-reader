@@ -63,6 +63,26 @@ class WindowsApplicationTests(unittest.TestCase):
         row = self.reader.element_to_node(element(2, 50007, "Missed voice call", {30011: "VoiceCallButton"}))
         self.assertEqual(row.name, "Missed voice call")
 
+    @patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=123)
+    @patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="chrome")
+    def test_whatsapp_web_focus_and_browse_preserve_call_control_state(self, process, pid):
+        control = element(3, 50000, "Call", {30011: "GroupVideoCallButton", 30024: "Chrome", 30010: False})
+        control.GetCachedPropertyValue = control.GetCurrentPropertyValue
+        document = element(4, 50030, "WhatsApp", {30045: "https://web.whatsapp.com/"})
+        document.FindAllBuildCache = Mock(return_value=collection([control]))
+        self.reader._uia.ControlViewWalker.GetParentElement.return_value = document
+
+        focused = self.reader.element_to_node(control)
+        self.assertEqual(focused.name, "Group video call")
+        item = self.reader.build_browse_buffer(document).items[0]
+        self.assertEqual(item.name, "Group video call")
+        self.assertIn("disabled", item.states)
+        self.assertIs(item.handle, control)
+
+        document.GetCurrentPropertyValue = lambda _: "https://web.whatsapp.com.example.org/"
+        self.assertEqual(self.reader.element_to_node(control).name, "Call")
+        self.assertEqual(self.reader.build_browse_buffer(document).items[0].name, "Call")
+
     def test_range_value_not_fabricated(self):
         self.assertEqual(range_value_text(0, None, None), "0")
         self.assertEqual(range_value_text(15, 10, 30, progress=True), "25%")

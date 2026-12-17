@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.16": "Kasa can read back and verify a dictated WhatsApp Desktop draft before sending. Added clearer WhatsApp call labels, improved speech recovery at navigation boundaries, and prevented queued shortcuts from carrying over when you switch keyboard profiles.",
     "0.55.15": "Added an optional local speech viewer. When Kasa cancels an old chat or browser announcement, it now advances to any valid speech still waiting.",
     "0.55.14": "Classic now uses the Virtual PC Cursor toggle and desktop Numpad Plus to leave forms. Navigator keeps manually selected Focus Mode until you toggle it off.",
     "0.55.13": "Improved focus recovery and speech timing when switching windows, with labels for identifiable WhatsApp call controls. REAPER users can now preview and confirm supported effect parameter changes.",
