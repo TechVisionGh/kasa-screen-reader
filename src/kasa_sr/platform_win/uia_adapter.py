@@ -103,6 +103,9 @@ UIA_LEGACY_STATE = 30096
 UIA_EXPAND_COLLAPSE_STATE = 30070
 UIA_SELECTION_ITEM_IS_SELECTED = 30079
 UIA_IS_REQUIRED_FOR_FORM = 30025
+UIA_IS_GRID_ITEM_PATTERN_AVAILABLE = 30029
+UIA_IS_INVOKE_PATTERN_AVAILABLE = 30031
+UIA_IS_ANNOTATION_PATTERN_AVAILABLE = 30118
 UIA_GRID_ITEM_ROW = 30064
 UIA_GRID_ITEM_COLUMN = 30065
 UIA_POSITION_IN_SET = 30152
@@ -1265,7 +1268,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
                     30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
-                    30028, 30064, 30065, 30013, UIA_LEGACY_NAME, 30011, 30009, 30018,
+                    UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN,
+                    UIA_IS_INVOKE_PATTERN_AVAILABLE, UIA_IS_ANNOTATION_PATTERN_AVAILABLE,
+                    30013, UIA_LEGACY_NAME, 30011, 30009, 30018,
                     UIA_SELECTION_ITEM_IS_SELECTED, 30010,
                     UIA_LEGACY_STATE,  # legacy state: "visited" links (u and v in browse mode)
                     UIA_ARIA_ROLE):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
@@ -1300,9 +1305,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     pass
             if ctype in (50036, 50028):
                 table_no, cell = table_no + 1, None
-            if cached(e, 30028, (bool,)) and table_no >= 0:
-                r, c = cached(e, 30064, (int,)), cached(e, 30065, (int,))
-                if r is not None and c is not None:
+            if cached(e, UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, (bool,)) is True and table_no >= 0:
+                r, c = cached(e, UIA_GRID_ITEM_ROW, (int,)), cached(e, UIA_GRID_ITEM_COLUMN, (int,))
+                if type(r) is int and type(c) is int and r >= 0 and c >= 0:
                     cell = (table_no, r, c)
             name = (cached(e, self._P_NAME, (str,)) or "").strip()
             level = cached(e, self._P_HEADING, (int,)) or 0
@@ -1320,8 +1325,15 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                                                "tab control" if ctype == 50018 else "")
             if start:
                 markers.append((len(items), start))
+            annotation = (cached(e, UIA_IS_ANNOTATION_PATTERN_AVAILABLE, (bool,)) is True
+                          or role in ("comment", "mark", "insertion", "deletion", "suggestion"))
+            clickable = (cached(e, UIA_IS_INVOKE_PATTERN_AVAILABLE, (bool,)) is True
+                         and cached(e, 30010, (bool,)) is not False)
             if kind is None:
-                continue
+                if not (name and (annotation or clickable)) or cached(e, self._P_PASSWORD, (bool,)) is True:
+                    continue
+                kind = TEXT
+            flags = [label for label, enabled in (("annotation", annotation), ("clickable", clickable)) if enabled]
             if generic_control_name(name) and ctype in self._ACTION_TYPES | {50004}:
                 name = fallback_name(self._related_label(e, cached=True)) or fallback_name(
                     cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)), cached(e, 30011, (str,))
@@ -1375,8 +1387,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         item = BrowseItem(TEXT, line, key=f"{key}#{index}" if index else key, handle=e)
                         if line_no == 0:
                             item.starts.append("paragraph")
-                        if index == 0 and cell is not None:
-                            item.cell, cell = cell, None
+                        if index == 0:
+                            item.starts.extend(flags)
+                            if cell is not None:
+                                item.cell, cell = cell, None
                         items.append(item)
                         index += 1
                 container_text = ""
@@ -1385,6 +1399,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 from ..core.names import link_name
                 name = link_name(name)
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
+            item.starts.extend(flags)
             if cell is not None and kind not in (TABLE,):
                 item.cell, cell = cell, None  # the first item of each cell carries its position
             if kind == HEADING:

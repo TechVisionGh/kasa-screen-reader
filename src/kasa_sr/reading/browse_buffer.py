@@ -139,6 +139,10 @@ class BrowseBuffer:
         start, end = self.line_bounds(self.index if i is None else i)
         return " ".join(it.speech() for it in self.items[start:end + 1])
 
+    def line_starts(self) -> List[int]:
+        return [i for i, item in enumerate(self.items)
+                if i == 0 or item.line < 0 or item.line != self.items[i-1].line]
+
     def paragraph_bounds(self, i: int) -> Tuple[int, int]:
         """Wrapped text from one provider element, stopping at explicit paragraph boundaries."""
         start, end = self.line_bounds(i)
@@ -207,6 +211,11 @@ class BrowseBuffer:
             return it.kind == LINK and "visited" not in it.states
         if kind == "visited link":
             return it.kind == LINK and "visited" in it.states
+        if kind == "clickable":
+            return ("disabled" not in it.states and not it.protected and
+                    ("clickable" in it.starts or it.kind in (LINK, BUTTON, CHECKBOX, RADIO)))
+        if kind == "annotation":
+            return "annotation" in it.starts and not it.protected
         if kind == "main":
             return (it.kind == LANDMARK and it.level == 80002) or "main" in it.starts
         if kind == "paragraph":
@@ -263,6 +272,8 @@ class BrowseBuffer:
                 if kind in ("paragraph", "text after links", "block quote", "article", "frame", "main",
                             "embedded object", "tab control"):
                     return self.current, self.line_speech()
+                if kind in ("clickable", "annotation"):
+                    return self.current, f"{kind.capitalize()}. {self.current.speech()}"
                 return self.current, self.current.speech()
         word = f"heading level {level}" if level else KIND_WORDS.get(kind, kind)
         return None, f"No {'previous' if backwards else 'next'} {word}."

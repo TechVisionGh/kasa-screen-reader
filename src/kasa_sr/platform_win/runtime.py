@@ -261,6 +261,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("cancel_recognition", self._cancel_recognition)
         im.register_handler("cycle_mouse_echo_unit", self._cycle_mouse_echo_unit)
         im.register_handler("classic_skim_read", self._classic_skim_request)
+        im.register_handler("classic_element_display", lambda: self._classic_element_info(False))
+        im.register_handler("classic_element_details", lambda: self._classic_element_info(True))
         im.register_handler("kasa_modifier_settings", self._kasa_modifier_request)
         im.register_handler("read_paper", self._document_reader_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
@@ -4909,6 +4911,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "browse" and self._active_profile() == "classic":
+            if cmd == "j":
+                words = self._classic_jump_line_request()
+                if words:
+                    say(words, SpeechPriority.KEYBOARD_NAV)
+                return
             if cmd in ("marker_set", "marker_manage", "k", "shift+k", "7", "8", "9", "0",
                        "shift+7", "shift+8", "shift+9", "shift+0"):
                 say(self._classic_marker_command(cmd), SpeechPriority.KEYBOARD_NAV)
@@ -6922,6 +6929,66 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             said = el.switch_letter(key)
             self.say(said or "Letters: H headings, K links, D landmarks, F form fields, B buttons, G graphics.",
                      SpeechPriority.KEYBOARD_NAV)
+
+    def _classic_jump_line_request(self) -> str:
+        if self._focus_state()[0] or self.buffer is None or self.mode != "browse":
+            return "Jump to line is available in browse mode."
+        from .winevents import foreground_window
+        buffer, hwnd = self.buffer, foreground_window()
+        starts = buffer.line_starts()
+        def run():
+            answer = self._ask_user(f"Type a line number from 1 to {len(starts)}.", "Kasa: jump to line")
+            if not answer:
+                return
+            if (self.buffer is not buffer or self.mode != "browse" or hwnd != foreground_window()
+                    or self._focus_state()[0] or starts != buffer.line_starts()):
+                self.say("The page changed. Open Jump to line again.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self.say(self._classic_jump_line(buffer, answer), SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=run, name="kasa-jump-line", daemon=True).start()
+        return ""
+
+    def _classic_jump_line(self, buffer, answer: str) -> str:
+        starts = buffer.line_starts()
+        try:
+            number = int(answer)
+        except (ValueError, TypeError):
+            number = 0
+        if not 1 <= number <= len(starts):
+            return f"Enter a line number from 1 to {len(starts)}."
+        buffer.index = starts[number-1]
+        self._browse_caret(buffer).place(buffer.index, 0)
+        self._char_pos = 0
+        self._request("scroll", buffer.current)
+        return f"Line {number}. {buffer.line_speech()}"
+
+    def _classic_element_info(self, detailed: bool) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        b = self.buffer
+        if self.mode == "browse" and b is not None and b.current is not None:
+            item = b.current
+            if item.protected:
+                return "Protected input."
+            words = item.speech()
+            if detailed:
+                from bisect import bisect_right
+                number = bisect_right(b.line_starts(), b.index)
+                words += f". Role: {item.kind}. Line {number}."
+                if item.cell:
+                    words += f" Row {item.cell[1]+1}, column {item.cell[2]+1}."
+                if item.starts:
+                    words += " Marked as " + ", ".join(item.starts) + "."
+            return words
+        node = self._focus_node()
+        if node is None or node.is_protected:
+            return "No unprotected element in focus."
+        words = node.to_summary(include_origin=detailed)
+        if detailed:
+            words += f". Role: {node.role.value}. Application: {node.app_name}."
+            if node.shortcut:
+                words += f" Shortcut: {node.shortcut}."
+        return words
 
     def _find_request(self) -> str:
         if self.buffer is None or not self.buffer.items or self.mode not in ("browse", "focus", "ocr"):
