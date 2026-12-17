@@ -21,7 +21,9 @@ class ReaperKeys(unittest.TestCase):
                               ("ctrl+up", "volume_up"), ("ctrl+down", "volume_down"),
                               ("ctrl+left", "pan_left"), ("ctrl+right", "pan_right"),
                               ("f", "param_first"), ("left", "param_prev"),
-                              ("right", "param_next"), ("p", "param_read")):
+                              ("right", "param_next"), ("p", "param_read"),
+                              ("r", "transport_monitor"), ("c", "position"), ("s", "selection"),
+                              ("i", "items"), ("a", "armed")):
             self.assertEqual(router.route("kasa+z", 5, active=True, enabled=True), "reaper:layer")
             self.assertEqual(router.route(key, 5, active=True, enabled=True), "reaper:" + expected)
         monitor = reaper.CompressorFeedback()
@@ -33,6 +35,33 @@ class ReaperKeys(unittest.TestCase):
         self.assertEqual(monitor.update("REAPER is busy. Try again.", 4), "")
         self.assertEqual(monitor.update(sample(-6), 5), "")
         self.assertIn("-1.0", monitor.update(sample(-1), 6))
+
+    def test_transport_feedback_retries_latest_only_when_idle(self):
+        feedback = reaper.TransportFeedback()
+        recording = "Transport: Recording. Repeat off."
+        stopped = "Transport: Stopped. Repeat off."
+        self.assertEqual(feedback.pending(recording), recording)
+        self.assertEqual(feedback.pending(recording), recording)  # not yet spoken
+        self.assertEqual(feedback.pending(stopped), stopped)  # replace a missed transition
+        feedback.mark_spoken(stopped)
+        self.assertEqual(feedback.pending(stopped), "")
+        self.assertEqual(feedback.pending("REAPER is busy. Try again."), "")
+        paused = "Transport: Recording paused. Repeat on."
+        self.assertEqual(feedback.pending(paused), paused)
+        feedback.mark_spoken(paused)
+        self.assertEqual(feedback.pending(paused), "")
+
+    def test_background_bridge_cannot_change_project_and_does_not_wait_on_active_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bridge = reaper.Bridge(Path(tmp), timeout=5)
+            self.assertEqual(bridge.request("volume_up", background=True),
+                             "Unsupported REAPER background command.")
+            with bridge.lock:
+                self.assertEqual(bridge.request("transport", background=True), "REAPER is busy. Try again.")
+            start = time.monotonic()
+            self.assertEqual(bridge.request("transport", background=True), reaper.NOT_CONNECTED)
+            self.assertLess(time.monotonic() - start, 1.0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_dialog_keys_context_and_column_exposure(self):
         from kasa_sr.core.models import AccessibleNode, Role, TableCellInfo
@@ -264,6 +293,7 @@ class LuaSyntax(unittest.TestCase):
 local selected, project, now, playing, count, envelopes, override = "a", "project", 1, 0, 1, 0, -1
 local values = {D_VOL=1, D_PAN=0, I_AUTOMODE=0, I_PANMODE=3}
 local ext, deferred, changes, undo, guid = "", nil, 0, 0, "effect1"
+local repeat_setting, item_count = 0, 1
 reaper = {
   RecursiveCreateDirectory=function() end, time_precise=function() return now end,
   GetExtState=function() return ext end, SetExtState=function(_,_,v) ext=v end,
@@ -273,6 +303,17 @@ reaper = {
   GetTrackName=function(t) return true, t end, GetTrackGUID=function(t) return "guid-"..t end,
   GetMediaTrackInfo_Value=function(_,k) return values[k] or 0 end,
   GetPlayStateEx=function() return playing end, CountSelectedTracks2=function() return count end,
+  GetSetRepeatEx=function(_,v) assert(v==-1); return repeat_setting end,
+  GetCursorPositionEx=function() return 2 end, GetPlayPositionEx=function() return 7 end,
+  format_timestr_pos=function(t) return tostring(t) end, GetProjectName=function() return "Test" end,
+  GetSet_LoopTimeRange2=function(_,set,loop,_,_,seek) assert(not set and not seek); if loop then return 4,9 end; return 1,3 end,
+  CountSelectedMediaItems=function() return item_count end,
+  GetSelectedMediaItem=function(_,i) assert(i<20); return i end,
+  GetActiveTake=function() return "take" end, GetTakeName=function() return "Audio" end,
+  GetMediaItem_Track=function() return "a" end,
+  GetMediaItemInfo_Value=function(_,k) return ({D_POSITION=3,D_LENGTH=4,B_MUTE=1,C_LOCK=1})[k] or 0 end,
+  GetMediaItemTakeInfo_Value=function() return 1 end,
+  CountTracks=function() return 1 end, GetTrack=function() return "a" end,
   CountTrackEnvelopes=function() return envelopes end, GetGlobalAutomationOverride=function() return override end,
   Undo_BeginBlock2=function() end, Undo_EndBlock2=function() undo=undo+1 end,
   SetMediaTrackInfo_Value=function(_,k,v) changes=changes+1; values[k]=v; return true end,
@@ -315,6 +356,17 @@ assert(execute("param_next"):find("25.0 percent of parameter range"))
 assert(execute("param_next"):find("Last exposed"))
 assert(execute("param_prev"):find("Param1, 440 Hz"))
 guid="replacement"; assert(execute("param_read"):find("selection changed"))
+assert(changes==2 and undo==2)
+assert(execute("transport")=="Transport: Stopped. Repeat off.")
+playing=5; repeat_setting=1; assert(execute("transport")=="Transport: Recording. Repeat on.")
+playing=6; assert(execute("transport")=="Transport: Recording paused. Repeat on.")
+assert(execute("position"):find("Edit cursor 2") and execute("position"):find("Play position 7"))
+assert(execute("status"):find("Recording paused"))
+playing=0; assert(not execute("position"):find("Play position"))
+assert(execute("selection"):find("duration 2.000 seconds") and execute("selection"):find("duration 5.000 seconds"))
+assert(execute("items"):find("Audio") and execute("items"):find("length 4.000 seconds") and execute("items"):find("locked"))
+item_count=21; assert(execute("items"):find("First 20")); item_count=0; assert(execute("items"):find("No media"))
+assert(execute("armed"):find("No record armed")); values.I_RECARM=1; assert(execute("armed"):find("Track 1"))
 assert(changes==2 and undo==2)
 """
         state = lua.luaL_newstate()

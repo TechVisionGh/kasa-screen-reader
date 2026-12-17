@@ -736,6 +736,11 @@ copy of REAPER, load the script from the location Kasa announces.
 | Modifier + Z then F | Start read-only review of the first exposed track FX parameter |
 | Modifier + Z then Left / Right | Review previous / next parameter, crossing effects without moving keyboard focus |
 | Modifier + Z then P | Repeat the current parameter's name and value |
+| Modifier + Z then R | Toggle foreground-only transport/repeat announcements |
+| Modifier + Z then C | Read edit cursor and actual playback position |
+| Modifier + Z then S | Read time selection and loop points (start, end and duration) |
+| Modifier + Z then I | Review up to 20 selected audio/MIDI items, their positions, lengths and lock/mute states |
+| Modifier + Z then A | Review record-armed tracks |
 | Modifier + Z then O | Install companion and hear setup instructions |
 | Modifier + Z then Escape | Close the layer |
 | Shift + Alt + Home | Pass the next key through |
@@ -777,3 +782,13 @@ not adjusted. Parameter review is read-only; it supports exposed top-level track
 FX, including supported instruments, not arbitrary plugin GUI controls or nested
 FX. Reinstall the companion through Modifier + Z then O and restart its action
 after updating Kasa to load the new commands.
+
+
+**Transport and editing review:** R enables optional announcements of observed play,
+pause, record, recording paused, stop and repeat changes. It does not intercept
+REAPER's native transport shortcuts, and stops when REAPER loses focus. It
+announces only the newest sampled state when speech is idle; very brief or
+intermediate transitions may be skipped. C reports distinct edit and play
+positions. S, I and A are read-only, without moving the cursor, changing selection,
+arming tracks or starting/stopping playback. Reinstall and restart the bridge as
+described above.

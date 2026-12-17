@@ -18,14 +18,15 @@ HELP = ("REAPER commands. Modifier plus Tab reports the last touched track or ef
         "Modifier plus Page Down reports project and transport status. Modifier plus Z opens a layer. "
         "Then H reads help, T lists track bookmarks, Shift plus a number saves a bookmark, "
         "a number recalls it, V reads effect parameters, M toggles compressor monitoring, Shift M reports a single reading, L lists tracks, U reports undo and redo, "
-        "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
+        "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. R toggles transport announcements, C reads cursor and play position, S reads time and loop selection, I reviews selected items, A reads record armed tracks. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
         "Control Tab and Control Shift Tab remain REAPER's native project or dialog shortcuts. "
         "In a supported dialog, Control Windows Tab saves a named control; Windows Tab returns to it. "
         "In the layer, Shift Home saves a monitor control, and Control Home reads it without moving focus.")
 LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "fx",
          "shift+home": "monitor_save", "ctrl+home": "monitor_read", "m": "monitor", "shift+m": "compressor", "l": "tracks", "u": "undo_status", "b": "mixer", "ctrl+up": "volume_up", "ctrl+down": "volume_down",
          "ctrl+left": "pan_left", "ctrl+right": "pan_right", "f": "param_first",
-         "left": "param_prev", "right": "param_next", "p": "param_read", **{str(i): f"goto:{i}" for i in range(10)},
+         "left": "param_prev", "right": "param_next", "p": "param_read", "r": "transport_monitor", "c": "position",
+         "s": "selection", "i": "items", "a": "armed", **{str(i): f"goto:{i}" for i in range(10)},
          **{f"shift+{i}": f"save:{i}" for i in range(10)}}
 DIRECT = {"kasa+z": "layer", "kasa+tab": "last", "kasa+pagedown": "status",
           "alt+shift+home": "pass"}
@@ -90,14 +91,19 @@ class Bridge:
         self.timeout = timeout
         self.lock = threading.Lock()
 
-    def request(self, command: str, valid=lambda: True) -> str:
+    def request(self, command: str, valid=lambda: True, *, background: bool = False) -> str:
         """Never block the keyboard hook. Serialize requests and discard revoked replies."""
         if command not in ("status", "last", "bookmarks", "fx", "compressor", "tracks", "undo_status", "mixer", "volume_up", "volume_down", "pan_left", "pan_right",
-                            "param_first", "param_prev", "param_next", "param_read") and not (
+                            "param_first", "param_prev", "param_next", "param_read",
+                            "transport", "position", "selection", "items", "armed") and not (
                 command.startswith(("save:", "goto:")) and command[-1:] in "0123456789"
                 and len(command) in (6,)):
             return "Unsupported REAPER command."
-        if not self.lock.acquire(blocking=False):
+        # A background sample must never keep an explicit request waiting for
+        # the normal bridge timeout. Both paths run outside the keyboard hook.
+        if background and command not in ("transport", "compressor"):
+            return "Unsupported REAPER background command."
+        if not self.lock.acquire(timeout=0 if background else 0.3):
             return "REAPER is busy. Try again."
         req = tmp = reply = None
         try:
@@ -110,7 +116,7 @@ class Bridge:
             reply = self.root / ("reply-" + request_id)
             tmp.write_text(f"{request_id}\n{command}\n{int(time.time()) + 2}\n", encoding="utf-8")
             os.replace(tmp, req)
-            end = time.monotonic() + self.timeout
+            end = time.monotonic() + (min(self.timeout, 0.25) if background else self.timeout)
             while time.monotonic() < end and valid():
                 if reply.exists():
                     with reply.open("rb") as f:
@@ -145,6 +151,20 @@ def control_identity(node) -> dict | None:
 
 def matches_control(node, saved: dict) -> bool:
     return control_identity(node) == saved
+
+
+class TransportFeedback:
+    """Keep only the latest observed state, retrying when speech becomes idle."""
+    def __init__(self):
+        self.spoken = None
+
+    def pending(self, report: str) -> str:
+        if not re.fullmatch(r"Transport: (?:Stopped|Playing|Paused|Recording|Recording paused)\. Repeat (?:on|off)\.", report):
+            return ""
+        return report if report != self.spoken else ""
+
+    def mark_spoken(self, report: str) -> None:
+        self.spoken = report
 
 
 class CompressorFeedback:

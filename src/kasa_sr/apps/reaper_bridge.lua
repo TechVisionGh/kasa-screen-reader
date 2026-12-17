@@ -165,25 +165,106 @@ local function param_cursor(p, tr, command)
     .. (ok and name ~= "" and name or "unnamed parameter") .. ", " .. value
 end
 
+local function transport_state(state)
+  if (state & 2) ~= 0 then
+    return (state & 4) ~= 0 and "Recording paused" or "Paused"
+  elseif (state & 4) ~= 0 then return "Recording"
+  elseif (state & 1) ~= 0 then return "Playing"
+  else return "Stopped" end
+end
+local function transport_words(p)
+  return "Transport: " .. transport_state(r.GetPlayStateEx(p)) .. ". Repeat "
+    .. (r.GetSetRepeatEx(p, -1) > 0 and "on." or "off.")
+end
+local function position_words(p)
+  local state = r.GetPlayStateEx(p)
+  local words = transport_words(p) .. " Edit cursor " .. position(p, r.GetCursorPositionEx(p))
+  if (state & 7) ~= 0 then
+    words = words .. ". Play position " .. position(p, r.GetPlayPositionEx(p))
+  end
+  return words
+end
+local function range_words(p, loop)
+  local label = loop and "Loop points" or "Time selection"
+  -- Explicit get-only call: never change the range or seek playback.
+  local first, last = r.GetSet_LoopTimeRange2(p, false, loop, 0, 0, false)
+  if not finite(first) or not finite(last) or last <= first then return label .. ": none." end
+  return label .. ": start " .. position(p, first) .. ", end " .. position(p, last)
+    .. string.format(", duration %.3f seconds.", last-first)
+end
+local function selected_items(p)
+  local count = r.CountSelectedMediaItems(p)
+  if count == 0 then return "No media items selected." end
+  local lines = {count .. (count == 1 and " selected item." or " selected items.")}
+  -- No mutation between enumeration calls; bound review size for large projects.
+  for i = 0, math.min(count, 20)-1 do
+    local item = r.GetSelectedMediaItem(p, i)
+    if item then
+      local take = r.GetActiveTake(item)
+      local name = take and r.GetTakeName(take) or ""
+      local first = r.GetMediaItemInfo_Value(item, "D_POSITION")
+      local length = r.GetMediaItemInfo_Value(item, "D_LENGTH")
+      local words = "Item " .. (i+1) .. ", " .. (name ~= "" and name or "Unnamed or empty item")
+        .. ", track " .. track_name(r.GetMediaItem_Track(item))
+      if finite(first) and finite(length) and length >= 0 then
+        words = words .. ", start " .. position(p, first) .. ", end " .. position(p, first+length)
+          .. string.format(", length %.3f seconds", length)
+      end
+      if r.GetMediaItemInfo_Value(item, "B_MUTE") > 0 then words = words .. ", muted" end
+      if (r.GetMediaItemInfo_Value(item, "C_LOCK") & 1) ~= 0 then words = words .. ", locked" end
+      if take then
+        local rate = r.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE")
+        if finite(rate) then words = words .. string.format(", play rate %.2f", rate) end
+      end
+      lines[#lines+1] = words
+    end
+  end
+  if count > 20 then lines[#lines+1] = "First 20 selected items shown." end
+  return table.concat(lines, "\n")
+end
+local function armed_tracks(p)
+  local lines, count = {}, 0
+  for i = 0, r.CountTracks(p)-1 do
+    local tr = r.GetTrack(p, i)
+    if r.GetMediaTrackInfo_Value(tr, "I_RECARM") > 0 then
+      count = count + 1
+      if count <= 50 then
+        lines[#lines+1] = "Track " .. (i+1) .. ", " .. track_name(tr)
+          .. (r.GetMediaTrackInfo_Value(tr, "B_MUTE") > 0 and ", muted" or "")
+      end
+    end
+  end
+  if count == 0 then return "No record armed tracks." end
+  table.insert(lines, 1, count .. (count == 1 and " record armed track." or " record armed tracks."))
+  if count > 50 then lines[#lines+1] = "First 50 armed tracks shown." end
+  return table.concat(lines, "\n")
+end
+
 local function execute(command)
   local p = r.EnumProjects(-1, "")
   if not p then return "No REAPER project is open." end
   local tr = selected(p)
   if command ~= "mixer" and command ~= "volume_up" and command ~= "volume_down"
-    and command ~= "pan_left" and command ~= "pan_right" and command ~= "compressor" then mix = nil end
+    and command ~= "pan_left" and command ~= "pan_right" and command ~= "compressor"
+    and command ~= "transport" then mix = nil end
   if command == "mixer" or command == "volume_up" or command == "volume_down"
     or command == "pan_left" or command == "pan_right" then
     return mixer_command(p, tr, command)
   elseif command == "param_first" or command == "param_next" or command == "param_prev" or command == "param_read" then
     mix = nil
     return param_cursor(p, tr, command)
+  elseif command == "transport" then
+    return transport_words(p)
+  elseif command == "position" then
+    return position_words(p)
+  elseif command == "selection" then
+    return range_words(p, false) .. " " .. range_words(p, true)
+  elseif command == "items" then
+    return selected_items(p)
+  elseif command == "armed" then
+    return armed_tracks(p)
   elseif command == "status" then
-    local state = r.GetPlayStateEx(p)
-    local transport = (state & 4) ~= 0 and "Recording" or
-                      (state & 2) ~= 0 and "Paused" or
-                      (state & 1) ~= 0 and "Playing" or "Stopped"
-    local pos = (state & 1) ~= 0 and r.GetPlayPositionEx(p) or r.GetCursorPositionEx(p)
-    return project_name(p) .. ". " .. transport .. ". Position " .. position(p, pos)
+    return project_name(p) .. ". " .. position_words(p)
       .. ". " .. r.CountTracks(p) .. " tracks. Selected: " .. track_name(tr)
       .. (tr and (". " .. (r.GetMediaTrackInfo_Value(tr, "B_MUTE") > 0 and "Muted" or "Unmuted")
       .. (r.GetMediaTrackInfo_Value(tr, "I_SOLO") > 0 and ", soloed" or "")

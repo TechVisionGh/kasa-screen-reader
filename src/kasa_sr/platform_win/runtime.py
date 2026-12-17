@@ -5977,6 +5977,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if command == "monitor":
             self._reaper_toggle_monitor(bridge, hwnd)
             return
+        if command == "transport_monitor":
+            self._reaper_transport_monitor(bridge, hwnd)
+            return
         def worker():
             result = bridge.request(command, valid=valid)
             if result and valid():
@@ -6008,26 +6011,80 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def worker():
             self.say("REAPER compressor monitoring on. Press modifier plus Z then M to stop.",
                      SpeechPriority.DIRECT_REQUEST)
+            misses = 0
             try:
                 while active():
                     sequence = getattr(self, "_key_event_sequence", 0)
                     def valid_sample():
                         return active() and sequence == getattr(self, "_key_event_sequence", 0)
-                    report = bridge.request("compressor", valid=valid_sample)
+                    report = bridge.request("compressor", valid=valid_sample, background=True)
                     if not active():
                         break
-                    if report == NOT_CONNECTED or report.startswith(("Gain reduction is not exposed", "Select a track")):
-                        if valid_sample():
+                    if valid_sample():
+                        if report == NOT_CONNECTED:
+                            misses += 1
+                            if misses >= 3:
+                                self.say(report + " Monitoring stopped.", SpeechPriority.DIRECT_REQUEST)
+                                break
+                        elif report.startswith(("Gain reduction is not exposed", "Select a track")):
                             self.say(report + " Monitoring stopped.", SpeechPriority.DIRECT_REQUEST)
                             break
-                    words = feedback.update(report, time.monotonic())
-                    if words and valid_sample():
-                        self.sr.speech.speak_if_idle(words, app_name=meter_source)
+                        elif report and report != "REAPER is busy. Try again.":
+                            misses = 0
+                        words = feedback.update(report, time.monotonic())
+                        if words:
+                            self.sr.speech.speak_if_idle(words, app_name=meter_source)
                     stop.wait(0.8)
             finally:
                 stop.set()
                 self.sr.speech.drop_from(meter_source)
         threading.Thread(target=worker, daemon=True, name="kasa-reaper-monitor").start()
+
+    def _reaper_transport_monitor(self, bridge, hwnd):
+        """Announce observed state changes, not guessed key actions or continuous time."""
+        from ..apps.reaper import TransportFeedback, is_reaper, NOT_CONNECTED
+        from .winevents import foreground_window
+        previous = getattr(self, "_reaper_transport_stop", None)
+        if previous is not None and not previous.is_set():
+            previous.set()
+            self.say("REAPER transport announcements off.", SpeechPriority.DIRECT_REQUEST)
+            return
+        stop = self._reaper_transport_stop = threading.Event()
+        feedback = TransportFeedback()
+        source = "kasa-reaper-transport-" + str(id(stop))
+        def active():
+            return (not stop.is_set() and not self._stop.is_set()
+                    and hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and not self.sr.speech.asleep
+                    and is_reaper(getattr(self._focus_node(), "app_name", "")))
+        def worker():
+            self.say("REAPER transport announcements on. Press modifier plus Z then R to stop.",
+                     SpeechPriority.DIRECT_REQUEST)
+            misses = 0
+            try:
+                while active():
+                    sequence = getattr(self, "_key_event_sequence", 0)
+                    def valid_sample():
+                        return active() and sequence == getattr(self, "_key_event_sequence", 0)
+                    report = bridge.request("transport", valid=valid_sample, background=True)
+                    if valid_sample():
+                        if report.startswith("Transport:"):
+                            misses = 0
+                            words = feedback.pending(report)
+                            if words and self.sr.speech.speak_if_idle(words, app_name=source):
+                                feedback.mark_spoken(report)
+                        elif report and report != "REAPER is busy. Try again.":
+                            misses += 1
+                            if misses >= 3:
+                                detail = NOT_CONNECTED if report == NOT_CONNECTED else "Transport data unavailable. Reload the updated bridge."
+                                self.say(detail + " Transport announcements stopped.", SpeechPriority.DIRECT_REQUEST)
+                                break
+                    stop.wait(0.35)
+            finally:
+                stop.set()
+                self.sr.speech.drop_from(source)
+        threading.Thread(target=worker, daemon=True, name="kasa-reaper-transport").start()
 
     def _reaper_dialog_now(self, reader, operation, sequence, hwnd):
         from ..apps import reaper
