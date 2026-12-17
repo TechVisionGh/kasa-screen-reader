@@ -74,6 +74,7 @@ class KasaScreenReader:
         except KeyError:
             pass
         self.speech.rate_multiplier = s.rate_multiplier
+        self.__dict__.pop("_classic_temp_rate_base", None)
         try:
             self.speech.punctuation = PunctuationLevel(s.punctuation)
         except ValueError:
@@ -90,6 +91,8 @@ class KasaScreenReader:
         s.rate_multiplier, punctuation = base if base is not None else (
             self.speech.rate_multiplier, self.speech.punctuation
         )
+        if hasattr(self, "_classic_temp_rate_base"):
+            s.rate_multiplier = self._classic_temp_rate_base
         s.punctuation = punctuation.value
         if self.speech.worker is not None and self.speech.backend_name == s.speech_driver:
             s.system_voice = self.speech.system_voice_override

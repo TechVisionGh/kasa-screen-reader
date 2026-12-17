@@ -263,6 +263,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("classic_skim_read", self._classic_skim_request)
         im.register_handler("classic_text_colour", lambda: self._profile_control_request("colour"))
         im.register_handler("classic_virtual_control", lambda: self._profile_control_request("virtual"))
+        im.register_handler("classic_rate_temp_up", lambda: self._classic_temp_rate(1))
+        im.register_handler("classic_rate_temp_down", lambda: self._classic_temp_rate(-1))
+        im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
+        im.register_handler("profile_speech_settings", lambda: self._profile_settings_request("Speech"))
+        im.register_handler("profile_keyboard_settings", lambda: self._profile_settings_request("Keyboard"))
         im.register_handler("classic_rate_save_up", lambda: self._classic_save_rate(1))
         im.register_handler("classic_rate_save_down", lambda: self._classic_save_rate(-1))
         im.register_handler("navigator_containing_document", lambda: self._profile_control_request("containing"))
@@ -1800,6 +1805,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             engine.system_voice_override = None if voice == "Default" else voice
             engine._apply_voice_to_backend()
         if draft["rate"] != previous_rate:
+            self.sr.__dict__.pop("_classic_temp_rate_base", None)
             engine.rate_multiplier = draft["rate"] / 100
             base = getattr(self.sr, "_speech_profile_base", None)
             if base is not None:
@@ -2407,6 +2413,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                            0x21: "first row", 0x22: "last row"}.get(vk)
                 if command:
                     return "office_table:" + command
+        if (mods == {"Ctrl", "Alt"} and vk in (0x26, 0x28)
+                and self._active_profile() == "classic"):
+            b = self.buffer
+            in_table = (self._keyboard_mode() == "browse" and b is not None
+                        and b.table_context(header=True) is not None)
+            if not in_table:
+                return "ctrl+alt+pageup" if vk == 0x26 else "ctrl+alt+pagedown"
         try:
             self._browser_key(vk, mods)
         except Exception:
@@ -2855,6 +2868,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
                 from .winevents import foreground_window
                 action = ("edit_context", action, foreground_window(), self._last_key_time)
+            if gesture == "kasa+f12":
+                previous = getattr(self, "_profile_clock_at", None)
+                double = previous is not None and 0 <= self._last_key_time - previous <= 0.5
+                self._profile_clock_at = None if double else self._last_key_time
+                action = ("clock_context", double)
+            elif gesture or action:
+                self._profile_clock_at = None
             self._commands.put((gesture, action))
         self._wake.set()
 
@@ -3141,6 +3161,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except queue.Empty:
                 continue
             browse_seq = None
+            clock_double = None
+            if isinstance(action, tuple) and action[0] == "clock_context":
+                clock_double = action[1]
+                action = None
             if isinstance(action, tuple) and action[0] == "browse_context":
                 from .winevents import foreground_window
                 _, hwnd, source_buffer, mode, epoch, browse_seq = action
@@ -3202,7 +3226,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     threading.Thread(target=self._premiere_run, args=(entry[0],), name="kasa-premiere",
                                      daemon=True).start()
                 elif gesture:
-                    result = self.sr.input_manager.process_gesture(gesture)
+                    self._profile_clock_double = clock_double
+                    try:
+                        result = self.sr.input_manager.process_gesture(gesture)
+                    finally:
+                        self._profile_clock_double = None
                     self._speak_result(result)
             except Exception:
                 self.log("dispatcher error:\n" + traceback.format_exc())
@@ -6969,6 +6997,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._request("scroll", buffer.current)
         return f"Line {number}. {buffer.line_speech()}"
 
+    def _classic_temp_rate(self, step: int) -> str:
+        # Ordinary autosaves should not turn this session-only adjustment into a saved preference.
+        if not hasattr(self.sr, "_classic_temp_rate_base"):
+            base = getattr(self.sr, "_speech_profile_base", None)
+            self.sr._classic_temp_rate_base = base[0] if base is not None else self.sr.speech.rate_multiplier
+        return self.sr.speech.adjust_rate(step)
+
     def _classic_save_rate(self, step: int) -> str:
         speech = self.sr.speech
         words = speech.adjust_rate(step)
@@ -6977,6 +7012,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             profile["rate"] = speech.rate_multiplier
             description = "Saved for this application."
         else:
+            self.sr.__dict__.pop("_classic_temp_rate_base", None)
             self.sr.settings.rate_multiplier = speech.rate_multiplier
             description = "Saved."
         self._save_settings_soon()
@@ -7929,7 +7965,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _profile_owns(self, gesture: str) -> bool:
         from ..core.input_manager import canonical_gesture
         im = self.sr.input_manager
-        return bool(im.pending_layer or canonical_gesture(gesture) in getattr(im, "profile_keys", set()))
+        from ..core.keyboard_profiles import GLOBAL
+        key = canonical_gesture(gesture)
+        return bool(im.pending_layer or key in GLOBAL or key in getattr(im, "profile_keys", set()))
 
     def _profile_choice(self):
         """(profile, layout, modifier) in use."""
@@ -7955,6 +7993,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._navigator_review_mode = "auto"
         self._screen_review = self._screen_review_token = None
         self._explore_el = self._navigator_from = None
+        self._profile_clock_at = None
         self.sr.input_manager.apply_profile(profile, layout)
         browse_buffer.PROFILE_QUICK_NAV.clear()
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
@@ -7965,6 +8004,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.hook.tracker.kasa_down = None
             self.hook.tracker.kasa_used = False
         return keys
+
+    def _profile_settings_request(self, category: str) -> str:
+        self._settings_category = category
+        threading.Thread(target=self._settings_menu, name="kasa-profile-settings", daemon=True).start()
+        return ""
 
     def _keyboard_profile_request(self) -> str:
         threading.Thread(target=self._keyboard_profile_chooser, name="kasa-profile", daemon=True).start()
@@ -7998,7 +8042,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("classic_table_layer", lambda: "Table navigation layer.")
         im.register_handler("profile_time_date", self._profile_time_date)
         im.register_handler("profile_battery", self._profile_battery)
-        im.register_handler("save_profile_settings", lambda: (self._save_settings_soon(), "Kasa settings saved.")[1])
+        im.register_handler("save_profile_settings", self._save_profile_settings)
         im.register_handler("table_move_up", lambda: self._profile_table_move(-1, 0))
         im.register_handler("table_move_down", lambda: self._profile_table_move(1, 0))
         im.register_handler("table_move_left", lambda: self._profile_table_move(0, -1))
@@ -8500,11 +8544,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         held.add(button)
         return f"{button.capitalize()} mouse button held down. Press the same keys again to let go."
 
+    def _save_profile_settings(self) -> str:
+        self.sr.__dict__.pop("_classic_temp_rate_base", None)
+        self._save_settings_soon()
+        return "Kasa settings saved."
+
     def _profile_time_date(self) -> str:
         from datetime import datetime
         from ..core.status import describe_time
         now = datetime.now()
-        if self._twice("profile_time_date"):
+        double = getattr(self, "_profile_clock_double", None)
+        if double if double is not None else self._twice("profile_time_date"):
             return now.strftime("%A, %d %B %Y")
         return describe_time(now).split(",")[0]
 

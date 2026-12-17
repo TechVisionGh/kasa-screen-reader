@@ -117,7 +117,8 @@ class SwitchingProfiles(unittest.TestCase):
                 im = InputManager()
                 im.apply_profile(profile, layout)
                 for gesture, command in GLOBAL.items():
-                    self.assertEqual(im.bindings[gesture].command, command, (profile, layout))
+                    expected = "profile_keyboard_settings" if profile == "navigator" and gesture == "kasa+ctrl+k" else command
+                    self.assertEqual(im.bindings[gesture].command, expected, (profile, layout))
 
     def test_back_to_standard_restores_its_keys(self):
         im = InputManager()

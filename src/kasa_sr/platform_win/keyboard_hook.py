@@ -235,9 +235,9 @@ class ChordTracker:
             return False, None, None
 
         if self.win_down:
-            if (vk in (0x21, 0x22) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
+            if (vk in (0x21, 0x22, 0x26, 0x28) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
-                gesture = "ctrl+alt+win+" + ("pageup" if vk == 0x21 else "pagedown")
+                gesture = "ctrl+alt+win+" + ("pageup" if vk in (0x21, 0x26) else "pagedown")
                 if self.is_bound(gesture):
                     self._swallowed_down.add(vk)
                     self.mask_menu = True
@@ -281,9 +281,9 @@ class ChordTracker:
             if self.is_bound(pad_gesture) or pad == "Numpad5":
                 gesture = pad_gesture
 
-        if gesture in {"kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",
+        if gesture in {"kasa+f12", "kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",
                        "kasa+ctrl+numpadslash", "kasa+ctrl+[", "kasa+ctrl+]", "kasa+ctrl+8"} and vk in self._swallowed_down:
-            return True, None, None  # holding a lock key must not repeatedly press and release the mouse
+            return True, None, None  # holding the clock or mouse lock key must not trigger repeated commands
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
         if (self.layer_capture(gesture) if self.layer_capture is not None else self.layer_pending()):

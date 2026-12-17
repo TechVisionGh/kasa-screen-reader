@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 7
+SETTINGS_VERSION = 8
 
 
 def default_config_dir() -> Path:
@@ -35,9 +35,9 @@ class UserSettings:
     kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
     keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
     classic_layout: str = "desktop"     # each profile keeps its own layout and modifier
-    classic_modifier: str = "insert"
+    classic_modifier: str = "capslock,insert"
     navigator_layout: str = "desktop"
-    navigator_modifier: str = "insert"
+    navigator_modifier: str = "capslock,insert"
     announce_window_changes: bool = True
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True
@@ -165,6 +165,11 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         data["usage_hints"] = False
         data["ai_auto_labels"] = False
         data["version"] = 7
+    if int(data.get("version", 7)) < 8:
+        # Enable both modifier keys after reports of familiar shortcuts failing on different keyboards.
+        # Users may still explicitly select one modifier in Keyboard settings.
+        data["classic_modifier"] = data["navigator_modifier"] = "capslock,insert"
+        data["version"] = 8
     return data
 
 

@@ -45,4 +45,4 @@ class TestSpeaksOnlyWhenAsked(unittest.TestCase):
         data = migrate({"version": 6, "usage_hints": True, "ai_auto_labels": True})
         self.assertFalse(data["usage_hints"])
         self.assertFalse(data["ai_auto_labels"])
-        self.assertEqual(data["version"], 7)
+        self.assertEqual(data["version"], 8)

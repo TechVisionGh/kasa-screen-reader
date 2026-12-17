@@ -187,8 +187,8 @@ class InputManager:
         self.profile_keys = set()
         for gesture, command, description in bindings_for(profile, layout):
             key = canonical_gesture(gesture)
-            if key in GLOBAL:
-                continue  # never taken from the profile switch, quitting or restarting speech
+            if key in GLOBAL and not (profile == "navigator" and key == "kasa+ctrl+k"):
+                continue  # keep rescue shortcuts; Navigator uses Ctrl+modifier+K for its Keyboard page
             self.bindings[key] = GestureBinding(gesture, command, description)
             self.profile_keys.add(key)
         self.profile, self.profile_layout = profile, layout
@@ -198,8 +198,11 @@ class InputManager:
 
     def capture_layer_key(self, gesture: str) -> bool:
         """Mirror only layer transitions in the hook; actions remain on the dispatcher."""
-        from .keyboard_profiles import LAYERS
+        from .keyboard_profiles import GLOBAL, LAYERS
         key = canonical_gesture(gesture)
+        if key in GLOBAL:
+            self.capture_layer = None
+            return False
         layer = self.capture_layer
         if layer:
             key = key.removeprefix("kasa+")
@@ -279,10 +282,16 @@ class InputManager:
         if self.pass_through_next:
             self.pass_through_next = False
             return f"PASS_THROUGH:{gesture}"
+        from .keyboard_profiles import GLOBAL
+        key = canonical_gesture(gesture)
+        if key in GLOBAL:
+            self.cancel_layer()
+            if key == "kasa+ctrl+shift+k":
+                self.keyboard_help_mode = False  # always allow the user to recover their preferred profile
         if self.pending_layer:
             return self._layer_key(gesture)
 
-        binding = self.bindings.get(canonical_gesture(gesture))
+        binding = self.bindings.get(key)
         if self.keyboard_help_mode:
             if binding and binding.command == "toggle_keyboard_help":
                 self.keyboard_help_mode = False

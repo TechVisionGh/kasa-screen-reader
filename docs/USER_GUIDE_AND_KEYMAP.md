@@ -80,7 +80,7 @@ Some commands that depend on functionality specific to another screen reader are
 | --- | --- |
 | Kasa+Ctrl+Shift+K | Opens Kasa settings on the Keyboard page, on "Keyboard profile". Use the arrows to choose Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users); your choice is already selected, there is nothing to press. Tab to "Layout" and arrow to Desktop or Laptop, Tab to "Screen reader key" and arrow to Insert, Caps Lock or both. Then press Enter for OK. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart. |
 
-This key, Kasa+Q and Kasa+Ctrl+K work the same in every profile. In Kasa Classic and Kasa Navigator, "Kasa"
+This key and Kasa+Q work the same in every profile. Ctrl+Alt+K restarts speech in all profiles; Kasa+Ctrl+K restarts speech in Standard and Classic, but opens Keyboard settings in Navigator. Compatibility profiles now enable both Insert and Caps Lock by default; the Keyboard page still permits either one alone. In Kasa Classic and Kasa Navigator, "Kasa"
 means the screen reader key you chose. Their first shortcuts:
 
 | Kasa Classic keys (Desktop, then Laptop) | What it does |
@@ -136,7 +136,7 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+X; Kasa+Ctrl+X | Repeat what Kasa just said; copy it to the clipboard (Ctrl key added). |
 | Kasa+C | Say the text on the clipboard. |
 | Kasa+B | Read the window from the top. |
-| Kasa+F12; Kasa+Shift+B | Say the time; say the time and the battery. |
+| Kasa+F12; Kasa+Shift+B | Say the time (press twice to hear the date); report battery percentage and charging state. |
 | Kasa+Numpad 8, 2, 4, 6; Kasa+Shift+Up, Down, Left, Right | Review the object that holds this one, the first one inside, the previous one, the next one. |
 | Kasa+Numpad Enter; Kasa+Enter | Activate the object you are reviewing. |
 | Kasa+Shift+Numpad Minus; Kasa+Shift+Backspace | Move focus to the navigator object; press twice to route a supported native caret to the review position. |
@@ -243,7 +243,7 @@ with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
 | Kasa+Shift+V | Choose any voice of the speech engine you are using. |
 | Kasa+Ctrl+P | Keep the current speech rate and punctuation for this program only. Press again to remove it. |
 | Kasa+Shift+D | Pronunciation dictionary: teach Kasa how to say a word, hear it, and keep it. |
-| Kasa+Ctrl+K | Restart the speech engine with your own voice settings. |
+| Kasa+Ctrl+K | Restart the speech engine with your own voice settings in Standard and Classic. In Navigator it opens Keyboard settings; Ctrl+Alt+K restarts speech instead. |
 | Kasa+Alt+R | Reset speech if it goes silent; you keep your place. |
 
 ---
@@ -464,7 +464,8 @@ it closes a window or locks the computer.
 
 - Classic: Kasa+5 reports text and background colours when the focused text caret exposes colour attributes. Kasa does not guess colours of browse items without a real caret.
 - Classic: Kasa+Alt+Shift+W opens a read-only control review. Use arrows, Control+C for selected text, and Escape to leave. The review is limited to the selected control's text or its accessible summary, with a 16,000-character limit.
-- Classic: Ctrl+Alt+Windows+PageUp/PageDown changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Classic: Kasa+6 or Kasa+V opens settings; Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery status; Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively. Kasa+Shift+B reports battery; Kasa+F12 reports time or date on a second press.
 - Navigator: Kasa+Ctrl+Space requests focus in the outer web document when Windows exposes an embedded document or web application. If the provider refuses focus, Kasa reports that instead.
 
 ## 14. Mouse and exploring the screen

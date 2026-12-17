@@ -27,8 +27,8 @@ PROFILES: Dict[str, Tuple[str, str]] = {
 }
 LAYOUTS = ("desktop", "laptop")
 MODIFIERS = {"insert": "Insert modifier", "capslock": "Caps Lock modifier", "capslock,insert": "Caps Lock and Insert modifiers"}
-DEFAULT_MODIFIER = {("classic", "desktop"): "insert", ("classic", "laptop"): "capslock",
-                    ("navigator", "desktop"): "insert", ("navigator", "laptop"): "capslock"}
+DEFAULT_MODIFIER = {(profile, layout): "capslock,insert"
+                    for profile in ("classic", "navigator") for layout in LAYOUTS}
 
 # The references each profile is checked against (pinned releases).
 SOURCES = {
