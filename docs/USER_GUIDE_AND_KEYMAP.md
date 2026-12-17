@@ -735,13 +735,19 @@ copy of REAPER, load the script from the location Kasa announces.
 | Shift + Alt + Home | Pass the next key through |
 | Ctrl + Windows + Tab | In a detected dialog, remember a named control with stable UIA identity |
 | Windows + Tab | In the same named dialog, focus the uniquely matching saved control |
+| Modifier + Z then Shift + Home | Remember a stable, named control in the open dialog for read-only monitoring |
+| Modifier + Z then Ctrl + Home | Read the monitor control's current value without moving focus |
+| Ctrl + Shift + F / L | Focus the filter / results in Actions or Add FX |
+| Ctrl + Shift + C | Close Actions; only focus Close in Add FX, so no effect is accidentally inserted |
+| Ctrl + Modifier + 1 through 0 | Read exposed columns 1 through 10 in a focused row in Actions, Track Manager, Render Queue, Undo History or Media Explorer |
+| Modifier + H | Contextual help in those recognized REAPER dialogs |
 
 Track bookmarks are stored per project by track GUID; save the project normally
 to retain them. Dialog bookmarks stay in Kasa settings. Kasa refuses ambiguous
 or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
 Effect parameter review is read-only. Compressor monitoring is opt-in, uses only foreground REAPER,
 announces changes of at least two decibels at most every two seconds, and only speaks when the speech engine is idle, without queuing old meter readings. Shift+M gives a one-off reading. Take FX, custom inaccessible effect controls,
-nudge autoplay and the monitor-object commands still require additional work.
+nudge autoplay and full plug-in editing still require additional work. The dialog commands rely on recognizable English window titles and UI Automation metadata. A missing, protected or ambiguous control is never guessed or activated. The monitor object is bound to the open dialog and is not carried over to another dialog.
 Bridge availability and UIA dialog support depend on the installed REAPER version
 and plug-in. Real Windows/REAPER testing is required.
 

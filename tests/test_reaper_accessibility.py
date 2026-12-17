@@ -30,6 +30,93 @@ class ReaperKeys(unittest.TestCase):
         self.assertEqual(monitor.update(sample(-6), 5), "")
         self.assertIn("-1.0", monitor.update(sample(-1), 6))
 
+    def test_dialog_keys_context_and_column_exposure(self):
+        from kasa_sr.core.models import AccessibleNode, Role, TableCellInfo
+        node = AccessibleNode("row", "Action", Role.ROW, "reaper", window_title="Actions: Main")
+        self.assertEqual(reaper.dialog_command("ctrl+shift+f", node), "dialog_filter")
+        self.assertEqual(reaper.dialog_command("kasa+ctrl+0", node), "dialog_column:10")
+        node.window_title = "Song - REAPER"
+        self.assertIsNone(reaper.dialog_command("ctrl+shift+f", node))
+        node.window_title = "Render Queue"
+        self.assertEqual(reaper.dialog_command("kasa+ctrl+2", node), "dialog_column:2")
+        self.assertIsNone(reaper.dialog_command("ctrl+shift+c", node))
+        first = AccessibleNode("c1", "Action", Role.CELL, table_cell=TableCellInfo(1, 1))
+        second = AccessibleNode("c2", "Enabled", Role.CELL, table_cell=TableCellInfo(1, 2))
+        self.assertIn("Enabled", reaper.column_words(node, [second, first], 2))
+        self.assertEqual(reaper.column_words(node, [first], 2), "")
+        second.is_protected = True
+        self.assertEqual(reaper.column_words(node, [first, second], 2), "")
+        node.name = "Render, mixdown"
+        self.assertEqual(reaper.column_words(node, [], 2), "")
+        node.name = "Render\tReady"
+        self.assertEqual(reaper.column_words(node, [], 2), "Column 2, Ready")
+
+    def test_dialog_targets_and_monitor_keys(self):
+        from kasa_sr.core.models import AccessibleNode, Role, State
+        filter_node = AccessibleNode("a", "Filter:", Role.EDIT)
+        self.assertEqual(reaper.dialog_target_score("dialog_filter", filter_node), 2)
+        filter_node.states = State.OFFSCREEN
+        self.assertEqual(reaper.dialog_target_score("dialog_filter", filter_node), 0)
+        self.assertEqual(reaper.dialog_target_score("dialog_close", AccessibleNode("b", "Add", Role.BUTTON)), 0)
+        self.assertEqual(reaper.dialog_target_score("dialog_close", AccessibleNode("c", "Close", Role.BUTTON)), 2)
+        router = reaper.Router()
+        for key, action in (("shift+home", "monitor_save"), ("ctrl+home", "monitor_read")):
+            router.route("kasa+z", 1, active=True, enabled=True)
+            self.assertEqual(router.route(key, 1, active=True, enabled=True), "reaper:" + action)
+            self.assertIsNone(router.route(key, 1, active=True, enabled=True))
+
+    def test_reaper_dialog_runtime_never_invokes_add_fx_close(self):
+        from types import SimpleNamespace as NS
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        focus_node = AccessibleNode("a", "Filter", Role.EDIT, "reaper", window_title="Add FX to: Track 1")
+        rt = runtime("classic", focus_node)
+        rt._key_event_sequence = 11
+        rt._focus_state = Mock(return_value=(False, False))
+        root = Mock(CurrentClassName="#32770")
+        target = Mock(CurrentIsKeyboardFocusable=True)
+        close = AccessibleNode("b", "Close", Role.BUTTON, "reaper")
+        found = Mock(Length=1)
+        found.GetElement.return_value = target
+        root.FindAll.return_value = found
+        reader = Mock()
+        reader.focused_element.return_value = root
+        reader.element_to_node.side_effect = lambda el: focus_node if el is root else close
+        reader.set_focus_to.return_value = True
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=5):
+            rt._reaper_dialog_now(reader, "dialog_close", 11, 5)
+        reader.set_focus_to.assert_called_once_with(target)
+        reader.activate.assert_not_called()
+
+    def test_monitor_object_read_does_not_move_focus_and_rejects_other_dialogs(self):
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        focus_node = AccessibleNode("a", "Frequency", Role.SLIDER, "reaper", window_title="FX: ReaEQ",
+                                    automation_id="100", class_name="Slider", value="440 Hz")
+        rt = runtime("classic", focus_node)
+        rt._key_event_sequence = 12
+        rt._focus_state = Mock(return_value=(False, False))
+        root = Mock(CurrentClassName="#32770")
+        target = Mock()
+        found = Mock(Length=1)
+        found.GetElement.return_value = target
+        root.FindAll.return_value = found
+        reader = Mock()
+        reader.focused_element.return_value = root
+        reader.runtime_key.return_value = "dialog-root"
+        current = AccessibleNode("a", "Frequency", Role.SLIDER, "reaper", window_title="FX: ReaEQ",
+                                 automation_id="100", class_name="Slider", value="880 Hz")
+        reader.element_to_node.side_effect = lambda el: focus_node if el is root else current
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=5):
+            rt._reaper_dialog_now(reader, "monitor_save", 12, 5)
+            rt._reaper_dialog_now(reader, "monitor_read", 12, 5)
+            self.assertIn("880 Hz", rt.say.call_args.args[0])
+            reader.runtime_key.return_value = "different-dialog"
+            rt._reaper_dialog_now(reader, "monitor_read", 12, 5)
+            self.assertIn("No monitor control", rt.say.call_args.args[0])
+        reader.set_focus_to.assert_not_called()
+        reader.activate.assert_not_called()
+
     def test_scope_and_native_shortcuts(self):
         router = reaper.Router()
         def route(key, hwnd=5, active=True, enabled=True, editable=False):

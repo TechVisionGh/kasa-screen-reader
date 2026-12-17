@@ -5905,7 +5905,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ REAPER studio accessibility
     def _reaper_key(self, gesture: str):
-        from ..apps.reaper import Router, is_reaper, dialog_key
+        from ..apps.reaper import Router, is_reaper, dialog_key, dialog_command
         from .winevents import foreground_window
         router = getattr(self, "_reaper_router", None)
         if router is None:
@@ -5926,6 +5926,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if key in self.sr.settings.reaper_dialog_bookmarks:
                     return "reaper:dialog_goto"
             return None
+        dialog = getattr(self, "_last_dialog_key", None)
+        if enabled and dialog and dialog[0] == hwnd and router.window is None:
+            action = dialog_command(gesture, node)
+            if action:
+                return "reaper:" + action
         return router.route(gesture, hwnd, active=active, enabled=enabled,
                             editable=bool(node and node.role in _TEXT_ROLES))
 
@@ -5942,7 +5947,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and reaper.is_reaper(getattr(self._focus_node(), "app_name", "")))
         if not valid():
             return
-        if command in ("dialog_save", "dialog_goto"):
+        if command.startswith("dialog_") or command in ("monitor_save", "monitor_read"):
             self._request("reaper_dialog", command, sequence)
             return
         if command == "pass":
@@ -6046,7 +6051,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         for _ in range(20):
             if not root:
                 break
-            if root.CurrentClassName == "#32770" or root.GetCurrentPropertyValue(30174) is True:
+            try:
+                is_dialog = root.CurrentClassName == "#32770" or root.GetCurrentPropertyValue(30174) is True
+            except Exception:
+                is_dialog = False
+            if is_dialog:
                 break
             root = walker.GetParentElement(root)
         else:
@@ -6054,6 +6063,99 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not root or not valid():
             self.say("No identifiable REAPER dialog.", SpeechPriority.DIRECT_REQUEST)
             return
+        if operation == "dialog_help":
+            kind = reaper.dialog_kind(key)
+            if kind in ("actions", "effects"):
+                words = ("Control Shift F moves to the filter. Control Shift L moves to the results. "
+                         "Control Shift C closes Actions or focuses the close control in Add FX. ")
+            else:
+                words = ""
+            if kind in ("actions", "tracks", "render", "undo", "media"):
+                words += "Control plus screen reader modifier plus numbers 1 through 0 reads exposed columns. "
+            self.say(words + reaper.HELP, SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation in ("dialog_filter", "dialog_results", "dialog_close"):
+            if reaper.dialog_kind(key) not in ("actions", "effects"):
+                return
+            from types import SimpleNamespace
+            roles = {"dialog_filter": (50004,), "dialog_results": (50008, 50036),
+                     "dialog_close": (50000,)}[operation]
+            conditions = [reader._uia.CreatePropertyCondition(30003, role) for role in roles]
+            condition = conditions[0]
+            for other in conditions[1:]:
+                condition = reader._uia.CreateOrCondition(condition, other)
+            found = root.FindAll(4, condition)
+            count = found.Length if found else 0
+            if count > 120:
+                self.say("Too many controls to identify safely.", SpeechPriority.DIRECT_REQUEST)
+                return
+            scored = []
+            for index in range(count):
+                el = found.GetElement(index)
+                candidate = reader.element_to_node(el)
+                score = reaper.dialog_target_score(operation, candidate)
+                if score and el.CurrentIsKeyboardFocusable:
+                    scored.append((score, el, candidate))
+            top = max((x[0] for x in scored), default=0)
+            best = [x for x in scored if x[0] == top]
+            if not valid():
+                return
+            if len(best) != 1:
+                self.say("The requested dialog control is not uniquely exposed.", SpeechPriority.DIRECT_REQUEST)
+                return
+            _, el, candidate = best[0]
+            if (operation == "dialog_close" and reaper.dialog_kind(key) == "actions"
+                    and candidate.name.casefold().replace("&", "").strip() == "close"):
+                # Explicit Close in Actions only. In Add FX, invoking Close could insert an effect.
+                outcome = reader.activate(SimpleNamespace(handle=el))
+                if outcome != "invoke":
+                    self.say("Close was not invoked. Use Escape or the Close button.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if reader.set_focus_to(el):
+                self.say(reaper.monitored_words(candidate) or "Focus moved.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                self.say("The dialog control could not receive focus.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation.startswith("dialog_column:"):
+            if reaper.dialog_kind(key) not in ("actions", "tracks", "render", "undo", "media"):
+                return
+            from ..core.models import Role
+            column = int(operation.split(":")[1])
+            row_el, row = focus, node
+            if node.role == Role.CELL:
+                parent = walker.GetParentElement(focus)
+                if parent:
+                    parent_node = reader.element_to_node(parent)
+                    if parent_node.role in (Role.ROW, Role.LIST_ITEM):
+                        row_el, row = parent, parent_node
+            cells = []
+            if row.role in (Role.ROW, Role.LIST_ITEM):
+                child = walker.GetFirstChildElement(row_el)
+                while child and len(cells) < 40:
+                    cells.append(reader.element_to_node(child))
+                    child = walker.GetNextSiblingElement(child)
+                if child:
+                    cells = []  # refuse truncated column lists
+            words = reaper.column_words(row, cells, column)
+            if valid():
+                self.say(words or f"Column {column} is not exposed by this REAPER row.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation == "monitor_save":
+            identity = reaper.control_identity(node)
+            if identity is None:
+                self.say("This control has no stable accessible identity. Monitor not saved.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self._reaper_monitor_object = (hwnd, reader.runtime_key(root), key, identity)
+            self.say("Monitor control saved: " + node.name, SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation == "monitor_read":
+            saved_monitor = getattr(self, "_reaper_monitor_object", None)
+            if not saved_monitor or saved_monitor[:3] != (hwnd, reader.runtime_key(root), key):
+                self.say("No monitor control in this open dialog.", SpeechPriority.DIRECT_REQUEST)
+                return
+            saved = saved_monitor[3]
+        else:
+            saved = None
         bookmarks = self.sr.settings.reaper_dialog_bookmarks
         if operation == "dialog_save":
             identity = reaper.control_identity(node)
@@ -6064,7 +6166,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._save_settings_soon()
             self.say("Dialog bookmark saved: " + node.name, SpeechPriority.DIRECT_REQUEST)
             return
-        saved = bookmarks.get(key)
+        saved = saved if operation == "monitor_read" else bookmarks.get(key)
         if not saved:
             return
         condition = reader._uia.CreatePropertyCondition(30011, saved["id"])
@@ -6080,6 +6182,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if reaper.matches_control(candidate, saved):
                 matches.append(el)
         if not valid():
+            return
+        if operation == "monitor_read":
+            if len(matches) == 1:
+                words = reaper.monitored_words(reader.element_to_node(matches[0]))
+                if valid():
+                    self.say(words or "Monitor control unavailable.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                self.say("Monitor control missing or ambiguous.", SpeechPriority.DIRECT_REQUEST)
             return
         if len(matches) == 1 and reader.set_focus_to(matches[0]):
             self.say("Dialog bookmark: " + saved["name"], SpeechPriority.DIRECT_REQUEST)
