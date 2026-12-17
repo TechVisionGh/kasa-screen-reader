@@ -249,6 +249,7 @@ class ChordTracker:
         typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
         if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
             self._swallowed_down.add(vk)
+            self.mask_menu = "Alt" in mods
             return True, gesture, None
         # Classic rate adjustments have a documented modifier-only chord; no Kasa key is required.
         if gesture in ("ctrl+alt+pageup", "ctrl+alt+pagedown") and self.is_bound(gesture):
@@ -280,6 +281,8 @@ class ChordTracker:
                                            0x23: "end", 0x21: "pageup", 0x22: "pagedown"}[vk], None
         if current_mode in ("browse", "ocr", "elements", "explore", "pick") and "Alt" not in mods:
             g = self._browse_gesture(vk, mods)
+            if g == "browse:select_all" and current_mode not in ("browse", "ocr"):
+                g = None
             if g:
                 self._swallowed_down.add(vk)
                 return True, g, None
@@ -308,6 +311,8 @@ class ChordTracker:
         ctrl, shift = "Ctrl" in mods, "Shift" in mods
         simple = {0x26: "up", 0x28: "down", 0x25: "left", 0x27: "right", 0x24: "home", 0x23: "end",
                   0x21: "pageup", 0x22: "pagedown", VK_RETURN: "enter", VK_SPACE: "space"}
+        if ctrl and not shift and vk == 0x41:
+            return "browse:select_all"
         if ctrl and not shift and vk in (0x24, 0x23):
             return {0x24: "browse:top", 0x23: "browse:bottom"}[vk]
         if (ctrl or shift) and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23):

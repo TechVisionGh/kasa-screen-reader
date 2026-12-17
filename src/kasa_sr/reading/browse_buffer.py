@@ -138,6 +138,25 @@ class BrowseBuffer:
         start, end = self.line_bounds(self.index if i is None else i)
         return " ".join(it.speech() for it in self.items[start:end + 1])
 
+    def paragraph_bounds(self, i: int) -> Tuple[int, int]:
+        """Wrapped text from one provider element, stopping at explicit paragraph boundaries."""
+        start, end = self.line_bounds(i)
+        item = self.items[i]
+        key = item.key.split("#", 1)[0]
+        if item.kind != TEXT or not key:
+            return start, end
+        while start > 0 and "paragraph" not in self.items[start].starts:
+            prev = self.items[start - 1]
+            if prev.kind != TEXT or prev.key.split("#", 1)[0] != key:
+                break
+            start -= 1
+        while end + 1 < len(self.items):
+            nxt = self.items[end + 1]
+            if nxt.kind != TEXT or nxt.key.split("#", 1)[0] != key or "paragraph" in nxt.starts:
+                break
+            end += 1
+        return start, end
+
     def line_action_item(self) -> Optional[BrowseItem]:
         """What Enter presses: the item you are on, or, on a line of text with one link or button in it, that one."""
         item = self.current

@@ -57,6 +57,27 @@ def word_at(text: str, pos: int) -> str:
     return text.split()[-1]
 
 
+def sentence_spans(text: str) -> List[Tuple[int, int]]:
+    """Sentence offsets for review navigation (not the length-limited speech chunks)."""
+    spans = []
+    start = 0
+    for boundary in re.finditer(r"(?<=[.!?])\s+|\r?\n+", text or ""):
+        end = boundary.start()
+        part = text[start:end]
+        if part.strip():
+            spans.append((start + len(part) - len(part.lstrip()), start + len(part.rstrip())))
+        start = boundary.end()
+    part = (text or "")[start:]
+    if part.strip():
+        spans.append((start + len(part) - len(part.lstrip()), start + len(part.rstrip())))
+    return spans
+
+
+def sentence_index(spans: List[Tuple[int, int]], pos: int) -> int:
+    """Current sentence, using the following one if at the whitespace between sentences."""
+    return next((i for i, (_, end) in enumerate(spans) if pos < end), max(0, len(spans) - 1))
+
+
 def sentences(text: str, longest: int = 400) -> List[str]:
     """Pieces for say all in a document: sentences, long ones cut at a space so each is heard soon."""
     out: List[str] = []

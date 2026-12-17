@@ -11,7 +11,7 @@ from __future__ import annotations
 import platform
 import sys
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..core.models import AccessibleNode, Bounds, Role, SemanticOrigin, State, TableCellInfo
 
@@ -1356,8 +1356,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 key = self.runtime_key(e)
                 index = 0
                 for paragraph in name.splitlines():
-                    for line in wrap_line(paragraph, line_length):  # a blank line stays: Kasa says "blank"
+                    for line_no, line in enumerate(wrap_line(paragraph, line_length)):  # a blank line stays
                         item = BrowseItem(TEXT, line, key=f"{key}#{index}" if index else key, handle=e)
+                        if line_no == 0:
+                            item.starts.append("paragraph")
                         if index == 0 and cell is not None:
                             item.cell, cell = cell, None
                         items.append(item)
@@ -1391,8 +1393,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                                       | (State.MIXED if flags.get("mixed") else State.NONE)
                                       | (State.CHECK_UNKNOWN if flags.get("check_unknown") else State.NONE))
                 item.states.append(node.check_state_word())
-                if cached(e, 30010, (bool,)) is False:
-                    item.states.append("disabled")
+            if kind in (EDIT, COMBO, CHECKBOX, RADIO, BUTTON, LINK) and cached(e, 30010, (bool,)) is False:
+                item.states.append("disabled")
             if kind in (COMBO, BUTTON, LINK, LIST_ITEM):
                 expand = _state_property(e, True, self._P_EXPAND, (int,))
                 if expand in (0, 1, 2):
@@ -1748,7 +1750,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         unit: 0 character, 2 word, 3 line. edge: "top", "bottom", "start" or "end" (of the line).
         Returns "" at the edge of the text, None when there is no text here (or it is a password)."""
         from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
-        el = getattr(self, "last_focus_el", None) or self.focused_element()
+        el = self.focused_element()
         try:
             if el is None or el.CurrentIsPassword:
                 return None
@@ -1786,12 +1788,133 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 moved = rng.Move(unit, step)
                 if not moved:
                     return ""
+            rng.MoveEndpointByRange(1, rng, 0)  # keep review position collapsed even when provider expands Move
             shown = rng.Clone()
             shown.ExpandToEnclosingUnit(unit)
             return shown.GetText(400)
         except Exception as exc:
             self.last_error = f"review: {exc}"
             return None
+
+    def review_sentence(self, step: int) -> Optional[str]:
+        """Review the sentence at the text review cursor, or move by a sentence.
+        TextPattern has no sentence unit, so use the provider's paragraph and local sentence boundaries."""
+        try:
+            from ..reading.reading_tools import sentence_spans, sentence_index
+            if self.review_text(0) is None:
+                return None
+            point = self._review_range.Clone()
+            paragraph = point.Clone()
+            paragraph.ExpandToEnclosingUnit(4)
+            prefix = paragraph.Clone()
+            prefix.MoveEndpointByRange(1, point, 0)
+            pos = len(prefix.GetText(100001))
+            text = paragraph.GetText(100001)
+            if len(text) > 100000:
+                return "Paragraph too long for sentence review."
+            spans = sentence_spans(text)
+            target = sentence_index(spans, pos) + step
+            while not 0 <= target < len(spans):
+                if not step:
+                    return "blank"
+                if not paragraph.Move(4, step):
+                    return "Top." if step < 0 else "Bottom."
+                text = paragraph.GetText(100001)
+                if len(text) > 100000:
+                    return "Paragraph too long for sentence review."
+                spans = sentence_spans(text)
+                target = 0 if step > 0 else len(spans) - 1
+            start, end = spans[target]
+            if step:
+                point = paragraph.Clone()
+                point.MoveEndpointByRange(1, point, 0)
+                point.Move(0, start)
+                point.MoveEndpointByRange(1, point, 0)
+                self._review_range = point
+            return text[start:end]
+        except Exception as exc:
+            self.last_error = f"sentence review: {exc}"
+            return None
+
+    def navigator_review_range(self, operation: str) -> Tuple[str, Optional[str]]:
+        """NVDA-style review mark and selection on the currently focused TextPattern.
+        COM ranges are held only on the focus thread and never used against a different control."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
+            el = self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return "No review text here.", None
+            key = self.runtime_key(el)
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return "This control does not expose review text.", None
+            pat = pat.QueryInterface(IUIAutomationTextPattern)
+            point = getattr(self, "_review_range", None)
+            if point is None or getattr(self, "_review_key", None) != key:
+                point = self._active_caret_range(el)
+                if not point:
+                    selection = pat.GetSelection()
+                    point = selection.GetElement(0).Clone() if selection and selection.Length else pat.DocumentRange.Clone()
+                point.MoveEndpointByRange(1, point, 0)
+                self._review_range, self._review_key = point, key
+            point = point.Clone()
+            point.MoveEndpointByRange(1, point, 0)
+            if operation == "mark":
+                self._navigator_range_mark = (key, point)
+                self._navigator_range_selected = None
+                return "Start marked.", None
+            if operation in ("selection_start", "selection_end"):
+                ranges = pat.GetSelection()
+                if not ranges or not ranges.Length:
+                    return "Nothing selected.", None
+                rng = ranges.GetElement(ranges.Length - 1 if operation == "selection_end" else 0).Clone()
+                if rng.CompareEndpoints(0, rng, 1) == 0:
+                    return "Nothing selected.", None
+                if operation == "selection_end":
+                    rng.MoveEndpointByRange(0, rng, 1)
+                    rng.Move(0, -1)
+                    rng.MoveEndpointByRange(1, rng, 0)
+                else:
+                    rng.MoveEndpointByRange(1, rng, 0)
+                self._review_range = rng
+                shown = rng.Clone()
+                shown.ExpandToEnclosingUnit(0)
+                return shown.GetText(8) or "blank", None
+            mark = getattr(self, "_navigator_range_mark", None)
+            if not mark or mark[0] != key:
+                return "No start marked in this control.", None
+            if operation == "marked_start":
+                self._review_range = mark[1].Clone()
+                self._navigator_range_selected = None
+                shown = self._review_range.Clone()
+                shown.ExpandToEnclosingUnit(0)
+                return shown.GetText(8) or "blank", None
+            if operation != "select_copy":
+                return "", None
+            prior = getattr(self, "_navigator_range_selected", None)
+            if prior and prior[0] == key and point.CompareEndpoints(0, prior[1], 0) == 0:
+                # Read from the saved native range, not whichever selection now has focus.
+                text = prior[2].GetText(1000001)
+                current = self.focused_element()
+                if current is None or current.CurrentIsPassword or self.runtime_key(current) != key:
+                    return "Focus changed. Nothing copied.", None
+                if len(text) > 1000000:
+                    return "Selection too long to copy in one operation.", None
+                return "", text
+            start, end = (mark[1], point) if mark[1].CompareEndpoints(0, point, 0) <= 0 else (point, mark[1])
+            selected = start.Clone()
+            selected.MoveEndpointByRange(1, end, 0)
+            selected.MoveEndpointByUnit(1, 0, 1)  # include the character at the review endpoint
+            self._navigator_range_selected = (key, point.Clone(), selected.Clone())
+            try:
+                selected.Select()
+                prefix = "Text selected."
+            except Exception:
+                prefix = "Review range marked; native selection is unavailable."
+            return prefix + " Press again to copy.", None
+        except Exception as exc:
+            self.last_error = f"review range: {exc}"
+            return "This control could not provide the requested review range.", None
 
     def caret_location(self, review: bool = False) -> Optional[str]:
         """Line and column of the caret (NVDA+Numpad Delete), or of the review cursor (with Shift)."""

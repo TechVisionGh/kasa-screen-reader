@@ -2838,6 +2838,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _edit_selection_request(self) -> str:
         if self._focus_state()[0]:
             return "Protected input."
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            from ..core.typing_echo import describe_selection
+            text = self._browse_caret(self.buffer).selected_text()
+            return describe_selection(None, text, False) or "Nothing selected."
         node = self._focus_node()
         if node is None:
             return "No text selection."
@@ -3375,7 +3379,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading.browse_select import BrowseCaret
         caret = getattr(self, "_caret", None)
         if caret is None or getattr(self, "_caret_buffer", None) is not b:
-            caret = BrowseCaret(lambda: [it.speech() for it in b.items])
+            caret = BrowseCaret(lambda: [it.speech() for it in b.items], b.line_bounds)
             caret.place(b.index, 0)
             self._caret, self._caret_buffer = caret, b
         elif caret.pos[0] != b.index:
@@ -3390,7 +3394,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not ctrl and said:
                 said = speakable_char(said)
         elif key in ("up", "down"):
-            said, moved = caret.line(1 if key == "down" else -1, shift)
+            step = 1 if key == "down" else -1
+            if ctrl and not shift and getattr(getattr(getattr(self, "sr", None), "input_manager", None), "profile", "") == "classic":
+                self._review("paragraph", step)
+                return
+            said, moved = caret.line(step, shift)
         else:
             said, moved = caret.edge(key == "end", whole_page=ctrl, select=shift)
         if moved and caret.pos[0] != b.index:
@@ -4573,6 +4581,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
         caret = self._browse_caret(b)
+        if cmd == "select_all":
+            caret.select_all()
+            b.index, self._char_pos = caret.pos
+            from ..core.typing_echo import describe_selection
+            self.say(describe_selection(None, caret.selected_text(), False) or "Nothing selected.",
+                     SpeechPriority.KEYBOARD_NAV)
+            return
         if cmd == "copy":
             words = caret.selected_text()
             if not words:
@@ -4621,7 +4636,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._caret_move(b, caret, key, False, False)
             return
         elif key in ("home", "end"):
-            item, text = b.current, b.current.speech()
+            self._caret_move(b, caret, key, False, False)
+            return
         elif key in ("enter", "space"):
             self._request("activate", b.line_action_item())  # on a line with one link: that link
             return
@@ -4721,6 +4737,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._explore_el = getattr(reader, "last_focus_el", None) or reader.focused_element()
                     self._navigator_from = reader.runtime_key(self._explore_el) if self._explore_el is not None else None
                     self.say(reader.describe(self._explore_el) if self._explore_el is not None else "No focus.", SpeechPriority.DIRECT_REQUEST)
+                elif op == "classic_sentence":
+                    if not self._focus_state()[0]:
+                        text = reader.review_sentence(req[1])
+                        self.say(text or "No sentence available.", SpeechPriority.KEYBOARD_NAV)
+                elif op == "navigator_review_range":
+                    if not self._focus_state()[0]:
+                        message, copied = reader.navigator_review_range(req[1])
+                        if copied is not None:
+                            self._copy_text(copied)
+                        elif message:
+                            self.say(message, SpeechPriority.DIRECT_REQUEST)
                 elif op == "review":
                     self._review_now(reader, *req[1:])
                 elif op == "reader_info":
@@ -4761,7 +4788,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     elif self.mode == "browse":
                         cur = self.buffer.current if self.buffer else None
                         if cur is not None and cur.kind in FOCUS_MODE_KINDS:
-                            reader.activate(cur, focus_only=True)
+                            if "disabled" in cur.states or reader.activate(cur, focus_only=True) != "focused":
+                                self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
+                                continue
                         self.mode = "focus"
                         self._typing_field = True
                         self._announce_input_mode(True, explicit=True)
@@ -4781,8 +4810,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _activate(self, reader, item) -> None:
         if item is None or self.buffer is None:
             return
+        if "disabled" in item.states:
+            self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
+            return
         if item.kind in FOCUS_MODE_KINDS:
-            reader.activate(item, focus_only=True)
+            if reader.activate(item, focus_only=True) != "focused":
+                self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
+                return
             self.mode = "focus"
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self._announce_input_mode(True, explicit=True)
@@ -6314,20 +6348,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_reading_key = (name, now)
         return last[0] == name and now - last[1] < 0.5
 
-    def _read_unit_request(self, unit: str) -> str:
-        twice = self._twice(unit)
+    def _read_unit_request(self, unit: str, presses: Optional[int] = None) -> str:
+        twice = self._twice(unit) if presses is None else presses >= 2
+        phonetic_all = presses is not None and presses >= 3
         if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current is not None:
             from ..reading.reading_tools import phonetic, spell, word_at
             words = self.buffer.current.speech()
             pos = getattr(self, "_char_pos", -1)
             if unit == "line":
+                words = self.buffer.line_speech()
+                if phonetic_all:
+                    return ", ".join(phonetic(c) for c in words[:120] if not c.isspace())
                 return spell(words) if twice else words
             if unit == "word":
                 w = word_at(words, pos)
                 return spell(w) if twice else w
             ch = words[pos] if 0 <= pos < len(words) else (words[:1] or "")
             return phonetic(ch) if twice else speakable_char(ch)
-        self._request("read_unit", unit, twice)
+        self._request("read_unit", unit, 3 if phonetic_all else twice)
         return ""
 
     def _read_unit_now(self, reader, unit: str, twice: bool) -> None:
@@ -6338,7 +6376,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if text is None:  # no caret here: use the focused item's words
             node = self._focus_node()
             words = node.to_summary() if node else ""
-            text = words if unit == "line" else word_at(words, -1) if unit == "word" else words[:1]
+            text = words if unit in ("line", "paragraph", "page") else word_at(words, -1) if unit == "word" else words[:1]
         if unit == "line":
             self._describe_caret_pictures(reader)
         text = (text or "").rstrip("\r\n")
@@ -6347,6 +6385,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if unit == "char":
             out = phonetic(text[:1]) if twice else speakable_char(text[:1])
+        elif twice == 3:
+            out = ", ".join(phonetic(c) for c in text[:120] if not c.isspace())
         else:
             out = spell(text.strip()) if twice else text
         self.say(out, SpeechPriority.DIRECT_REQUEST)
@@ -7296,10 +7336,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         last, at = getattr(self, "_line_presses", (0, 0.0))
         presses = last + 1 if now - at < 0.5 else 1
         self._line_presses = (presses if presses < 3 else 0, now)
-        if presses >= 3 and self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current:
-            from ..reading.reading_tools import phonetic
-            return ", ".join(phonetic(c) for c in self.buffer.current.speech()[:120] if not c.isspace())
-        return self._read_unit_request("line")
+        return self._read_unit_request("line", presses)
 
     def _report_navigator_object(self) -> str:
         self._request("navigator_report")
@@ -7323,6 +7360,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("table_next", lambda: self._profile_table_jump(False))
         im.register_handler("table_previous", lambda: self._profile_table_jump(True))
         im.register_handler("navigator_to_focus", lambda: (self._request("navigator_to_focus"), "")[1])
+        im.register_handler("classic_sentence_current", lambda: self._classic_sentence(0))
+        im.register_handler("classic_sentence_previous", lambda: self._classic_sentence(-1))
+        im.register_handler("classic_sentence_next", lambda: self._classic_sentence(1))
+        im.register_handler("classic_paragraph_previous", lambda: self._review("paragraph", -1))
+        im.register_handler("classic_paragraph_next", lambda: self._review("paragraph", 1))
+        im.register_handler("navigator_mark", lambda: self._navigator_review_range("mark"))
+        im.register_handler("navigator_select_copy", lambda: self._navigator_review_range("select_copy"))
+        im.register_handler("navigator_mark_start", lambda: self._navigator_review_range("marked_start"))
+        im.register_handler("navigator_selection_start", lambda: self._navigator_review_range("selection_start"))
+        im.register_handler("navigator_selection_end", lambda: self._navigator_review_range("selection_end"))
         im.register_handler("review_current_line", lambda: self._review_current("line"))
         im.register_handler("review_current_word", lambda: self._review_current("word"))
         im.register_handler("review_current_char", lambda: self._review_current("char"))
@@ -7389,6 +7436,76 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("settings_ring_increase_big", lambda: self._ring_steps("settings_ring_increase"))
         im.register_handler("settings_ring_decrease_big", lambda: self._ring_steps("settings_ring_decrease"))
 
+    def _classic_sentence(self, step: int) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        b = self.buffer
+        if self.mode not in ("browse", "ocr") or b is None or not b.items:
+            self._request("classic_sentence", step)
+            return ""
+        from ..reading.reading_tools import sentence_spans, sentence_index
+        caret = self._browse_caret(b)
+        i, c = caret.pos
+        text = b.items[i].speech()
+        spans = sentence_spans(text)
+        target = sentence_index(spans, c) + step
+        while not 0 <= target < len(spans):
+            if not step:
+                return "blank"
+            i += step
+            if not 0 <= i < len(b.items):
+                return "Top." if step < 0 else "Bottom."
+            text = b.items[i].speech()
+            spans = sentence_spans(text)
+            target = 0 if step > 0 else len(spans) - 1
+        start, end = spans[target]
+        if step:
+            caret.place(i, start)
+            b.index, self._char_pos = caret.pos
+            if self.mode == "browse":
+                self._request("scroll", b.current)
+        return text[start:end]
+
+    def _navigator_review_range(self, operation: str) -> str:
+        """NVDA-style mark, select then copy, and review jumps without losing the selection."""
+        if self._focus_state()[0]:
+            return "Protected input."
+        b = self.buffer
+        if self.mode not in ("browse", "ocr") or b is None or not b.items:
+            self._request("navigator_review_range", operation)
+            return ""
+        caret = self._browse_caret(b)
+        if operation == "mark":
+            self._navigator_mark = (b, caret.pos)
+            self._navigator_selected = None
+            return "Start marked."
+        if operation in ("selection_start", "selection_end"):
+            pos = caret.move_to_selection_edge(operation == "selection_end")
+            if pos is None:
+                return "Nothing selected."
+        else:
+            mark = getattr(self, "_navigator_mark", None)
+            if mark is None or mark[0] is not b:
+                return "No start marked in this document."
+            if operation == "marked_start":
+                caret.place(*mark[1])
+                self._navigator_selected = None
+                pos = caret.pos
+            else:
+                selected = getattr(self, "_navigator_selected", None)
+                if selected == (b, caret.pos, caret.anchor) and caret.selecting:
+                    return self._copy_text(caret.selected_text())
+                caret.select_marked(mark[1], caret.pos)
+                self._navigator_selected = (b, caret.pos, caret.anchor)
+                b.index, self._char_pos = caret.pos
+                from ..core.typing_echo import describe_selection
+                return (describe_selection(None, caret.selected_text(), False) or "Nothing selected.") + " Press again to copy."
+        b.index, self._char_pos = pos
+        if self.mode == "browse":
+            self._request("scroll", b.current)
+        word = b.current.speech()
+        return speakable_char(word[pos[1]:pos[1]+1]) or "blank"
+
     _REVIEW_BROWSE = {("line", -1): "up", ("line", 1): "down", ("word", -1): "ctrl+left", ("word", 1): "ctrl+right",
                       ("char", -1): "left", ("char", 1): "right", ("page", -1): "pageup", ("page", 1): "pagedown"}
 
@@ -7397,7 +7514,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         through the text without moving the caret; elsewhere it reads the item you are on."""
         b = self.buffer
         if self.mode in ("browse", "ocr") and b is not None and b.items:
-            if edge in ("top", "bottom"):
+            if unit == "paragraph":
+                item, words = b.quick_nav("p", backwards=step < 0)
+                if item is not None:
+                    self._browse_caret(b).place(b.index, 0)
+                    self._char_pos = 0
+                    if self.mode == "browse":
+                        self._request("scroll", item)
+                self.say(words or "No paragraph found.", SpeechPriority.KEYBOARD_NAV)
+            elif edge in ("top", "bottom"):
                 self._handle_browse(edge)
             elif edge in ("start", "end"):
                 self._caret_move(b, self._browse_caret(b), "home" if edge == "start" else "end", False, False)
@@ -7415,7 +7540,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _review_now(self, reader, unit: str, step: int, edge: str) -> None:
         from ..reading.reading_tools import word_at
-        code = {"line": 3, "word": 2, "char": 0, "page": 5}[unit]
+        code = {"line": 3, "word": 2, "char": 0, "page": 5, "paragraph": 4}[unit]
         text = reader.review_text(code, step, edge)
         if text is None:
             node = self._focus_node()
@@ -7435,6 +7560,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(text.strip() or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _reader_info(self, what: str) -> str:
+        b = self.buffer
+        if self.mode in ("browse", "ocr") and b is not None and b.current is not None and what in ("paragraph", "to", "from"):
+            caret = self._browse_caret(b)
+            if what == "paragraph":
+                start, end = b.paragraph_bounds(b.index)
+                return " ".join(it.speech() for it in b.items[start:end+1])
+            i, c = caret.pos
+            start, end = b.line_bounds(i)
+            text = [it.speech() for it in b.items]
+            parts = [*text[start:i], text[i][:c]] if what == "to" else [text[i][c:], *text[i+1:end+1]]
+            return " ".join(p for p in parts if p).strip() or "blank"
         self._request("reader_info", what)
         return ""
 
@@ -7633,6 +7769,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "This works on web pages."
         item, text = b.jump_to(kind, last)
         if item is not None:
+            if self.mode == "focus":
+                self.mode = "browse"
+                self._typing_field = False
+                self._announce_input_mode(False, explicit=True)
+            self._browse_caret(b).place(b.index, 0)
+            self._char_pos = 0
             self._request("scroll", item)
         return text
 

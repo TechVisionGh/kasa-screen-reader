@@ -70,6 +70,8 @@ On the first launch after a fresh installation, Kasa asks which keyboard command
 
 Classic users: Kasa+Space, T opens the table layer; arrows move between cells, Home/End move within the row, Ctrl+Home/End move to the first or last cell, Shift+Up reads the row, Shift+Numpad5 reads the column, and Escape exits. For Classic, the assistant is on Kasa+Alt+Shift+A, leaving Kasa+Ctrl+A available for the radio-button list. In Navigator laptop mode, the assistant remains on Kasa+Ctrl+A.
 
+In both compatibility profiles, Ctrl+A selects the virtual document while browsing, Shift with navigation keys selects text, Home and End move to line edges, and Ctrl+C copies the selection. In focus mode the application retains its native editing keys.
+
 Some commands that depend on functionality specific to another screen reader are not yet available in Kasa. Kasa reports that rather than invoking a different feature. Input help is on the screen reader modifier+1.
 
 | Keys | What it does |
@@ -94,6 +96,9 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+F6, Kasa+F7 | List the page's headings, or its links. |
 | A, R (browse mode) | Next radio button, next region. |
 | Kasa+Up Arrow; Kasa+I | Read the current line. |
+| Alt+Numpad5, Alt+Numpad Minus, Alt+Numpad Plus; Kasa+H, Kasa+Y, Kasa+N | Read the current, previous or next sentence in browse text or a supported native text control. |
+| Ctrl+Up/Down; Kasa+Ctrl+U/O | Move by paragraph where the document exposes text structure. |
+| Kasa+Shift+Down | Read the current selection in the virtual page or native editor. |
 | Kasa+Numpad 5; Kasa+K | Read the current word. |
 | Numpad 5; Kasa+Comma | Read the current character. |
 | Kasa+B | Read the window from the top. |
@@ -125,7 +130,9 @@ means the screen reader key you chose. Their first shortcuts:
 | Numpad 8, 5, 2; Kasa+Shift+Period, Kasa+Ctrl+Period, Kasa+Period | Read the current line, word, character. |
 | Numpad Plus; Kasa+Shift+A | Read continuously. |
 | Numpad Slash, Numpad Star; Kasa+Left Bracket, Kasa+Right Bracket | Left click, right click. |
-| Kasa+F9, Kasa+F10 | Mark the start of text to copy; copy up to here. |
+| Kasa+F9, Kasa+F10 | Mark the review start; first F10 selects up to the review position, second F10 copies. Native selection requires a supported text provider. |
+| Kasa+Shift+F9 | Return the review cursor to its marked start. |
+| Kasa+Alt+Home/End | Move to the start or end of the current selection. |
 | Kasa+F5 | Build the page view again. |
 | Kasa+Ctrl+Arrows; Kasa+Ctrl+Shift+Arrows | Settings ring: choose a speech setting, then change it. |
 
