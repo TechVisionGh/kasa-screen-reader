@@ -483,6 +483,17 @@ Notifications are read in a slightly higher voice so you can tell them apart.
 
 ## 16. Office, terminals and other programs
 
+In Word tables, Classic and Navigator can use Control+Alt+arrow keys to move between cells.
+Classic also supports its table layer (Kasa+Space, then T): arrows move by cell; Home and End
+move to the first and last column; Control+Up and Down move to the first and last row;
+Shift+Up reads the row; Shift+Numpad 5 reads the column. Escape leaves the layer.
+In Excel, use the native spreadsheet arrow keys or the explicit table layer, keeping ordinary
+Excel shortcuts available. Navigator's row and column reading commands also work in Office.
+Office row/column reading does not move the selection and reads at most 40 cells per command;
+Excel uses the worksheet's used range. If Word cannot resolve a merged or irregular table,
+Kasa reports that limitation rather than guessing a cell. These commands require desktop
+Office and the foreground Office document. Native Windows/Office testing remains necessary.
+
 | Keys | What it does |
 | --- | --- |
 | Kasa+Shift+F | Excel: read the formula of the cell you are on. |

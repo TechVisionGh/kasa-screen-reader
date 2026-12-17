@@ -379,7 +379,7 @@ class BrowseBuffer:
         self.index = cells[want]
         return self.current, f"row {want[0] + 1}, column {want[1] + 1}. {self._cell_text(self.index)}"
 
-    def row_or_column(self, column: bool) -> List[str]:
+    def row_or_column(self, column: bool, from_here: bool = False) -> List[str]:
         """Every cell of this row (or column), in order: read entire row or column, say all in row or column."""
         here = self.current.cell if self.current else None
         if here is None:
@@ -387,6 +387,8 @@ class BrowseBuffer:
         table, row, col = here
         cells = self._cells(table)
         keys = sorted(k for k in cells if (k[1] == col if column else k[0] == row))
+        if from_here:
+            keys = [k for k in keys if (k[0] >= row if column else k[1] >= col)]
         return [self._cell_text(cells[k]) for k in keys]
 
     def say_all_from_here(self, limit: int = 40) -> List[str]:

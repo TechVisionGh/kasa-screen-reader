@@ -2368,6 +2368,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return "browse:" + cmds[vk]
         if "Win" in mods:
             return None  # never treat unrelated Windows shortcuts as application keys
+        if (mods == {"Ctrl", "Alt"} and self._active_profile() in ("classic", "navigator")
+                and self._keyboard_mode() == "app" and not self._focus_state()[0]
+                and self._keyboard_focus_is_current()):
+            node = self._focus_node()
+            if (node is not None and not node.is_protected
+                    and node.app_name.casefold().removesuffix(".exe") == "winword"
+                    and node.role in (Role.DOCUMENT, Role.CELL, Role.TEXT)):
+                command = {0x25: "left", 0x27: "right", 0x26: "up", 0x28: "down",
+                           0x24: "first column", 0x23: "last column",
+                           0x21: "first row", 0x22: "last row"}.get(vk)
+                if command:
+                    return "office_table:" + command
         try:
             self._browser_key(vk, mods)
         except Exception:
@@ -2526,6 +2538,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
         hwnd, now = foreground_window(), time.monotonic()
         self._browser_transition = (hwnd, now + 1.2, node.window_title)
+        self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
         self._last_field_tab = now if to_field else None
         self._last_nav_key = self._last_move_key = self._last_key_time = now
         self._building_key = self._building_token = None
@@ -2738,6 +2751,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             _, feedback, action = action
         self._last_key_time = time.monotonic()
         self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
+        office_move = bool(gesture and gesture.startswith("office_table:"))
+        if not office_move and (gesture or (action and action not in URGENT_ACTIONS)):
+            self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
         if getattr(self, "_navigator_review_mode", "") == "screen" and (
                 (gesture and gesture.startswith("browse:")) or (action and action not in URGENT_ACTIONS)):
             self._screen_review = self._screen_review_token = None  # underlying app navigation invalidates snapshot
@@ -2784,6 +2800,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._urgent.put(("nav_stop", time.perf_counter()))
             self._wake.set()
             return
+        if office_move:
+            feedback = self._office_table_request(gesture.partition(":")[2], direct=True)
+            if feedback:
+                self._commands.put((None, ("command_feedback", feedback, self._key_event_sequence)))
+                self._wake.set()
+            return
         if feedback:
             self._commands.put((None, ("command_feedback", feedback, self._key_event_sequence)))
             self._wake.set()
@@ -2801,7 +2823,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
             elif gesture and gesture.startswith("browse:"):
                 from .winevents import foreground_window
-                action = ("browse_context", foreground_window(), self.buffer, self.mode)
+                action = ("browse_context", foreground_window(), self.buffer, self.mode,
+                          getattr(self, "_browse_epoch", 0), self._key_event_sequence)
             elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
                 from .winevents import foreground_window
                 action = ("edit_context", action, foreground_window(), self._last_key_time)
@@ -3090,13 +3113,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 gesture, action = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
+            browse_seq = None
             if isinstance(action, tuple) and action[0] == "browse_context":
                 from .winevents import foreground_window
-                _, hwnd, source_buffer, mode = action
+                _, hwnd, source_buffer, mode, epoch, browse_seq = action
                 same_page = (source_buffer is self.buffer or
                              (getattr(source_buffer, "doc_key", None) and
                               source_buffer.doc_key == getattr(self.buffer, "doc_key", None)))
-                if (hwnd != foreground_window() or mode != self.mode or not same_page or self._browser_transition_active()
+                if (hwnd != foreground_window() or epoch != getattr(self, "_browse_epoch", 0)
+                        or mode != self.mode or not same_page or self._browser_transition_active()
                         or (gesture in ("browse:enter", "browse:space", "browse:copy")
                             and source_buffer is not self.buffer)):
                     continue
@@ -3140,7 +3165,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                      daemon=True).start()
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
-                    self._handle_browse(gesture[7:])
+                    self._handle_browse(gesture[7:], sequence=browse_seq)
                 elif gesture and not self._profile_owns(gesture) and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
                     self._vdj_command(self._vdj_key_of(gesture))
                 elif gesture and not self._profile_owns(gesture) and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
@@ -3462,7 +3487,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             caret.place(b.index, 0)  # the cursor moved another way (quick keys, find, focus)
         return caret
 
-    def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool) -> None:
+    def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool, announce=None) -> None:
         previous = caret.pos
         if key in ("left", "right"):
             step = 1 if key == "right" else -1
@@ -3472,7 +3497,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key in ("up", "down"):
             step = 1 if key == "down" else -1
             if ctrl and not shift and getattr(getattr(getattr(self, "sr", None), "input_manager", None), "profile", "") == "classic":
-                self._review("paragraph", step)
+                self._review("paragraph", step, announce=announce)
                 return
             said, moved = caret.line(step, shift)
         else:
@@ -3484,7 +3509,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._char_pos = caret.pos[1]
         if shift:
             said = caret.selection_words(previous)
-        self.say(said or "blank", SpeechPriority.KEYBOARD_NAV)
+        (announce or self.say)(said or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _leave_ocr(self) -> None:
         job = getattr(self, "_pdf_job", None)
@@ -4601,6 +4626,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return app
         return ""
 
+    def _office_table_request(self, operation: str, direct=False) -> str:
+        if self.mode not in ("app", "focus"):
+            return "Not in a table."
+        node = self._focus_node()
+        app = self._office_cell_app(node)
+        if not app:
+            return "Not in a table."
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        seq = getattr(self, "_key_event_sequence", 0)
+        epoch = getattr(self, "_office_table_epoch", 0)
+        self._uia_requests.put((hwnd, ("office_table", app, operation, node.window_title, seq, epoch, direct), None))
+        self._wake.set()
+        return ""
+
+    def _office_table_now(self, app, operation, title, seq, epoch, direct, hwnd):
+        from .winevents import foreground_window
+        from ..enterprise.office_tables import office_table_command
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and node is not None and node.window_title == title
+                    and self._office_cell_app(node) == app
+                    and (epoch == getattr(self, "_office_table_epoch", 0) if direct
+                         else seq == getattr(self, "_key_event_sequence", 0)))
+        if not valid():
+            return
+        words = office_table_command(app, hwnd, operation, guard=valid, headers=self._office_header_registry())
+        if words and valid() and seq == getattr(self, "_key_event_sequence", 0):
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
+
     def _office_header_request(self, axis: str) -> str:
         node = self._focus_node()
         app = self._office_cell_app(node)
@@ -4670,8 +4725,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if valid():
                 self.say(words, SpeechPriority.DIRECT_REQUEST)
 
-    def _handle_browse(self, cmd: str) -> None:
-        """Runs on the dispatcher thread: movement uses the buffer only (fast, no UI Automation)."""
+    def _handle_browse(self, cmd: str, sequence=None) -> None:
+        """Move on every key, but do not speak superseded navigation answers."""
+        key = cmd.split("+")[-1]
+        coalesce = (sequence is not None and self.mode in ("browse", "ocr")
+                    and (key in ("up", "down", "left", "right", "home", "end", "top", "bottom", "pageup", "pagedown")
+                         or cmd.startswith("cell_"))
+                    and self.sr.settings.interrupt_on_navigation)
+        def say(words, priority=SpeechPriority.KEYBOARD_NAV):
+            if not coalesce or sequence == getattr(self, "_key_event_sequence", 0):
+                self.say(words, priority)
         if self.mode == "elements":
             self._elements_key(cmd)
             return
@@ -4680,34 +4743,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if closes:
                 self.mode = getattr(self, "_pick_back_mode", "app")
             if said:
-                self.say(said, SpeechPriority.KEYBOARD_NAV)
+                say(said, SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "explore":
             self._request("explore", cmd)
             return
         if cmd in ("find_next", "find_previous"):
-            self.say(self._find_again(cmd == "find_previous"), SpeechPriority.KEYBOARD_NAV)
+            say(self._find_again(cmd == "find_previous"), SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "cell_current":
-            self.say(self._profile_table_cell("current"), SpeechPriority.KEYBOARD_NAV)
+            say(self._profile_table_cell("current"), SpeechPriority.KEYBOARD_NAV)
             return
         if cmd in ("cell_home", "cell_end", "cell_pageup", "cell_pagedown") and self.buffer is not None:
             item, text = self.buffer.cell_edge({"cell_home": "first column", "cell_end": "last column",
                                                 "cell_pageup": "first row", "cell_pagedown": "last row"}[cmd])
             if item is not None:
                 self._request("scroll", item)
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
             return
         if cmd.startswith("cell_") and self.buffer is not None:
             d = {"cell_up": (-1, 0), "cell_down": (1, 0), "cell_left": (0, -1), "cell_right": (0, 1)}[cmd]
             item, text = self.buffer.move_cell(*d)
             if item is not None:
                 self._request("scroll", item)
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "escape" and self.mode == "ocr":
             self._leave_ocr()
-            self.say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
+            say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
             return
         if cmd in ("enter", "space") and self.mode == "ocr":
             item = self.buffer.current if self.buffer else None
@@ -4715,12 +4778,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from ..vision_comm.windows_ocr import click_at, foreground_window_rect
                 captured_buffer, target = getattr(self, "_ocr_capture", (None, None))
                 if captured_buffer is not self.buffer or foreground_window_rect() != target or self._focus_state()[0]:
-                    self.say("The window changed. Run screen recognition again before activating anything.",
+                    say("The window changed. Run screen recognition again before activating anything.",
                              SpeechPriority.KEYBOARD_NAV)
                     return
                 self._leave_ocr()
                 click_at(*item.handle)
-                self.say(f"Clicked {item.name}", SpeechPriority.KEYBOARD_NAV)
+                say(f"Clicked {item.name}", SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "escape":
             self.mode = "browse"
@@ -4732,30 +4795,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         b = self.buffer
         if b is None or not b.items:
             self._request("refresh")
-            self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
+            say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "browse" and self._active_profile() == "classic":
             if cmd in ("marker_set", "marker_manage", "k", "shift+k", "7", "8", "9", "0",
                        "shift+7", "shift+8", "shift+9", "shift+0"):
-                self.say(self._classic_marker_command(cmd), SpeechPriority.KEYBOARD_NAV)
+                say(self._classic_marker_command(cmd), SpeechPriority.KEYBOARD_NAV)
                 return
         caret = self._browse_caret(b)
         if cmd == "select_all":
             caret.select_all()
             b.index, self._char_pos = caret.pos
             from ..core.typing_echo import describe_selection
-            self.say(describe_selection(None, caret.selected_text(), False) or "Nothing selected.",
+            say(describe_selection(None, caret.selected_text(), False) or "Nothing selected.",
                      SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "copy":
             words = caret.selected_text()
             if not words:
-                self.say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
+                say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
             elif set_clipboard_text(words):
                 lines = words.rstrip("\n").count("\n") + 1
-                self.say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
+                say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
             else:
-                self.say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
+                say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
             return
         changed = getattr(self, "_page_changed", 0.0)
         if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
@@ -4773,14 +4836,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..vision_comm.handwriting import find_uncertain_line
             index = find_uncertain_line(b.items, b.index, backwards=shift)
             if index is None:
-                self.say("No more uncertain or unreadable lines.", SpeechPriority.KEYBOARD_NAV)
+                say("No more uncertain or unreadable lines.", SpeechPriority.KEYBOARD_NAV)
             else:
                 b.index = index
-                self.say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
+                say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
             return
         item, text = None, ""
         if mods & {"ctrl", "shift"} and key in ("left", "right", "up", "down", "home", "end"):
-            self._caret_move(b, caret, key, "ctrl" in mods, shift)
+            self._caret_move(b, caret, key, "ctrl" in mods, shift, announce=say)
             return
         caret.anchor = None
         if key in ("down", "up", "pagedown", "pageup"):
@@ -4792,10 +4855,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key == "bottom":
             item, text = b.bottom()
         elif key in ("left", "right"):
-            self._caret_move(b, caret, key, False, False)
+            self._caret_move(b, caret, key, False, False, announce=say)
             return
         elif key in ("home", "end"):
-            self._caret_move(b, caret, key, False, False)
+            self._caret_move(b, caret, key, False, False, announce=say)
             return
         elif key in ("enter", "space"):
             self._request("activate", b.line_action_item())  # on a line with one link: that link
@@ -4816,7 +4879,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if b.index >= len(b.items) - 3:
                     self._request("refresh_more")
         if text:
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _process_uia_requests(self, reader) -> None:
         """Runs on the focus thread, which owns UI Automation."""
@@ -4939,6 +5002,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_edit_selection_now(reader, req[1])
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
+                elif op == "office_table":
+                    self._office_table_now(*req[1:], hwnd)
                 elif op == "office_header":
                     self._office_header_now(*req[1:], hwnd)
                 elif op == "office_formula":
@@ -6985,6 +7050,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _close_transient_mode(self, why: str) -> None:
         """Lists and object navigation belong to the window they were opened in: leave them when you switch
         window, so arrow keys go back to the program."""
+        if why == "window switch":
+            self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
+            self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
         im = getattr(getattr(self, "sr", None), "input_manager", None)
         if im is not None:
             im.cancel_layer()  # a new window never inherits a half-entered layered command
@@ -7872,7 +7940,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     _REVIEW_BROWSE = {("line", -1): "up", ("line", 1): "down", ("word", -1): "ctrl+left", ("word", 1): "ctrl+right",
                       ("char", -1): "left", ("char", 1): "right", ("page", -1): "pageup", ("page", 1): "pagedown"}
 
-    def _review(self, unit: str, step: int, edge: str = "") -> str:
+    def _review(self, unit: str, step: int, edge: str = "", announce=None) -> str:
         """The review cursor: in a page or recognised text it moves through Kasa's copy; in a text box it moves
         through the text without moving the caret; elsewhere it reads the item you are on."""
         if self._screen_review_active():
@@ -7887,7 +7955,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._char_pos = 0
                     if self.mode == "browse":
                         self._request("scroll", item)
-                self.say(words or "No paragraph found.", SpeechPriority.KEYBOARD_NAV)
+                (announce or self.say)(words or "No paragraph found.", SpeechPriority.KEYBOARD_NAV)
             elif edge in ("top", "bottom"):
                 self._handle_browse(edge)
             elif edge in ("start", "end"):
@@ -8133,7 +8201,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _profile_table_move(self, row, col) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None:
-            return "Not in a table."
+            return self._office_table_request({(-1, 0): "up", (1, 0): "down", (0, -1): "left", (0, 1): "right"}[(row, col)])
         item, text = b.move_cell(row, col)
         if item is not None:
             self._request("scroll", item)
@@ -8142,7 +8210,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _profile_table_cell(self, which: str) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or b.current is None or b.current.cell is None:
-            return "Not in a table."
+            return self._office_table_request(which)
         table, row, col = b.current.cell
         cells = b._cells(table)
         if which != "current":
@@ -8162,7 +8230,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _table_edge(self, which: str) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or not b.items:
-            return "Table commands work on web pages."
+            return self._office_table_request(which)
         item, text = b.cell_edge(which)
         if item is not None:
             self._request("scroll", item)
@@ -8171,12 +8239,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _table_line(self, column: bool, from_here: bool) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or b.current is None or b.current.cell is None:
-            return "Not in a table."
-        cells = b.row_or_column(column)
-        if from_here:
-            here = b.current.cell
-            position = here[1] if column else here[2]
-            cells = cells[position:] if position < len(cells) else cells
+            return self._office_table_request(("from " if from_here else "read ") + ("column" if column else "row"))
+        cells = b.row_or_column(column, from_here=from_here)
         return ". ".join(c for c in cells if c) or "Empty."
 
     def _browse_jump(self, kind: str, last: bool) -> str:
