@@ -110,10 +110,17 @@ class EspeakBackend(SpeechBackend):
     def cancel(self) -> None:
         if self._proc and self._proc.poll() is None:
             self._proc.kill()
+            try:
+                self._proc.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                pass
         self._proc = None
 
     def is_speaking(self) -> bool:
         return bool(self._proc and self._proc.poll() is None)
+
+    def close(self) -> None:
+        self.cancel()
 
 
 class Sapi5Backend(SpeechBackend):  # pragma: no cover - Windows only
@@ -161,6 +168,16 @@ class Sapi5Backend(SpeechBackend):  # pragma: no cover - Windows only
 
     def set_volume(self, volume: int) -> None:
         self.voice.Volume = max(0, min(100, int(volume)))
+
+    def close(self) -> None:
+        # Release audio and COM on the worker that created them, including after a recovery.
+        import pythoncom  # type: ignore
+        try:
+            self.cancel()
+        finally:
+            self._tokens = []
+            self.voice = None
+            pythoncom.CoUninitialize()
 
     def pause(self) -> None:
         self.voice.Pause()
@@ -221,7 +238,7 @@ class BackendWorker:
     def __init__(
         self,
         factory: Callable[[], SpeechBackend],
-        on_idle: Optional[Callable[[], None]] = None,
+        on_idle: Optional[Callable[["BackendWorker", int], None]] = None,
         hang_timeout_s: float = 2.0,
         poll_s: float = 0.04,
     ) -> None:
@@ -233,6 +250,9 @@ class BackendWorker:
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s
         self._q: "queue.Queue[tuple]" = queue.Queue()
+        self._submit_lock = threading.Lock()
+        self._generation = 0
+        self._active_generation = 0
         self._busy_since: Optional[float] = None
         self._speaking = False
         self._paused = False
@@ -254,25 +274,43 @@ class BackendWorker:
 
     # ---------------------------------------------------------------- public API
     def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False) -> None:
-        if interrupt and not after:
-            self._drain_pending()
-        self._q.put(("speak", text, rate, pitch, after))
+        with self._submit_lock:
+            if self._stop.is_set():
+                return
+            self._generation += 1
+            if interrupt and not after:
+                self._drain_pending()
+            self._q.put(("speak", text, rate, pitch, after, self._generation))
 
     def cancel(self) -> None:
-        self._drain_pending()
-        self._q.put(("cancel",))
+        with self._submit_lock:
+            if self._stop.is_set():
+                return
+            self._generation += 1
+            self._drain_pending()
+            self._q.put(("cancel",))
+
+    def _submit(self, cmd: tuple) -> None:
+        with self._submit_lock:
+            if not self._stop.is_set():
+                self._q.put(cmd)
 
     def pause(self) -> None:
-        self._q.put(("pause",))
+        self._submit(("pause",))
 
     def resume(self) -> None:
-        self._q.put(("resume",))
+        self._submit(("resume",))
 
     def select_voice(self, hints: Sequence[str]) -> None:
-        self._q.put(("select_voice", list(hints)))
+        self._submit(("select_voice", list(hints)))
 
     def set_volume(self, volume: int) -> None:
-        self._q.put(("volume", int(volume)))
+        self._submit(("volume", int(volume)))
+
+    def is_current_idle(self, generation: int) -> bool:
+        # Called under the engine lock, the same lock used to submit announcements.
+        with self._submit_lock:
+            return not self._stop.is_set() and generation == self._generation and not self._speaking
 
     def is_healthy(self) -> bool:
         if self.start_error is not None or not self._thread.is_alive():
@@ -281,16 +319,25 @@ class BackendWorker:
         return busy is None or (time.monotonic() - busy) < self.hang_timeout_s
 
     def close(self) -> None:
-        self._stop.set()
-        self._q.put(("close",))
+        with self._submit_lock:
+            self._stop.set()
+            self._generation += 1
+            self._q.put(("close",))
 
     # ------------------------------------------------------------------- worker
     def _drain_pending(self) -> None:
+        """Discard obsolete audio, not voice/volume changes. Called with submission lock held."""
+        settings = {}
         try:
             while True:
-                self._q.get_nowait()
+                cmd = self._q.get_nowait()
+                if cmd[0] in ("select_voice", "volume"):
+                    settings.pop(cmd[0], None)
+                    settings[cmd[0]] = cmd
         except queue.Empty:
             pass
+        for cmd in settings.values():
+            self._q.put(cmd)
 
     def _run(self) -> None:
         try:
@@ -300,6 +347,11 @@ class BackendWorker:
         except Exception as exc:
             self.start_error = f"{type(exc).__name__}: {exc}"
             self._ready.set()
+            if self.backend is not None:
+                try:
+                    self.backend.close()
+                except Exception:
+                    pass
             return
         self._ready.set()
         while not self._stop.is_set():
@@ -307,6 +359,8 @@ class BackendWorker:
                 cmd = self._q.get(timeout=self.poll_s)
             except queue.Empty:
                 cmd = None
+            if self._stop.is_set():
+                break
             if cmd is not None:
                 self._busy_since = time.monotonic()
                 try:
@@ -320,10 +374,18 @@ class BackendWorker:
                 if cmd[0] == "close":
                     break
             if self._speaking and not self._paused:
+                # This call is also driver code (e.g. SAPI COM). A hung status query must
+                # be visible to the watchdog just like a hung speak() or cancel().
+                self._busy_since = time.monotonic()
                 try:
                     still = self.backend.is_speaking()
-                except Exception:
-                    still = False
+                except Exception as exc:
+                    self.start_error = f"status check failed: {type(exc).__name__}"
+                    break
+                finally:
+                    self._busy_since = None
+                if self._stop.is_set():
+                    break
                 if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
                     still = False  # stuck "speaking" flag: treat the phrase as finished
                     _trace(f"speech: {self.backend_name} still said speaking after "
@@ -341,7 +403,7 @@ class BackendWorker:
                     self._trace_next = False
                     if self.on_idle:
                         try:
-                            self.on_idle()
+                            self.on_idle(self, self._active_generation)
                         except Exception:
                             pass
         try:
@@ -353,6 +415,8 @@ class BackendWorker:
         b = self.backend
         name = cmd[0]
         if name == "speak":
+            if len(cmd) > 5:
+                self._active_generation = cmd[5]
             if self._paused:
                 # A new utterance means speech has resumed, even if a queued
                 # resume command was superseded by this newer utterance.
@@ -371,7 +435,9 @@ class BackendWorker:
             self._seen_speaking = False
             # No phrase can take longer than this, even at the slowest rate: past it, the engine's "still
             # speaking" is wrong and Kasa moves on, so queued speech is never held up for ever.
-            self._speak_deadline = time.monotonic() + self.max_extra_s + len(cmd[1] or "") * self.max_s_per_char
+            slow_rate_factor = max(1.0, 3 ** (-cmd[2] / 10.0))
+            self._speak_deadline = (time.monotonic() + self.max_extra_s
+                                    + len(cmd[1] or "") * self.max_s_per_char * slow_rate_factor)
             self._speak_started = time.monotonic()
         elif name == "cancel":
             b.cancel()

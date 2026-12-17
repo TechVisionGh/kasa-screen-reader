@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections import deque
@@ -109,31 +110,61 @@ class SpeechEngine:
         self._backend_factories: List[Callable[[], SpeechBackend]] = []
         self._backend_index: int = 0
         self.worker: Optional[BackendWorker] = None
+        self._recovery_token: Optional[object] = None
+        self._next_recovery_at = 0.0
+        self._unsent: Optional[tuple[UtteranceRecord, int]] = None
 
     # ------------------------------------------------------------- backends
     def attach_backends(self, factories: Sequence[Callable[[], SpeechBackend]]) -> str:
         """Start the first working backend in ``factories``; later entries are fallbacks."""
-        self._backend_factories = list(factories)
-        self._backend_index = 0
-        self._preferred_index = 0
-        self._left_preferred_at = None
-        self._last_hang_index, self._last_hang_at = None, 0.0
-        return self._start_backend()
+        with self._lock:
+            self._backend_factories = list(factories)
+            self._backend_index = 0
+            self._preferred_index = 0
+            self._left_preferred_at = None
+            self._last_hang_index, self._last_hang_at = None, 0.0
+            return self._start_backend()
+
+    def _make_backend(self, factories, start):
+        """Start a driver candidate; no speech-engine lock is required."""
+        for index in range(start, len(factories)):
+            worker = BackendWorker(factories[index], on_idle=self._on_backend_idle)
+            if worker.start_error is None:
+                return worker, index
+            self.recovery_events.append(f"Backend failed to start: {worker.start_error}")
+            worker.close()
+        return None, start
+
+    def _install_backend(self, worker, index) -> str:
+        self.worker = worker
+        self._backend_index = index
+        if worker is None:
+            return "none"
+        self._apply_voice_to_backend()
+        worker.set_volume(self.volume)
+        return worker.backend_name
 
     def _start_backend(self) -> str:
-        while self._backend_index < len(self._backend_factories):
-            worker = BackendWorker(self._backend_factories[self._backend_index], on_idle=self._on_backend_idle)
-            if worker.start_error is None:
-                old, self.worker = self.worker, worker
-                if old is not None:
-                    old.close()
-                self._apply_voice_to_backend()
-                worker.set_volume(self.volume)
-                return worker.backend_name
-            self.recovery_events.append(f"Backend failed to start: {worker.start_error}")
-            self._backend_index += 1
-        self.worker = None
-        return "none"
+        # Explicit driver changes/restarts supersede any automatic recovery in flight.
+        self._recovery_token = None
+        self._next_recovery_at = 0.0
+        self._unsent = None
+        old, self.worker = self.worker, None
+        if old is not None:
+            old.close()
+        if self.current_utterance is not None:
+            self.current_utterance.status = UtteranceStatus.INTERRUPTED
+            self.last_interrupted = self.current_utterance
+            self.current_utterance = None
+        self.paused = False
+        name = self._install_backend(*self._make_backend(self._backend_factories, self._backend_index))
+        if self.worker is None and self._backend_factories:
+            self._next_recovery_at = time.monotonic() + 5.0
+        elif sys.platform == "win32" and name == "console" and self._backend_index != self._preferred_index:
+            # Console is silent on a Windows desktop. Retry the chosen audio driver later rather
+            # than remaining permanently silent after a transient startup failure.
+            self._left_preferred_at = time.monotonic()
+        return name
 
     def _apply_voice_to_backend(self) -> None:
         if self.worker is not None:
@@ -182,18 +213,26 @@ class SpeechEngine:
         return rate_multiplier_to_sapi(mult)
 
     def _emit(self, rec: UtteranceRecord, pitch_delta: int = 0, after: bool = False) -> None:
-        if self.worker is None:
+        if self.worker is None or not self.worker.is_healthy():
+            if self._backend_factories:
+                self._unsent = rec, pitch_delta
+                self._schedule_recovery_locked("Synthesizer unavailable before speaking", preserve_current=True)
             return
-        if not self.worker.is_healthy():
-            self.recover_audio_or_synth("Synthesizer stopped responding")
-            if self.worker is None:
-                return
+        self._unsent = None
         pitch = max(-10, min(10, self._effective_pitch() + pitch_delta))
         self.worker.speak(rec.spoken_text, self._effective_rate(), pitch, after=after)
 
-    def _on_backend_idle(self) -> None:
+    def _on_backend_idle(self, worker=None, generation=None, *, expected_record=None) -> None:
         with self._lock:
+            # A retired worker, or a completion from just before a new utterance, cannot clear it.
+            if worker is not None and (worker is not self.worker or not worker.is_current_idle(generation)):
+                return
+            if expected_record is not None and self.current_utterance is not expected_record:
+                return
+            if self.paused:
+                return
             self.current_utterance = None
+            self._unsent = None
             nxt = self._pop_deferred()
             if nxt is not None:
                 self.speak(nxt.original_text, priority=nxt.priority, app_name=nxt.app_name)
@@ -206,9 +245,19 @@ class SpeechEngine:
         return best
 
     def check_health(self) -> Optional[str]:
-        """Watchdog tick: restart speech if the synthesizer hung. Returns a message if it recovered."""
-        if self.worker is not None and not self.worker.is_healthy():
-            return self.recover_audio_or_synth("Synthesizer hang detected by watchdog")
+        """Watchdog tick: restart a hung or absent configured backend without blocking new speech requests."""
+        with self._lock:
+            if self._recovery_token is not None:
+                return None
+            worker = self.worker
+            failed = worker is not None and not worker.is_healthy()
+            absent = worker is None and bool(self._backend_factories)
+            job = self._begin_recovery_locked("Synthesizer hang detected by watchdog",
+                                               preserve_current=absent) if failed or absent else None
+        if job is not None:
+            return self._complete_recovery(job)
+        if failed or absent:
+            return None
         return self.try_preferred_backend()
 
     # ---------------------------------------------------------------- speak
@@ -238,6 +287,14 @@ class SpeechEngine:
         self.history.append(rec)
         return rec
 
+    def _normalize(self, text: str, app_name: str) -> NormalizedSpeech:
+        norm = self.lexicon.normalize(text, app_name=app_name, punctuation=self.punctuation,
+                                      cap_cues=self.cap_cues, engine=self.backend_name)
+        return NormalizedSpeech(norm.original_text,
+                                clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits,
+                                                 emoji=self.speak_emoji),
+                                norm.substitutions_applied)
+
     def speak(
         self,
         text: str,
@@ -255,20 +312,15 @@ class SpeechEngine:
                 return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED, app_name)
         with self._lock:
             if not self.synth_healthy or (self.worker is not None and not self.worker.is_healthy()):
-                self.recover_audio_or_synth("Synthesizer unresponsive before utterance")
+                self._schedule_recovery_locked("Synthesizer unresponsive before utterance")
 
-            norm = self.lexicon.normalize(text, app_name=app_name, punctuation=self.punctuation,
-                                          cap_cues=self.cap_cues, engine=self.backend_name)
-            norm = NormalizedSpeech(norm.original_text,
-                                    clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits,
-                                                     emoji=self.speak_emoji),
-                                    norm.substitutions_applied)
-            busy = self.current_utterance is not None and not self.paused
+            norm = self._normalize(text, app_name)
+            busy = self.current_utterance is not None and (not self.paused or after)
             if busy:
                 current = self.current_utterance
                 lower = priority < current.priority
-                if lower or (defer_if_busy and priority == current.priority):
-                    if self.lower_priority_policy == "review" and lower:
+                if after or lower or (defer_if_busy and priority == current.priority):
+                    if self.lower_priority_policy == "review" and lower and not after:
                         return self._record(norm, priority, UtteranceStatus.HELD_FOR_REVIEW, app_name)
                     rec = self._record(norm, priority, UtteranceStatus.DEFERRED, app_name)
                     self.deferred_queue.append(rec)
@@ -276,6 +328,9 @@ class SpeechEngine:
                 current.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = current
 
+            if self.paused and self.current_utterance is not None:
+                self.current_utterance.status = UtteranceStatus.INTERRUPTED
+                self.last_interrupted = self.current_utterance
             rec = self._record(norm, priority, UtteranceStatus.SPOKEN, app_name)
             self.current_utterance = rec
             self.last_spoken = rec
@@ -287,6 +342,7 @@ class SpeechEngine:
     def finish_current(self) -> None:
         with self._lock:
             self.current_utterance = None
+            self._unsent = None
 
     def stop(self, *, clear_pending: bool = False) -> None:
         # Signal cancellation before waiting for the speech lock.
@@ -305,6 +361,7 @@ class SpeechEngine:
             self.last_interrupted = self.current_utterance
             self.current_utterance = None
         self.paused = False
+        self._unsent = None
         if self.worker is not None:
             self.worker.cancel()
 
@@ -334,11 +391,18 @@ class SpeechEngine:
         """Stop speech that began before ``cutoff`` (time.perf_counter() when a key was pressed), like NVDA: an arrow key
         always silences what was being read, even at the top or bottom where focus cannot move. Speech that
         began after the key (the new item's announcement) is kept."""
-        cur = self.current_utterance
-        if cur is not None and cur.started >= cutoff:
-            return False
-        self.stop()
-        return True
+        with self._lock:
+            # An arrow at a boundary is still navigation: old queued focus readings should not
+            # reappear after the user has already moved on. Keep alerts and newer focus speech.
+            stale = [rec for rec in self.deferred_queue
+                     if rec.priority == SpeechPriority.KEYBOARD_NAV and rec.started < cutoff]
+            for rec in stale:
+                self.deferred_queue.remove(rec)
+            cur = self.current_utterance
+            if cur is not None and cur.started >= cutoff:
+                return False
+            self._stop_current()
+            return True
 
     def pause_or_resume(self) -> str:
         with self._lock:
@@ -347,6 +411,12 @@ class SpeechEngine:
             self.paused = not self.paused
             if self.worker is not None:
                 (self.worker.pause if self.paused else self.worker.resume)()
+                if not self.paused and self._unsent is not None:
+                    rec, pitch_delta = self._unsent
+                    if self.current_utterance is rec:
+                        rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
+                        rec.audio_device = self.active_audio_device
+                        self._emit(rec, pitch_delta)
             return "Speech paused." if self.paused else "Speech resumed."
 
     def repeat_last_spoken(self) -> Optional[UtteranceRecord]:
@@ -373,6 +443,8 @@ class SpeechEngine:
             name = "none"
             if self._backend_factories:
                 self._backend_index = 0
+                self._last_hang_index, self._last_hang_at = None, 0.0
+                self._left_preferred_at = None
                 name = self._start_backend()
             self.recovery_events.append(f"Speech restarted on request ({name}).")
         return name
@@ -412,72 +484,105 @@ class SpeechEngine:
             self.recovery_events.append(msg)
             return msg
 
-    def recover_audio_or_synth(self, reason: str) -> str:
-        """Bring speech back after a hang. Never leaves the user silent if a voice that makes sound can start.
-
-        1. A voice that hangs is first restarted as itself: a fresh copy usually works (for example after a
-           Bluetooth headset reconnects).
-        2. Only if the same voice hangs again within ``repeat_hang_window_s`` does Kasa move to the next one.
-        3. Having left the chosen voice because of a hang, Kasa tries it again later (``check_health``).
-        """
-        with self._lock:
-            self.synth_healthy = True
+    def _begin_recovery_locked(self, reason: str, preserve_current: bool = False):
+        if (self._recovery_token is not None or not self._backend_factories
+                or time.monotonic() < self._next_recovery_at):
+            return None
+        now = time.monotonic()
+        old, self.worker = self.worker, None
+        if old is not None:
+            old.close()
+        if not preserve_current:
             if self.current_utterance is not None:
                 self.current_utterance.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = self.current_utterance
                 self.current_utterance = None
+            self._unsent = None
             self.paused = False
-            self.active_audio_device = self.fallback_audio_device
-            self.studio.select_voice(self.studio.fallback_voice_id)
-            if self._backend_factories:
-                now = time.monotonic()
-                hung_index = self._backend_index
-                again = (self._last_hang_index == hung_index
-                         and now - self._last_hang_at < self.repeat_hang_window_s)
-                self._last_hang_index, self._last_hang_at = hung_index, now
-                # Abandon the hung worker (daemon thread) and start a fresh one.
-                hung = self.worker
-                self.worker = None
-                if hung is not None:
-                    hung.close()
-                if again:
-                    self._backend_index = (hung_index + 1) % len(self._backend_factories)
-                if hung_index == self._preferred_index and self._backend_index != hung_index:
-                    self._left_preferred_at = now  # left the chosen voice because it hung: try it again later
-                self._start_backend()
-                if self.worker is None and self._backend_factories:
-                    self._backend_index = 0  # every voice failed to start: begin again from the top next time
-            name = self.worker.backend_name if self.worker else "no audio backend"
-            msg = f"Recovered from '{reason}' using {self.fallback_audio_device} ({name})."
+        self.synth_healthy = True
+        self.active_audio_device = self.fallback_audio_device
+        hung_index = self._backend_index
+        again = (self._last_hang_index == hung_index
+                 and now - self._last_hang_at < self.repeat_hang_window_s)
+        self._last_hang_index, self._last_hang_at = hung_index, now
+        start = (hung_index + 1) % len(self._backend_factories) if again else hung_index
+        token = self._recovery_token = object()
+        return token, tuple(self._backend_factories), start, reason
+
+    def _schedule_recovery_locked(self, reason: str, preserve_current: bool = False) -> None:
+        job = self._begin_recovery_locked(reason, preserve_current)
+        if job is not None:
+            threading.Thread(target=self._complete_recovery, args=(job,),
+                             name="kasa-speech-recovery", daemon=True).start()
+
+    def _complete_recovery(self, job) -> Optional[str]:
+        token, factories, start, reason = job
+        # Driver startup can take seconds; keyboard/navigation remains free to update the latest
+        # pending announcement and Ctrl can discard it while we wait.
+        worker, index = self._make_backend(factories, start)
+        with self._lock:
+            if self._recovery_token is not token:
+                if worker is not None:
+                    worker.close()
+                return None
+            self._recovery_token = None
+            self._install_backend(worker, index)
+            if worker is None:
+                self._backend_index = 0
+                self._next_recovery_at = time.monotonic() + 5.0
+                self.recovery_events.append(f"No speech backend recovered from '{reason}'; will retry.")
+                return None
+            self._next_recovery_at = 0.0
+            if index != self._preferred_index:
+                self._left_preferred_at = time.monotonic()
+            else:
+                self._left_preferred_at = None
+            if self._unsent is not None and not self.paused:
+                rec, pitch_delta = self._unsent
+                if self.current_utterance is rec:
+                    rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
+                    rec.audio_device = self.active_audio_device
+                    self._emit(rec, pitch_delta)
+            elif self.current_utterance is None:
+                self._on_backend_idle()
+            msg = f"Recovered from '{reason}' using {self.fallback_audio_device} ({worker.backend_name})."
             self.recovery_events.append(msg)
             return msg
 
+    def recover_audio_or_synth(self, reason: str) -> Optional[str]:
+        """Restart the chosen voice first, then fallback if it hangs repeatedly. Preserve its settings."""
+        with self._lock:
+            job = self._begin_recovery_locked(reason)
+        return self._complete_recovery(job) if job is not None else None
+
     def try_preferred_backend(self) -> Optional[str]:
-        """After a hang moved Kasa off the chosen voice, try the chosen voice again while nothing is speaking.
-        Returns a message when it came back, else None. Called from check_health about once a second."""
-        if self._left_preferred_at is None or self._backend_index == self._preferred_index:
-            return None
-        if time.monotonic() - self._left_preferred_at < self.retry_preferred_after_s:
-            return None
-        if self.current_utterance is not None:
-            return None
-        self._left_preferred_at = time.monotonic()  # whatever happens, wait before the next try
-        factory = self._backend_factories[self._preferred_index]
-        worker = BackendWorker(factory, on_idle=self._on_backend_idle)  # starts outside the lock
+        """Try the chosen voice while idle without discarding speech requested during its startup."""
+        with self._lock:
+            if (self._left_preferred_at is None or self._backend_index == self._preferred_index
+                    or self._recovery_token is not None or self.current_utterance is not None
+                    or self.deferred_queue or self.worker is None):
+                return None
+            if time.monotonic() - self._left_preferred_at < self.retry_preferred_after_s:
+                return None
+            self._left_preferred_at = time.monotonic()
+            old, factories, index = self.worker, self._backend_factories, self._preferred_index
+            factory = factories[index]
+        worker = BackendWorker(factory, on_idle=self._on_backend_idle)
         if worker.start_error is not None:
             worker.close()
             return None
         with self._lock:
-            old, self.worker = self.worker, worker
-            self._backend_index = self._preferred_index
+            if (self.worker is not old or self._backend_factories is not factories
+                    or self._recovery_token is not None or self.current_utterance is not None
+                    or self.deferred_queue):
+                worker.close()
+                return None
+            self._install_backend(worker, index)
             self._left_preferred_at = None
-            self._apply_voice_to_backend()
-            worker.set_volume(self.volume)
-        if old is not None:
             old.close()
-        msg = f"Back on the chosen voice ({worker.backend_name})."
-        self.recovery_events.append(msg)
-        return msg
+            msg = f"Back on the chosen voice ({worker.backend_name})."
+            self.recovery_events.append(msg)
+            return msg
 
     # --------------------------------------------------------------- settings
     def adjust_rate(self, step: float) -> str:

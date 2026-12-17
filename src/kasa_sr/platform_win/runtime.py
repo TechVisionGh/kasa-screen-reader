@@ -6663,7 +6663,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sp = self.sr.speech
             if rec is not None and sp.current_utterance is rec and sp.deferred_queue:
                 self.log("start-up: loading phrase still marked as speaking after 2.8 s, saying Kasa ready now")
-                sp._on_backend_idle()
+                sp._on_backend_idle(expected_record=rec)
         threading.Thread(target=run, name="kasa-ready-on-time", daemon=True).start()
 
     def _usage_hint_later(self, node) -> None:
@@ -7167,7 +7167,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 msg = self.sr.speech.check_health()
                 if msg:
                     self.log(msg)
-                    self.say("Speech restarted after the voice stopped responding.", SpeechPriority.URGENT_ALERT)
+                    # The recovered engine plays pending speech; an urgent diagnostic here would cut it off.
+                    # Keep the recovery message in the log, and let user navigation speak normally.
                 reloaded = self.sr.check_dictionaries()
                 if reloaded:
                     self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
