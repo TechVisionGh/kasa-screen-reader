@@ -226,3 +226,53 @@ class ClassicFormsMode(unittest.TestCase):
         rt.mode = "focus"
         tracker = ChordTracker(lambda _: False, mode=rt._hook_keyboard_mode)
         self.assertFalse(tracker.on_key(0x1B, True)[0])
+
+
+class ProfileSwitchState(unittest.TestCase):
+    def test_switch_resets_manual_modes_and_keeps_document_position(self):
+        import time
+
+        rt = runtime("navigator", AccessibleNode("link", "Example", Role.LINK, "Chrome"))
+        rt.sr.settings.keyboard_profile = "navigator"
+        rt._apply_keyboard_profile()
+        rt.buffer = BrowseBuffer([BrowseItem("link", "One", "one"), BrowseItem("link", "Two", "two")])
+        rt.buffer.index = 1
+        rt.buffer.manual_focus_profile = "navigator"
+        rt.buffer.single_letter_navigation = False
+        rt.mode = "focus"
+        cached = BrowseBuffer([BrowseItem("link", "Cached", "cached")])
+        cached.manual_focus_profile = "navigator"
+        rt._buffer_cache = {"cached": (cached, "focus", time.monotonic(), "Cached", "")}
+        rt._line_presses = (2, time.monotonic())
+
+        rt.sr.settings.keyboard_profile = "classic"
+        rt._apply_keyboard_profile()
+
+        self.assertEqual(rt.mode, "browse")
+        self.assertEqual(rt.buffer.index, 1)
+        self.assertIsNone(rt.buffer.manual_focus_profile)
+        self.assertTrue(rt.buffer.single_letter_navigation)
+        self.assertIsNone(cached.manual_focus_profile)
+        self.assertEqual(rt._buffer_cache["cached"][1], "browse")
+        self.assertEqual(rt._line_presses, (0, 0.0))
+
+    def test_switch_discards_delayed_mode_toggle_and_shortcut(self):
+        rt = runtime("navigator", AccessibleNode("link", "Example", Role.LINK, "Chrome"))
+        rt.sr.settings.keyboard_profile = "navigator"
+        rt._apply_keyboard_profile()
+        rt.mode = "browse"
+        rt.buffer = BrowseBuffer([BrowseItem("link", "Example", "link")])
+        rt._commands.put(("kasa+space", None, 0))
+        rt._uia_requests.put((10, ("toggle_mode", 0), rt.buffer))
+
+        rt.sr.settings.keyboard_profile = "classic"
+        rt._apply_keyboard_profile()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+            rt._process_uia_requests(Mock())
+        self.assertEqual(rt.mode, "browse")
+
+        with patch.object(rt.sr.input_manager, "process_gesture") as process:
+            rt._stop = Mock()
+            rt._stop.is_set.side_effect = [False, True]
+            rt._dispatcher()
+        process.assert_not_called()

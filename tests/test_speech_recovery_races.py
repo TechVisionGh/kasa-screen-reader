@@ -138,9 +138,10 @@ class TestWorkerRaces(unittest.TestCase):
         engine.speak("old focus", SpeechPriority.KEYBOARD_NAV)
         engine.speak("message", SpeechPriority.BACKGROUND)
         key_time = time.perf_counter()
-        engine.speak("new focus", SpeechPriority.KEYBOARD_NAV)
+        focus = engine.speak("new focus", SpeechPriority.KEYBOARD_NAV)
         engine.stop_if_older(key_time)
-        self.assertEqual([r.original_text for r in engine.deferred_queue], ["message", "new focus"])
+        self.assertIs(engine.current_utterance, focus)
+        self.assertEqual([r.original_text for r in engine.deferred_queue], ["message"])
 
     def test_delayed_navigation_stop_keeps_newer_focus(self):
         engine = SpeechEngine()

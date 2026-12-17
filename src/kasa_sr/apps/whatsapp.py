@@ -474,17 +474,91 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def _handle_requests(self) -> None:
         while True:
             try:
-                cmd, hwnd, generation = self.requests.get_nowait()
+                cmd, hwnd, generation, *args = self.requests.get_nowait()
             except queue.Empty:
                 return
             if cmd != "history" and (generation != self._generation or hwnd != self.foreground_window()
                                      or not is_whatsapp(self.foreground_app())):
+                if cmd == "composer_step":
+                    args[-1].put_nowait(None)
                 continue
             self._active_request = None if cmd == "history" else (hwnd, generation)
             try:
-                getattr(self, "_cmd_" + cmd, lambda: None)()
+                if cmd == "composer_step":
+                    self._composer_step_now(*args)
+                else:
+                    getattr(self, "_cmd_" + cmd, lambda: None)()
             finally:
                 self._active_request = None
+
+    def composer_step(self, canceled, action=None, expected=None):
+        """Inspect or act on the live composer using the monitor's UI Automation thread."""
+        reply = queue.Queue(maxsize=1)
+        self.requests.put(("composer_step", self.foreground_window(), self._generation,
+                           time.monotonic() + 3, canceled, action, expected, reply))
+        self._wake.set()
+        try:
+            return reply.get(timeout=3)
+        except queue.Empty:
+            return None
+
+    def _composer_step_now(self, deadline, canceled, action, expected, reply):
+        def current():
+            return time.monotonic() < deadline and not canceled() and self._request_current()
+
+        result = None
+        try:
+            if current():
+                snapshot = self._composer_snapshot()
+                if snapshot is not None and current():
+                    if action is None:
+                        result = snapshot
+                    elif snapshot == expected:
+                        result = action()
+        except Exception:
+            pass  # A missing or changed accessibility provider cannot authorize an action.
+        finally:
+            reply.put_nowait(result)
+
+    def _composer_snapshot(self):
+        hwnd = self.foreground_window()
+        if (not is_whatsapp(self.foreground_app()) or time.monotonic() < self._invalid_until):
+            return None
+        if self.pane is None or self._pane_hwnd != hwnd:
+            self._find_pane()
+        if self.pane is None or self._pane_hwnd != hwnd:
+            return None
+        tree = self._snapshot(self.pane)
+        if tree is None:
+            return None
+        title, _, _, has_composer = parse_pane(tree)
+        if not title or not has_composer:
+            return None
+        focused = self.uia.GetFocusedElement()
+        if (not focused or focused.CurrentIsPassword or not focused.CurrentIsEnabled
+                or focused.CurrentControlType != T_EDIT
+                or not is_composer(focused.CurrentName, focused.CurrentAutomationId)):
+            return None
+        if not any(item.ctype == T_EDIT and self.uia.CompareElements(item.el, focused)
+                   for item in _walk(tree)):
+            return None
+        if focused.GetCurrentPropertyValue(30046) is True:  # Value.IsReadOnly
+            return None
+        draft = focused.GetCurrentPropertyValue(30045)  # Value.Value
+        if not isinstance(draft, str):
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
+            pattern = focused.GetCurrentPattern(10014)
+            if not pattern:
+                return None
+            draft = pattern.QueryInterface(IUIAutomationTextPattern).DocumentRange.GetText(2001)
+            if isinstance(draft, str):
+                draft = draft.removesuffix("\r")  # UI Automation document terminator
+        if not isinstance(draft, str) or len(draft) > 2000:
+            return None
+        pane_id, composer_id = tuple(self.pane.GetRuntimeId()), tuple(focused.GetRuntimeId())
+        if not pane_id or not composer_id or not self.uia.CompareElements(focused, self.uia.GetFocusedElement()):
+            return None
+        return (hwnd, self._generation, pane_id, composer_id, title), draft
 
     def _request_current(self) -> bool:
         context = getattr(self, "_active_request", None)

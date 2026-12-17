@@ -79,3 +79,63 @@ class TestAssistantRuntime(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWhatsAppVoiceSend(unittest.TestCase):
+    def setUp(self):
+        from queue import Queue
+        from kasa_sr.apps.whatsapp import WhatsAppMonitor
+
+        self.rt = runtime()
+        self.rt._assistant_wake_canceled = Mock(return_value=False)
+        self.rt.hook.last_input_tick.return_value = 100
+        self.rt.hook.u32.GetAsyncKeyState.return_value = 0
+        self.monitor = WhatsAppMonitor(Mock(), Mock(), Mock(), lambda: "WhatsApp",
+                                       lambda: True, Mock(), foreground_window=lambda: 12)
+        self.identity = (12, 0, (1,), (2,), "Work group")
+        self.monitor._composer_snapshot = Mock(side_effect=[
+            (self.identity, ""), (self.identity, ""), (self.identity, "Hello there"),
+            (self.identity, "Hello there"),
+        ])
+
+        def step(canceled, action=None, expected=None):
+            reply = Queue()
+            self.monitor._composer_step_now(time.monotonic() + 1, canceled, action, expected, reply)
+            return reply.get_nowait()
+
+        self.monitor.composer_step = step
+        self.rt.chat = self.monitor
+
+    def test_sends_only_after_spoken_confirmation(self):
+        listen = Mock(side_effect=["Hello there", "Send message."])
+        result = self.rt._assistant_send_whatsapp(listen)
+        self.rt.hook.send_text.assert_called_once_with("Hello there")
+        self.rt.hook.send_key.assert_called_once_with(13)
+        self.assertIn("Work group", listen.call_args.args[0])
+        self.assertIn("verified", result)
+
+    def test_changed_draft_or_recipient_blocks_send(self):
+        for last in ((self.identity, "Changed text"), (self.identity[:-1] + ("Different group",), "Hello there")):
+            with self.subTest(last=last):
+                self.monitor._composer_snapshot.side_effect = [
+                    (self.identity, ""), (self.identity, ""), (self.identity, "Hello there"), last,
+                ]
+                self.assertIn("No message sent", self.rt._assistant_send_whatsapp(
+                    Mock(side_effect=["Hello there", "send message"])))
+        self.rt.hook.send_key.assert_not_called()
+
+    def test_cancel_leaves_draft_in_composer(self):
+        result = self.rt._assistant_send_whatsapp(Mock(side_effect=["Hello there", "cancel"]))
+        self.assertIn("No message sent", result)
+        self.rt.hook.send_text.assert_called_once()
+        self.rt.hook.send_key.assert_not_called()
+
+    def test_other_keyboard_or_mouse_input_cancels_confirmation(self):
+        def listen(prompt, **kwargs):
+            if kwargs.get("confirm"):
+                self.rt.hook.last_input_tick.return_value = 101
+                return "send message"
+            return "Hello there"
+
+        self.assertIn("No message sent", self.rt._assistant_send_whatsapp(listen))
+        self.rt.hook.send_key.assert_not_called()

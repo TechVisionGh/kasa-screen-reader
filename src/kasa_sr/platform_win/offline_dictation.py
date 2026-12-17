@@ -43,6 +43,7 @@ try {
     if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
         $phrases = if ($request.wake) { @('hello assistant', 'hello kasa') }
                    elseif ($request.activate) { @('activate control', 'cancel') }
+                   elseif ($request.confirm -and $request.confirmation -eq 'send_message') { @('send message', 'cancel') }
                    elseif ($request.confirm -and $request.confirmation -eq 'yes_no') { @('yes', 'no', 'cancel') }
                    elseif ($request.confirm) { @('copy draft', 'cancel') }
                    else { $request.commands }
@@ -285,8 +286,8 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
     args = [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
     request = {"prompt": prompt, "confirm": confirm}
-    if confirm and confirmation == "yes_no":
-        request["confirmation"] = "yes_no"
+    if confirm and confirmation in ("yes_no", "send_message"):
+        request["confirmation"] = confirmation
     if wake:
         request["wake"] = True
     if activate:

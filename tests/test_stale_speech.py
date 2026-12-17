@@ -36,6 +36,18 @@ class TestStaleSpeech(unittest.TestCase):
         self.assertTrue(eng.stop_if_older(cutoff))
         self.assertIsNone(eng.current_utterance)
 
+    def test_navigation_boundary_continues_with_retained_alert(self):
+        from time import perf_counter
+
+        eng = SpeechEngine()
+        eng.speak("Old control", SpeechPriority.KEYBOARD_NAV)
+        old_focus = eng.speak("Stale focus", SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+        alert = eng.speak("New notification", SpeechPriority.BACKGROUND, defer_if_busy=True)
+
+        self.assertTrue(eng.stop_if_older(perf_counter()))
+        self.assertIs(eng.current_utterance, alert)
+        self.assertNotIn(old_focus, eng.deferred_queue)
+
     def test_forced_mode_confirmation_survives_defer_and_muted_items_do_not(self):
         eng = SpeechEngine()
         eng.speak("Alert", SpeechPriority.URGENT_ALERT)

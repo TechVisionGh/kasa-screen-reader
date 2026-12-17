@@ -489,6 +489,55 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Draft copied. Paste it into the WhatsApp chat you want to use."
         return "Kasa could not copy your draft."
 
+    def _assistant_send_whatsapp(self, listen) -> str:
+        chat, hook = getattr(self, "chat", None), self.hook
+        if chat is None or hook is None:
+            return "WhatsApp Desktop support is unavailable."
+        sequence = getattr(self, "_key_event_sequence", 0)
+
+        def canceled():
+            return (self._assistant_wake_canceled()
+                    or sequence != getattr(self, "_key_event_sequence", 0))
+
+        input_tick = hook.last_input_tick()
+        if input_tick is None:
+            return "I could not verify keyboard and mouse activity. No message sent."
+
+        def unchanged_input():
+            return canceled() or hook.last_input_tick() != input_tick
+
+        initial = chat.composer_step(unchanged_input)
+        if initial is None or initial[1]:
+            return "Focus an empty message box in the WhatsApp Desktop chat you want to use."
+        identity, _ = initial
+        recipient = identity[-1]
+        draft = " ".join(listen(f"What would you like to say to {recipient}?", canceled=unchanged_input).split())
+        if not draft or len(draft) > 2000 or not draft.isprintable() or unchanged_input():
+            return "No message sent."
+        if not chat.composer_step(unchanged_input, lambda: hook.send_text(draft), initial):
+            return "I could not verify the chat and enter the draft. No message sent."
+        staged = chat.composer_step(canceled)
+        if staged != (identity, draft):
+            return "I could not verify the draft. Check the message box. No message sent."
+        input_tick = hook.last_input_tick()
+        if input_tick is None:
+            return "I could not verify input activity. Your draft was left in the message box."
+        answer = listen(f"Your draft to {recipient} says: {draft}. Say send message or cancel.",
+                        confirm=True, confirmation="send_message", canceled=unchanged_input)
+        if " ".join(answer.casefold().strip(" .!?").split()) != "send message" or unchanged_input():
+            return "No message sent. Check the message box for your draft."
+
+        def send():
+            if unchanged_input() or any(hook.u32.GetAsyncKeyState(vk) & 0x8000
+                                       for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+                return False
+            hook.send_key(0x0D)
+            return True
+
+        if not chat.composer_step(unchanged_input, send, staged):
+            return "The chat or draft could not be verified. No message sent."
+        return "I pressed Enter in the verified WhatsApp message box."
+
     def _alog(self, message: str) -> None:
         """An assistant line in Kasa's log (never what the member said); quiet when there is no log yet."""
         log = getattr(self, "log", None)
@@ -764,6 +813,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._alog(f"assistant understood: {intent or 'no built-in intent'}")  # the intent's name, never words
             if intent == "cancel":
                 self.say("Okay.")
+                return
+            if intent == "whatsapp_voice_send":
+                self.say(self._assistant_send_whatsapp(listen))
                 return
             if intent and intent.startswith("edit_"):
                 problem = self._assistant_edit_problem(intent)
@@ -2815,6 +2867,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _on_key_event(self, gesture: Optional[str], action) -> None:
         # Called inside the hook callback: enqueue only.
+        profile_epoch = getattr(self, "_keyboard_profile_epoch", 0)
         feedback = None
         if isinstance(action, tuple) and action[0] == "command_feedback":
             _, feedback, action = action
@@ -2907,7 +2960,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 action = ("clock_context", double)
             elif gesture or action:
                 self._profile_clock_at = None
-            self._commands.put((gesture, action))
+            self._commands.put((gesture, action, profile_epoch) if gesture else (gesture, action))
         self._wake.set()
 
     def _focus_state(self):
@@ -3189,9 +3242,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _dispatcher(self) -> None:
         while not self._stop.is_set():
             try:
-                gesture, action = self._commands.get(timeout=0.1)
+                gesture, action, *profile_epoch = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
+            if profile_epoch and profile_epoch[0] != getattr(self, "_keyboard_profile_epoch", 0):
+                continue  # A queued shortcut belongs to the keys active when it was pressed.
             browse_seq = None
             clock_double = None
             if isinstance(action, tuple) and action[0] == "clock_context":
@@ -3309,7 +3364,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._request("force_browse")
                 return ""
             return "Not in a web page."
-        self._request("toggle_mode")
+        self._request("toggle_mode", getattr(self, "_keyboard_profile_epoch", 0))
         return ""
 
     # ------------------------------------------------------------------ OCR
@@ -5232,6 +5287,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.buffer = None
                         self._update_document(reader, node)
                 elif op == "toggle_mode":
+                    if len(req) > 1 and req[1] != getattr(self, "_keyboard_profile_epoch", 0):
+                        continue
                     if self.mode == "browse" and getattr(self, "_forced_browse_app", None):
                         self._forced_browse_app = None
                         self.mode, self.buffer = "app", None
@@ -8447,11 +8504,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             modifier = DEFAULT_MODIFIER[(profile, layout)]
         return profile, layout, modifier
 
+    def _reset_profile_navigation(self) -> None:
+        self._keyboard_profile_epoch = getattr(self, "_keyboard_profile_epoch", 0) + 1
+        self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
+        self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
+        self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
+        self._line_presses = (0, 0.0)
+        self._classic_table_previous = None
+        self._close_transient_mode("keyboard profile change")
+
+        buffer = self.buffer
+        if buffer is not None:
+            if buffer.manual_focus_profile is not None and self.mode == "focus":
+                node = self._focus_node()
+                editing = node is not None and node.role in (Role.EDIT, Role.PASSWORD_EDIT, Role.COMBOBOX)
+                if not editing:
+                    self.mode = "browse"
+                    self._typing_field = self._input_mode_typing = False
+            buffer.manual_focus_profile = None
+            buffer.single_letter_navigation = True
+
+        cache = getattr(self, "_buffer_cache", {})
+        for key, (page, mode, cached_at, title, focus_key) in tuple(cache.items()):
+            if page.manual_focus_profile is not None and mode == "focus":
+                cache[key] = (page, "browse", cached_at, title, focus_key)
+            page.manual_focus_profile = None
+            page.single_letter_navigation = True
+
     def _apply_keyboard_profile(self) -> set:
         """Give the profile's keys to the input manager and its modifier to the keyboard hook, at once."""
         from ..core.keyboard_profiles import QUICK_NAV_CHANGES
         from ..reading import browse_buffer
-        profile, layout, modifier = self._profile_choice()
+        choice = self._profile_choice()
+        profile, layout, modifier = choice
+        previous = getattr(self, "_applied_keyboard_choice", None)
+        if previous is not None and previous != choice:
+            self._reset_profile_navigation()
+        self._applied_keyboard_choice = choice
         self._release_mouse_buttons()
         self._navigator_review_mode = "auto"
         self._screen_review = self._screen_review_token = None

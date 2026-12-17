@@ -556,6 +556,11 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             return f"char:{buf.value}"
         return None
 
+    def last_input_tick(self) -> Optional[int]:
+        info = self.LASTINPUTINFO()
+        info.cbSize = self.ctypes.sizeof(info)
+        return info.dwTime if self.u32.GetLastInputInfo(self.ctypes.byref(info)) else None
+
     def send_key(self, vk: int) -> None:
         self.u32.keybd_event(vk, 0, 0, KASA_KEY_MARK)
         self.u32.keybd_event(vk, 0, 0x0002, KASA_KEY_MARK)  # KEYEVENTF_KEYUP

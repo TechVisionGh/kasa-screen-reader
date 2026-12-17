@@ -280,7 +280,8 @@ class BackendWorker:
             self._generation += 1
             if interrupt and not after:
                 self._drain_pending()
-            self._q.put(("speak", text, rate, pitch, after, self._generation))
+            queued_at = time.perf_counter() if TRACE is not None else None
+            self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at))
 
     def cancel(self) -> None:
         with self._submit_lock:
@@ -288,7 +289,7 @@ class BackendWorker:
                 return
             self._generation += 1
             self._drain_pending()
-            self._q.put(("cancel",))
+            self._q.put(("cancel", time.perf_counter() if TRACE is not None else None))
 
     def _submit(self, cmd: tuple) -> None:
         with self._submit_lock:
@@ -390,8 +391,12 @@ class BackendWorker:
                     still = False  # stuck "speaking" flag: treat the phrase as finished
                     _trace(f"speech: {self.backend_name} still said speaking after "
                            f"{time.monotonic() - self._speak_started:.1f}s, moving on")
-                if still:
+                if still and not self._seen_speaking:
                     self._seen_speaking = True
+                    submitted_at = getattr(self, "_speech_submitted_at", None)
+                    if submitted_at is not None:
+                        elapsed = (time.perf_counter() - submitted_at) * 1000
+                        _trace(f"speech timing: driver reported speaking after {elapsed:.0f} ms")
                 # Async engines may report "not speaking" for a moment before audio starts.
                 started_long_ago = time.monotonic() - self._speak_started > self.start_grace_s
                 if not still and self._q.empty() and (self._seen_speaking or started_long_ago):
@@ -417,6 +422,7 @@ class BackendWorker:
         if name == "speak":
             if len(cmd) > 5:
                 self._active_generation = cmd[5]
+            self._speech_submitted_at = cmd[6] if len(cmd) > 6 else None
             if self._paused:
                 # A new utterance means speech has resumed, even if a queued
                 # resume command was superseded by this newer utterance.
@@ -427,6 +433,7 @@ class BackendWorker:
                 _trace(f"speech: first phrase after {idle:.0f}s quiet")
                 self._trace_next = True
             self._last_len = len(cmd[1] or "")
+            dispatch_at = time.perf_counter() if self._speech_submitted_at is not None else None
             if len(cmd) > 4 and cmd[4] and hasattr(b, "speak_after"):
                 b.speak_after(cmd[1], cmd[2], cmd[3])  # after what is playing, never cutting it off
             else:
@@ -439,8 +446,14 @@ class BackendWorker:
             self._speak_deadline = (time.monotonic() + self.max_extra_s
                                     + len(cmd[1] or "") * self.max_s_per_char * slow_rate_factor)
             self._speak_started = time.monotonic()
+            if dispatch_at is not None:
+                elapsed = (dispatch_at - self._speech_submitted_at) * 1000
+                _trace(f"speech timing: driver dispatch after {elapsed:.0f} ms")
         elif name == "cancel":
             b.cancel()
+            if len(cmd) > 1 and cmd[1] is not None:
+                elapsed = (time.perf_counter() - cmd[1]) * 1000
+                _trace(f"speech timing: driver cancellation returned after {elapsed:.0f} ms")
             if self._paused:
                 b.resume()
                 self._paused = False

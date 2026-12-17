@@ -453,6 +453,11 @@ YouTube", "type hello comma how are you", "delete the last word", "undo", "selec
 "read my notifications", "describe this picture", "read from here", "search the web for Ghana news",
 "click", "right click", "start recording", "what can you do".
 
+To dictate and send in WhatsApp Desktop, focus the empty message box and tell Kasa Assistant
+“send a WhatsApp message.” Dictate the text. Kasa reads back the chat and draft. Say “send message”
+to let Kasa press Enter, or say “cancel” to leave the draft for manual review. If you use the keyboard or
+mouse during confirmation, or if the chat or draft changes, Kasa leaves it for you to review.
+
 Everyday computer tasks: "turn up the volume", "mute the sound", "pause the music", "next song", "minimise
 this window", "switch window", "go to the desktop", "take a screenshot" (saved in Pictures, Screenshots),
 "open a new tab", "close this tab", "refresh the page", "go back", "connect to Wi-Fi", "connect my

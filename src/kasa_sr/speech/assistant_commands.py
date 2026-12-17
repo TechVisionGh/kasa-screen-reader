@@ -109,6 +109,7 @@ COMMAND_PHRASES = {
     "pc_sound_settings": {"open sound settings", "sound settings", "change my speakers", "choose my speakers"},
     "pc_display_settings": {"open display settings", "display settings", "screen settings"},
     "pc_windows_update": {"check for windows updates", "windows update", "update windows"},
+    "whatsapp_voice_send": {"send a whatsapp message", "dictate a whatsapp message"},
     "draft": {"draft a whatsapp message", "write a whatsapp message", "reply on whatsapp",
               "help me reply on whatsapp", "help me write a whatsapp message"},
 }
@@ -212,6 +213,8 @@ def interpret_request(text: str) -> str | None:
     from difflib import SequenceMatcher
     best, best_score = None, 0.0
     for action, aliases in COMMAND_PHRASES.items():
+        if action == "whatsapp_voice_send":
+            continue  # Sending starts only from an exact supported request.
         for alias in aliases:
             extra = said - set(alias.split())
             if extra & _RISKY or not _key_words_match(said, alias):

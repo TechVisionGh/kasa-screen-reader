@@ -476,6 +476,9 @@ class SpeechEngine:
             if cur is not None and cur.started >= cutoff:
                 return False
             self._stop_current()
+            # Worker cancellation bypasses the idle callback. Retained alerts and
+            # newer speech should start now, even if navigation hit a boundary.
+            self._on_backend_idle()
             return True
 
     def pause_or_resume(self) -> str:
