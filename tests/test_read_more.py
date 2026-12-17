@@ -46,7 +46,7 @@ class FakeReader:
     def message_row_of(self, el):
         return self.row
 
-    def expand_read_more(self, row, press=True, timeout=1.5):
+    def expand_read_more(self, row, press=True, timeout=1.5, guard=None):
         self.pressed.append(press)
         row.CurrentName = FULL
         return FULL

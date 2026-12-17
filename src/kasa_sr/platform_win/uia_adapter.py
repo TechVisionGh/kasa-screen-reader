@@ -966,12 +966,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 child = walker.GetNextSiblingElement(child)
         return None, seen
 
-    def expand_read_more(self, row: Any, press: bool = True, timeout: float = 1.5) -> Optional[str]:
+    def expand_read_more(self, row: Any, press: bool = True, timeout: float = 1.5, guard=None) -> Optional[str]:
         """Press the Read more button inside a message row (unless it was already pressed) and wait for the row
         to grow. Returns the row's new full label, or None if nothing changed in time."""
         import time as _time
         from ..apps.chat_rows import has_read_more
-        if row is None:
+        if row is None or (guard is not None and not guard()):
             return None
         try:
             before = row.CurrentName or ""
@@ -987,16 +987,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if button is None:
                     self.last_read_more = f"no Read more button in {seen} parts"
                     return None  # not a shortened message
+                if guard is not None and not guard():
+                    return None
                 try:
                     from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
                     button.GetCurrentPattern(10000).QueryInterface(IUIAutomationInvokePattern).Invoke()
                 except Exception:
+                    if guard is not None and not guard():
+                        return None
                     from comtypes.gen.UIAutomationClient import IUIAutomationLegacyIAccessiblePattern  # type: ignore
                     button.GetCurrentPattern(10018).QueryInterface(
                         IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
             end = _time.monotonic() + timeout
             while _time.monotonic() < end:
                 _time.sleep(0.06)
+                if guard is not None and not guard():
+                    return None
                 now = row.CurrentName or ""
                 if now != before and not has_read_more(now):
                     return now

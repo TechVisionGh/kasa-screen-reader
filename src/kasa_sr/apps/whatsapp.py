@@ -35,7 +35,15 @@ T_TEXT, T_BUTTON, T_GROUP, T_LINK, T_EDIT, T_DATAITEM, T_IMAGE = 50020, 50000, 5
 
 
 def is_whatsapp(app_name: str) -> bool:
-    return (app_name or "").lower() in WHATSAPP_PROCESSES
+    return (app_name or "").lower().removesuffix(".exe") in WHATSAPP_PROCESSES
+
+
+def is_composer(name: str, aid: str = "") -> bool:
+    """Distinguish the message box from search and other editable controls."""
+    label = " ".join((name or "").casefold().split()).rstrip(" .…")
+    identifier = (aid or "").casefold()
+    return label in ("type a message", "message", "message input", "write a message", "message composer", "message input box") \
+        or "compose" in identifier or "message-input" in identifier
 
 
 class CachedNode:
@@ -76,7 +84,7 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
             header_items.append(("text", header.name))
     title, activity = header_title_and_activity(header_items)
     if header_is_list:
-        activity = None
+        title, activity = "", None
     if activity is None and header is not None and not header_is_list:
         # "typing…" can sit in a node of any kind (a span, a group with a child): look at every name.
         for n in _walk(header):
@@ -92,7 +100,7 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
     def visit(node: CachedNode, parents: List[str]) -> None:
         nonlocal has_composer, loose_activity
         if node.ctype == T_EDIT:
-            has_composer = True
+            has_composer = has_composer or is_composer(node.name, node.aid)
             return
         candidate = is_marked_row(node.cls) or direction_from_classes(node.cls) is not None or (
             node.ctype == T_DATAITEM and not marked_anywhere)
@@ -146,14 +154,15 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def __init__(self, speak: Callable[[str, bool], None], log: Callable[[str], None],
                  settings: Callable[[], Any], foreground_app: Callable[[], str],
                  composer_focused: Callable[[], bool], show_lines: Callable[[str, List[str]], None],
-                 on_chat_change: Optional[Callable[[str, str], None]] = None) -> None:
+                 on_chat_change: Optional[Callable[[str, str], None]] = None,
+                 foreground_window: Optional[Callable[[], int]] = None) -> None:
         self.speak, self.log, self.settings = speak, log, settings
         self.on_chat_change = on_chat_change
         self.foreground_app, self.composer_focused, self.show_lines = foreground_app, composer_focused, show_lines
         self.tracker = Tracker()
         self.inbox: deque = deque(maxlen=50)      # (chat title, key, text, "HH:MM")
         self.history: deque = deque(maxlen=50)
-        self.requests: "queue.Queue[str]" = queue.Queue()
+        self.requests: "queue.Queue[tuple]" = queue.Queue()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self.pane = None
@@ -163,6 +172,13 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self.rows: List[Tuple[Message, Any]] = []
         self._last_find = 0.0
         self._errors = 0
+        self.foreground_window = foreground_window or (lambda: 0)
+        self._pane_hwnd = 0
+        self._generation = 0
+        self._applied_generation = 0
+        self._state_lock = threading.RLock()
+        self._next_scan = 0.0
+        self._invalid_until = 0.0
         self.thread = threading.Thread(target=self._run, name="kasa-whatsapp", daemon=True)
 
     # ------------------------------------------------------------------ public
@@ -177,8 +193,34 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self._wake.set()
 
     def request(self, cmd: str) -> None:
-        self.requests.put(cmd)
+        # Commands to review/focus messages belong to the currently active window and chat generation.
+        self.requests.put((cmd, self.foreground_window(), self._generation))
         self._wake.set()
+
+    def invalidate(self) -> None:
+        """Stop using a chat as soon as its close/navigation was requested, without waiting on UIA."""
+        with self._state_lock:
+            self._generation += 1
+            self._invalid_until = time.monotonic() + 0.35
+            if self.on_chat_change is not None:
+                self.on_chat_change(self.title, "")
+        self._wake.set()
+
+    def _clear_pane(self) -> None:
+        old = self.title
+        self.pane, self.pane_key, self.title, self.rows = None, "", "", []
+        self.hint = None
+        self.tracker.reset()
+        self.__dict__.pop("_reactions", None)
+        if old and self.on_chat_change is not None:
+            self.on_chat_change(old, "")
+
+    def _apply_invalidation(self) -> None:
+        if self._applied_generation != self._generation:
+            self._clear_pane()
+            self._applied_generation = self._generation
+            self._last_find = 0.0
+            self._next_scan = 0.0
 
     # ------------------------------------------------------------------ thread
     def _run(self) -> None:
@@ -207,26 +249,46 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             return
         while not self._stop.is_set():
             try:
+                self._apply_invalidation()
                 self._handle_requests()
-                self._tick()
+                now = time.monotonic()
+                if now >= max(self._next_scan, self._invalid_until):
+                    started = now
+                    self._tick()
+                    # Rapid arrows/focus events may wake us hundreds of times. Never hammer a slow webview.
+                    cost = time.monotonic() - started
+                    interval = self.INTERVAL if is_whatsapp(self.foreground_app()) else self.BACKGROUND_INTERVAL
+                    self._next_scan = time.monotonic() + max(interval, min(cost * 2, 8.0))
             except Exception:
                 err = traceback.format_exc()
                 if err != getattr(self, "_last_err", ""):  # each different problem once, not every second
                     self._last_err = err
                     self.log("WhatsApp check failed:\n" + err)
-                self.pane = None
+                self._clear_pane()
+                self._next_scan = time.monotonic() + 2.0
             in_front = is_whatsapp(self.foreground_app())
             wait = self.INTERVAL if in_front else self.BACKGROUND_INTERVAL
-            self._wake.wait(wait)
+            next_scan = max(self._next_scan, self._invalid_until)
+            self._wake.wait(max(0.05, min(wait, next_scan - time.monotonic())))
             self._wake.clear()
 
     def _tick(self) -> None:
         st = self.settings()
         if not getattr(st, "chat_announcements", True):
             return
+        self._apply_invalidation()
+        if time.monotonic() < self._invalid_until:
+            return
+        generation = self._generation
+        hwnd = self.foreground_window()
         in_front = is_whatsapp(self.foreground_app())
+        if in_front and self._pane_hwnd and hwnd != self._pane_hwnd:
+            self._clear_pane()
+            self._last_find = 0.0
         background = not in_front
         if background and not (getattr(st, "chat_background", False) and self.pane is not None):
+            if self.pane is not None:
+                self._clear_pane()
             return
         since = time.monotonic() - self._last_find
         if in_front and ((self.pane is None and since > 2.5) or (since > 10 and not self.rows)):
@@ -236,24 +298,33 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         t0 = time.monotonic()
         snap = self._snapshot(self.pane)
         if snap is None:
-            self.pane = None
+            self._clear_pane()
             return
         title, activity, rows, composer = parse_pane(snap)
-        if activity != getattr(self, "_logged_activity", None):  # kind only, never who or what
-            self._logged_activity = activity
-            self.log(f"whatsapp: activity {activity[0] if activity else 'none'}")
-        state = (self.pane_key, bool(rows), bool(title), composer)
-        if state != getattr(self, "_logged_state", None):  # diagnostics only when something changes; no content
-            self._logged_state = state
-            self.log(f"whatsapp: chat pane read, rows={len(rows)} title={'yes' if title else 'no'} "
-                     f"composer={'yes' if composer else 'no'} in {int((time.monotonic() - t0) * 1000)} ms")
-        if title and self.title and title != self.title and self.on_chat_change is not None:
-            try:  # you opened another chat: what was waiting to be read from the old one is dropped
-                self.on_chat_change(self.title, title)
-            except Exception:
-                pass
-        self.title, self.rows = title or self.title, rows
-        self._process(title, activity, [m for m, _ in rows], st, background)
+        # Do not announce a closed chat, search results, or a stale pane with no verified composer.
+        with self._state_lock:
+            if generation != self._generation or (in_front and hwnd != self.foreground_window()):
+                return
+            if not title or not composer:
+                self._clear_pane()
+                return
+            if not background and not is_whatsapp(self.foreground_app()):
+                return
+            if activity != getattr(self, "_logged_activity", None):  # kind only, never who or what
+                self._logged_activity = activity
+                self.log(f"whatsapp: activity {activity[0] if activity else 'none'}")
+            state = (self.pane_key, bool(rows), bool(title), composer)
+            if state != getattr(self, "_logged_state", None):  # diagnostics only when something changes; no content
+                self._logged_state = state
+                self.log(f"whatsapp: chat pane read, rows={len(rows)} title={'yes' if title else 'no'} "
+                         f"composer={'yes' if composer else 'no'} in {int((time.monotonic() - t0) * 1000)} ms")
+            if title and self.title and title != self.title and self.on_chat_change is not None:
+                try:  # you opened another chat: what was waiting to be read from the old one is dropped
+                    self.on_chat_change(self.title, title)
+                except Exception:
+                    pass
+            self.title, self.rows = title or self.title, rows
+            self._process(title, activity, [m for m, _ in rows], st, background)
 
     # ------------------------------------------------------------------ UIA
     def _find_pane(self) -> None:
@@ -278,8 +349,9 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             if key != self.pane_key:
                 self.pane_key = key
             self.pane = pane
+            self._pane_hwnd = self.foreground_window()
         else:
-            self.pane = None
+            self._clear_pane()
 
     def _pane_from_ancestors(self, top):
         """The new WhatsApp has no id="main": start from the message box (or the message Kasa last read) and go
@@ -311,7 +383,7 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
                 if snap is None:
                     continue
                 _t, _a, rows, _c = parse_pane(snap)
-                if any(is_marked_row(n.cls) for n in _walk(snap)) and rows:
+                if _t and _c and rows and any(is_marked_row(n.cls) for n in _walk(snap)):
                     return cur
                 if len(list(_walk(snap))) > 6000:
                     break  # this is the whole window: the start was not inside a chat
@@ -320,7 +392,11 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def _snapshot(self, pane) -> Optional[CachedNode]:
         el = pane.BuildUpdatedCache(self.cr)
 
+        remaining = 8000
+
         def build(e, depth: int) -> CachedNode:
+            nonlocal remaining
+            remaining -= 1
             def get(pid, default=""):
                 try:
                     v = e.GetCachedPropertyValue(pid)
@@ -328,10 +404,12 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
                 except Exception:
                     return default
             kids = []
-            if depth < 30:
+            if depth < 30 and remaining > 0:
                 try:
                     arr = e.GetCachedChildren()
                     for i in range(arr.Length if arr else 0):
+                        if remaining <= 0:
+                            break
                         kids.append(build(arr.GetElement(i), depth + 1))
                 except Exception:
                     pass
@@ -368,7 +446,7 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         if tracker.pending:
             parts.append(tracker.speech(summarize=False, summary=fmt.new_messages))
         parts.extend(self._reaction_changes(title, messages, st))
-        if parts:
+        if parts and (background or is_whatsapp(self.foreground_app())):
             text = ("WhatsApp. " if background else "") + " ".join(p for p in parts if p)
             self.speak(text, urgent)
 
@@ -396,13 +474,28 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def _handle_requests(self) -> None:
         while True:
             try:
-                cmd = self.requests.get_nowait()
+                cmd, hwnd, generation = self.requests.get_nowait()
             except queue.Empty:
                 return
-            getattr(self, "_cmd_" + cmd, lambda: None)()
+            if cmd != "history" and (generation != self._generation or hwnd != self.foreground_window()
+                                     or not is_whatsapp(self.foreground_app())):
+                continue
+            self._active_request = None if cmd == "history" else (hwnd, generation)
+            try:
+                getattr(self, "_cmd_" + cmd, lambda: None)()
+            finally:
+                self._active_request = None
+
+    def _request_current(self) -> bool:
+        context = getattr(self, "_active_request", None)
+        return context is None or (context == (self.foreground_window(), self._generation)
+                                   and is_whatsapp(self.foreground_app()))
 
     def _ensure_rows(self) -> bool:
-        if self.pane is None:
+        generation, hwnd = self._generation, self.foreground_window()
+        if not is_whatsapp(self.foreground_app()) or time.monotonic() < self._invalid_until:
+            return False
+        if self.pane is None or (self._pane_hwnd and self._pane_hwnd != hwnd):
             self._find_pane()
         if self.pane is None:
             return False
@@ -410,12 +503,18 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         if snap is None:
             return False
         title, _a, rows, _c = parse_pane(snap)
-        self.title, self.rows = title or self.title, rows
-        return True
+        with self._state_lock:
+            if generation != self._generation or hwnd != self.foreground_window() or not title or not (_c or rows):
+                return False
+            self.title, self.rows = title, rows
+            return True
 
     def _cmd_focus_messages(self) -> None:
         """Go to the newest message so the arrows can read the conversation."""
-        if not self._ensure_rows() or not self.rows:
+        ready = self._ensure_rows()
+        if not self._request_current():
+            return
+        if not ready or not self.rows:
             self.speak("No messages to read in this chat.", True)
             return
         message, el = self.rows[-1]
@@ -425,7 +524,10 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             self.speak(self._row_text(message), True)
 
     def _cmd_latest(self) -> None:
-        if not self._ensure_rows():
+        ready = self._ensure_rows()
+        if not self._request_current():
+            return
+        if not ready:
             self.speak("No open WhatsApp chat.", True)
             return
         incoming = [m for m, _ in self.rows if m.incoming]
@@ -435,7 +537,12 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self.speak(self._row_text(incoming[-1]), True)
 
     def _cmd_inbox(self) -> None:
-        self._ensure_rows()
+        ready = self._ensure_rows()
+        if not self._request_current():
+            return
+        if not ready:
+            self.speak("No open WhatsApp chat.", True)
+            return
         items = [f"{s}. {t}" for c, _k, t, s in reversed(self.inbox) if c == self.title]
         if not items:
             self.speak("No incoming messages captured for this chat yet.", True)
