@@ -101,6 +101,7 @@ class BrowseBuffer:
         self.doc_key = doc_key
         self.index = 0
         self.built_at = time.monotonic()
+        self.single_letter_navigation = True
 
     # ------------------------------------------------------------- position
     @property
@@ -230,10 +231,26 @@ class BrowseBuffer:
         return it.is_kind(kind, level)
 
     def quick_nav(self, letter: str, backwards: bool = False) -> Tuple[Optional[BrowseItem], str]:
-        target = PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
+        target = (PROFILE_QUICK_NAV.get("shift+" + letter.lower()) if backwards else None)
+        target = target or PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
         if target is None:
             return None, ""
         kind, level = target
+        if kind.startswith("unsupported "):
+            return None, kind.removeprefix("unsupported ") + " is not available yet."
+        if kind == "element":
+            backwards = letter == ","  # Classic Shift+period is forward.
+            # Wrapped fragments of one UIA element are not separate elements.
+            here = self.current.key.split("#", 1)[0] if self.current else ""
+            rng = range(self.index - 1, -1, -1) if backwards else range(self.index + 1, len(self.items))
+            for i in rng:
+                key = self.items[i].key.split("#", 1)[0]
+                if not here or key != here:
+                    while backwards and key and i > 0 and self.items[i - 1].key.split("#", 1)[0] == key:
+                        i -= 1  # start of the previous element, not its last wrapped fragment
+                    self.index = i
+                    return self.current, self.current.speech()
+            return None, "No previous element." if backwards else "No next element."
         if kind == "container":
             return self.container_edge(start=backwards)
         here = self.current

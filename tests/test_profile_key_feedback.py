@@ -98,10 +98,17 @@ class ProfileFeedback(unittest.TestCase):
         obj = SimpleNamespace(sr=SimpleNamespace(settings=UserSettings()),
                               _urgent=queue.Queue(), _commands=queue.Queue(), _wake=MagicMock())
         Runtime._on_key_event(obj, None, ("command_feedback", "Escape", None))
-        self.assertEqual(obj._commands.get_nowait(), (None, ("command_feedback", "Escape")))
+        self.assertEqual(obj._commands.get_nowait(), (None, ("command_feedback", "Escape", obj._key_event_sequence)))
         self.assertTrue(obj._commands.empty())
         self.assertEqual(obj._urgent.get_nowait()[0], "nav_stop")
         obj._wake.set.assert_called_once()
+
+    def test_late_feedback_does_not_interrupt_new_key(self):
+        obj = SimpleNamespace(sr=SimpleNamespace(speech=MagicMock()), _key_event_sequence=2)
+        Runtime._speak_current_key_feedback(obj, "Escape", 1)
+        obj.sr.speech.speak.assert_not_called()
+        Runtime._speak_current_key_feedback(obj, "Tab", 2)
+        obj.sr.speech.speak.assert_called_once_with("Tab", priority=SpeechPriority.KEYBOARD_NAV, key_feedback=True)
 
     def test_focus_does_not_cut_off_key_name_but_next_key_can(self):
         speech = SpeechEngine()

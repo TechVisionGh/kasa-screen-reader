@@ -180,6 +180,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("classic_typing_echo", self._classic_typing_echo)
         im.register_handler("navigator_command_feedback", self._toggle_navigator_command_feedback)
+        im.register_handler("toggle_single_letter_navigation", self._toggle_single_letter_navigation)
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
@@ -2321,6 +2322,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "app"  # still reading the page: keys work in the page as usual, never "still loading"
         return mode
 
+    def _single_letter_navigation_enabled(self) -> bool:
+        b = self.buffer
+        return (self._active_profile() != "navigator" or b is None
+                or getattr(b, "single_letter_navigation", True))
+
+    def _toggle_single_letter_navigation(self) -> str:
+        b = self.buffer
+        if self._active_profile() != "navigator" or self._keyboard_mode() not in ("browse", "focus") or b is None:
+            return "No browse document."
+        b.single_letter_navigation = not b.single_letter_navigation
+        return "Single-letter navigation " + ("on." if b.single_letter_navigation else "off.")
+
     def _keyboard_focus_is_current(self) -> bool:
         from .winevents import foreground_window
         focused_hwnd = getattr(self, "_focused_hwnd", 0)
@@ -2691,6 +2704,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if isinstance(action, tuple) and action[0] == "command_feedback":
             _, feedback, action = action
         self._last_key_time = time.monotonic()
+        self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
         if feedback or gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
@@ -2729,8 +2743,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
+        if action == "native_shortcut":
+            if self.sr.settings.interrupt_on_navigation:
+                self._urgent.put(("nav_stop", time.perf_counter()))
+            self._wake.set()
+            return
         if feedback:
-            self._commands.put((None, ("command_feedback", feedback)))
+            self._commands.put((None, ("command_feedback", feedback, self._key_event_sequence)))
             self._wake.set()
             if not gesture and not action:
                 return
@@ -3008,6 +3027,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 self.log("urgent key error:\n" + traceback.format_exc())
 
+    def _speak_current_key_feedback(self, words: str, sequence: int) -> None:
+        if sequence == getattr(self, "_key_event_sequence", 0):
+            self.sr.speech.speak(words, priority=SpeechPriority.KEYBOARD_NAV, key_feedback=True)
+
     def _dispatcher(self) -> None:
         while not self._stop.is_set():
             try:
@@ -3042,7 +3065,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
-                    self.sr.speech.speak(action[1], priority=SpeechPriority.KEYBOARD_NAV, key_feedback=True)
+                    self._speak_current_key_feedback(action[1], action[2])
                 elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
@@ -4954,6 +4977,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     or getattr(self, "_last_key_time", 0.0) > started):
                 return
             after.doc_key = after.doc_key or before.doc_key
+            after.single_letter_navigation = before.single_letter_navigation
             after.index = fresh[0]
             self.buffer = after
             text = news_speech([after.items[i] for i in fresh])
@@ -5025,6 +5049,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if old_key and new.doc_key and old_key != new.doc_key:
             return  # a different document is now focused in the same window
         new.doc_key = new.doc_key or old_key
+        if old is not None:
+            new.single_letter_navigation = old.single_letter_navigation
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -8172,6 +8198,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                mode=self._keyboard_mode, intercept=self._intercept_key,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,
+                               single_letter_navigation=self._single_letter_navigation_enabled,
                                numpad_free=lambda: not self.sr.speech.asleep and
                                (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
                                 or not self._focus_state()[1]))

@@ -85,7 +85,9 @@ class ChordTracker:
         numpad_free: Callable[[], bool] = lambda: True,
         layer_capture: Optional[Callable[[str], bool]] = None,
         feedback_mode: Callable[[], str] = lambda: "off",
+        single_letter_navigation: Callable[[], bool] = lambda: True,
     ) -> None:
+        self.single_letter_navigation = single_letter_navigation
         self.feedback_mode = feedback_mode
         self.command_feedback: Optional[str] = None
         self._escape_down = False
@@ -303,6 +305,10 @@ class ChordTracker:
             return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x24: "home",
                                            0x23: "end", 0x21: "pageup", 0x22: "pagedown"}[vk], None
         if current_mode in ("browse", "ocr", "elements", "explore", "pick") and "Alt" not in mods:
+            if (current_mode == "browse" and not ({"Ctrl", "Alt"} & mods)
+                    and (0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39 or vk in _PUNCTUATION)
+                    and not self.single_letter_navigation()):
+                return False, None, "native_shortcut"  # native web-app shortcut, not typing echo or quick navigation
             g = self._browse_gesture(vk, mods)
             if g == "browse:select_all" and current_mode not in ("browse", "ocr"):
                 g = None
@@ -351,6 +357,8 @@ class ChordTracker:
         if mark:
             # Taken only when the keyboard profile gives it a quick key (Kasa Classic: ' tab control, - separator).
             from ..reading.browse_buffer import PROFILE_QUICK_NAV, QUICK_NAV
+            if ("shift+" + mark if shift else mark) in PROFILE_QUICK_NAV:
+                return "browse:" + ("shift+" if shift else "") + mark
             if mark in PROFILE_QUICK_NAV or mark in QUICK_NAV:
                 return "browse:" + ("shift+" if shift else "") + mark
         return None
