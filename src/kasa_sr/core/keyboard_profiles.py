@@ -272,12 +272,12 @@ LAYERS, LAYER_OPENERS = _layers()
 QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
     "classic": {"a": ("radio button", None), "r": ("landmark", None), "d": ("different", None),
                 "s": ("same", None), "o": ("article", None), "q": ("main", None), "'": ("tab control", None),
-                "-": ("separator", None), "k": ("unsupported PlaceMarker", None),
+                "-": ("separator", None), "k": ("session PlaceMarker", None),
                 "j": ("unsupported Jump to line", None), "z": ("unsupported Division", None),
                 "/": ("unsupported Clickable element", None), ";": ("unsupported Mouse over element", None),
                 ",": ("unsupported Container quick key", None), "shift+,": ("element", None),
                 "shift+.": ("element", None),
-                **{str(n): ("unsupported PlaceMarker", None) for n in (7, 8, 9, 0)}},
+                **{str(n): ("session PlaceMarker", None) for n in (7, 8, 9, 0)}},
     "navigator": {"a": ("unsupported Annotation navigation", None),
                   "w": ("unsupported Spelling error navigation", None)},
 }

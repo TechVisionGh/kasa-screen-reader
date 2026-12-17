@@ -236,6 +236,8 @@ class BrowseBuffer:
         if target is None:
             return None, ""
         kind, level = target
+        if kind == "session PlaceMarker":
+            return None, "Use Classic PlaceMarker commands in a web document."
         if kind.startswith("unsupported "):
             return None, kind.removeprefix("unsupported ") + " is not available yet."
         if kind == "element":

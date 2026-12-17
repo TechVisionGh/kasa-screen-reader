@@ -235,6 +235,15 @@ class ChordTracker:
             return False, None, None
 
         if self.win_down:
+            if (vk == 0x4B and self.mods == {"Ctrl"} and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.layer_pending() and not self.help_mode()):
+                special = self.intercept(vk, {"Ctrl", "Win"})
+                if special:
+                    if vk in self._swallowed_down:
+                        return True, None, None
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, special, None
             if (vk in (0x38, 0x39) and self.mods == {"Ctrl"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
                 gesture = "ctrl+win+" + chr(vk)

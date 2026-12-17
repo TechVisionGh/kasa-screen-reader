@@ -116,7 +116,9 @@ class ObjectNavigation(unittest.TestCase):
         self.assertEqual(rt._request.call_args.args[:4], ("review", "line", 0, ""))
         self.assertEqual(rt._navigator_switch_review(1), "Document review.")
         self.assertTrue(rt._review_uses_buffer())
-        self.assertEqual(rt._navigator_switch_review(1), "No next review mode.")
+        rt._focus_state = Mock(return_value=(True, False))
+        self.assertIn("protected", rt._navigator_switch_review(1))
+        self.assertEqual(rt._navigator_review_mode, "document")
 
     def test_focus_then_caret_on_repeat_never_clicks(self):
         rt, reader = runtime(), ObjectReader()

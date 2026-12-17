@@ -68,7 +68,7 @@ and start NVDA again with Ctrl+Alt+N.
 
 On the first launch after a fresh installation, Kasa asks which keyboard commands you already know: Kasa Standard for the original Kasa keys, Kasa Classic for JAWS users, or Kasa Navigator for NVDA users. Choose Desktop or Laptop, then select Insert, Caps Lock or both. The selection takes effect immediately and is saved for future starts. Existing installations keep their saved profile. To change it, hold your screen reader modifier and press Control+Shift+K.
 
-Classic users: Shift+Period and Shift+Comma move through web elements. PlaceMarker commands are not implemented yet and do not jump to heading levels. Kasa+Space, T opens the table layer; arrows move between cells, Home/End move within the row, Ctrl+Home/End move to the first or last cell, Shift+Up reads the row, Shift+Numpad5 reads the column, and Escape exits. For Classic, the assistant is on Kasa+Alt+Shift+A, leaving Kasa+Ctrl+A available for the radio-button list. In Navigator laptop mode, the assistant remains on Kasa+Ctrl+A.
+Classic users: Shift+Period and Shift+Comma move through web elements. Ctrl+Windows+K sets a temporary PlaceMarker in the current web document. Ctrl+Shift+K opens session PlaceMarkers (A sets a slot, D deletes it, Enter moves there). K and Shift+K move among markers. Number-row 7 through 0 reads slots 1 through 4; Shift with those keys moves to them. Kasa+Space then M selects from the temporary marker to the cursor. These markers are session-only and are not permanent JAWS markers. Kasa+Space, T opens the table layer; arrows move between cells, Home/End move within the row, Ctrl+Home/End move to the first or last cell, Shift+Up reads the row, Shift+Numpad5 reads the column, and Escape exits. For Classic, the assistant is on Kasa+Alt+Shift+A, leaving Kasa+Ctrl+A available for the radio-button list. In Navigator laptop mode, the assistant remains on Kasa+Ctrl+A.
 
 In both compatibility profiles, Ctrl+A selects the virtual document while browsing, Shift with navigation keys selects text, Home and End move to line edges, and Ctrl+C copies the selection. In focus mode the application retains its native editing keys.
 
@@ -121,6 +121,7 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Numpad 5; Kasa+Shift+O | Say the object you are reviewing. |
 | Kasa+R | Read the item you are on with text recognition. |
 | Kasa+2; Kasa+3 | Turn spoken characters or words on or off. |
+| Kasa+Numpad7 / Numpad1; laptop Kasa+PageUp / PageDown | Move between object, virtual document and screen review. Screen review takes a local OCR snapshot of the foreground window; it does not move focus or replace your normal browse cursor. Switch out and back to refresh the snapshot. |
 | Kasa+Shift+Space | Toggle single-letter navigation for the current web document. When off, letters, number-row digits and punctuation reach the web app while arrows still read the page. |
 | Kasa+4 | Turn command-key names (including Escape and other ordinary command keys) on or off. Off by default; the choice is saved independently of Classic. |
 | Kasa+F2 | Send the next key straight to the program. |

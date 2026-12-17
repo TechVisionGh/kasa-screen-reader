@@ -88,7 +88,7 @@ class BrowseShortcuts(unittest.TestCase):
         self.assertEqual(t.on_key(0xBC, True), (True, "browse:shift+,", None))
         self.assertEqual(b.quick_nav(",", backwards=True)[0], b.items[0])
         b.index = 0
-        self.assertEqual(b.quick_nav("8")[1], "PlaceMarker is not available yet.")
+        self.assertEqual(b.quick_nav("8")[1], "Use Classic PlaceMarker commands in a web document.")
         self.assertEqual(b.index, 0)
 
 if __name__ == "__main__":

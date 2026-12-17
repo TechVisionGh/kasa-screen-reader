@@ -225,7 +225,7 @@ class TestCatalogue(unittest.TestCase):
                                                                          "nav_parent"),
                 ("navigator", "desktop", "Kasa+C", "read_clipboard"), ("navigator", "desktop", "Kasa+X",
                                                                        "repeat_last_spoken"),
-                ("navigator", "desktop", "NumpadPlus", "say_all"), ("navigator", "laptop", "Kasa+Ctrl+A",
+                ("navigator", "desktop", "NumpadPlus", "say_all_review"), ("navigator", "laptop", "Kasa+Ctrl+A",
                                                                     "assistant_summon")):
             calls = []
             im = manager(profile, layout, calls)

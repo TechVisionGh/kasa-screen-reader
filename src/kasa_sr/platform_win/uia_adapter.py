@@ -1844,6 +1844,24 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"review: {exc}"
             return None
 
+    def text_from_review(self, el: Any, max_chars: int = 60000) -> Optional[str]:
+        """Read the navigator object's text from its independent review range."""
+        try:
+            if el is None or el.CurrentIsPassword:
+                return None
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
+            if self.review_text(0, element=el) is None:
+                return None
+            point = getattr(self, "_review_range", None)
+            if point is None or getattr(self, "_review_key", None) != self.runtime_key(el):
+                return None
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID).QueryInterface(IUIAutomationTextPattern)
+            rng = point.Clone()
+            rng.MoveEndpointByRange(1, pat.DocumentRange, 1)
+            return rng.GetText(max_chars)
+        except Exception:
+            return None
+
     def review_sentence(self, step: int) -> Optional[str]:
         """Review the sentence at the text review cursor, or move by a sentence.
         TextPattern has no sentence unit, so use the provider's paragraph and local sentence boundaries."""
