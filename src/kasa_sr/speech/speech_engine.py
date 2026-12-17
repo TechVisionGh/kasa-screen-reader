@@ -46,7 +46,9 @@ class UtteranceRecord:
     app_name: str = ""
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     key_feedback: bool = False
-    started: float = field(default_factory=time.perf_counter)  # precise start, for "stop what began before a key"
+    started: float = field(default_factory=time.perf_counter)  # request time; never reset when deferred speech starts
+    pitch_delta: int = 0
+    force: bool = False
 
 
 class SpeechEngine:
@@ -235,9 +237,15 @@ class SpeechEngine:
                 return
             self.current_utterance = None
             self._unsent = None
-            nxt = self._pop_deferred()
-            if nxt is not None:
-                self.speak(nxt.original_text, priority=nxt.priority, app_name=nxt.app_name)
+            while (nxt := self._pop_deferred()) is not None:
+                if not nxt.force and self.silenced(nxt.priority):
+                    nxt.status = UtteranceStatus.SILENCED
+                    continue
+                # Promote the original request, not a new one. In particular a delayed key
+                # name still protects its feedback from the following focus announcement,
+                # and a late navigation stop can still tell when this reading was requested.
+                self._start_record(nxt)
+                break
 
     def _pop_deferred(self) -> Optional[UtteranceRecord]:
         if not self.deferred_queue:
@@ -300,6 +308,19 @@ class SpeechEngine:
                                                  emoji=self.speak_emoji),
                                 norm.substitutions_applied)
 
+    def _start_record(self, rec: UtteranceRecord, *, after: bool = False) -> None:
+        """Play a recorded request once, preserving its identity and key feedback."""
+        if rec.status == UtteranceStatus.DEFERRED:
+            # Voice or punctuation settings may have changed while this waited.
+            rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
+        rec.status = UtteranceStatus.SPOKEN
+        rec.voice_id = self.studio.active_voice_id
+        rec.audio_device = self.active_audio_device
+        self.current_utterance = self.last_spoken = rec
+        self.paused = False
+        self.history_review_index = None
+        self._emit(rec, rec.pitch_delta, after)
+
     def speak(
         self,
         text: str,
@@ -332,6 +353,7 @@ class SpeechEngine:
                     if self.lower_priority_policy == "review" and lower and not after:
                         return self._record(norm, priority, UtteranceStatus.HELD_FOR_REVIEW, app_name)
                     rec = self._record(norm, priority, UtteranceStatus.DEFERRED, app_name)
+                    rec.key_feedback, rec.pitch_delta, rec.force = key_feedback, pitch_delta, force
                     self.deferred_queue.append(rec)
                     return rec
                 current.status = UtteranceStatus.INTERRUPTED
@@ -341,12 +363,8 @@ class SpeechEngine:
                 self.current_utterance.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = self.current_utterance
             rec = self._record(norm, priority, UtteranceStatus.SPOKEN, app_name)
-            rec.key_feedback = key_feedback
-            self.current_utterance = rec
-            self.last_spoken = rec
-            self.paused = False
-            self.history_review_index = None
-            self._emit(rec, pitch_delta, after)
+            rec.key_feedback, rec.pitch_delta, rec.force = key_feedback, pitch_delta, force
+            self._start_record(rec, after=after)
             return rec
 
     def speak_if_idle(self, text: str, app_name: str = "") -> bool:
@@ -385,12 +403,13 @@ class SpeechEngine:
         if self.worker is not None:
             self.worker.cancel()
 
-    def drop_stale(self, priority: "SpeechPriority") -> int:
+    def drop_stale(self, priority: "SpeechPriority", *, keep_key_feedback: bool = False) -> int:
         """Forget speech still waiting for an item you have already left (Talkative's "cut off stale speech"):
         when focus moves, older waiting readings of the same kind (``priority``, the focus lane) would otherwise
         play after the new item. "Kasa ready", answers to your commands, messages and alerts are kept."""
         with self._lock:
-            old = [r for r in self.deferred_queue if r.priority == priority]
+            old = [r for r in self.deferred_queue if r.priority == priority
+                   and not (keep_key_feedback and r.key_feedback)]
             for r in old:
                 self.deferred_queue.remove(r)
             return len(old)
