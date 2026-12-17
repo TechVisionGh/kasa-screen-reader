@@ -51,6 +51,18 @@ class WindowsApplicationTests(unittest.TestCase):
         self.assertEqual(node.value, "12.5")
         self.assertIn("12.5", node.to_summary())
 
+    @patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=123)
+    @patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="WhatsApp.Root")
+    def test_whatsapp_call_controls_are_labeled_before_generic_fallback(self, process, pid):
+        for ctype, aid, wanted in ((50000, "VoiceCallButton", "Voice call"),
+                                    (50031, "VideoCallButton", "Video call"),
+                                    (50011, "CallOptionsButton", "Call options")):
+            node = self.reader.element_to_node(element(1, ctype, "", {30011: aid}))
+            self.assertEqual(node.name, wanted)
+            self.assertIn(wanted, node.to_summary())
+        row = self.reader.element_to_node(element(2, 50007, "Missed voice call", {30011: "VoiceCallButton"}))
+        self.assertEqual(row.name, "Missed voice call")
+
     def test_range_value_not_fabricated(self):
         self.assertEqual(range_value_text(0, None, None), "0")
         self.assertEqual(range_value_text(15, 10, 30, progress=True), "25%")

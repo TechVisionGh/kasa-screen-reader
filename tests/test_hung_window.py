@@ -1,5 +1,6 @@
 import time
 import unittest
+from collections import deque
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -81,6 +82,63 @@ class TestHungWindowBackoff(unittest.TestCase):
                     rt._note_focus_query(st, 101, 3400)
                 clock[0] += 0.4
         self.assertLessEqual(checks, 14)  # five minutes stuck: with an 8 s limit it was about 28 checks
+
+    def test_live_events_do_not_spin_focus_loop_during_provider_backoff(self):
+        from kasa_sr.__main__ import KasaScreenReader
+        rt = WindowsRuntime(KasaScreenReader())
+        rt._loop_state = {"last_id": None, "last_node": None, "last_value": None,
+                          "next_terminal": 0.0, "observed_hwnd": 101}
+        rt._process_uia_requests = Mock()
+        reader = Mock()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=101), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", return_value=100), \
+             patch.object(rt, "_window_hung", return_value=False):
+            rt._note_focus_query(rt._loop_state, 101, 3100)
+            rt._live_events = deque([(1, "old", False, object(), 96),
+                                     (1, "recent", False, object(), 99.5)])
+            self.assertGreaterEqual(rt._idle_wait(), 0.25)
+            rt._focus_iteration(reader, rt.sr.event_pipeline)
+            self.assertEqual([event[1] for event in rt._live_events], ["recent"])
+            reader.focused_node.assert_not_called()
+            reader.live_document_key.assert_not_called()
+
+    def test_slow_request_yields_to_focus_before_next_queued_action(self):
+        from kasa_sr.__main__ import KasaScreenReader
+        rt = WindowsRuntime(KasaScreenReader())
+        rt.say = Mock()
+        reader = Mock()
+        clock = [100.0]
+        def formatting():
+            clock[0] += 0.9
+            return "formatting"
+        reader.formatting_at_caret.side_effect = formatting
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=101), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", side_effect=lambda: clock[0]):
+            rt._request("formatting")
+            rt._request("formatting")
+            rt._process_uia_requests(reader)
+            reader.formatting_at_caret.assert_called_once()
+            self.assertEqual(rt._uia_requests.qsize(), 1)
+            rt._process_uia_requests(reader)
+            self.assertEqual(reader.formatting_at_caret.call_count, 2)
+
+    def test_window_switch_while_serving_request_yields_to_new_focus(self):
+        from kasa_sr.__main__ import KasaScreenReader
+        rt = WindowsRuntime(KasaScreenReader())
+        rt.say = Mock()
+        reader = Mock()
+        hwnd = [101]
+        def formatting():
+            hwnd[0] = 202
+            rt._request("refresh_focus")
+            return "old format"
+        reader.formatting_at_caret.side_effect = formatting
+        with patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]):
+            rt._request("formatting")
+            rt._process_uia_requests(reader)
+            reader.focused_node.assert_not_called()
+            self.assertEqual(rt._uia_requests.qsize(), 1)
+            rt.say.assert_not_called()
 
 
 if __name__ == "__main__":

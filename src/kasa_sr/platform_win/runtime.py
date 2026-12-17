@@ -5056,7 +5056,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
 
         scroll_item = None
-        for _ in range(8):
+        batch_hwnd = foreground_window()
+        deadline = time.monotonic() + 0.06
+        for index in range(8):
+            # A single provider call can take seconds. Do not compound that delay
+            # by running seven more before looking at the user's new focus.
+            if index and (time.monotonic() >= deadline or foreground_window() != batch_hwnd):
+                break
             try:
                 hwnd, req, source_buffer = self._uia_requests.get_nowait()
             except queue.Empty:
@@ -5075,7 +5081,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._tab_list(reader)
                 elif op == "formatting":
                     said = reader.formatting_at_caret()
-                    self.say(said or "No text with formatting here.", SpeechPriority.DIRECT_REQUEST)
+                    if hwnd == foreground_window():
+                        self.say(said or "No text with formatting here.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "select_tab":
                     self._select_tab(req[1])
                 elif op == "activate":
@@ -5158,7 +5165,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_window(reader)
                 elif op == "refresh_focus":
                     node = reader.focused_node()
-                    self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
+                    if hwnd == foreground_window():
+                        self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
                 elif op == "browse_check_state":
@@ -5223,7 +5231,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._announce_input_mode(False, explicit=True)
             except Exception:
                 self.log(f"browse request {op} failed:\n" + traceback.format_exc())
-        if (scroll_item is not None and scroll_item[0] == foreground_window()
+        if (scroll_item is not None and time.monotonic() < deadline and scroll_item[0] == foreground_window()
                 and scroll_item[2] is getattr(self, "buffer", None) and not self._browser_transition_active()):
             reader.scroll_into_view(scroll_item[1])
 
@@ -5886,8 +5894,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         the foreground program "where is focus?" 20 times a second slowed busy programs (Explorer during
         Windows+D), so without events it only checks a few times a second, faster just after a key press.
         """
-        if self._caret_requests or not self._uia_requests.empty() or getattr(self, "_live_events", None):
+        if self._caret_requests or not self._uia_requests.empty():
             return 0
+        if getattr(self, "_live_events", None):
+            from .winevents import foreground_window
+            if self._focus_query_allowed(getattr(self, "_loop_state", {}), foreground_window()):
+                return 0
+            # Pending live events cannot be resolved without calling the same hung
+            # provider. In backoff, avoid spinning continuously on those events.
+            return 0.25
         if getattr(self, "_pending_paste", None):
             return 0.08
         retry_at = getattr(getattr(self, "_uia_reader", None), "activation_retry_at", 0.0)
@@ -6785,6 +6800,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._wake.set()
                 return
             if not entering_window and request is None and not self._focus_query_allowed(st, hwnd):
+                events = getattr(self, "_live_events", None)
+                if events is not None:
+                    # Expire only old events; do not call the stalled provider for them.
+                    for _ in range(len(events)):
+                        try:
+                            event = events.popleft()
+                        except IndexError:
+                            break
+                        if time.monotonic() - event[4] <= 2:
+                            events.appendleft(event)
+                            break
                 return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
             nav_at_start = getattr(self, "_last_nav_key", 0.0)
@@ -7016,7 +7042,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node is None and pending_paste and now - pending_paste[2] >= 1.5:
                 self._pending_paste = None
             last_node = st["last_node"]
-            if last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]:
+            if (last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]
+                    and hwnd == getattr(self, "_focused_hwnd", 0) == foreground_window()):
                 st["next_terminal"] = now + 0.25
                 self._check_terminal(reader)
 
@@ -8094,6 +8121,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..apps.sound_recorder import is_sound_recorder, recorder_label
         if not labeled and not node.is_protected and is_sound_recorder(node.app_name, node.window_title):
             node.name = recorder_label(node.name, node.automation_id)
+        if not labeled and not node.is_protected and is_whatsapp(node.app_name) and node.role in (
+                Role.BUTTON, Role.MENU_ITEM):
+            from ..apps.wa_actions import call_control_label
+            node.name = call_control_label(node.name, node.automation_id, node.description or "")
         if (not labeled and not node.name and settings.ai_auto_labels and not node.is_protected
                 and not self.sr.security.private_mode
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):

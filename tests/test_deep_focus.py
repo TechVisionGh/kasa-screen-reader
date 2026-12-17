@@ -58,6 +58,48 @@ def test_windows_key_combos_pass_through_untouched():
 
 
 class TestWhatsAppActivation(unittest.TestCase):
+    def test_old_provider_focus_return_does_not_start_host_recovery(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        reader._is_host = Mock(return_value=True)
+        hwnd = [10]
+        def slow_focus():
+            hwnd[0] = 20
+            return object()
+        reader._uia.GetFocusedElement.side_effect = slow_focus
+        with patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]):
+            self.assertIsNone(reader.focused_element(poll=True))
+        reader._is_host.assert_not_called()
+
+    def test_switch_during_webview_wake_does_not_search_new_window_using_old_host(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        reader._uia.GetFocusedElement.return_value = object()
+        reader._is_host = Mock(return_value=True)
+        reader.runtime_key = Mock(return_value="bridge")
+        hwnd = [10]
+        def wake(_):
+            hwnd[0] = 20
+        reader._wake_webview = Mock(side_effect=wake)
+        reader._find_keyboard_focus = Mock()
+        with patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]), \
+             patch("kasa_sr.platform_win.winevents.wake_web_accessibility"), \
+             patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="WhatsApp.Root"):
+            self.assertIsNone(reader.focused_element(poll=True))
+        reader._find_keyboard_focus.assert_not_called()
+
+    def test_switch_during_near_focus_lookup_skips_full_tree_search(self):
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        hwnd = [10]
+        def near(_):
+            hwnd[0] = 20
+            return None
+        reader._search_near_last_focus = Mock(side_effect=near)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]):
+            self.assertIsNone(reader._find_keyboard_focus())
+        reader._uia.ElementFromHandle.assert_not_called()
+
     def test_host_recovers_focused_chat_without_a_navigation_key(self):
         reader = UIAReader.__new__(UIAReader)
         reader._uia = Mock()

@@ -490,7 +490,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             # Windows "what has focus?" afterwards can still return the old control (Alt+Tab switcher, menus,
             # web pages), which made Kasa late or silent until a key was released.
             ev = self._take_focus_event(max_age=1.0)
-            if ev and not self._is_host(ev) and self._accept_event(ev):
+            if ev and not self._is_host(ev) and hwnd == foreground_window() and self._accept_event(ev):
+                if hwnd != foreground_window():
+                    return None
                 self._event_el, self._event_time, self._event_hwnd = ev, getattr(self, "_taken_focus_at", now), hwnd
                 self._deep_el, self.deep_source = ev, "event"
                 self.activation_retry_at = 0.0
@@ -502,8 +504,15 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return last  # no newer event: keep it rather than flip back to a stale answer
         self._event_el = None
         el = self._uia.GetFocusedElement()
-        if el and self._is_host(el):
+        if hwnd != foreground_window():
+            return None  # the provider answered after Alt+Tab; do not inspect its old tree
+        is_host = bool(el and self._is_host(el))
+        if hwnd != foreground_window():
+            return None
+        if is_host:
             deep = self._deep_focus(el, poll)
+            if hwnd != foreground_window():
+                return None
             if deep:
                 return deep
         elif poll:
@@ -532,11 +541,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
     def _deep_focus(self, host: Any, poll: bool) -> Any:
         import time as _time
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        def current():
+            return hwnd == foreground_window()
         try:
-            from .winevents import foreground_window
-            key = self.runtime_key(host) + "|" + str(foreground_window())
+            key = self.runtime_key(host) + "|" + str(hwnd)
         except Exception:
             key = self.runtime_key(host)
+        if not current():
+            return None
         if key != getattr(self, "_deep_host", None):
             self._deep_host, self._deep_el = key, None
             self._searched_for, self._searches = 0.0, 0
@@ -547,13 +561,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return getattr(self, "_deep_el", None)
         self.deep_source = ""
         uev = self._take_focus_event()
-        if uev is not None and not self._is_host(uev) and self._event_belongs_to_foreground(uev):
+        if uev is not None and not self._is_host(uev) and current() and self._event_belongs_to_foreground(uev):
+            if not current():
+                return None
             self._deep_el, self.deep_source = uev, "event"
             self.activation_retry_at = 0.0
             return uev
         ev = self.winevents.take() if self.winevents is not None else None
         if ev is not None and ev[3] >= self.last_nav_key:
             el = self._element_from_winevent(ev)
+            if not current():
+                return None
             if el:
                 self._deep_el, self.deep_source = el, "winevent"
                 self.activation_retry_at = 0.0
@@ -561,7 +579,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         wake = getattr(self, "_webview_needs_wake", False) and self._deep_el is None
         if wake:
             self._webview_needs_wake = False
-            from .winevents import foreground_window, wake_web_accessibility
+            from .winevents import wake_web_accessibility
             from ..apps.whatsapp import is_whatsapp
             from ..apps.sound_recorder import is_sound_recorder
             import threading
@@ -569,6 +587,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             app = process_name(foreground_process_id()).casefold()
             if is_sound_recorder(app, foreground_window_title()):
                 el = self._find_keyboard_focus()
+                if not current():
+                    return None
                 if el is not None:
                     self._deep_el, self.deep_source = el, "recorder activation"
                     return el
@@ -579,13 +599,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             thread = getattr(self, "_webview_wake_thread", None)
             if thread is None or not thread.is_alive():
                 self._webview_wake_thread = threading.Thread(
-                    target=wake_web_accessibility, args=(foreground_window(),),
+                    target=wake_web_accessibility, args=(hwnd,),
                     name="kasa-wake-webview", daemon=True)
                 self._webview_wake_thread.start()
             self._wake_webview(host)
+            if not current():
+                return None
             if is_whatsapp(app):
                 # A full WinUI descendants scan can stall focus for seconds. Probe only the WebView.
                 el = self._find_keyboard_focus(scoped_only=True)
+                if not current():
+                    return None
                 if el is not None:
                     self._deep_el, self.deep_source = el, "activation search"
                     return el
@@ -597,7 +621,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             native_recorder = is_sound_recorder(process_name(foreground_process_id()), foreground_window_title())
             if not native_recorder and getattr(self, "_webview_el", None) is None:
                 self._wake_webview(host)
+                if not current():
+                    return None
             el = self._find_keyboard_focus() if native_recorder else self._find_keyboard_focus(scoped_only=True)
+            if not current():
+                return None
             if el is not None:
                 self._deep_el, self.deep_source = el, "activation retry"
                 return el
@@ -615,11 +643,15 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 return None
             if is_whatsapp(app) and getattr(self, "_webview_el", None) is None:
                 self._wake_webview(host)
+                if not current():
+                    return None
             el = self._find_keyboard_focus(scoped_only=is_whatsapp(app))
+            if not current():
+                return None
             if el is not None and self.runtime_key(el) != self.runtime_key(getattr(self, "_deep_el", None) or host):
                 self._deep_el, self.deep_source = el, "search"
                 self.activation_retry_at = 0.0
-        return getattr(self, "_deep_el", None)
+        return getattr(self, "_deep_el", None) if current() else None
 
     WEBVIEW_CLASSES = ("Microsoft.UI.Xaml.Controls.WebView2", "Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_0")
 
@@ -627,18 +659,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         """Find the embedded web view and ask for its first child: that switches Chromium's accessibility on."""
         try:
             from .winevents import foreground_window
+            hwnd = foreground_window()
             if process_name(foreground_process_id()).lower() == "explorer":
                 return  # the desktop and taskbar have no embedded web view
-            top = self._uia.ElementFromHandle(foreground_window())
+            top = self._uia.ElementFromHandle(hwnd)
+            if hwnd != foreground_window():
+                return
             conds = [self._uia.CreatePropertyCondition(30012, c) for c in self.WEBVIEW_CLASSES]
             cond = self._uia.CreateOrConditionFromArray(conds) if hasattr(self._uia, "CreateOrConditionFromArray") \
                 else self._uia.CreateOrCondition(conds[0], conds[1])
             wv = top.FindFirst(4, cond)
-            if wv:
+            if wv and hwnd == foreground_window():
                 self._webview_el = wv
                 walker = self._uia.RawViewWalker
                 child = walker.GetFirstChildElement(wv)
-                if child:
+                if child and hwnd == foreground_window():
                     _ = child.CurrentName  # touching the content builds the page's accessibility tree
         except Exception as exc:
             self.last_error = f"web view wake failed: {exc}"
@@ -718,24 +753,33 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def _find_keyboard_focus(self, *, scoped_only: bool = False) -> Any:
         try:
             import time as _time
+            from .winevents import foreground_window
+            hwnd = foreground_window()
             t0 = _time.monotonic()
             cond = self._uia.CreatePropertyCondition(30008, True)  # HasKeyboardFocus
             near = self._search_near_last_focus(cond)
+            if hwnd != foreground_window():
+                return None
             if near is not None:
                 self.last_error = (f"keyboard focus search: near last item, "
                                    f"{int((_time.monotonic() - t0) * 1000)} ms")
                 return near
-            from .winevents import foreground_window
             # Search only inside the web view when there is one: the whole window took 2.7 s in WhatsApp.
             top = getattr(self, "_webview_el", None)
             if not top:
                 if scoped_only:
                     return None
-                top = self._uia.ElementFromHandle(foreground_window())
+                top = self._uia.ElementFromHandle(hwnd)
+            if hwnd != foreground_window():
+                return None
             found = top.FindAll(4, cond)  # TreeScope_Descendants
+            if hwnd != foreground_window():
+                return None
             best = None
             n = found.Length if found else 0
             for i in range(n):
+                if hwnd != foreground_window():
+                    return None
                 el = found.GetElement(i)
                 if not self._is_host(el):
                     best = el  # document order: the deepest/last match is the real focus
@@ -749,15 +793,18 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
 
     def focused_node(self) -> Optional[AccessibleNode]:
+        from .winevents import foreground_window
+        hwnd = foreground_window()
         try:
             el = self.focused_element(poll=True)
         except Exception as exc:
             self.last_error = f"GetFocusedElement failed: {exc}"
             return None
-        if not el:
+        if not el or hwnd != foreground_window():
             return None
         self.last_focus_el = el
-        return self.element_to_node(el)
+        node = self.element_to_node(el)
+        return node if hwnd == foreground_window() else None
 
     def nearest_buffer_index(self, buffer, el: Any = None) -> Optional[int]:
         """Where focus is in the browse copy when the focused element itself is not in it.
@@ -2456,6 +2503,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         from ..core.names import generic_control_name, fallback_name
         if is_sound_recorder(raw["app_name"], raw["window_title"]):
             raw["name"] = recorder_label(raw["name"], raw["automation_id"])
+        from ..apps.whatsapp import is_whatsapp
+        if is_whatsapp(raw["app_name"]) and raw["control_type_id"] in (50000, 50011, 50031):
+            from ..apps.wa_actions import call_control_label
+            raw["name"] = call_control_label(raw["name"], raw["automation_id"],
+                                             raw["description"], text(UIA_LEGACY_NAME))
         actionable = raw["control_type_id"] in self._ACTION_TYPES | {50004, 50015, 50016, 50031}
         if (actionable and generic_control_name(raw["name"])) or (
                 not raw["name"].strip() and raw["control_type_id"] not in self.HOST_CONTROL_TYPES):
