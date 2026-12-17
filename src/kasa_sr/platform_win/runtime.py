@@ -5095,7 +5095,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         caret.anchor = None
         if key in ("down", "up", "pagedown", "pageup"):
+            before = b.index
             item, text = b.move({"down": 1, "up": -1, "pagedown": 10, "pageup": -10}[key])
+            lo, hi = sorted((before, b.index))
+            passed = [b.items[j].kind for j in range(lo + 1, hi) if b.items[j].kind in ("edit", "combo box")]
+            if b.items and key in ("down", "up") and (passed or (item is not None and item.kind in ("edit", "combo box"))):
+                self.log(f"browse move {key}: to {item.kind if item else '-'} line {b.items[b.index].line}, "
+                         f"passed fields={passed}")
             if item is None and key in ("down", "pagedown") and self.mode == "browse":
                 self._request("refresh_more")  # feeds load more posts as the page scrolls
         elif key == "top":
@@ -5577,6 +5583,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             kinds[i.kind] = kinds.get(i.kind, 0) + 1
         if getattr(reader, "ads_skipped", 0):
             self.log(f"browse buffer: {reader.ads_skipped} sponsored posts left out")
+        fields = [i for i, it in enumerate(buffer.items) if it.kind in ("edit", "combo box")][:6]
+        for i in fields:
+            # The kinds of the lines around each form field (no words from the page), to find fields that
+            # cannot be reached or are read wrongly.
+            around = [f"{buffer.items[j].kind}{'*' if j == i else ''}/{buffer.items[j].line}"
+                      for j in range(max(0, i - 2), min(len(buffer.items), i + 3))]
+            self.log(f"browse buffer: field {i}: " + ", ".join(around))
         self.log(f"browse buffer: {len(buffer.items)} items in {ms} ms, long={long_items} "
                  + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
         if not current():

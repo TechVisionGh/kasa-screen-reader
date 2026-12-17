@@ -1367,6 +1367,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         ancestry_budget = 128
         container_heading = False
         pending_control = None
+        in_closed_combo = ""  # key of a closed drop-down (<select>): its hidden options follow it in the tree
+        combo_budget = 400
         count = min(elements.Length, self.MAX_BROWSE_ELEMENTS) if elements else 0
 
         def cached(e, pid, types):
@@ -1411,6 +1413,27 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 kind = HEADING
             else:
                 kind = type_kind.get(ctype)
+            if in_closed_combo:
+                # One line for the drop-down, as in NVDA. Chrome puts every option of a closed <select> after it
+                # ("MTN - 1.0GB list item" fifteen times on billbenprimehub.com), and Enter on one changed the
+                # choice. Leave out what is inside the drop-down; stop at the first thing that is not.
+                inside = False
+                if combo_budget > 0:
+                    combo_budget -= 1
+                    try:
+                        walker, cur = self._uia.ControlViewWalker, e
+                        for _ in range(4):
+                            cur = walker.GetParentElement(cur)
+                            if not cur:
+                                break
+                            if self.runtime_key(cur) == in_closed_combo:
+                                inside = True
+                                break
+                    except Exception:
+                        inside = False
+                if inside:
+                    continue
+                in_closed_combo = ""
             role = (cached(e, UIA_ARIA_ROLE, (str,)) or "").lower()
             start = _START_ROLES.get(role) or ("frame" if ctype == 50030 and i > 0 else
                                                "tab control" if ctype == 50018 else "")
@@ -1529,6 +1552,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     item.states.append("pressed" if toggle == 1 else "not pressed")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
             container_heading = kind == HEADING
+            in_closed_combo = item.key if kind == COMBO and "expanded" not in item.states else ""
             items.append(item)
             pending_control = None
             if ctype in self._ACTION_TYPES and item.key:
