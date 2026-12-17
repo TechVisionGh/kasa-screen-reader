@@ -45,6 +45,7 @@ class UtteranceRecord:
     audio_device: str
     app_name: str = ""
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    key_feedback: bool = False
     started: float = field(default_factory=time.perf_counter)  # precise start, for "stop what began before a key"
 
 
@@ -308,6 +309,7 @@ class SpeechEngine:
         pitch_delta: int = 0,
         after: bool = False,
         force: bool = False,
+        key_feedback: bool = False,
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
         ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed)."""
@@ -323,6 +325,9 @@ class SpeechEngine:
             if busy:
                 current = self.current_utterance
                 lower = priority < current.priority
+                # Finish the short key name before the resulting focus/state announcement.
+                # A new key name or urgent alert may still interrupt it.
+                after = after or (current.key_feedback and not key_feedback and priority <= SpeechPriority.KEYBOARD_NAV)
                 if after or lower or (defer_if_busy and priority == current.priority):
                     if self.lower_priority_policy == "review" and lower and not after:
                         return self._record(norm, priority, UtteranceStatus.HELD_FOR_REVIEW, app_name)
@@ -336,6 +341,7 @@ class SpeechEngine:
                 self.current_utterance.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = self.current_utterance
             rec = self._record(norm, priority, UtteranceStatus.SPOKEN, app_name)
+            rec.key_feedback = key_feedback
             self.current_utterance = rec
             self.last_spoken = rec
             self.paused = False

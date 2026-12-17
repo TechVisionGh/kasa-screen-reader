@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Callable, Dict, Optional, Set, Tuple
+from typing import Callable, Dict, Optional, Set, Tuple, Union
 
 VK_BACK, VK_TAB, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_MENU = 0x08, 0x09, 0x0D, 0x10, 0x11, 0x12
 VK_CAPITAL, VK_ESCAPE, VK_SPACE, VK_INSERT, VK_DELETE = 0x14, 0x1B, 0x20, 0x2D, 0x2E
@@ -84,7 +84,11 @@ class ChordTracker:
         layer_pending: Callable[[], bool] = lambda: False,
         numpad_free: Callable[[], bool] = lambda: True,
         layer_capture: Optional[Callable[[str], bool]] = None,
+        feedback_mode: Callable[[], str] = lambda: "off",
     ) -> None:
+        self.feedback_mode = feedback_mode
+        self.command_feedback: Optional[str] = None
+        self._escape_down = False
         self.layer_capture = layer_capture
         self.layer_pending = layer_pending  # a layered command waits for its next key (Kasa Classic: Insert+Space)
         self.numpad_free = numpad_free      # False while typing in a text box: the numpad types there
@@ -122,6 +126,38 @@ class ChordTracker:
     def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
                extended: bool = True, from_kasa: bool = False,
                injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
+        """Route the key normally; expose optional feedback separately from the action."""
+        self.command_feedback = None
+        repeat_escape = self._escape_down
+        if not injected and vk == VK_ESCAPE:
+            self._escape_down = down
+        help_on = self.help_mode()
+        passthrough = self.pass_through_armed()
+        result = self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
+        if not down or injected or help_on or passthrough or self.win_down or self.kasa_down is not None:
+            return result
+        mode = self.feedback_mode()
+        if mode == "off" or vk in _MOD_OF or vk in LOCK_KEY_NAMES or vk in (VK_LWIN, VK_RWIN):
+            return result
+        if vk == VK_ESCAPE and not self.mods:
+            if not repeat_escape:
+                self.command_feedback = "Escape"
+            return result
+        if mode != "commands" or result[0]:
+            return result  # consumed screen reader commands already give their own feedback
+        mods = self.mods
+        if {"Ctrl", "Alt"} <= mods:
+            return result  # AltGr can produce printable (including protected) text
+        if vk in NAV_VKS or vk == VK_ESCAPE or 0x70 <= vk <= 0x87 or vk in (VK_INSERT, 0x2C, 0x5D, 0x13) or (
+                mods & {"Ctrl", "Alt"} and vk in _KEY_NAMES):
+            name = {0x2C: "Print Screen", 0x5D: "Applications", 0x13: "Pause", 0x21: "Page Up",
+                    0x22: "Page Down"}.get(vk, key_name(vk))
+            self.command_feedback = " plus ".join([m for m in _MOD_ORDER if m in mods] + [name])
+        return result
+
+    def _route_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
+                   extended: bool = True, from_kasa: bool = False,
+                   injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Return (swallow, gesture, action). gesture -> InputManager; action -> runtime built-ins."""
         now = time.monotonic() if now is None else now
         if injected:
@@ -320,7 +356,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
     WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_QUIT = 0x100, 0x101, 0x104, 0x105, 0x12
     LLKHF_INJECTED = 0x10
 
-    def __init__(self, tracker: ChordTracker, on_event: Callable[[Optional[str], Optional[str]], None]) -> None:
+    def __init__(self, tracker: ChordTracker, on_event: Callable[[Optional[str], Union[str, tuple, None]], None]) -> None:
         if sys.platform != "win32":
             raise RuntimeError("Win32KeyboardHook requires Windows")
         import ctypes
@@ -411,7 +447,10 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 if self.tracker.mask_menu:
                     self.tracker.mask_menu = False
                     self.send_key(0xFF)  # an unused key: Alt is no longer "pressed alone", so no menu opens
-                if gesture or action:
+                feedback = self.tracker.command_feedback
+                if feedback:
+                    self.on_event(gesture, ("command_feedback", feedback, action))
+                elif gesture or action:
                     self.on_event(gesture, action)
                 if swallow:
                     return 1

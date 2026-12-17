@@ -79,6 +79,8 @@ def _rows() -> List[Row]:
             "Keyboard help on or off: keys say what they do instead of doing it.", J, "General")
         add("classic", layout, "Kasa+Space J", "open_help_search", "Search Kasa's commands by name.", J,
             "Layered commands", context="layer")
+        add("classic", layout, "Kasa+2", "classic_typing_echo", "Cycle typing echo: characters, words, both or off.",
+            "jaws-keystrokes", "Miscellaneous")
         add("classic", layout, "Kasa+3", "pass_through_next", "Send the next key straight to the program.", J,
             "General")
         add("classic", layout, "Kasa+Space H", "open_speech_history", "Speech history: what Kasa said recently.", J,
@@ -119,6 +121,9 @@ def _rows() -> List[Row]:
             repeat="twice: spell it")
         add("navigator", layout, "Kasa+1", "toggle_keyboard_help",
             "Input help on or off: keys say what they do instead of doing it.", N, "General")
+        add("navigator", layout, "Kasa+2", "toggle_echo_characters", "Toggle spoken typed characters.", N, "Keyboard")
+        add("navigator", layout, "Kasa+3", "toggle_echo_words", "Toggle spoken typed words.", N, "Keyboard")
+        add("navigator", layout, "Kasa+4", "navigator_command_feedback", "Toggle spoken command keys.", N, "Keyboard")
         add("navigator", layout, "Kasa+F2", "pass_through_next", "Send the next key straight to the program.", N,
             "General")
         add("navigator", layout, "Kasa+Space", "toggle_browse_focus", "Switch between browse mode and focus mode.", N,

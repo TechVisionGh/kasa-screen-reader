@@ -178,6 +178,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _register_runtime_handlers(self) -> None:
         im = self.sr.input_manager
+        im.register_handler("classic_typing_echo", self._classic_typing_echo)
+        im.register_handler("navigator_command_feedback", self._toggle_navigator_command_feedback)
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
@@ -2655,10 +2657,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Kasa Screen Reader exiting."
 
     # ---------------------------------------------------------------- keyboard
-    def _on_key_event(self, gesture: Optional[str], action: Optional[str]) -> None:
+    def _key_feedback_mode(self) -> str:
+        profile = self.sr.input_manager.profile
+        settings = self.sr.settings
+        if profile == "classic" and settings.classic_escape_feedback:
+            return "escape"
+        if profile == "navigator" and settings.navigator_command_feedback:
+            return "commands"
+        return "off"
+
+    def _toggle_navigator_command_feedback(self) -> str:
+        settings = self.sr.settings
+        settings.navigator_command_feedback = not settings.navigator_command_feedback
+        self._save_settings_soon()
+        return "Speak command keys " + ("on." if settings.navigator_command_feedback else "off.")
+
+    def _classic_typing_echo(self) -> str:
+        settings = self.sr.settings
+        modes = ((False, False, "Off"), (True, False, "Characters"),
+                 (False, True, "Words"), (True, True, "Characters and words"))
+        current = next(i for i, (c, w, _) in enumerate(modes)
+                       if (settings.echo_characters, settings.echo_words) == (c, w))
+        c, w, label = modes[(current + 1) % len(modes)]
+        settings.echo_characters = self.echo.echo_characters = c
+        settings.echo_words = self.echo.echo_words = w
+        self.echo.reset()
+        self._save_settings_soon()
+        return "Typing echo: " + label + "."
+
+    def _on_key_event(self, gesture: Optional[str], action) -> None:
         # Called inside the hook callback: enqueue only.
+        feedback = None
+        if isinstance(action, tuple) and action[0] == "command_feedback":
+            _, feedback, action = action
         self._last_key_time = time.monotonic()
-        if gesture or (action and action not in URGENT_ACTIONS):
+        if feedback or gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action and action.startswith(("char:", "nav:", "edit:")):
@@ -2692,10 +2725,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Like NVDA: an arrow, Tab, Enter, Backspace, Home, End or Page key silences what is being read at
             # once, even when focus cannot move (the top or bottom of a list or a chat).
             self._urgent.put(("nav_stop", time.perf_counter()))  # precise clock: Windows' monotonic ticks 15 ms
-        elif gesture and self.sr.settings.interrupt_on_navigation and action not in URGENT_ACTIONS:
+        elif (gesture or feedback) and self.sr.settings.interrupt_on_navigation and action not in URGENT_ACTIONS:
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
+        if feedback:
+            self._commands.put((None, ("command_feedback", feedback)))
+            self._wake.set()
+            if not gesture and not action:
+                return
         if action and (action in URGENT_ACTIONS or action.startswith("lock_state:")) and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
@@ -2999,7 +3037,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
-                if isinstance(action, tuple) and action[0] == "nav_stop":
+                if isinstance(action, tuple) and action[0] == "command_feedback":
+                    self.sr.speech.speak(action[1], priority=SpeechPriority.KEYBOARD_NAV, key_feedback=True)
+                elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
                     self._vdj_after_key()
@@ -7810,6 +7850,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._keyboard_mode, intercept=self._intercept_key,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
+                               feedback_mode=self._key_feedback_mode,
                                numpad_free=lambda: not self.sr.speech.asleep and
                                (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
                                 or not self._focus_state()[1]))

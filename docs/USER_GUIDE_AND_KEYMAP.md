@@ -85,6 +85,8 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Space then J | Search Kasa's commands by name. |
 | Kasa+Space then H | Speech history. |
 | Kasa+Space then O then W | Read the window in front with text recognition. |
+| Escape | Says “Escape” once per press, while still closing dialogs or leaving modes normally. Turn this off in Keyboard settings if preferred. |
+| Kasa+2 | Cycle typing echo through characters, words, both, and off. |
 | Kasa+3 | Send the next key straight to the program. |
 | Numpad Plus; Kasa+Semicolon | Follow Windows focus again. |
 | Numpad Minus; Kasa+P | Review cursor: explore the screen without moving focus. |
@@ -109,6 +111,8 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Shift+Up Arrow; Kasa+Shift+S | Read the selected text. |
 | Kasa+Numpad 5; Kasa+Shift+O | Say the object you are reviewing. |
 | Kasa+R | Read the item you are on with text recognition. |
+| Kasa+2; Kasa+3 | Turn spoken characters or words on or off. |
+| Kasa+4 | Turn command-key names (including Escape and other ordinary command keys) on or off. Off by default; the choice is saved independently of Classic. |
 | Kasa+F2 | Send the next key straight to the program. |
 | Kasa+Space | Switch between browse mode and focus mode. |
 | Kasa+X; Kasa+Ctrl+X | Repeat what Kasa just said; copy it to the clipboard (Ctrl key added). |

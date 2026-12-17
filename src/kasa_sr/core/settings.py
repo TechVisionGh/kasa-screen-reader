@@ -41,6 +41,8 @@ class UserSettings:
     announce_window_changes: bool = True
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True
+    classic_escape_feedback: bool = True  # speak Escape without changing its routing
+    navigator_command_feedback: bool = False  # NVDA-style optional command-key echo
     echo_characters: bool = True
     echo_words: bool = False            # like NVDA: typed letters are spoken, the whole word is not repeated
     say_cap_before_capitals: bool = True  # "cap A" when typing or reading by letter
