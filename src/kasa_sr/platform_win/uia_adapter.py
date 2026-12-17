@@ -135,6 +135,7 @@ _START_ROLES = {"article": "article", "blockquote": "block quote", "paragraph": 
                 "video": "embedded object", "audio": "embedded object", "embed": "embedded object",
                 "tablist": "tab control", "iframe": "frame"}
 UIA_TABLE_ITEM_PATTERN = 10013
+UIA_GRID_ITEM_PATTERN = 10007
 
 
 @dataclass
@@ -239,7 +240,9 @@ class WindowsAccessibilityAdapter:
             bounds = Bounds(int(raw["left"]), int(raw["top"]), int(raw["width"]), int(raw["height"]))
 
         table_cell = None
-        if raw.get("grid_row") is not None and raw.get("grid_column") is not None:
+        if (type(raw.get("grid_row")) is int and type(raw.get("grid_column")) is int
+                and raw["grid_row"] >= 0 and raw["grid_column"] >= 0
+                and raw.get("grid_is_table") is True):
             table_cell = TableCellInfo(
                 row=int(raw["grid_row"]) + 1, column=int(raw["grid_column"]) + 1,
                 column_header=raw.get("column_header"), row_header=raw.get("row_header"),
@@ -1680,6 +1683,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return None
 
+    @staticmethod
+    def _in_data_grid(el: Any) -> bool:
+        """GridItem can describe icon layout too; only a real table/data grid counts."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationGridItemPattern
+            pattern = el.GetCurrentPattern(UIA_GRID_ITEM_PATTERN)
+            if not pattern:
+                return False
+            grid = pattern.QueryInterface(IUIAutomationGridItemPattern).CurrentContainingGrid
+            if not grid or grid.CurrentControlType not in (50028, 50036):
+                return False
+            role = _state_property(grid, False, UIA_ARIA_ROLE, (str,))
+            return (role or "").strip().lower() not in ("presentation", "none", "list", "listbox", "group")
+        except Exception:
+            return False
+
     def _table_headers(self, el: Any) -> Dict[str, str]:
         """Column and row header names for a table or grid cell (Excel, Access datasheets, web tables)."""
         out: Dict[str, str] = {}
@@ -2385,7 +2404,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     NODE_PROPS = (30005, 30003, 30013, 30010, 30019, 30008, 30001, 30006, 30007, 30026, 30004, 30012, 30024,
                   30011, 30002, UIA_VALUE_VALUE, UIA_VALUE_IS_READONLY, UIA_TOGGLE_STATE, UIA_EXPAND_COLLAPSE_STATE,
                   UIA_SELECTION_ITEM_IS_SELECTED, UIA_IS_REQUIRED_FOR_FORM, UIA_IS_DIALOG, UIA_HEADING_LEVEL,
-                  UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
+                  UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_IS_GRID_ITEM_PATTERN_AVAILABLE,
+                  UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
                   UIA_LEGACY_STATE, UIA_LEGACY_NAME, UIA_RANGE_VALUE, UIA_RANGE_MINIMUM, UIA_RANGE_MAXIMUM)  # LegacyIAccessible name: a fallback for controls with no name
 
     def _node_cache_request(self):
@@ -2482,9 +2502,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         pos, size = prop(UIA_POSITION_IN_SET, (int,)), prop(UIA_SIZE_OF_SET, (int,))
         if pos and size:
             raw["position_in_set"], raw["set_size"] = pos, size
-        row, col = prop(UIA_GRID_ITEM_ROW, (int,)), prop(UIA_GRID_ITEM_COLUMN, (int,))
-        if row is not None and col is not None:
-            raw["grid_row"], raw["grid_column"] = row, col
+        # Unsupported numeric UIA properties default to zero; zero is also a real
+        # first-cell coordinate. Require actual GridItem support and a semantic table.
+        if _state_property(el, cached, UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, (bool,)) is True:
+            row = _state_property(el, cached, UIA_GRID_ITEM_ROW, (int,))
+            col = _state_property(el, cached, UIA_GRID_ITEM_COLUMN, (int,))
+            if row is not None and col is not None and row >= 0 and col >= 0 and self._in_data_grid(el):
+                raw.update(grid_row=row, grid_column=col, grid_is_table=True)
+                raw.update(self._table_headers(el))
         rect = prop(30001, (tuple, list))
         if rect and len(rect) == 4:
             raw.update(left=int(rect[0]), top=int(rect[1]), width=int(rect[2]), height=int(rect[3]))
@@ -2498,8 +2523,6 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         lvl = prop(UIA_LEVEL, (int,))
         if lvl:
             raw["tree_level"] = lvl
-        if row is not None and col is not None:
-            raw.update(self._table_headers(el))
         node = self.adapter.normalize_from_raw(raw, SemanticOrigin.UIA)
         if level and 80051 <= level <= 80059:
             node.role = Role.HEADING

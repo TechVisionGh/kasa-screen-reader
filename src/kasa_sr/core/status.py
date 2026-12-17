@@ -73,3 +73,86 @@ def time_and_battery(now: Optional[datetime] = None, battery: Optional[Battery] 
     if battery is None:
         battery = read()
     return f"{describe_time(now)}. {describe_battery(battery)}"
+
+
+@dataclass(frozen=True)
+class Network:
+    name: str
+    kind: str
+    internet: Optional[bool]
+
+
+def parse_network_profiles(raw) -> Optional[list[Network]]:
+    """Normalize Windows connection profiles; never guess Internet from a Wi-Fi association."""
+    if not isinstance(raw, list):
+        return None
+    profiles = []
+    for obj in raw:
+        if not isinstance(obj, dict):
+            return None
+        states = {str(obj.get(k, "")).lower() for k in ("ipv4", "ipv6")}
+        if states == {"disconnected"}:
+            continue
+        known = {"disconnected", "notraffic", "subnet", "localnetwork"}
+        internet = True if "internet" in states else False if states <= known else None
+        kind = {6: "Ethernet", 71: "Wi-Fi", 243: "Mobile broadband", 244: "Mobile broadband",
+                131: "Tunnel or VPN", 23: "Point-to-point connection", 117: "Ethernet"}.get(obj.get("type") if type(obj.get("type")) is int else None)
+        if kind is None:
+            kind = "Network"
+        name = " ".join(str(obj.get("name") or obj.get("alias") or "Unnamed connection").split())[:120]
+        profiles.append(Network(name, kind, internet))
+    return profiles
+
+
+def describe_networks(profiles: Optional[list[Network]]) -> str:
+    if profiles is None:
+        return "Network status unavailable."
+    if not profiles:
+        return "No active network connection reported by Windows. No internet connection reported."
+    words = []
+    for p in profiles[:5]:
+        suffix = ("Internet available" if p.internet is True else
+                  "no internet access reported" if p.internet is False else "internet status unknown")
+        words.append(f"{p.kind}, connected to {p.name}, {suffix}.")
+    if len(profiles) > 5:
+        words.append(f"{len(profiles)-5} additional network connections.")
+    return " ".join(words)
+
+
+def read_networks() -> Optional[list[Network]]:
+    """Query Windows' own NCSI status and active network profile names; no external probes."""
+    if sys.platform != "win32":
+        return None
+    import json
+    import os
+    import subprocess
+    # No localized command-output parsing, no user inputs in the command and no extra libraries.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$profiles = @(Get-NetConnectionProfile -ErrorAction Stop)
+$adapters = @{}
+# .NET enumerates adapter types locally, without a second slow CIM query.
+try {
+  foreach ($adapter in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+    $ip = $adapter.GetIPProperties()
+    $kind = [int]$adapter.NetworkInterfaceType
+    try { $adapters[[int]($ip.GetIPv4Properties().Index)] = $kind } catch {}
+    try { $adapters[[int]($ip.GetIPv6Properties().Index)] = $kind } catch {}
+  }
+} catch {}
+$result = @($profiles | ForEach-Object {
+  @{name=[string]$_.Name; alias=[string]$_.InterfaceAlias; type=$adapters[[int]$_.InterfaceIndex];
+    ipv4=[string]$_.IPv4Connectivity; ipv6=[string]$_.IPv6Connectivity}
+})
+ConvertTo-Json -InputObject $result -Compress
+"""
+    try:
+        exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                           "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        result = subprocess.run([exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                capture_output=True, timeout=4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                check=True, encoding="utf-8", errors="replace")
+        return parse_network_profiles(json.loads(result.stdout))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None

@@ -66,6 +66,36 @@ class WindowsApplicationTests(unittest.TestCase):
         self.assertEqual(self.reader.element_to_node(element(3, 50015, "Position", {**extra, 30045: "2 seconds"})).value,
                          "2 seconds")
 
+    def test_grid_defaults_do_not_announce_coordinates_on_ordinary_controls(self):
+        from kasa_sr.platform_win.uia_adapter import (
+            UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN)
+        for kind, name in ((50007, "Music"), (50000, "Send"), (50020, "WhatsApp message"),
+                           (50029, "Conversation"), (50006, "Desktop icon"), (50004, "Search")):
+            # Simulate a provider which gives the default integer zero even when
+            # the coordinates are not supported. Real first cells also start at zero.
+            el = element(2, kind, name, {UIA_GRID_ITEM_ROW: 0, UIA_GRID_ITEM_COLUMN: 0})
+            self.assertIsNone(self.reader.element_to_node(el).table_cell)
+            self.assertNotIn("row 1 column 1", self.reader.element_to_node(el).to_summary())
+            el = element(2, kind, name, {UIA_IS_GRID_ITEM_PATTERN_AVAILABLE: True,
+                                         UIA_GRID_ITEM_ROW: 0, UIA_GRID_ITEM_COLUMN: 0})
+            with patch.object(self.reader, "_in_data_grid", return_value=False):
+                self.assertIsNone(self.reader.element_to_node(el).table_cell)
+
+    def test_real_first_table_cell_retains_coordinates_and_header(self):
+        from kasa_sr.core import models
+        from kasa_sr.platform_win.uia_adapter import (
+            UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN)
+        el = element(1, 50029, "42", {UIA_IS_GRID_ITEM_PATTERN_AVAILABLE: True,
+                                      UIA_GRID_ITEM_ROW: 0, UIA_GRID_ITEM_COLUMN: 0})
+        with patch.object(self.reader, "_in_data_grid", return_value=True), \
+             patch.object(self.reader, "_table_headers", return_value={"column_header": "Balance"}):
+            node = self.reader.element_to_node(el)
+        self.assertEqual((node.table_cell.row, node.table_cell.column), (1, 1))
+        self.assertIn("Balance row 1 column 1", node.to_summary())
+        with patch.object(models, "REPORT_TABLE_COORDINATES", False):
+            self.assertNotIn("row 1 column 1", node.to_summary())
+            self.assertEqual(node.table_cell.row, 1)
+
     def test_recorder_control_review_handles_stale_hidden_and_unknown(self):
         visible = element(1, 50015, "Playback position")
         hidden = element(2, 50000, "Hidden")

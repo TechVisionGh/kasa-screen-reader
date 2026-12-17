@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kasa-screen-reader"
-version = "0.55.11"
+version = "0.55.12"
 description = "Kasa Screen Reader: Production-oriented Windows screen reader, braille, magnification, and workplace accessibility suite grounded in Ghanaian and global workplace research."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -42,3 +42,6 @@ kasa-sr = "kasa_sr.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"kasa_sr.apps" = ["reaper_bridge.lua"]

@@ -464,8 +464,8 @@ it closes a window or locks the computer.
 
 - Classic: Kasa+5 reports text and background colours when the focused text caret exposes colour attributes. Kasa does not guess colours of browse items without a real caret.
 - Classic: Kasa+Alt+Shift+W opens a read-only control review. Use arrows, Control+C for selected text, and Escape to leave. The review is limited to the selected control's text or its accessible summary, with a 16,000-character limit.
-- Classic: Kasa+6 or Kasa+V opens settings; Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery status; Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
-- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively. Kasa+Shift+B reports battery; Kasa+F12 reports time or date on a second press.
+- Classic: Kasa+6 or Kasa+V opens settings (also Kasa+8, a Kasa-specific alias; Kasa+Alt+8 clicks the left mouse button instead); Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery and charger status immediately, then Windows network profile, connection type and reported internet access. Wi-Fi hotspots are identified by their network name; Windows does not reliably distinguish hotspot devices from other access points. The network report can be disabled in Object presentation. Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively; Ctrl+D, Ctrl+B, Ctrl+M and Ctrl+O with the modifier open Document formatting, Browse mode, Mouse and Object presentation. Kasa+Shift+B reports battery only; Kasa+F12 reports time or date on a second press.
 - Navigator: Kasa+Ctrl+Space requests focus in the outer web document when Windows exposes an embedded document or web application. If the provider refuses focus, Kasa reports that instead.
 
 ## 14. Mouse and exploring the screen
@@ -704,3 +704,96 @@ files before you download them.
 | Something else | Press Kasa+F12 at that place, or send a report with Kasa+Ctrl+F12. |
 
 The longer notes from earlier versions are in **RELEASE_NOTES_AND_DETAILS.md** in the same folder.
+
+### REAPER music production (Kasa Classic)
+
+Kasa now includes an original REAPER ReaScript bridge. No JAWS installation or
+JAWS scripts are required. While REAPER has focus in Kasa Classic, press Insert
+or Caps Lock + Z, then O to copy the companion into the REAPER Scripts folder
+and hear setup instructions. In REAPER's Actions list (Question Mark in the
+default keymap), choose New action, Load ReaScript, select
+`Kasa REAPER Bridge.lua` in that folder, and run the action once per REAPER
+session. Running the companion again stops it. This does not change your REAPER
+keymap, start recording, or enable any web interface. If you use a portable
+copy of REAPER, load the script from the location Kasa announces.
+
+| Key | Action |
+| --- | --- |
+| Modifier + Tab | Last touched track/track FX parameter, when exposed |
+| Modifier + Page Down | Project, transport state, position and selected track |
+| Modifier + Z then H | REAPER layer help |
+| Modifier + Z then T | List this project's track bookmarks |
+| Modifier + Z then Shift + 1 through 0 | Save selected track to one of 10 slots |
+| Modifier + Z then 1 through 0 | Select that bookmarked track |
+| Modifier + Z then V | Read up to 100 exposed track FX parameters in an accessible review |
+| Modifier + Z then M | Toggle spoken gain-reduction monitoring on the selected track; stops when REAPER loses focus |
+| Modifier + Z then Shift + M | Read supported compressor gain reduction once |
+| Modifier + Z then L | Read the track list, including selected, muted, soloed and record-armed states |
+| Modifier + Z then U | Announce the available undo and redo actions without executing either |
+| Modifier + Z then B | Read selected track volume, pan, mute, solo and record-arm; permit one guarded mixer adjustment |
+| Modifier + Z then Ctrl + Up / Down | Adjust volume by 1 dB after reading mixer with B |
+| Modifier + Z then Ctrl + Left / Right | Adjust supported balance pan by 5 percentage points after reading mixer with B |
+| Modifier + Z then F | Start read-only review of the first exposed track FX parameter |
+| Modifier + Z then Left / Right | Review previous / next parameter, crossing effects without moving keyboard focus |
+| Modifier + Z then P | Repeat the current parameter's name and value |
+| Modifier + Z then R | Toggle foreground-only transport/repeat announcements |
+| Modifier + Z then C | Read edit cursor and actual playback position |
+| Modifier + Z then S | Read time selection and loop points (start, end and duration) |
+| Modifier + Z then I | Review up to 20 selected audio/MIDI items, their positions, lengths and lock/mute states |
+| Modifier + Z then A | Review record-armed tracks |
+| Modifier + Z then O | Install companion and hear setup instructions |
+| Modifier + Z then Escape | Close the layer |
+| Shift + Alt + Home | Pass the next key through |
+| Ctrl + Windows + Tab | In a detected dialog, remember a named control with stable UIA identity |
+| Windows + Tab | In the same named dialog, focus the uniquely matching saved control |
+| Modifier + Z then Shift + Home | Remember a stable, named control in the open dialog for read-only monitoring |
+| Modifier + Z then Ctrl + Home | Read the monitor control's current value without moving focus |
+| Ctrl + Shift + F / L | Focus the filter / results in Actions or Add FX |
+| Ctrl + Shift + C | Close Actions; only focus Close in Add FX, so no effect is accidentally inserted |
+| Ctrl + Modifier + 1 through 0 | Read exposed columns 1 through 10 in a focused row in Actions, Track Manager, Render Queue, Undo History or Media Explorer |
+| Modifier + H | Contextual help in those recognized REAPER dialogs |
+
+Track bookmarks are stored per project by track GUID; save the project normally
+to retain them. Dialog bookmarks stay in Kasa settings. Kasa refuses ambiguous
+or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
+Effect parameter review is read-only. Compressor monitoring is opt-in, uses only foreground REAPER,
+announces changes of at least two decibels at most every two seconds, and only speaks when the speech engine is idle, without queuing old meter readings. Shift+M gives a one-off reading. Take FX, custom inaccessible effect controls,
+nudge autoplay and full plug-in editing still require additional work. The dialog commands rely on recognizable English window titles and UI Automation metadata. A missing, protected or ambiguous control is never guessed or activated. The monitor object is bound to the open dialog and is not carried over to another dialog.
+Bridge availability and UIA dialog support depend on the installed REAPER version
+and plug-in. Real Windows/REAPER testing is required.
+
+### Windows package size
+
+The Windows release build checks the final installer against a 20 MB download
+budget and the complete installed program against a 50 MB program-folder
+budget (decimal MB). The report lists the largest ten shipped files. A build
+that exceeds either budget fails before publication, instead of silently
+growing. Large optional vision, offline voice and media packs remain separate,
+on-demand downloads. These budgets apply to the core installer, not to the
+space used by separately downloaded optional features.
+
+
+**REAPER mixer and parameter review:** The mixer permits one adjustment within
+20 seconds of a reading, only while stopped with exactly one selected track,
+trim/read automation and no track envelopes. If the project, selected track or
+values change, read the mixer again. Each accepted adjustment creates an undo
+point. Silent tracks, unsupported pan modes and out-of-range volume changes are
+not adjusted. Parameter review is read-only; it supports exposed top-level track
+FX, including supported instruments, not arbitrary plugin GUI controls or nested
+FX. Reinstall the companion through Modifier + Z then O and restart its action
+after updating Kasa to load the new commands.
+
+
+**Transport and editing review:** R enables optional announcements of observed play,
+pause, record, recording paused, stop and repeat changes. It does not intercept
+REAPER's native transport shortcuts, and stops when REAPER loses focus. It
+announces only the newest sampled state when speech is idle; very brief or
+intermediate transitions may be skipped. C reports distinct edit and play
+positions. S, I and A are read-only, without moving the cursor, changing selection,
+arming tracks or starting/stopping playback. Reinstall and restart the bridge as
+described above.
+
+**Table speech:** Ordinary desktop icons, chat messages and controls no longer receive
+default row/column numbers. Real grid/table cells retain their position. Turn off
+“Say row and column in real table focus announcements” in Document formatting
+if you prefer less verbosity; explicit table navigation still works.

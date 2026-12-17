@@ -268,6 +268,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
         im.register_handler("profile_speech_settings", lambda: self._profile_settings_request("Speech"))
         im.register_handler("profile_keyboard_settings", lambda: self._profile_settings_request("Keyboard"))
+        im.register_handler("profile_document_settings", lambda: self._profile_settings_request("Document formatting"))
+        im.register_handler("profile_browse_settings", lambda: self._profile_settings_request("Browse mode"))
+        im.register_handler("profile_mouse_settings", lambda: self._profile_settings_request("Mouse"))
+        im.register_handler("profile_object_settings", lambda: self._profile_settings_request("Object presentation"))
         im.register_handler("classic_rate_save_up", lambda: self._classic_save_rate(1))
         im.register_handler("classic_rate_save_down", lambda: self._classic_save_rate(-1))
         im.register_handler("navigator_containing_document", lambda: self._profile_control_request("containing"))
@@ -1932,6 +1936,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
                 setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
+            elif changed == "report_table_coordinates":
+                from ..core import models
+                models.REPORT_TABLE_COORDINATES = st.report_table_coordinates
+            elif changed == "speech_gaps":
+                from ..core import models
+                models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
             elif changed == "natural_listening":
                 if st.natural_listening:
                     threading.Thread(target=self._natural_listening_setup, name="kasa-natural-download",
@@ -2858,7 +2868,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 threading.Thread(target=self._wa_close_chat, args=(int(gesture.rsplit(":", 1)[1]), self._last_key_time),
                                  name="kasa-wa-close", daemon=True).start()
                 return
-            if gesture and gesture.startswith("wa:"):
+            if gesture and gesture.startswith("reaper:"):
+                from .winevents import foreground_window
+                action = ("reaper_context", foreground_window(), self._key_event_sequence)
+            elif gesture and gesture.startswith("wa:"):
                 from .winevents import foreground_window
                 action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
             elif gesture and gesture.startswith("browse:"):
@@ -3177,6 +3190,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             and source_buffer is not self.buffer)):
                     continue
                 action = None
+            reaper_context = None
+            if isinstance(action, tuple) and action[0] == "reaper_context":
+                reaper_context = action[1:]
+                action = None
             wa_context = None
             if isinstance(action, tuple) and action[0] == "wa_context":
                 wa_context = action[1:]
@@ -3210,6 +3227,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if gesture == "restart:shortcut":
                     threading.Thread(target=self._restart_speech, args=(True,), name="kasa-hotkey-restart",
                                      daemon=True).start()
+                elif gesture and gesture.startswith("reaper:"):
+                    self._reaper_dispatch(gesture[7:], reaper_context)
                 elif gesture and gesture.startswith("wa:"):
                     op = "row_end" if gesture == "wa:end" else gesture[3:]
                     threading.Thread(target=self._wa_action, args=(op, wa_context), name="kasa-wa",
@@ -5131,6 +5150,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._review_now(reader, *req[1:])
                 elif op == "profile_control":
                     self._profile_control_now(reader, *req[1:], source_buffer, hwnd)
+                elif op == "reaper_dialog":
+                    self._reaper_dialog_now(reader, *req[1:], hwnd)
                 elif op == "reader_info":
                     self._reader_info_now(reader, req[1])
                 elif op == "read_window":
@@ -5891,6 +5912,356 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             password = ""
         return VdjClient(port=self.sr.settings.vdj_port, password=password)
+
+    # ------------------------------------------------------------------ REAPER studio accessibility
+    def _reaper_key(self, gesture: str):
+        from ..apps.reaper import Router, is_reaper, dialog_key, dialog_command
+        from .winevents import foreground_window
+        router = getattr(self, "_reaper_router", None)
+        if router is None:
+            router = self._reaper_router = Router()
+        # Fast path for other profiles/apps. Only inspect cached focus in the keyboard hook.
+        node = self._focus_node() if self._active_profile() == "classic" else None
+        active = bool(node and is_reaper(node.app_name) and self._keyboard_focus_is_current())
+        enabled = (active and self.mode in ("app", "focus", "browse")
+                   and not self.sr.speech.asleep and not self._focus_state()[0])
+        hwnd = foreground_window() if active else 0
+        if gesture in ("ctrl+win+tab", "win+tab"):
+            router.window = None
+            dialog = getattr(self, "_last_dialog_key", None)
+            key = dialog_key(node)
+            if enabled and key and dialog and dialog[0] == hwnd:
+                if gesture == "ctrl+win+tab":
+                    return "reaper:dialog_save"
+                if key in self.sr.settings.reaper_dialog_bookmarks:
+                    return "reaper:dialog_goto"
+            return None
+        dialog = getattr(self, "_last_dialog_key", None)
+        if enabled and dialog and dialog[0] == hwnd and router.window is None:
+            action = dialog_command(gesture, node)
+            if action:
+                return "reaper:" + action
+        return router.route(gesture, hwnd, active=active, enabled=enabled,
+                            editable=bool(node and node.role in _TEXT_ROLES))
+
+    def _reaper_dispatch(self, command, context):
+        from .winevents import foreground_window
+        from ..apps import reaper
+        if not context:
+            return
+        hwnd, sequence = context
+        def valid():
+            return (hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and reaper.is_reaper(getattr(self._focus_node(), "app_name", "")))
+        if not valid():
+            return
+        if command.startswith("dialog_") or command in ("monitor_save", "monitor_read"):
+            self._request("reaper_dialog", command, sequence)
+            return
+        if command == "pass":
+            self.sr.input_manager.pass_through_next = True
+            self.say("Pass next key through.", SpeechPriority.DIRECT_REQUEST)
+            return
+        messages = {"layer": "REAPER commands. Press H for help, or Escape to close.",
+                    "close": "REAPER layer closed.", "unknown": "REAPER layer closed. Unassigned key.",
+                    "help": reaper.HELP}
+        if command in messages:
+            self.say(messages[command], SpeechPriority.DIRECT_REQUEST)
+            return
+        if command == "setup":
+            try:
+                path = reaper.install_script()
+                message = ("Kasa REAPER bridge copied to the REAPER Scripts folder. In REAPER open the Actions list "
+                           "with question mark. Choose New action, Load ReaScript, then select Kasa REAPER Bridge.lua. "
+                           "Run the action once per REAPER session. File location: " + str(path))
+            except (OSError, KeyError):
+                message = "Could not install the REAPER bridge. Check the REAPER installation and try again."
+            if valid():
+                self.say(message, SpeechPriority.DIRECT_REQUEST)
+            return
+        bridge = getattr(self, "_reaper_bridge", None)
+        if bridge is None:
+            bridge = self._reaper_bridge = reaper.Bridge()
+        if command == "monitor":
+            self._reaper_toggle_monitor(bridge, hwnd)
+            return
+        if command == "transport_monitor":
+            self._reaper_transport_monitor(bridge, hwnd)
+            return
+        def worker():
+            result = bridge.request(command, valid=valid)
+            if result and valid():
+                if "\n" in result:
+                    self._show_lines("REAPER " + ("effects" if command == "fx" else "results"),
+                                     result.splitlines(), newest_first=False)
+                else:
+                    self.say(result, SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=worker, daemon=True, name="kasa-reaper").start()
+
+    def _reaper_toggle_monitor(self, bridge, hwnd):
+        """Opt-in monitoring: foreground only, rate limited, and lower priority than reading."""
+        from ..apps.reaper import CompressorFeedback, is_reaper, NOT_CONNECTED
+        from .winevents import foreground_window
+        previous = getattr(self, "_reaper_monitor_stop", None)
+        if previous is not None and not previous.is_set():
+            previous.set()
+            self.say("REAPER compressor monitoring off.", SpeechPriority.DIRECT_REQUEST)
+            return
+        stop = self._reaper_monitor_stop = threading.Event()
+        feedback = CompressorFeedback()
+        meter_source = "kasa-reaper-meter-" + str(id(stop))
+        def active():
+            return (not stop.is_set() and not self._stop.is_set()
+                    and hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and not self.sr.speech.asleep
+                    and is_reaper(getattr(self._focus_node(), "app_name", "")))
+        def worker():
+            self.say("REAPER compressor monitoring on. Press modifier plus Z then M to stop.",
+                     SpeechPriority.DIRECT_REQUEST)
+            misses = 0
+            try:
+                while active():
+                    sequence = getattr(self, "_key_event_sequence", 0)
+                    def valid_sample():
+                        return active() and sequence == getattr(self, "_key_event_sequence", 0)
+                    report = bridge.request("compressor", valid=valid_sample, background=True)
+                    if not active():
+                        break
+                    if valid_sample():
+                        if report == NOT_CONNECTED:
+                            misses += 1
+                            if misses >= 3:
+                                self.say(report + " Monitoring stopped.", SpeechPriority.DIRECT_REQUEST)
+                                break
+                        elif report.startswith(("Gain reduction is not exposed", "Select a track")):
+                            self.say(report + " Monitoring stopped.", SpeechPriority.DIRECT_REQUEST)
+                            break
+                        elif report and report != "REAPER is busy. Try again.":
+                            misses = 0
+                        words = feedback.update(report, time.monotonic())
+                        if words:
+                            self.sr.speech.speak_if_idle(words, app_name=meter_source)
+                    stop.wait(0.8)
+            finally:
+                stop.set()
+                self.sr.speech.drop_from(meter_source)
+        threading.Thread(target=worker, daemon=True, name="kasa-reaper-monitor").start()
+
+    def _reaper_transport_monitor(self, bridge, hwnd):
+        """Announce observed state changes, not guessed key actions or continuous time."""
+        from ..apps.reaper import TransportFeedback, is_reaper, NOT_CONNECTED
+        from .winevents import foreground_window
+        previous = getattr(self, "_reaper_transport_stop", None)
+        if previous is not None and not previous.is_set():
+            previous.set()
+            self.say("REAPER transport announcements off.", SpeechPriority.DIRECT_REQUEST)
+            return
+        stop = self._reaper_transport_stop = threading.Event()
+        feedback = TransportFeedback()
+        source = "kasa-reaper-transport-" + str(id(stop))
+        def active():
+            return (not stop.is_set() and not self._stop.is_set()
+                    and hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and not self.sr.speech.asleep
+                    and is_reaper(getattr(self._focus_node(), "app_name", "")))
+        def worker():
+            self.say("REAPER transport announcements on. Press modifier plus Z then R to stop.",
+                     SpeechPriority.DIRECT_REQUEST)
+            misses = 0
+            try:
+                while active():
+                    sequence = getattr(self, "_key_event_sequence", 0)
+                    def valid_sample():
+                        return active() and sequence == getattr(self, "_key_event_sequence", 0)
+                    report = bridge.request("transport", valid=valid_sample, background=True)
+                    if valid_sample():
+                        if report.startswith("Transport:"):
+                            misses = 0
+                            words = feedback.pending(report)
+                            if words and self.sr.speech.speak_if_idle(words, app_name=source):
+                                feedback.mark_spoken(report)
+                        elif report and report != "REAPER is busy. Try again.":
+                            misses += 1
+                            if misses >= 3:
+                                detail = NOT_CONNECTED if report == NOT_CONNECTED else "Transport data unavailable. Reload the updated bridge."
+                                self.say(detail + " Transport announcements stopped.", SpeechPriority.DIRECT_REQUEST)
+                                break
+                    stop.wait(0.35)
+            finally:
+                stop.set()
+                self.sr.speech.drop_from(source)
+        threading.Thread(target=worker, daemon=True, name="kasa-reaper-transport").start()
+
+    def _reaper_dialog_now(self, reader, operation, sequence, hwnd):
+        from ..apps import reaper
+        from .winevents import foreground_window
+        def valid():
+            return (hwnd == foreground_window() and self._active_profile() == "classic"
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and not self._focus_state()[0])
+        if not valid():
+            return
+        focus = reader.focused_element(poll=True)
+        if focus is None:
+            return
+        node = reader.element_to_node(focus)
+        key = reaper.dialog_key(node)
+        if not key or not reaper.is_reaper(node.app_name) or node.is_protected:
+            return
+        # Restrict to the nearest real native dialog; never search the desktop or another project window.
+        walker = reader._uia.ControlViewWalker
+        root = focus
+        for _ in range(20):
+            if not root:
+                break
+            try:
+                is_dialog = root.CurrentClassName == "#32770" or root.GetCurrentPropertyValue(30174) is True
+            except Exception:
+                is_dialog = False
+            if is_dialog:
+                break
+            root = walker.GetParentElement(root)
+        else:
+            root = None
+        if not root or not valid():
+            self.say("No identifiable REAPER dialog.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation == "dialog_help":
+            kind = reaper.dialog_kind(key)
+            if kind in ("actions", "effects"):
+                words = ("Control Shift F moves to the filter. Control Shift L moves to the results. "
+                         "Control Shift C closes Actions or focuses the close control in Add FX. ")
+            else:
+                words = ""
+            if kind in ("actions", "tracks", "render", "undo", "media"):
+                words += "Control plus screen reader modifier plus numbers 1 through 0 reads exposed columns. "
+            self.say(words + reaper.HELP, SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation in ("dialog_filter", "dialog_results", "dialog_close"):
+            if reaper.dialog_kind(key) not in ("actions", "effects"):
+                return
+            from types import SimpleNamespace
+            roles = {"dialog_filter": (50004,), "dialog_results": (50008, 50036),
+                     "dialog_close": (50000,)}[operation]
+            conditions = [reader._uia.CreatePropertyCondition(30003, role) for role in roles]
+            condition = conditions[0]
+            for other in conditions[1:]:
+                condition = reader._uia.CreateOrCondition(condition, other)
+            found = root.FindAll(4, condition)
+            count = found.Length if found else 0
+            if count > 120:
+                self.say("Too many controls to identify safely.", SpeechPriority.DIRECT_REQUEST)
+                return
+            scored = []
+            for index in range(count):
+                el = found.GetElement(index)
+                candidate = reader.element_to_node(el)
+                score = reaper.dialog_target_score(operation, candidate)
+                if score and el.CurrentIsKeyboardFocusable:
+                    scored.append((score, el, candidate))
+            top = max((x[0] for x in scored), default=0)
+            best = [x for x in scored if x[0] == top]
+            if not valid():
+                return
+            if len(best) != 1:
+                self.say("The requested dialog control is not uniquely exposed.", SpeechPriority.DIRECT_REQUEST)
+                return
+            _, el, candidate = best[0]
+            if (operation == "dialog_close" and reaper.dialog_kind(key) == "actions"
+                    and candidate.name.casefold().replace("&", "").strip() == "close"):
+                # Explicit Close in Actions only. In Add FX, invoking Close could insert an effect.
+                outcome = reader.activate(SimpleNamespace(handle=el))
+                if outcome != "invoke":
+                    self.say("Close was not invoked. Use Escape or the Close button.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if reader.set_focus_to(el):
+                self.say(reaper.monitored_words(candidate) or "Focus moved.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                self.say("The dialog control could not receive focus.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation.startswith("dialog_column:"):
+            if reaper.dialog_kind(key) not in ("actions", "tracks", "render", "undo", "media"):
+                return
+            from ..core.models import Role
+            column = int(operation.split(":")[1])
+            row_el, row = focus, node
+            if node.role == Role.CELL:
+                parent = walker.GetParentElement(focus)
+                if parent:
+                    parent_node = reader.element_to_node(parent)
+                    if parent_node.role in (Role.ROW, Role.LIST_ITEM):
+                        row_el, row = parent, parent_node
+            cells = []
+            if row.role in (Role.ROW, Role.LIST_ITEM):
+                child = walker.GetFirstChildElement(row_el)
+                while child and len(cells) < 40:
+                    cells.append(reader.element_to_node(child))
+                    child = walker.GetNextSiblingElement(child)
+                if child:
+                    cells = []  # refuse truncated column lists
+            words = reaper.column_words(row, cells, column)
+            if valid():
+                self.say(words or f"Column {column} is not exposed by this REAPER row.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation == "monitor_save":
+            identity = reaper.control_identity(node)
+            if identity is None:
+                self.say("This control has no stable accessible identity. Monitor not saved.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self._reaper_monitor_object = (hwnd, reader.runtime_key(root), key, identity)
+            self.say("Monitor control saved: " + node.name, SpeechPriority.DIRECT_REQUEST)
+            return
+        if operation == "monitor_read":
+            saved_monitor = getattr(self, "_reaper_monitor_object", None)
+            if not saved_monitor or saved_monitor[:3] != (hwnd, reader.runtime_key(root), key):
+                self.say("No monitor control in this open dialog.", SpeechPriority.DIRECT_REQUEST)
+                return
+            saved = saved_monitor[3]
+        else:
+            saved = None
+        bookmarks = self.sr.settings.reaper_dialog_bookmarks
+        if operation == "dialog_save":
+            identity = reaper.control_identity(node)
+            if identity is None:
+                self.say("This control has no stable accessible identity. Bookmark not saved.")
+                return
+            bookmarks[key] = identity
+            self._save_settings_soon()
+            self.say("Dialog bookmark saved: " + node.name, SpeechPriority.DIRECT_REQUEST)
+            return
+        saved = saved if operation == "monitor_read" else bookmarks.get(key)
+        if not saved:
+            return
+        condition = reader._uia.CreatePropertyCondition(30011, saved["id"])
+        found = root.FindAll(4, condition)
+        matches = []
+        count = found.Length if found else 0
+        if count > 40:
+            self.say("Too many matching controls. No focus moved.", SpeechPriority.DIRECT_REQUEST)
+            return
+        for i in range(count):
+            el = found.GetElement(i)
+            candidate = reader.element_to_node(el)
+            if reaper.matches_control(candidate, saved):
+                matches.append(el)
+        if not valid():
+            return
+        if operation == "monitor_read":
+            if len(matches) == 1:
+                words = reaper.monitored_words(reader.element_to_node(matches[0]))
+                if valid():
+                    self.say(words or "Monitor control unavailable.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                self.say("Monitor control missing or ambiguous.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if len(matches) == 1 and reader.set_focus_to(matches[0]):
+            self.say("Dialog bookmark: " + saved["name"], SpeechPriority.DIRECT_REQUEST)
+        else:
+            self.say("The saved dialog control is missing or ambiguous. No focus moved.", SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------ Premiere Pro (the Kasa plugin, Kasa Link)
     def _start_app_link(self) -> None:
@@ -7994,6 +8365,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._screen_review = self._screen_review_token = None
         self._explore_el = self._navigator_from = None
         self._profile_clock_at = None
+        if getattr(self, "_reaper_router", None) is not None:
+            self._reaper_router.window = None
         self.sr.input_manager.apply_profile(profile, layout)
         browse_buffer.PROFILE_QUICK_NAV.clear()
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
@@ -8559,8 +8932,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return describe_time(now).split(",")[0]
 
     def _profile_battery(self) -> str:
-        from ..core.status import describe_battery, read_battery
-        return describe_battery(read_battery())
+        from ..core.status import describe_battery, read_battery, describe_networks, read_networks
+        battery = describe_battery(read_battery())
+        if self._active_profile() != "classic" or not getattr(self.sr.settings, "classic_network_status", True):
+            return battery
+        # Windows networking can take seconds during reconnect. No waiting in the input
+        # dispatcher, and repeated presses cannot create an unbounded number of queries.
+        lock = getattr(self, "_network_report_lock", None)
+        if lock is None:
+            lock = self._network_report_lock = threading.Lock()
+        if not lock.acquire(blocking=False):
+            return battery + " Network status is being checked."
+        # Queue the battery first; the network result must not cut off its percentage.
+        self.say(battery, SpeechPriority.DIRECT_REQUEST)
+        def worker():
+            try:
+                networks = describe_networks(read_networks())
+                if (self._active_profile() == "classic" and not self._stop.is_set()
+                        and getattr(self.sr.settings, "classic_network_status", True)):
+                    self.sr.speech.speak(networks, priority=SpeechPriority.DIRECT_REQUEST, after=True)
+            finally:
+                lock.release()
+        threading.Thread(target=worker, daemon=True, name="kasa-network-status").start()
+        return ""
 
     def _classic_table_command(self, cmd: str) -> str:
         """Contextual JAWS-style commands on Kasa's read-only web buffer."""
@@ -9079,6 +9473,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._startup_done = threading.Event()
         from ..core import models as _models
         _models.SUMMARY_SEPARATOR = ", " if sr.settings.speech_gaps else " "
+        _models.REPORT_TABLE_COORDINATES = sr.settings.report_table_coordinates
         backend = sr.start_speech()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
         if sr.settings.debug_log:
@@ -9093,6 +9488,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._keyboard_mode, intercept=self._intercept_key,
+                               app_intercept=self._reaper_key,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,
                                single_letter_navigation=self._single_letter_navigation_enabled,

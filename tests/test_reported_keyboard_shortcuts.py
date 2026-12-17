@@ -43,14 +43,19 @@ class ReportedShortcuts(unittest.TestCase):
                     if profile == "classic":
                         chord(0x36)
                         chord(0x56)
-                        expected = ["open_settings", "open_settings"]
+                        chord(0x38)
+                        chord(0x38, VK_MENU)
+                        expected = ["open_settings", "open_settings", "open_settings", "mouse_left_click"]
                     else:
                         chord(0x4E)
                         chord(0x4B, VK_CONTROL)
                         chord(0x47, VK_CONTROL)
                         chord(0x56, VK_CONTROL)
+                        for key in (0x44, 0x42, 0x4D, 0x4F):
+                            chord(key, VK_CONTROL)
                         expected = ["open_settings", "profile_keyboard_settings", "profile_general_settings",
-                                    "profile_speech_settings"]
+                                    "profile_speech_settings", "profile_document_settings", "profile_browse_settings",
+                                    "profile_mouse_settings", "profile_object_settings"]
                     self.assertEqual(calls, ["profile_battery", "profile_time_date", "keyboard_profile_chooser"] + expected)
 
     def test_profile_recovery_from_layer_and_input_help(self):
@@ -79,11 +84,29 @@ class ReportedShortcuts(unittest.TestCase):
     def test_clock_and_battery_dispatch(self):
         rt = runtime("classic", AccessibleNode("1", "Text", Role.TEXT, "test"))
         with patch("kasa_sr.core.status.read_battery", return_value=Battery(71, True)):
+            rt.sr.settings.classic_network_status = False
             self.assertEqual(rt._profile_battery(), "Battery 71 percent, plugged in.")
         rt._profile_clock_double = False
         self.assertRegex(rt._profile_time_date(), r"\d+:\d{2}")
         rt._profile_clock_double = True
         self.assertRegex(rt._profile_time_date(), r"\w+, \d{2} \w+ \d{4}")
+
+    def test_classic_network_followup_and_navigator_battery_only(self):
+        from kasa_sr.core.status import Network
+        rt = runtime("classic", AccessibleNode("1", "Text", Role.TEXT, "test"))
+        rt.sr.speech.speak = Mock()
+        def start_inline(*args, target, **kwargs):
+            return Mock(start=target)
+        with patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=start_inline), \
+             patch("kasa_sr.core.status.read_battery", return_value=Battery(55, False)), \
+             patch("kasa_sr.core.status.read_networks", return_value=[Network("Phone hotspot", "Wi-Fi", True)]) as net:
+            self.assertEqual(rt._profile_battery(), "")
+            self.assertIn("Battery 55 percent", rt.say.call_args.args[0])
+            self.assertIn("Wi-Fi, connected to Phone hotspot, Internet available", rt.sr.speech.speak.call_args.args[0])
+            self.assertTrue(rt.sr.speech.speak.call_args.kwargs["after"])
+            rt.sr.input_manager.apply_profile("navigator", "desktop")
+            self.assertEqual(rt._profile_battery(), "Battery 55 percent, on battery.")
+            net.assert_called_once()
 
     def test_temporary_rate_stays_out_of_autosaves(self):
         rt = runtime("classic", AccessibleNode("1", "Text", Role.TEXT, "test"))

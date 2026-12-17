@@ -49,9 +49,11 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("progress_beeps", "Beep for progress bars"),
         ("read_notifications", "Read notifications"),
         ("battery_alerts", "Say when the charger or battery changes"),
+        ("classic_network_status", "Classic: include network and internet status in battery report"),
     ]),
     ("Document formatting", [
         ("report_formatting", "Report formatting while moving in documents"),
+        ("report_table_coordinates", "Say row and column in real table focus announcements"),
         ("excel_column_headers", "Excel: say the column header before each cell"),
     ]),
     ("Pictures and AI", [
