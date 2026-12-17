@@ -6,6 +6,7 @@ a per-user local mailbox. No sockets, shell commands, or project data are upload
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -16,12 +17,12 @@ from ..core.input_manager import canonical_gesture
 HELP = ("REAPER commands. Modifier plus Tab reports the last touched track or effect parameter. "
         "Modifier plus Page Down reports project and transport status. Modifier plus Z opens a layer. "
         "Then H reads help, T lists track bookmarks, Shift plus a number saves a bookmark, "
-        "a number recalls it, V reads effect parameters, M reports supported compressor gain reduction, "
+        "a number recalls it, V reads effect parameters, M toggles compressor monitoring, Shift M reports a single reading, L lists tracks, U reports undo and redo, "
         "O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
         "Control Tab and Control Shift Tab remain REAPER's native project or dialog shortcuts. "
         "In a supported dialog, Control Windows Tab saves a named control; Windows Tab returns to it.")
 LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "fx",
-         "m": "compressor", **{str(i): f"goto:{i}" for i in range(10)},
+         "m": "monitor", "shift+m": "compressor", "l": "tracks", "u": "undo_status", **{str(i): f"goto:{i}" for i in range(10)},
          **{f"shift+{i}": f"save:{i}" for i in range(10)}}
 DIRECT = {"kasa+z": "layer", "kasa+tab": "last", "kasa+pagedown": "status",
           "alt+shift+home": "pass"}
@@ -88,7 +89,7 @@ class Bridge:
 
     def request(self, command: str, valid=lambda: True) -> str:
         """Never block the keyboard hook. Serialize requests and discard revoked replies."""
-        if command not in ("status", "last", "bookmarks", "fx", "compressor") and not (
+        if command not in ("status", "last", "bookmarks", "fx", "compressor", "tracks", "undo_status") and not (
                 command.startswith(("save:", "goto:")) and command[-1:] in "0123456789"
                 and len(command) in (6,)):
             return "Unsupported REAPER command."
@@ -140,3 +141,29 @@ def control_identity(node) -> dict | None:
 
 def matches_control(node, saved: dict) -> bool:
     return control_identity(node) == saved
+
+
+class CompressorFeedback:
+    """Speak meaningful changes only; never announce every tiny meter fluctuation."""
+    _line = re.compile(r"^(.+): (-?\d+(?:\.\d+)?) decibels gain reduction$")
+
+    def __init__(self, threshold: float = 2.0, interval: float = 2.0):
+        self.threshold = threshold
+        self.interval = interval
+        self.last = {}
+        self.last_at = float("-inf")
+
+    def update(self, report: str, now: float) -> str:
+        current = {}
+        for line in report.splitlines():
+            match = self._line.fullmatch(line.strip())
+            if match:
+                current[match[1]] = float(match[2])
+        if not current or now - self.last_at < self.interval:
+            return ""
+        if (current.keys() == self.last.keys() and
+                all(abs(value - self.last[name]) < self.threshold for name, value in current.items())):
+            return ""
+        self.last = current
+        self.last_at = now
+        return ". ".join(f"{name}, {value:.1f} decibels gain reduction" for name, value in current.items())

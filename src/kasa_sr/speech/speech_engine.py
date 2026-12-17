@@ -349,6 +349,16 @@ class SpeechEngine:
             self._emit(rec, pitch_delta, after)
             return rec
 
+    def speak_if_idle(self, text: str, app_name: str = "") -> bool:
+        """Ephemeral monitor feedback: never interrupt or accumulate a speech backlog."""
+        with self._lock:
+            if self.current_utterance is not None or self.deferred_queue:
+                return False
+            if self.silenced(SpeechPriority.BACKGROUND):
+                return False
+            self.speak(text, priority=SpeechPriority.BACKGROUND, app_name=app_name)
+            return True
+
     def finish_current(self) -> None:
         with self._lock:
             self.current_utterance = None

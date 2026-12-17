@@ -14,6 +14,22 @@ from kasa_sr.platform_win.keyboard_hook import ChordTracker, VK_CAPITAL, VK_INSE
 
 
 class ReaperKeys(unittest.TestCase):
+    def test_new_layer_commands_and_meter_deduplication(self):
+        router = reaper.Router()
+        for key, expected in (("m", "monitor"), ("shift+m", "compressor"),
+                              ("l", "tracks"), ("u", "undo_status")):
+            self.assertEqual(router.route("kasa+z", 5, active=True, enabled=True), "reaper:layer")
+            self.assertEqual(router.route(key, 5, active=True, enabled=True), "reaper:" + expected)
+        monitor = reaper.CompressorFeedback()
+        sample = lambda db: f"Track, effect 1 ReaComp: {db} decibels gain reduction"
+        self.assertIn("-3.0", monitor.update(sample(-3), 0))
+        self.assertEqual(monitor.update(sample(-6), 1), "")
+        self.assertEqual(monitor.update(sample(-3.5), 2), "")
+        self.assertIn("-6.0", monitor.update(sample(-6), 3))
+        self.assertEqual(monitor.update("REAPER is busy. Try again.", 4), "")
+        self.assertEqual(monitor.update(sample(-6), 5), "")
+        self.assertIn("-1.0", monitor.update(sample(-1), 6))
+
     def test_scope_and_native_shortcuts(self):
         router = reaper.Router()
         def route(key, hwnd=5, active=True, enabled=True, editable=False):

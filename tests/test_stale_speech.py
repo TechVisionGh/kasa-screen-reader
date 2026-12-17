@@ -90,3 +90,14 @@ class TestBackendPauseRecovery(unittest.TestCase):
         tracker.on_key(VK_LCONTROL, True)
         tracker.on_key(VK_LCONTROL, False)
         self.assertEqual(tracker.on_key(VK_SHIFT, False), (False, None, None))
+
+    def test_ephemeral_meter_never_interrupts_or_queues(self):
+        eng = SpeechEngine()
+        eng.speak("Existing reading", priority=SpeechPriority.DIRECT_REQUEST)
+        self.assertFalse(eng.speak_if_idle("Old meter", app_name="meter"))
+        self.assertEqual(len(eng.deferred_queue), 0)
+        self.assertEqual(eng.current_utterance.original_text, "Existing reading")
+        eng.finish_current()
+        self.assertTrue(eng.speak_if_idle("Fresh meter", app_name="meter"))
+        self.assertEqual(eng.current_utterance.original_text, "Fresh meter")
+        self.assertEqual(eng.drop_from("meter"), 1)

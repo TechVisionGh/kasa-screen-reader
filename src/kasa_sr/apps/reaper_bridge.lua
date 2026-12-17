@@ -96,6 +96,25 @@ local function execute(command)
     r.SetOnlyTrackSelected(saved)
     r.Main_OnCommand(40913, 0) -- scroll selected tracks into view
     return "Bookmark " .. slot .. ": " .. track_name(saved)
+  elseif command == "tracks" then
+    local lines = {}
+    local count = r.CountTracks(p)
+    for i = 0, math.min(count, 250)-1 do
+      local track = r.GetTrack(p, i)
+      local words = "Track " .. (i + 1) .. ": " .. track_name(track)
+      if r.GetMediaTrackInfo_Value(track, "I_SELECTED") > 0 then words = words .. ", selected" end
+      if r.GetMediaTrackInfo_Value(track, "B_MUTE") > 0 then words = words .. ", muted" end
+      if r.GetMediaTrackInfo_Value(track, "I_SOLO") > 0 then words = words .. ", soloed" end
+      if r.GetMediaTrackInfo_Value(track, "I_RECARM") > 0 then words = words .. ", record armed" end
+      lines[#lines+1] = words
+    end
+    if count > 250 then lines[#lines+1] = "First 250 of " .. count .. " tracks." end
+    return #lines > 0 and table.concat(lines, "\n") or "No tracks in this project."
+  elseif command == "undo_status" then
+    local undo = r.Undo_CanUndo2(p)
+    local redo = r.Undo_CanRedo2(p)
+    return "Undo: " .. (undo and undo ~= "" and undo or "nothing available")
+      .. ". Redo: " .. (redo and redo ~= "" and redo or "nothing available")
   elseif command == "fx" then
     if not tr then return "Select a track first." end
     local lines, total = {track_name(tr)}, 0
@@ -122,7 +141,7 @@ local function execute(command)
       local db = ok and tonumber(value)
       if db then
         local _, name = r.TrackFX_GetFXName(tr, fx, "")
-        lines[#lines+1] = name .. ": " .. string.format("%.1f", db) .. " decibels gain reduction"
+        lines[#lines+1] = track_name(tr) .. ", effect " .. (fx + 1) .. " " .. name .. ": " .. string.format("%.1f", db) .. " decibels gain reduction"
       end
     end
     return #lines > 0 and table.concat(lines, "\n") or "Gain reduction is not exposed by effects on this track."

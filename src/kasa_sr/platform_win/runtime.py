@@ -5969,6 +5969,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         bridge = getattr(self, "_reaper_bridge", None)
         if bridge is None:
             bridge = self._reaper_bridge = reaper.Bridge()
+        if command == "monitor":
+            self._reaper_toggle_monitor(bridge, hwnd)
+            return
         def worker():
             result = bridge.request(command, valid=valid)
             if result and valid():
@@ -5978,6 +5981,48 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     self.say(result, SpeechPriority.DIRECT_REQUEST)
         threading.Thread(target=worker, daemon=True, name="kasa-reaper").start()
+
+    def _reaper_toggle_monitor(self, bridge, hwnd):
+        """Opt-in monitoring: foreground only, rate limited, and lower priority than reading."""
+        from ..apps.reaper import CompressorFeedback, is_reaper, NOT_CONNECTED
+        from .winevents import foreground_window
+        previous = getattr(self, "_reaper_monitor_stop", None)
+        if previous is not None and not previous.is_set():
+            previous.set()
+            self.say("REAPER compressor monitoring off.", SpeechPriority.DIRECT_REQUEST)
+            return
+        stop = self._reaper_monitor_stop = threading.Event()
+        feedback = CompressorFeedback()
+        meter_source = "kasa-reaper-meter-" + str(id(stop))
+        def active():
+            return (not stop.is_set() and not self._stop.is_set()
+                    and hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and not self.sr.speech.asleep
+                    and is_reaper(getattr(self._focus_node(), "app_name", "")))
+        def worker():
+            self.say("REAPER compressor monitoring on. Press modifier plus Z then M to stop.",
+                     SpeechPriority.DIRECT_REQUEST)
+            try:
+                while active():
+                    sequence = getattr(self, "_key_event_sequence", 0)
+                    def valid_sample():
+                        return active() and sequence == getattr(self, "_key_event_sequence", 0)
+                    report = bridge.request("compressor", valid=valid_sample)
+                    if not active():
+                        break
+                    if report == NOT_CONNECTED or report.startswith(("Gain reduction is not exposed", "Select a track")):
+                        if valid_sample():
+                            self.say(report + " Monitoring stopped.", SpeechPriority.DIRECT_REQUEST)
+                            break
+                    words = feedback.update(report, time.monotonic())
+                    if words and valid_sample():
+                        self.sr.speech.speak_if_idle(words, app_name=meter_source)
+                    stop.wait(0.8)
+            finally:
+                stop.set()
+                self.sr.speech.drop_from(meter_source)
+        threading.Thread(target=worker, daemon=True, name="kasa-reaper-monitor").start()
 
     def _reaper_dialog_now(self, reader, operation, sequence, hwnd):
         from ..apps import reaper

@@ -726,7 +726,10 @@ copy of REAPER, load the script from the location Kasa announces.
 | Modifier + Z then Shift + 1 through 0 | Save selected track to one of 10 slots |
 | Modifier + Z then 1 through 0 | Select that bookmarked track |
 | Modifier + Z then V | Read up to 100 exposed track FX parameters in an accessible review |
-| Modifier + Z then M | Read supported compressor gain reduction on the selected track |
+| Modifier + Z then M | Toggle spoken gain-reduction monitoring on the selected track; stops when REAPER loses focus |
+| Modifier + Z then Shift + M | Read supported compressor gain reduction once |
+| Modifier + Z then L | Read the track list, including selected, muted, soloed and record-armed states |
+| Modifier + Z then U | Announce the available undo and redo actions without executing either |
 | Modifier + Z then O | Install companion and hear setup instructions |
 | Modifier + Z then Escape | Close the layer |
 | Shift + Alt + Home | Pass the next key through |
@@ -736,8 +739,18 @@ copy of REAPER, load the script from the location Kasa announces.
 Track bookmarks are stored per project by track GUID; save the project normally
 to retain them. Dialog bookmarks stay in Kasa settings. Kasa refuses ambiguous
 or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
-Effect parameter review is read-only, and gain reduction is a single reading,
-not a continuous monitoring mode. Take FX, custom inaccessible effect controls,
+Effect parameter review is read-only. Compressor monitoring is opt-in, uses only foreground REAPER,
+announces changes of at least two decibels at most every two seconds, and only speaks when the speech engine is idle, without queuing old meter readings. Shift+M gives a one-off reading. Take FX, custom inaccessible effect controls,
 nudge autoplay and the monitor-object commands still require additional work.
 Bridge availability and UIA dialog support depend on the installed REAPER version
 and plug-in. Real Windows/REAPER testing is required.
+
+### Windows package size
+
+The Windows release build checks the final installer against a 20 MB download
+budget and the complete installed program against a 50 MB program-folder
+budget (decimal MB). The report lists the largest ten shipped files. A build
+that exceeds either budget fails before publication, instead of silently
+growing. Large optional vision, offline voice and media packs remain separate,
+on-demand downloads. These budgets apply to the core installer, not to the
+space used by separately downloaded optional features.
