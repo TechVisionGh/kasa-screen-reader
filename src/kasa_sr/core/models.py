@@ -19,6 +19,7 @@ class SemanticOrigin(str, Enum):
     SHELL_INTEGRATION = "Shell/ConPTY Integration"
 
 
+REPORT_TABLE_COORDINATES = True  # only validated table cells
 SUMMARY_SEPARATOR = ", "  # set from settings.speech_gaps by the runtime
 
 
@@ -252,7 +253,7 @@ class AccessibleNode:
             parts.append(f"level {self.tree_level}")
         if self.item_status:
             parts.append(self.item_status)
-        if self.table_cell and self.role not in (Role.LIST_ITEM, Role.TREE_ITEM):
+        if REPORT_TABLE_COORDINATES and self.table_cell and self.role not in (Role.LIST_ITEM, Role.TREE_ITEM):
             # Icons on the desktop and in Explorer's icon views are laid out in a grid; their row and column
             # mean nothing (NVDA does not read them). Real table cells keep them.
             tc = self.table_cell

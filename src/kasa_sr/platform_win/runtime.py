@@ -268,6 +268,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
         im.register_handler("profile_speech_settings", lambda: self._profile_settings_request("Speech"))
         im.register_handler("profile_keyboard_settings", lambda: self._profile_settings_request("Keyboard"))
+        im.register_handler("profile_document_settings", lambda: self._profile_settings_request("Document formatting"))
+        im.register_handler("profile_browse_settings", lambda: self._profile_settings_request("Browse mode"))
+        im.register_handler("profile_mouse_settings", lambda: self._profile_settings_request("Mouse"))
+        im.register_handler("profile_object_settings", lambda: self._profile_settings_request("Object presentation"))
         im.register_handler("classic_rate_save_up", lambda: self._classic_save_rate(1))
         im.register_handler("classic_rate_save_down", lambda: self._classic_save_rate(-1))
         im.register_handler("navigator_containing_document", lambda: self._profile_control_request("containing"))
@@ -1932,6 +1936,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
                 setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
+            elif changed == "report_table_coordinates":
+                from ..core import models
+                models.REPORT_TABLE_COORDINATES = st.report_table_coordinates
+            elif changed == "speech_gaps":
+                from ..core import models
+                models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
             elif changed == "natural_listening":
                 if st.natural_listening:
                     threading.Thread(target=self._natural_listening_setup, name="kasa-natural-download",
@@ -8922,8 +8932,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return describe_time(now).split(",")[0]
 
     def _profile_battery(self) -> str:
-        from ..core.status import describe_battery, read_battery
-        return describe_battery(read_battery())
+        from ..core.status import describe_battery, read_battery, describe_networks, read_networks
+        battery = describe_battery(read_battery())
+        if self._active_profile() != "classic" or not getattr(self.sr.settings, "classic_network_status", True):
+            return battery
+        # Windows networking can take seconds during reconnect. No waiting in the input
+        # dispatcher, and repeated presses cannot create an unbounded number of queries.
+        lock = getattr(self, "_network_report_lock", None)
+        if lock is None:
+            lock = self._network_report_lock = threading.Lock()
+        if not lock.acquire(blocking=False):
+            return battery + " Network status is being checked."
+        # Queue the battery first; the network result must not cut off its percentage.
+        self.say(battery, SpeechPriority.DIRECT_REQUEST)
+        def worker():
+            try:
+                networks = describe_networks(read_networks())
+                if (self._active_profile() == "classic" and not self._stop.is_set()
+                        and getattr(self.sr.settings, "classic_network_status", True)):
+                    self.sr.speech.speak(networks, priority=SpeechPriority.DIRECT_REQUEST, after=True)
+            finally:
+                lock.release()
+        threading.Thread(target=worker, daemon=True, name="kasa-network-status").start()
+        return ""
 
     def _classic_table_command(self, cmd: str) -> str:
         """Contextual JAWS-style commands on Kasa's read-only web buffer."""
@@ -9442,6 +9473,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._startup_done = threading.Event()
         from ..core import models as _models
         _models.SUMMARY_SEPARATOR = ", " if sr.settings.speech_gaps else " "
+        _models.REPORT_TABLE_COORDINATES = sr.settings.report_table_coordinates
         backend = sr.start_speech()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
         if sr.settings.debug_log:

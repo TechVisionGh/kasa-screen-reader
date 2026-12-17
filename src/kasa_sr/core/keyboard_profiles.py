@@ -153,6 +153,10 @@ def _rows() -> List[Row]:
         add("classic", layout, "Kasa+Space C", "read_clipboard", "Read clipboard text.", J, "Layered commands")
         add("classic", layout, "Kasa+Space T", "classic_table_layer", "Open the table navigation layer.", J, "Tables")
         add("classic", layout, "Kasa+Shift+Down", "read_edit_selection", "Read selected text.", J, "Reading")
+        add("classic", layout, "Kasa+8", "open_settings",
+            "Open Kasa settings (requested Kasa shortcut).", "kasa", "Kasa features")
+        add("classic", layout, "Kasa+Alt+8", "mouse_left_click",
+            "Click the left mouse button (alternate Kasa shortcut).", "kasa", "Kasa features")
         add("classic", layout, "Kasa+F2", "open_settings", "Open Kasa settings and tools.", J, "General")
         add("navigator", layout, "Kasa+F1", "open_help_search", "Search Kasa commands.", "kasa", "Help")
         add("navigator", layout, "Kasa+Ctrl+C", "save_profile_settings", "Save current Kasa settings.", N, "Configuration")

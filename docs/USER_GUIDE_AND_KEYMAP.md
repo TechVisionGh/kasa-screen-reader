@@ -464,8 +464,8 @@ it closes a window or locks the computer.
 
 - Classic: Kasa+5 reports text and background colours when the focused text caret exposes colour attributes. Kasa does not guess colours of browse items without a real caret.
 - Classic: Kasa+Alt+Shift+W opens a read-only control review. Use arrows, Control+C for selected text, and Escape to leave. The review is limited to the selected control's text or its accessible summary, with a 16,000-character limit.
-- Classic: Kasa+6 or Kasa+V opens settings; Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery status; Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
-- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively. Kasa+Shift+B reports battery; Kasa+F12 reports time or date on a second press.
+- Classic: Kasa+6 or Kasa+V opens settings (also Kasa+8, a Kasa-specific alias; Kasa+Alt+8 clicks the left mouse button instead); Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery and charger status immediately, then Windows network profile, connection type and reported internet access. Wi-Fi hotspots are identified by their network name; Windows does not reliably distinguish hotspot devices from other access points. The network report can be disabled in Object presentation. Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively; Ctrl+D, Ctrl+B, Ctrl+M and Ctrl+O with the modifier open Document formatting, Browse mode, Mouse and Object presentation. Kasa+Shift+B reports battery only; Kasa+F12 reports time or date on a second press.
 - Navigator: Kasa+Ctrl+Space requests focus in the outer web document when Windows exposes an embedded document or web application. If the provider refuses focus, Kasa reports that instead.
 
 ## 14. Mouse and exploring the screen
@@ -792,3 +792,8 @@ intermediate transitions may be skipped. C reports distinct edit and play
 positions. S, I and A are read-only, without moving the cursor, changing selection,
 arming tracks or starting/stopping playback. Reinstall and restart the bridge as
 described above.
+
+**Table speech:** Ordinary desktop icons, chat messages and controls no longer receive
+default row/column numbers. Real grid/table cells retain their position. Turn off
+“Say row and column in real table focus announcements” in Document formatting
+if you prefer less verbosity; explicit table navigation still works.

@@ -77,6 +77,8 @@ class UserSettings:
     community_ai: bool = True           # describe pictures with Kasa's shared service when you have no key of your own
     community_ai_url: str = "https://kasa-ai.netwavesolution.net/v1/describe"
     ai_cloud_for_pictures: bool = False  # set when a key is entered: describe pictures in every app (picture only)
+    report_table_coordinates: bool = True  # actual table cells only, not layout grids
+    classic_network_status: bool = True  # include Windows network state in Classic battery report
     report_formatting: bool = False     # Word's formatting notes while you move (alignment, style); off: text only
     speak_emoji: bool = True            # emoji by name ("face with tears of joy"); False leaves them out
     auto_describe_images: bool = True   # describe pictures as you reach them ("Image may contain ...")
