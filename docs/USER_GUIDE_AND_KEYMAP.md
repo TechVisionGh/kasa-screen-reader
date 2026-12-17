@@ -704,3 +704,40 @@ files before you download them.
 | Something else | Press Kasa+F12 at that place, or send a report with Kasa+Ctrl+F12. |
 
 The longer notes from earlier versions are in **RELEASE_NOTES_AND_DETAILS.md** in the same folder.
+
+### REAPER music production (Kasa Classic)
+
+Kasa now includes an original REAPER ReaScript bridge. No JAWS installation or
+JAWS scripts are required. While REAPER has focus in Kasa Classic, press Insert
+or Caps Lock + Z, then O to copy the companion into the REAPER Scripts folder
+and hear setup instructions. In REAPER's Actions list (Question Mark in the
+default keymap), choose New action, Load ReaScript, select
+`Kasa REAPER Bridge.lua` in that folder, and run the action once per REAPER
+session. Running the companion again stops it. This does not change your REAPER
+keymap, start recording, or enable any web interface. If you use a portable
+copy of REAPER, load the script from the location Kasa announces.
+
+| Key | Action |
+| --- | --- |
+| Modifier + Tab | Last touched track/track FX parameter, when exposed |
+| Modifier + Page Down | Project, transport state, position and selected track |
+| Modifier + Z then H | REAPER layer help |
+| Modifier + Z then T | List this project's track bookmarks |
+| Modifier + Z then Shift + 1 through 0 | Save selected track to one of 10 slots |
+| Modifier + Z then 1 through 0 | Select that bookmarked track |
+| Modifier + Z then V | Read up to 100 exposed track FX parameters in an accessible review |
+| Modifier + Z then M | Read supported compressor gain reduction on the selected track |
+| Modifier + Z then O | Install companion and hear setup instructions |
+| Modifier + Z then Escape | Close the layer |
+| Shift + Alt + Home | Pass the next key through |
+| Ctrl + Windows + Tab | In a detected dialog, remember a named control with stable UIA identity |
+| Windows + Tab | In the same named dialog, focus the uniquely matching saved control |
+
+Track bookmarks are stored per project by track GUID; save the project normally
+to retain them. Dialog bookmarks stay in Kasa settings. Kasa refuses ambiguous
+or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
+Effect parameter review is read-only, and gain reduction is a single reading,
+not a continuous monitoring mode. Take FX, custom inaccessible effect controls,
+nudge autoplay and the monitor-object commands still require additional work.
+Bridge availability and UIA dialog support depend on the installed REAPER version
+and plug-in. Real Windows/REAPER testing is required.

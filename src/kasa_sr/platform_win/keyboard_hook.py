@@ -86,8 +86,11 @@ class ChordTracker:
         layer_capture: Optional[Callable[[str], bool]] = None,
         feedback_mode: Callable[[], str] = lambda: "off",
         single_letter_navigation: Callable[[], bool] = lambda: True,
+        app_intercept: Callable[[str], Optional[str]] = lambda _: None,
     ) -> None:
         self.single_letter_navigation = single_letter_navigation
+        self.app_intercept = app_intercept
+        self._app_swallowed_down: Set[int] = set()
         self.feedback_mode = feedback_mode
         self.command_feedback: Optional[str] = None
         self._escape_down = False
@@ -229,12 +232,24 @@ class ChordTracker:
         if not down:
             if vk in self._swallowed_down:
                 self._swallowed_down.discard(vk)
+                self._app_swallowed_down.discard(vk)
                 return True, None, None
             if vk in LOCK_KEY_NAMES:
                 return False, None, f"lock_state:{vk}"
             return False, None, None
 
         if self.win_down:
+            # Only the foreground REAPER dialog can reserve its explicit bookmark chords.
+            if (vk == VK_TAB and self.mods in (set(), {"Ctrl"}) and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.help_mode() and not self.layer_pending()):
+                if vk in self._app_swallowed_down:
+                    return True, None, None
+                app_command = self.app_intercept("ctrl+win+tab" if "Ctrl" in self.mods else "win+tab")
+                if app_command:
+                    self._swallowed_down.add(vk)
+                    self._app_swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, app_command, None
             if (vk in (0x21, 0x22, 0x26, 0x28) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
                 gesture = "ctrl+alt+win+" + ("pageup" if vk in (0x21, 0x26) else "pagedown")
@@ -286,6 +301,15 @@ class ChordTracker:
             return True, None, None  # holding the clock or mouse lock key must not trigger repeated commands
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
+        if vk in self._app_swallowed_down:
+            return True, None, None
+        if not self.help_mode() and not self.layer_pending():
+            app_command = self.app_intercept(gesture)
+            if app_command:
+                self._swallowed_down.add(vk)
+                self._app_swallowed_down.add(vk)
+                self.mask_menu = "Alt" in mods
+                return True, app_command, None
         if (self.layer_capture(gesture) if self.layer_capture is not None else self.layer_pending()):
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
             self._swallowed_down.add(vk)

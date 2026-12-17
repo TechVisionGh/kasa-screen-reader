@@ -41,6 +41,7 @@ class UserSettings:
     announce_window_changes: bool = True
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True
+    reaper_dialog_bookmarks: dict = field(default_factory=dict)  # user-saved stable dialog control identities
     classic_escape_feedback: bool = True  # speak Escape without changing its routing
     navigator_command_feedback: bool = False  # NVDA-style optional command-key echo
     echo_characters: bool = True

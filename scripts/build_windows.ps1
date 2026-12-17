@@ -65,7 +65,8 @@ $common = @(
     "--exclude-module", "pywin", "--exclude-module", "tkinter",
     "--add-data", "docs;docs",
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
-    "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech"
+    "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech",
+    "--add-data", "src\kasa_sr\apps\reaper_bridge.lua;kasa_sr\apps"
 )
 # DLLs the vision pack's native modules load from the program folder. PyInstaller only adds them when a bundled
 # module needs them, and nothing bundled does any more: OpenCV and tokenizers are abi3 builds (python3.dll),
