@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.17": "Web pages that were still loading when you arrived are now read again as they load, so the arrows work without leaving and coming back. A closed drop-down on a web page is one line, as in NVDA, not a list of every choice. Busy pages are refreshed less often, so arrows stay quick.",
     "0.55.16": "Kasa can read back and verify a dictated WhatsApp Desktop draft before sending. Added clearer WhatsApp call labels, improved speech recovery at navigation boundaries, and prevented queued shortcuts from carrying over when you switch keyboard profiles.",
     "0.55.15": "Added an optional local speech viewer. When Kasa cancels an old chat or browser announcement, it now advances to any valid speech still waiting.",
     "0.55.14": "Classic now uses the Virtual PC Cursor toggle and desktop Numpad Plus to leave forms. Navigator keeps manually selected Focus Mode until you toggle it off.",
