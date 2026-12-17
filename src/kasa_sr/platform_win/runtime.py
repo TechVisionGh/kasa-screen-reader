@@ -5069,7 +5069,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
             return
         changed = getattr(self, "_page_changed", 0.0)
-        if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
+        if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 2.5 and not getattr(self, "_rebuilding", False):
             # The page changed by itself (a new chat message, a reply streaming in, the text box emptied after
             # sending). Read it again, keep your place, then move, as NVDA updates its copy of a live page.
             # Move at once on the copy you have and refresh it in the background, keeping your place, as NVDA
@@ -5612,6 +5612,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = mode == "focus" and editable
             self.buffer, self.mode = buffer, mode
             self.log("browse buffer: ready while you were busy, not announced")
+            self._retry_while_empty(buffer)
             return
         if not current():
             return
@@ -5619,11 +5620,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._buffer_page, self._buffer_focus_key = page, focus_key
         self._typing_field = mode == "focus" and editable
         self.buffer, self.mode = buffer, mode
+        self._retry_while_empty(buffer)
         sounded = self._announce_input_mode(mode == "focus")
         first = buffer.current.speech() if buffer.current else "empty page"
         where = "Back where you were. " if back else ""
         mode_text = "" if sounded else f"{mode.capitalize()} mode. "
         self.say(f"{title or 'Page'}. {mode_text}{where}{first}", SpeechPriority.KEYBOARD_NAV)
+
+    def _retry_while_empty(self, buffer) -> None:
+        """A page read before it finished loading has nothing in it (Chrome, 17 December: "0 items", then arrow
+        keys went to the page and nothing was read until you left the window and came back). Read it again a
+        few times while it loads, as NVDA does when a document finishes loading."""
+        if buffer is None or len(buffer.items) > 1:
+            return
+        doc_key, started = getattr(buffer, "doc_key", None), time.monotonic()
+        self.log(f"browse buffer: page not loaded yet ({len(buffer.items)} items), reading it again shortly")
+
+        def same_page(b) -> bool:
+            return (b is not None and getattr(b, "doc_key", None) == doc_key
+                    and self.mode in ("browse", "focus"))
+
+        def run():
+            for wait in (0.4, 0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0):
+                time.sleep(wait)
+                b = getattr(self, "buffer", None)
+                if not same_page(b):
+                    return
+                if len(b.items) > 1:
+                    self.log(f"browse buffer: page loaded, {len(b.items)} items "
+                             f"after {int((time.monotonic() - started) * 1000)} ms")
+                    if getattr(self, "_last_key_time", 0.0) < started and b.current is not None:
+                        self.say(f"Page loaded. {b.current.speech()}", SpeechPriority.KEYBOARD_NAV)
+                    return
+                self._request("refresh")
+            self.log("browse buffer: page still empty after 18 s")
+        threading.Thread(target=run, name="kasa-page-load", daemon=True).start()
 
     def _set_live_document(self, key: str) -> None:
         previous = getattr(self, "_live_document", "")
