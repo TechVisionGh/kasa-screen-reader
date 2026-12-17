@@ -25,7 +25,7 @@ from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
 from ..core.screen_diff import new_lines, preview_lines, split_lines
 from ..core.typing_echo import (
-    UNIT_LINE, VK_BACK, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
+    UNIT_LINE, VK_BACK, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP, VK_TAB,
     TypingEcho, describe_selection, speakable_char, speakable_text,
 )
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
@@ -161,6 +161,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._uia_requests: "queue.Queue[tuple]" = queue.Queue()
         self._char_pos = -1
         self._override_text: Optional[str] = None
+        from ..enterprise.office_headers import OfficeHeaders
+        self._office_headers = OfficeHeaders()
         sr.typing_echo = self.echo
 
     # ------------------------------------------------------------------ helpers
@@ -255,6 +257,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
         im.register_handler("excel_formula", self._excel_formula)
+        im.register_handler("office_column_headers", lambda: self._office_header_request("column"))
+        im.register_handler("office_row_headers", lambda: self._office_header_request("row"))
         im.register_handler("read_edit_selection", self._edit_selection_request)
         im.register_handler("office_context", self._office_context_request)
         im.register_handler("ai_recognize", lambda: self._ai_start(self._ai_recognize, "Looking at the screen."))
@@ -1583,7 +1587,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             def still_here() -> bool:
                 return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set()
-                            and (requested_at is None or getattr(self, "_last_move_key", 0.0) <= requested_at))
+                            and (requested_at is None or (getattr(self, "_last_move_key", 0.0) <= requested_at
+                                 and self._wa_chat_shortcut_context(self._focus_node()))))
 
             def modifiers_down() -> bool:
                 return any(hook.u32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
@@ -2379,10 +2384,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
             return None
+        if (vk == 0x57 and mods == {"Ctrl"}) or (vk == 0x1B and not mods):
+            node = self._focus_node()
+            if not self._wa_chat_shortcut_context(node):
+                return None  # search, popups, menus and unrelated fields keep their native keys
         if vk == 0x57 and mods == {"Ctrl"}:
             return f"wa:close:{self._focused_hwnd}"
         if vk == 0x1B and not mods:
-            if self.mode == "focus":
+            if self.mode == "focus" and getattr(self, "_wa_composer", False):
                 return f"wa:close:{self._focused_hwnd}"
             if self.mode == "app":
                 # Native Escape reaches WhatsApp immediately; cancel old chat speech independently.
@@ -2434,6 +2443,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return None
         return None
+
+    def _wa_chat_shortcut_context(self, node) -> bool:
+        from ..apps.whatsapp import is_composer, is_whatsapp
+        if (node is None or not is_whatsapp(node.app_name) or node.is_protected
+                or node.role in (Role.PASSWORD_EDIT, Role.DIALOG, Role.MENU, Role.MENU_ITEM, Role.COMBOBOX)
+                or node.dialog_title):
+            return False
+        if node.role == Role.EDIT:
+            return is_composer(node.name, node.automation_id)
+        return self._is_wa_message(node) or bool(getattr(getattr(self, "chat", None), "title", ""))
 
     @staticmethod
     def _is_wa_message(node) -> bool:
@@ -2499,7 +2518,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node = self._focus_node()
         if node is None or not is_browser(node.app_name):
             return
-        hit = classify(vk, mods)
+        hit = classify(vk, mods, node.app_name)
         if hit is None:
             return
         kind, to_field = hit
@@ -2510,6 +2529,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_field_tab = now if to_field else None
         self._last_nav_key = self._last_move_key = self._last_key_time = now
         self._building_key = self._building_token = None
+        if kind in ("reload", "history") and self.mode in ("browse", "focus"):
+            old = self.buffer
+            if old is not None:
+                getattr(self, "_buffer_cache", {}).pop(old.doc_key, None)
+            self.buffer = None
+            self._browser_refresh_pending = (hwnd, now + 0.25)
+            # Force a fresh document even if the browser reuses the same UIA focus ID.
         self._tab_request = (kind, node.window_title, node.runtime_id, hwnd)
         self._urgent.put(("nav_stop", time.perf_counter()))
         self._tab_wake.set()
@@ -2856,6 +2882,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._char_before_caret = None
                 self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))  # look again
                 self._wake.set()
+            if (vk == VK_TAB and not protected and node is not None
+                    and node.app_name.casefold().removesuffix(".exe") == "winword"
+                    and self._office_header_registry().has_app("winword")):
+                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))
+                self._wake.set()
             if res.caret_unit is not None and node is not None:
                 self._char_before_caret = self._text_before_caret = None
                 self._backspace_unsaid = False
@@ -2915,6 +2946,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
         request = (*request[:5], context, reader, getattr(reader, "focus_event_count", 0))
         if unit is None:  # only note the character before the caret (after Backspace)
+            if vk == VK_TAB and node.app_name.casefold().removesuffix(".exe") == "winword":
+                words = self._word_header_context(context[0])
+                if words and self._editing_request_current(request):
+                    self.say(words, SpeechPriority.KEYBOARD_NAV)
+                return
             if getattr(self, "_backspace_unsaid", False) and vk == VK_BACK:
                 self._backspace_unsaid = False
                 self._say_deleted_by_comparing(reader, runtime_id, request)
@@ -2997,6 +3033,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
         if text and self._editing_request_current(request):
+            if not shift and node.app_name.casefold().removesuffix(".exe") == "winword":
+                from .winevents import foreground_window
+                words = self._word_header_context(foreground_window())
+                if words:
+                    text = words + ". " + text
+            if not self._editing_request_current(request):
+                return
             self.say(text, SpeechPriority.KEYBOARD_NAV)
             if not shift and unit == UNIT_LINE:
                 self._describe_caret_pictures(reader)
@@ -4518,36 +4561,114 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _office_context_request(self) -> str:
         node = self._focus_node()
-        if node is None or self._focus_state()[0]:
+        if node is None or self._focus_state()[0] or not self._keyboard_focus_is_current():
             return "Office context is unavailable here."
         app = node.app_name.casefold().removesuffix(".exe")
         if app not in ("excel", "msaccess"):
             return "Open an Excel cell or an Access field first."
-        threading.Thread(target=self._speak_office_context, args=(node, app),
+        from .winevents import foreground_window
+        threading.Thread(target=self._speak_office_context, args=(node, app, foreground_window()),
                          name="kasa-office-context", daemon=True).start()
         return ""
 
-    def _speak_office_context(self, node, app: str) -> None:
+    def _speak_office_context(self, node, app: str, hwnd: int) -> None:
         import pythoncom
+        from .winevents import foreground_window
         from ..enterprise.office_com import office_context
         pythoncom.CoInitialize()
         try:
-            if self._focus_node() is not node or self._focus_state()[0]:
+            if self._focus_node() is not node or self._focus_state()[0] or hwnd != foreground_window():
                 return
-            words = office_context(app)
-            if self._focus_node() is node and not self._focus_state()[0]:
+            words = office_context(app, expected_hwnd=hwnd)
+            if self._focus_node() is node and not self._focus_state()[0] and hwnd == foreground_window():
                 self.say(words)
         finally:
             pythoncom.CoUninitialize()
 
+    def _office_header_registry(self):
+        from ..enterprise.office_headers import OfficeHeaders
+        if not hasattr(self, "_office_headers"):
+            self._office_headers = OfficeHeaders()
+        return self._office_headers
+
+    def _office_cell_app(self, node) -> str:
+        if node is None or node.is_protected or self._focus_state()[0] or not self._keyboard_focus_is_current():
+            return ""
+        app = node.app_name.casefold().removesuffix(".exe")
+        if app == "excel" and node.role == Role.CELL:
+            return app
+        if app == "winword" and node.role in (Role.DOCUMENT, Role.EDIT, Role.CELL, Role.TEXT):
+            return app
+        return ""
+
+    def _office_header_request(self, axis: str) -> str:
+        node = self._focus_node()
+        app = self._office_cell_app(node)
+        if not app:
+            return "Move to an Excel cell or Word table cell first."
+        clear = self._twice("office_header:" + app + ":" + axis)
+        self._request("office_header", app, axis, clear, node.runtime_id, getattr(self, "_key_event_sequence", 0))
+        return ""
+
+    def _office_header_now(self, app, axis, clear, runtime_id, seq, hwnd) -> None:
+        from .winevents import foreground_window
+        from ..enterprise.office_com import office_cell_context
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and seq == getattr(self, "_key_event_sequence", 0)
+                    and node is not None and node.runtime_id == runtime_id and self._office_cell_app(node) == app)
+        if not valid():
+            return
+        ctx = office_cell_context(app, hwnd)
+        if not valid():
+            return
+        if ctx is None:
+            self.say("The active Office table cell is unavailable.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._office_header_registry().configure(ctx, axis, clear)
+        self._word_last_header_cell = None
+        self.say(f"{axis.capitalize()} headers cleared." if clear else
+                 f"{axis.capitalize()} headers set at row {ctx.row}, column {ctx.column}.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _word_header_context(self, hwnd) -> str:
+        from ..enterprise.office_com import office_cell_context
+        store = self._office_header_registry()
+        if not store.has_app("winword") or self._focus_state()[0]:
+            return ""
+        from .winevents import foreground_window
+        if hwnd != foreground_window():
+            return ""
+        ctx = office_cell_context("winword", hwnd)
+        if hwnd != foreground_window() or self._focus_state()[0]:
+            return ""
+        if ctx is None:
+            self._word_last_header_cell = None
+            return ""
+        key = (ctx.key, ctx.row, ctx.column)
+        if key == getattr(self, "_word_last_header_cell", None):
+            return ""
+        self._word_last_header_cell = key
+        return ", ".join(store.labels(ctx))
+
     def _excel_formula(self) -> str:
-        try:
-            import pythoncom  # type: ignore
-            pythoncom.CoInitialize()
-        except Exception:
-            pass
+        node = self._focus_node()
+        if self._office_cell_app(node) != "excel":
+            return "Move to an Excel cell first."
+        self._request("office_formula", node.runtime_id, getattr(self, "_key_event_sequence", 0))
+        return ""
+
+    def _office_formula_now(self, runtime_id, seq, hwnd) -> None:
+        from .winevents import foreground_window
         from ..enterprise.office_com import excel_formula
-        return excel_formula()
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and seq == getattr(self, "_key_event_sequence", 0)
+                    and node is not None and node.runtime_id == runtime_id and self._office_cell_app(node) == "excel")
+        if valid():
+            words = excel_formula(expected_hwnd=hwnd)
+            if valid():
+                self.say(words, SpeechPriority.DIRECT_REQUEST)
 
     def _handle_browse(self, cmd: str) -> None:
         """Runs on the dispatcher thread: movement uses the buffer only (fast, no UI Automation)."""
@@ -4818,6 +4939,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_edit_selection_now(reader, req[1])
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
+                elif op == "office_header":
+                    self._office_header_now(*req[1:], hwnd)
+                elif op == "office_formula":
+                    self._office_formula_now(*req[1:], hwnd)
                 elif op == "say_all_review_object":
                     if not self._focus_state()[0] and getattr(self, "_say_all_run", 0) == req[1]:
                         self._navigator_start(reader)
@@ -5178,7 +5303,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
-        if (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
+        pending = getattr(self, "_browser_refresh_pending", None)
+        if pending:
+            from .winevents import foreground_window
+            if pending[0] == foreground_window() and time.monotonic() < pending[1]:
+                return  # native reload/history key has not settled yet
+            self._browser_refresh_pending = None
+        if ((node.app_name or "").casefold().removesuffix(".exe") == "explorer"
+                or (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML")):
             # Native programs (Explorer, Office, dialogs) have no web page: skip the walk up the tree, which cost
             # up to 800 ms per focus change in File Explorer.
             if self.mode in ("browse", "focus"):
@@ -6133,6 +6265,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
                 self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
+                pending = getattr(self, "_browser_refresh_pending", None)
+                if pending and pending[0] == hwnd and time.monotonic() >= pending[1]:
+                    self._browser_refresh_pending = None
+                    self._update_document(reader, node)
+                elif pending and pending[0] != hwnd:
+                    self._browser_refresh_pending = None
                 identity = self._focus_identity(node)
                 if (node.runtime_id != st["last_id"] or
                         (st.get("last_identity") is not None and identity != st["last_identity"])):
@@ -7151,7 +7289,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and not self.sr.security.private_mode
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
-        app = node.app_name.lower()
+        app = node.app_name.lower().removesuffix(".exe")
         # Only real rows: on the WhatsApp host (a nameless region holding the whole web view) reading every
         # inner name walked the entire app and stalled the focus thread for over 13 seconds.
         if (not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop")
@@ -7163,10 +7301,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             inner = reader.inner_names(el) if el is not None else []
             call = call_words("", inner)
             node.name = call[0] if call else ", ".join(inner)[:400]
-        if app == "excel" and node.role in (Role.CELL, Role.ROW, Role.EDIT, Role.UNKNOWN):
+        if node.is_protected or self.sr.security.private_mode:
+            return  # never obtain Office content through COM in protected/private input
+        if app != "winword":
+            self._word_last_header_cell = None
+        if app == "excel" and node.role == Role.CELL:
             info = self._office("excel")
             if info and info.replace_name:
                 self._override_text = info.replace_name
+        elif app == "winword" and node.role in (Role.DOCUMENT, Role.EDIT, Role.CELL, Role.TEXT):
+            from .winevents import foreground_window
+            words = self._word_header_context(foreground_window())
+            if words:
+                self._override_text = words + ". " + node.to_summary()
         elif app == "msaccess":
             info = self._office("access", node.name)
             if info:
@@ -7179,10 +7326,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..enterprise.office_com import AccessTracker, excel_info
         try:
             if which == "excel":
-                return excel_info(header_row=1 if self.sr.settings.excel_column_headers else None)
+                from .winevents import foreground_window
+                hwnd = foreground_window()
+                info = excel_info(header_row=1 if self.sr.settings.excel_column_headers else None,
+                                  headers=self._office_header_registry(), expected_hwnd=hwnd)
+                return info if hwnd == foreground_window() and not self._focus_state()[0] else None
             if not hasattr(self, "_access"):
                 self._access = AccessTracker()
-            return self._access.info(current_name)
+            from .winevents import foreground_window
+            hwnd = foreground_window()
+            info = self._access.info(current_name, expected_hwnd=hwnd)
+            return info if hwnd == foreground_window() and not self._focus_state()[0] else None
         except Exception:
             return None
 
