@@ -92,6 +92,7 @@ class SpeechEngine:
         # "off" nothing. "asleep" is set while a program you put to sleep is in front: Kasa stays quiet there.
         self.speech_mode: str = "talk"
         self.asleep: bool = False
+        self.assistant_listening: bool = False
 
         self.primary_audio_device: str = "Default Audio Output"
         self.fallback_audio_device: str = "Internal Speakers (Realtek / Windows Default)"
@@ -262,6 +263,9 @@ class SpeechEngine:
 
     # ---------------------------------------------------------------- speak
     def silenced(self, priority: SpeechPriority) -> bool:
+        if self.assistant_listening and priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING,
+                                                     SpeechPriority.BACKGROUND):
+            return True  # do not feed automatic screen narration into the assistant's microphone
         if self.asleep or self.speech_mode == "off":
             return True
         return self.speech_mode == "on demand" and priority not in (SpeechPriority.DIRECT_REQUEST,

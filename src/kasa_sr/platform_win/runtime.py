@@ -430,7 +430,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         try:
             self.sr.speech.stop()
-            self.say(self._assistant_make_draft(listen))
+            def canceled():
+                return (getattr(self, "_stop", None) is not None and self._stop.is_set()
+                        or not self.sr.settings.offline_assistant or self._focus_state()[0])
+            self.say(self._assistant_make_draft(self._assistant_turn_listener(
+                lambda prompt, **kwargs: listen(prompt, canceled=canceled, **kwargs))))
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             self.log(f"offline assistant unavailable: {type(exc).__name__}")
             self.say("Kasa Assistant could not use offline speech recognition. Check your microphone and "
@@ -470,17 +474,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_summon(self) -> str:
         settings = self.sr.settings
+        if not self._assistant_microphone_allowed():
+            return "Kasa Assistant is unavailable in this session or protected field."
         if not settings.offline_assistant:
             # Pressing the assistant key is asking for it: allow the microphone for the assistant now.
             settings.offline_assistant = True
             self._save_settings_soon()
-        if not self._assistant_microphone_allowed():
-            return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
         if blocked:
             return blocked
         if self._assistant_busy:
-            return "Kasa Assistant is already in a conversation."
+            self._assistant_restart_requested = True
+            self._assistant_summoned.set()
+            return "Restarting Kasa Assistant."
+        if getattr(self, "_assistant_action_pending", False):
+            return "Kasa Assistant is finishing a command."
         from ..speech.natural_voices import unsupported_reason
         if (not self._accurate_listening() and not getattr(self, "_accurate_offered", False)
                 and not unsupported_reason()):
@@ -529,18 +537,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_wake_canceled(self) -> bool:
         settings = self.sr.settings
-        return (self._stop.is_set() or not settings.offline_assistant or (not settings.assistant_wake_phrase
+        return (self._stop.is_set() or getattr(self, "_assistant_restart_requested", False)
+                or not settings.offline_assistant or (not settings.assistant_wake_phrase
                     and not getattr(self, "_assistant_manual_session", False))
                 or not self._assistant_microphone_allowed())
 
     def _assistant_wake_worker(self) -> None:
-        import subprocess
         from .offline_dictation import RecognitionUnavailable, listen
 
         retry_at = 0.0
         last_error = ""
         while not self._stop.wait(0.25):
             manual = self._assistant_summoned.is_set()
+            if getattr(self, "_assistant_action_pending", False):
+                continue
             if not self._offline_assistant_lock.acquire(blocking=False):
                 continue
             self._assistant_manual_session = manual
@@ -549,11 +559,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if manual:
                         self._assistant_summoned.clear()
                     continue
+                from . import offline_dictation as _od
                 if manual:
                     self._assistant_summoned.clear()
+                    _od.reset_mic_failure()  # explicit retry uses the current default device
                     self._alog("assistant opened from the keyboard")
+                blocked = _od.microphone_block()
+                if blocked:
+                    raise RecognitionUnavailable(blocked)
                 first = None
                 if not manual:
+                    utterance = getattr(self.sr.speech, "current_utterance", None)
+                    words = str(getattr(utterance, "original_text", "") or "").casefold()
+                    if "hello assistant" in words or "hello kasa" in words:
+                        continue  # don't listen to Kasa's own wake-phrase instruction
                     stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
                     from . import offline_dictation as _od
                     if self._accurate_listening() and _od.accurate_mic_usable():
@@ -564,7 +583,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         try:
                             first = natural_listen.listen_for_wake(stop_waiting)
                         except OSError as exc:
-                            _od.note_mic_failure(exc)  # Windows recognition listens for the wake phrase meanwhile
+                            _od.note_mic_failure(exc)
+                            continue
+                        except Exception as exc:
+                            _od.note_recognizer_failure(exc)
                             continue
                         if first is None or stop_waiting():
                             continue
@@ -576,28 +598,78 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             continue
                     self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
-                self.sr.speech.stop()
+                self.sr.speech.stop(clear_pending=True)
                 if first:
                     self._assistant_conversation(listen, first)
                 else:
                     self._assistant_conversation(listen)
                 last_error = ""
                 retry_at = 0.0
-            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            except Exception as exc:
                 stage = exc.stage if isinstance(exc, RecognitionUnavailable) else type(exc).__name__
-                self.log(f"assistant recognition unavailable: {stage}"
-                         + ("" if isinstance(exc, RecognitionUnavailable) else f" ({exc})"))
-                retry_at = time.monotonic() + 30
+                self._alog(f"assistant recognition unavailable: {stage}")  # never log transcript/child output
+                retry_at = time.monotonic() + 5
                 if manual or stage != last_error:
                     self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
-                             "Kasa Assistant could not start Windows speech recognition. Check your microphone.")
+                             "Kasa Assistant could not complete listening. Press the assistant key to try again.")
                 last_error = stage
             finally:
                 self._assistant_busy = self._assistant_manual_session = False
+                self._assistant_restart_requested = False
                 self._offline_assistant_lock.release()
 
     def _accurate_listening(self) -> bool:
         return bool(getattr(self.sr.settings, "natural_listening", False) and self._natural_installed("listening"))
+
+    def _assistant_turn_listener(self, listen):
+        """Only suppress automatic narration during an intentional prompt/listening turn, not idle wake listening."""
+        def run(prompt, **kwargs):
+            engine = getattr(getattr(self, "sr", None), "speech", None)
+            if engine is None:
+                return listen(prompt, **kwargs)
+            old = getattr(engine, "assistant_listening", False)
+            engine.assistant_listening = True
+            try:
+                quiet = (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING, SpeechPriority.BACKGROUND)
+                for priority in quiet:
+                    engine.drop_stale(priority)
+                current = getattr(engine, "current_utterance", None)
+                if current is not None and getattr(current, "priority", None) in quiet:
+                    engine.stop()
+                from .offline_dictation import RecognitionUnavailable
+                try:
+                    return listen(prompt, **kwargs)
+                except RecognitionUnavailable as exc:
+                    canceled = kwargs.get("canceled") or (lambda: False)
+                    if exc.stage not in ("microphone", "recognizer-response") or canceled():
+                        raise
+                    self._alog("assistant retrying a fresh recognition session")
+                    return listen(prompt if exc.stage == "microphone" else "I'm listening.", **kwargs)
+            finally:
+                engine.assistant_listening = old
+        return run
+
+    def _assistant_target(self):
+        from .winevents import foreground_window
+        node = self._focus_node()
+        return foreground_window(), getattr(node, "runtime_id", None)
+
+    def _assistant_target_current(self, context, *, editor=False):
+        if self._assistant_wake_canceled():
+            return False
+        from .winevents import foreground_window
+        hwnd, rid = context
+        if hwnd != foreground_window():
+            return False
+        if editor:
+            node = self._focus_node()
+            return (node is not None and node.runtime_id == rid and self._keyboard_focus_is_current()
+                    and not self._focus_state()[0])
+        return True
+
+    @staticmethod
+    def _assistant_yes(answer):
+        return " ".join((answer or "").casefold().strip(" .!?").split()) == "yes"
 
     def _assistant_conversation(self, listen, first_request: str | None = None) -> None:
         from ..speech.assistant_commands import control_target, interpret_request
@@ -606,6 +678,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         from .offline_dictation import ATTENTION
         prompt = ATTENTION  # a "talk now" tone with the accurate recognizer, these words with Windows'
+        listen = self._assistant_turn_listener(listen)
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
@@ -621,19 +694,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._alog(f"assistant removed its own prompt from the start: "
                                    f"{len(request.split()) - len(cleaned.split())} words")
                         request = cleaned
-                        heard_info.update(words=len(request.split()))
+                        heard_info.update(heard=bool(request), words=len(request.split()))
             # A trace of every attempt for problem reports: whether words came, how many and how sure Windows
             # was. Never the words themselves.
             self._alog(f"assistant heard: words={heard_info.get('words', 0)} sure={heard_info.get('conf')} "
                      f"unsure={bool(heard_info.get('unsure'))}")
-            if heard_info.get("words"):
-                from . import offline_dictation as _odw
-                _odw.MIC_FAILED_AT, _odw.MIC_PROBLEM = 0.0, ""  # sound arrives again: the accurate recognizer may try
             if self._assistant_wake_canceled():
                 return
             if not request:
                 from . import offline_dictation as _od
-                mic_failed = not _od.accurate_mic_usable()
+                mic_failed = bool(_od.MIC_PROBLEM) and not _od.accurate_mic_usable()
                 if not heard_info.get("words") and (retry or mic_failed):
                     # No words at all, twice, or the microphone just failed: say what is wrong, not "try again".
                     # Checked afresh each time: on 15 December Kasa kept naming the USB microphone after the user
@@ -651,7 +721,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say("I can't hear any sound from your microphone. " + problem)
                         return
                 if retry:
-                    self.say("I'll wait for Hello Assistant.")
+                    settings = getattr(getattr(self, "sr", None), "settings", None)
+                    self.say("I'll wait for Hello Assistant." if getattr(settings, "assistant_wake_phrase", True)
+                             else "Listening ended. Press the Kasa Assistant shortcut to start again.")
                     return
                 retry = True
                 prompt = "I didn't catch the request. Try a short command like, what time is it. I'm listening."
@@ -664,24 +736,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if intent and intent.startswith("edit_"):
                 problem = self._assistant_edit_problem(intent)
                 if problem:
-                    self.say(problem)
-                    return
+                    prompt, retry = problem + " Anything else?", False
+                    continue
+                context = self._assistant_target()
                 if intent == "edit_delete_all":
                     answer = listen("Delete all the text in this box? Say yes to delete, or no.", confirm=True,
-                                    canceled=self._assistant_wake_canceled)
-                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "delete", "ok")):
-                        self.say("Okay, nothing was deleted.")
+                                    confirmation="yes_no", canceled=self._assistant_wake_canceled)
+                    if not self._assistant_yes(answer):
+                        prompt, retry = "Nothing deleted. Anything else?", False
+                        continue
+                if not self._assistant_target_current(context, editor=intent not in ("edit_tab", "edit_escape", "edit_save")):
+                    if self._assistant_wake_canceled():
                         return
-                self._assistant_later(lambda: self._assistant_edit(intent))
-                return
+                    prompt, retry = "The focused field changed. Nothing was edited. Anything else?", False
+                    continue
+                reply = self._assistant_edit(intent)
+                prompt, retry = (f"{reply} Anything else?" if reply else "Anything else?"), False
+                continue
             if intent and intent.startswith("pc_"):
+                context = self._assistant_target()
                 if intent in self._PC_CONFIRM:
-                    answer = listen(self._PC_CONFIRM[intent], confirm=True, canceled=self._assistant_wake_canceled)
-                    if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
-                        self.say("Okay, I left it.")
+                    answer = listen(self._PC_CONFIRM[intent], confirm=True, confirmation="yes_no",
+                                    canceled=self._assistant_wake_canceled)
+                    if not self._assistant_yes(answer):
+                        prompt, retry = "Okay, I left it. Anything else?", False
+                        continue
+                if not self._assistant_target_current(context):
+                    if self._assistant_wake_canceled():
                         return
-                self._assistant_later(lambda: self._assistant_pc(intent))
-                return
+                    prompt, retry = "The window changed. I left it alone. Anything else?", False
+                    continue
+                reply = self._assistant_pc(intent)
+                if intent in ("pc_lock", "pc_mute"):
+                    return  # no listening cues on a locked desktop or muted output
+                prompt, retry = (f"{reply} Anything else?" if reply else "Anything else?"), False
+                continue
             if intent in ("download_media", "inspect_controls"):
                 from .uia_adapter import foreground_process_id, process_name
                 if process_name(foreground_process_id()).casefold() != "kasabrowser" or self.hook is None:
@@ -693,14 +782,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 closing = self._assistant_close_named(request)
                 if closing is not None:
                     if closing == "pc_close_window":
-                        answer = listen(self._PC_CONFIRM[closing], confirm=True, canceled=self._assistant_wake_canceled)
-                        if not answer or not answer.strip().casefold().startswith(("yes", "yeah", "ok", "sure", "do it")):
-                            self.say("Okay, I left it.")
-                            return
-                        self._assistant_later(lambda: self._assistant_pc(closing))
+                        context = self._assistant_target()
+                        answer = listen(self._PC_CONFIRM[closing], confirm=True, confirmation="yes_no",
+                                        canceled=self._assistant_wake_canceled)
+                        if self._assistant_yes(answer) and self._assistant_target_current(context):
+                            reply = self._assistant_pc(closing)
+                            prompt = f"{reply} Anything else?" if reply else "Anything else?"
+                        else:
+                            prompt = "Okay, I left it. Anything else?"
                     else:
-                        self.say(closing)
-                    return
+                        prompt = f"{closing} Anything else?"
+                    retry = False
+                    continue
             activation_target = control_target(request, activate=True)
             if intent == "activate_control" or activation_target:
                 self._assistant_confirm_activation(listen, activation_target)
@@ -781,7 +874,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return "Open WhatsApp Desktop, then ask me to draft a message."
             from .offline_dictation import listen
             return self._assistant_make_draft(
-                lambda prompt, **kwargs: listen(prompt, canceled=self._assistant_wake_canceled, **kwargs)
+                self._assistant_turn_listener(lambda prompt, **kwargs: listen(
+                    prompt, canceled=self._assistant_wake_canceled, **kwargs))
             )
         shell_locations = {"downloads": ("shell:Downloads", "Downloads"),
                            "documents": ("shell:Personal", "Documents"),
@@ -850,6 +944,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return ASSISTANT_DONE
         text = typed_text(request)
         if text is not None:
+            if getattr(self, "_assistant_busy", False):
+                if self._assistant_wake_canceled() or not self._keyboard_focus_is_current():
+                    return "The focused field changed. I did not type anything."
+                return self._assistant_type(text)
             self._assistant_later(lambda: self._assistant_type(text))
             return ASSISTANT_DONE
         target = open_target(request)
@@ -858,16 +956,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return None
 
     def _assistant_later(self, action) -> None:
-        """Run once the conversation has ended and the microphone is released, then say any answer."""
+        """Finish an action after the recognizer closes; the wake worker must not reopen it mid-command."""
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        guarded = hasattr(self, "_stop") and hasattr(self.sr, "settings")
+        self._assistant_action_pending = True
+
         def run() -> None:
-            time.sleep(0.4)
             try:
-                said = action()
-            except Exception:
-                self.log("assistant action failed:\n" + traceback.format_exc())
-                said = "That did not work."
-            if isinstance(said, str) and said:
-                self.say(said, SpeechPriority.DIRECT_REQUEST)
+                lock = getattr(self, "_offline_assistant_lock", None)
+                if lock is not None:
+                    if not lock.acquire(timeout=3.0):
+                        return
+                    lock.release()  # handlers may themselves need the lock
+                else:
+                    time.sleep(0.05)
+                if guarded and (self._stop.is_set() or not self.sr.settings.offline_assistant
+                                or not self._assistant_microphone_allowed() or foreground_window() != hwnd):
+                    return
+                try:
+                    said = action()
+                except Exception:
+                    self._alog("assistant action failed")  # never put typed content into a diagnostic
+                    said = "That did not work."
+                if isinstance(said, str) and said:
+                    self.say(said, SpeechPriority.DIRECT_REQUEST)
+            finally:
+                self._assistant_action_pending = False
         threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
 
     _EDIT_KEYS = {  # what each editing request presses: a list of chords

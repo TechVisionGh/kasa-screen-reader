@@ -287,6 +287,8 @@ def without_prompt_echo(heard: str, prompt: str) -> str:
     if not words or len(said) < 2:
         return heard
     plain = [_re.sub(r"[^a-z']", "", w.casefold()) for w in words]
+    if len(plain) >= 2 and plain == said[-len(plain):]:
+        return ""  # only the assistant's own prompt was picked up, not a request
     best_k, best = 0, 0.0
     for k in range(2, min(len(plain) - 1, len(said)) + 1):  # always leave at least one word of the request
         score = SequenceMatcher(None, " ".join(plain[:k]), " ".join(said[-k:])).ratio()
