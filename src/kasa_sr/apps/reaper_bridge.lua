@@ -1,5 +1,5 @@
 -- Kasa REAPER Bridge: independent ReaScript, run from the Actions list.
--- Explicit queries, track bookmarks and guarded, undoable mixer adjustments.
+-- Explicit queries, track bookmarks and guarded, undoable mixer and effect adjustments.
 local r = reaper
 local root = (os.getenv("APPDATA") or "") .. "\\KasaScreenReader\\reaper-bridge"
 r.RecursiveCreateDirectory(root, 0)
@@ -48,7 +48,7 @@ end
 
 -- A mixer reading arms exactly one adjustment on the same selected track.
 -- Do not retain permissions across a project change, automation, playback or a stale reading.
-local mix, cursor
+local mix, cursor, param_edit
 local function finite(v)
   return type(v) == "number" and v == v and math.abs(v) < math.huge
 end
@@ -118,6 +118,11 @@ local function mixer_command(p, tr, command)
   r.UpdateArrange()
   return mixer_words(tr) .. ". Adjustment complete."
 end
+local function valid_cursor(p, tr, c)
+  return c and tr and c.project == p and c.track == tr and c.guid == r.GetTrackGUID(tr)
+    and c.fxguid and c.fxguid ~= "" and c.fx < r.TrackFX_GetCount(tr)
+    and c.fxguid == r.TrackFX_GetFXGUID(tr, c.fx) and c.param < r.TrackFX_GetNumParams(tr, c.fx)
+end
 local function param_cursor(p, tr, command)
   if command == "param_first" then
     cursor = nil
@@ -132,9 +137,7 @@ local function param_cursor(p, tr, command)
     if not cursor then return "No exposed effect parameters on " .. track_name(tr) end
   end
   local c = cursor
-  if not c or not tr or c.project ~= p or c.track ~= tr or c.guid ~= r.GetTrackGUID(tr)
-    or not c.fxguid or c.fxguid == "" or c.fx >= r.TrackFX_GetCount(tr) or c.fxguid ~= r.TrackFX_GetFXGUID(tr, c.fx)
-    or c.param >= r.TrackFX_GetNumParams(tr, c.fx) then
+  if not valid_cursor(p, tr, c) then
     cursor = nil
     return "Effect selection changed. Restart parameter review with F in the REAPER layer."
   end
@@ -164,6 +167,108 @@ local function param_cursor(p, tr, command)
     .. (c.param + 1) .. " of " .. r.TrackFX_GetNumParams(tr, c.fx) .. ", "
     .. (ok and name ~= "" and name or "unnamed parameter") .. ", " .. value
 end
+
+-- Parameter writes require a stable provider identity, a known parameter type,
+-- an unchanged stopped project, and a separate explicitly confirmed preview.
+local function param_snapshot(p, tr)
+  local c = cursor
+  if not valid_cursor(p, tr, c) then return nil, "Restart parameter review with F." end
+  if not mixer_editable(p, tr) then
+    return nil, "Stop playback, select one track, and use trim read with no track envelopes."
+  end
+  if not (r.TrackFX_GetParamIdent and r.TrackFX_GetParamFromIdent and r.TrackFX_GetParameterStepSizes
+      and r.TrackFX_GetEnabled and r.TrackFX_GetOffline and r.GetProjectStateChangeCount
+      and r.GetFXEnvelope and r.TrackFX_SetParamNormalized) then
+    return nil, "This REAPER version does not expose the required editing controls."
+  end
+  if r.TrackFX_GetOffline(tr, c.fx) ~= false or r.TrackFX_GetEnabled(tr, c.fx) ~= true then
+    return nil, "The effect is offline or bypassed."
+  end
+  if r.GetFXEnvelope(tr, c.fx, c.param, false) then return nil, "This parameter has an automation envelope." end
+  local ok, ident = r.TrackFX_GetParamIdent(tr, c.fx, c.param)
+  if not ok or type(ident) ~= "string" or ident == "" or ident == ":bypass" or ident == ":wet"
+    or ident == ":delta" or r.TrackFX_GetParamFromIdent(tr, c.fx, ident) ~= c.param then
+    return nil, "The parameter does not have a supported stable identity."
+  end
+  local named, name = r.TrackFX_GetParamName(tr, c.fx, c.param, "")
+  if not named or name == "" then return nil, "The parameter is unnamed." end
+  local sizes, step, _, _, toggle = r.TrackFX_GetParameterStepSizes(tr, c.fx, c.param)
+  if not sizes or (toggle ~= true and (toggle ~= false or step ~= 0)) then
+    return nil, "This stepped or unknown parameter type is read only. Use the native effect interface."
+  end
+  local current = r.TrackFX_GetParamNormalized(tr, c.fx, c.param)
+  if not finite(current) or current < 0 or current > 1 then return nil, "Parameter value unavailable." end
+  return {project=p, track=tr, guid=c.guid, fx=c.fx, fxguid=c.fxguid, param=c.param,
+    ident=ident, name=name, toggle=toggle, current=current, revision=r.GetProjectStateChangeCount(p)}
+end
+local function same_param(a, b)
+  if not a or not b then return false end
+  for _, field in ipairs({"project","track","guid","fx","fxguid","param","ident","name","toggle","current","revision"}) do
+    if a[field] ~= b[field] then return false end
+  end
+  return true
+end
+local function preview_words(s, value)
+  if r.TrackFX_FormatParamValueNormalized then
+    local ok, formatted = r.TrackFX_FormatParamValueNormalized(s.track, s.fx, s.param, value, "")
+    if ok and type(formatted) == "string" and formatted ~= "" then
+      return formatted .. string.format(" (%.1f percent of parameter range)", value*100)
+    end
+  end
+  return string.format("%.1f percent of parameter range", value*100)
+end
+local function param_edit_command(p, tr, command)
+  if command == "param_cancel" then
+    param_edit = nil
+    return "Parameter edit canceled. No change applied."
+  end
+  local saved = param_edit
+  param_edit = nil  -- failures and applies always consume the proposal
+  if command == "param_prepare" then
+    local s, reason = param_snapshot(p, tr)
+    if not s then return "Parameter edit unavailable. " .. reason end
+    s.target, s.time, s.previewed = s.current, r.time_precise(), false
+    param_edit = s
+    return param_cursor(p, tr, "param_read") .. ". Edit ready. Preview a value first; Shift Enter in the layer applies."
+  end
+  if not saved or r.time_precise() - saved.time > 30 then
+    return "Parameter edit expired or not prepared. Press Shift P in the REAPER layer."
+  end
+  local s, reason = param_snapshot(p, tr)
+  if not same_param(saved, s) then
+    return "Parameter edit refused. Selection, project or value changed. " .. (reason or "Prepare the edit again.")
+  end
+  if command == "param_apply" then
+    if not saved.previewed or saved.target == s.current then
+      return "No changed value was previewed. No edit applied."
+    end
+    -- Explicit user confirmation only, one undo block, and read back actual value.
+    r.Undo_BeginBlock2(p)
+    local ok, accepted = pcall(r.TrackFX_SetParamNormalized, tr, s.fx, s.param, saved.target)
+    r.Undo_EndBlock2(p, "Kasa effect parameter adjustment", -1)
+    if not ok or not accepted then
+      return "REAPER did not confirm the edit. " .. param_cursor(p, tr, "param_read") .. ". Check Undo if needed."
+    end
+    return "Applied. " .. param_cursor(p, tr, "param_read")
+  end
+  local up = command == "param_preview_up" or command == "param_fine_up"
+  local fine = command == "param_fine_up" or command == "param_fine_down"
+  local target
+  if s.toggle then
+    target = up and 1 or 0
+  else
+    local step = fine and 0.001 or 0.01
+    target = math.max(0, math.min(1, saved.target + (up and step or -step)))
+  end
+  -- Don't round the original plug-in value: an up/down pair should net to zero.
+  if math.abs(target - s.current) < 1e-12 then target = s.current end
+  saved.target, saved.time, saved.previewed = target, r.time_precise(), true
+  param_edit = saved
+  return "Preview: " .. s.name .. ", " .. preview_words(s, target)
+    .. ". Not applied. Shift Enter in the layer applies; Shift Escape cancels."
+end
+local EDIT_COMMANDS = {param_prepare=true, param_preview_up=true, param_preview_down=true,
+    param_fine_up=true, param_fine_down=true, param_apply=true, param_cancel=true}
 
 local function transport_state(state)
   if (state & 2) ~= 0 then
@@ -242,14 +347,19 @@ end
 
 local function execute(command)
   local p = r.EnumProjects(-1, "")
-  if not p then return "No REAPER project is open." end
+  if not p then mix, cursor, param_edit = nil, nil, nil; return "No REAPER project is open." end
   local tr = selected(p)
+  -- Read-only background polls do not change explicit edit authorization.
+  if not EDIT_COMMANDS[command] and command ~= "transport" and command ~= "compressor" then param_edit = nil end
   if command ~= "mixer" and command ~= "volume_up" and command ~= "volume_down"
     and command ~= "pan_left" and command ~= "pan_right" and command ~= "compressor"
     and command ~= "transport" then mix = nil end
   if command == "mixer" or command == "volume_up" or command == "volume_down"
     or command == "pan_left" or command == "pan_right" then
     return mixer_command(p, tr, command)
+  elseif EDIT_COMMANDS[command] then
+    mix = nil
+    return param_edit_command(p, tr, command)
   elseif command == "param_first" or command == "param_next" or command == "param_prev" or command == "param_read" then
     mix = nil
     return param_cursor(p, tr, command)

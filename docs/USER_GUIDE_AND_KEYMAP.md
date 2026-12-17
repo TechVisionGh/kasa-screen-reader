@@ -736,6 +736,11 @@ copy of REAPER, load the script from the location Kasa announces.
 | Modifier + Z then F | Start read-only review of the first exposed track FX parameter |
 | Modifier + Z then Left / Right | Review previous / next parameter, crossing effects without moving keyboard focus |
 | Modifier + Z then P | Repeat the current parameter's name and value |
+| Modifier + Z then Shift + P | Prepare an edit of the reviewed effect parameter |
+| Modifier + Z then Ctrl + Shift + Up / Down | Preview a 1 percentage point increase/decrease, or on/off for exposed toggles |
+| Modifier + Z then Shift + Up / Down | Preview a fine 0.1 percentage point change |
+| Modifier + Z then Shift + Enter | Confirm and apply the previewed parameter value, creating an undo point |
+| Modifier + Z then Shift + Escape | Cancel the pending parameter edit |
 | Modifier + Z then R | Toggle foreground-only transport/repeat announcements |
 | Modifier + Z then C | Read edit cursor and actual playback position |
 | Modifier + Z then S | Read time selection and loop points (start, end and duration) |
@@ -756,7 +761,7 @@ copy of REAPER, load the script from the location Kasa announces.
 Track bookmarks are stored per project by track GUID; save the project normally
 to retain them. Dialog bookmarks stay in Kasa settings. Kasa refuses ambiguous
 or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
-Effect parameter review is read-only. Compressor monitoring is opt-in, uses only foreground REAPER,
+Ordinary effect parameter review never writes values; optional editing requires a separate preview and confirmation. Compressor monitoring is opt-in, uses only foreground REAPER,
 announces changes of at least two decibels at most every two seconds, and only speaks when the speech engine is idle, without queuing old meter readings. Shift+M gives a one-off reading. Take FX, custom inaccessible effect controls,
 nudge autoplay and full plug-in editing still require additional work. The dialog commands rely on recognizable English window titles and UI Automation metadata. A missing, protected or ambiguous control is never guessed or activated. The monitor object is bound to the open dialog and is not carried over to another dialog.
 Bridge availability and UIA dialog support depend on the installed REAPER version
@@ -778,9 +783,16 @@ space used by separately downloaded optional features.
 trim/read automation and no track envelopes. If the project, selected track or
 values change, read the mixer again. Each accepted adjustment creates an undo
 point. Silent tracks, unsupported pan modes and out-of-range volume changes are
-not adjusted. Parameter review is read-only; it supports exposed top-level track
-FX, including supported instruments, not arbitrary plugin GUI controls or nested
-FX. Reinstall the companion through Modifier + Z then O and restart its action
+not adjusted. Parameter review supports exposed top-level track FX, including supported
+instruments. For an eligible continuous parameter or explicit toggle, Shift+P
+prepares an edit, the preview commands announce a proposed value without writing,
+and Shift+Enter confirms it. Every step is entered after reopening the modifier+Z
+layer. Shift+Escape cancels. Preview authorization expires after 30 seconds of
+inactivity. Editing requires stopped transport, one selected track, trim/read
+automation, no track or parameter envelopes, an enabled online effect, a stable
+parameter identifier, and an unchanged project and original value. Unsupported
+stepped parameters, internal wet/bypass/delta, nested FX, take FX and arbitrary
+plug-in GUI controls are not edited. The confirmed actual value is read back. Reinstall the companion through Modifier + Z then O and restart its action
 after updating Kasa to load the new commands.
 
 

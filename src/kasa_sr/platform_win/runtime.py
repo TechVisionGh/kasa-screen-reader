@@ -5926,6 +5926,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         enabled = (active and self.mode in ("app", "focus", "browse")
                    and not self.sr.speech.asleep and not self._focus_state()[0])
         hwnd = foreground_window() if active else 0
+        preview = getattr(self, "_reaper_preview_ready", None)
+        if preview and (not enabled or preview[0] != hwnd):
+            self._reaper_preview_ready = None
         if gesture in ("ctrl+win+tab", "win+tab"):
             router.window = None
             dialog = getattr(self, "_last_dialog_key", None)
@@ -5956,6 +5959,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and sequence == getattr(self, "_key_event_sequence", 0)
                     and reaper.is_reaper(getattr(self._focus_node(), "app_name", "")))
         if not valid():
+            return
+        # A commit is accepted only after Kasa actually received a current preview.
+        # Starting another command consumes that local permission; opening the
+        # one-key REAPER layer itself does not.
+        preview = getattr(self, "_reaper_preview_ready", None)
+        if command != "layer":
+            self._reaper_preview_ready = None
+        if command == "param_apply" and not (preview and preview[0] == hwnd
+                                                and time.monotonic() - preview[1] <= 30):
+            self.say("No current parameter preview. Preview the value again before applying.",
+                     SpeechPriority.DIRECT_REQUEST)
             return
         if command.startswith("dialog_") or command in ("monitor_save", "monitor_read"):
             self._request("reaper_dialog", command, sequence)
@@ -5993,11 +6007,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def worker():
             result = bridge.request(command, valid=valid)
             if result and valid():
+                if command == "param_apply" and result == reaper.NOT_CONNECTED:
+                    result = "Effect edit result not confirmed. Review the current value and Undo before trying again."
                 if "\n" in result:
                     self._show_lines("REAPER " + ("effects" if command == "fx" else "results"),
                                      result.splitlines(), newest_first=False)
                 else:
                     self.say(result, SpeechPriority.DIRECT_REQUEST)
+                if (command in ("param_preview_up", "param_preview_down", "param_fine_up", "param_fine_down")
+                        and result.startswith("Preview:") and valid()
+                        and not self.sr.speech.silenced(SpeechPriority.DIRECT_REQUEST)):
+                    self._reaper_preview_ready = (hwnd, time.monotonic())
         threading.Thread(target=worker, daemon=True, name="kasa-reaper").start()
 
     def _reaper_toggle_monitor(self, bridge, hwnd):
@@ -8365,6 +8385,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._screen_review = self._screen_review_token = None
         self._explore_el = self._navigator_from = None
         self._profile_clock_at = None
+        self._reaper_preview_ready = None
         if getattr(self, "_reaper_router", None) is not None:
             self._reaper_router.window = None
         self.sr.input_manager.apply_profile(profile, layout)

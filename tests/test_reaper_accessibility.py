@@ -22,6 +22,10 @@ class ReaperKeys(unittest.TestCase):
                               ("ctrl+left", "pan_left"), ("ctrl+right", "pan_right"),
                               ("f", "param_first"), ("left", "param_prev"),
                               ("right", "param_next"), ("p", "param_read"),
+                              ("shift+p", "param_prepare"), ("ctrl+shift+up", "param_preview_up"),
+                              ("ctrl+shift+down", "param_preview_down"), ("shift+up", "param_fine_up"),
+                              ("shift+down", "param_fine_down"), ("shift+enter", "param_apply"),
+                              ("shift+escape", "param_cancel"),
                               ("r", "transport_monitor"), ("c", "position"), ("s", "selection"),
                               ("i", "items"), ("a", "armed")):
             self.assertEqual(router.route("kasa+z", 5, active=True, enabled=True), "reaper:layer")
@@ -54,8 +58,9 @@ class ReaperKeys(unittest.TestCase):
     def test_background_bridge_cannot_change_project_and_does_not_wait_on_active_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             bridge = reaper.Bridge(Path(tmp), timeout=5)
-            self.assertEqual(bridge.request("volume_up", background=True),
-                             "Unsupported REAPER background command.")
+            for command in ("volume_up", "param_prepare", "param_preview_up", "param_apply"):
+                self.assertEqual(bridge.request(command, background=True),
+                                 "Unsupported REAPER background command.")
             with bridge.lock:
                 self.assertEqual(bridge.request("transport", background=True), "REAPER is busy. Try again.")
             start = time.monotonic()
@@ -97,6 +102,37 @@ class ReaperKeys(unittest.TestCase):
             router.route("kasa+z", 1, active=True, enabled=True)
             self.assertEqual(router.route(key, 1, active=True, enabled=True), "reaper:" + action)
             self.assertIsNone(router.route(key, 1, active=True, enabled=True))
+
+    def test_parameter_apply_requires_current_received_preview(self):
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        rt = runtime("classic", AccessibleNode("a", "Track", Role.LIST_ITEM, "reaper"))
+        rt._key_event_sequence = 12
+        rt._reaper_bridge = Mock()
+        rt._reaper_bridge.request.return_value = "Preview: Frequency, 440 Hz. Not applied."
+        def inline(*args, target, **kwargs):
+            return Mock(start=target)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=5), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline):
+            rt._reaper_dispatch("param_apply", (5, 12))
+            rt._reaper_bridge.request.assert_not_called()
+            rt._reaper_dispatch("param_preview_up", (5, 12))
+            self.assertEqual(rt._reaper_preview_ready[0], 5)
+            rt._reaper_dispatch("layer", (5, 12))
+            rt._reaper_bridge.request.return_value = "Applied."
+            rt._reaper_dispatch("param_apply", (5, 12))
+            self.assertEqual(rt._reaper_bridge.request.call_args.args, ("param_apply",))
+            self.assertIsNone(rt._reaper_preview_ready)
+            rt._reaper_bridge.request.reset_mock()
+            rt._reaper_dispatch("param_apply", (5, 12))
+            rt._reaper_bridge.request.assert_not_called()
+            rt._reaper_bridge.request.return_value = "REAPER is busy. Try again."
+            rt._reaper_dispatch("param_preview_up", (5, 12))
+            self.assertIsNone(rt._reaper_preview_ready)
+            rt._reaper_preview_ready = (5, time.monotonic() - 31)
+            rt._reaper_bridge.request.reset_mock()
+            rt._reaper_dispatch("param_apply", (5, 12))
+            rt._reaper_bridge.request.assert_not_called()
 
     def test_reaper_dialog_runtime_never_invokes_add_fx_close(self):
         from types import SimpleNamespace as NS
@@ -294,6 +330,8 @@ local selected, project, now, playing, count, envelopes, override = "a", "projec
 local values = {D_VOL=1, D_PAN=0, I_AUTOMODE=0, I_PANMODE=3}
 local ext, deferred, changes, undo, guid = "", nil, 0, 0, "effect1"
 local repeat_setting, item_count = 0, 1
+local fxvalue, fxwrites, revision, step, is_toggle = .25, 0, 0, 0, false
+local ident, enabled, offline, fxenv = "param-id", true, false, false
 reaper = {
   RecursiveCreateDirectory=function() end, time_precise=function() return now end,
   GetExtState=function() return ext end, SetExtState=function(_,_,v) ext=v end,
@@ -323,7 +361,15 @@ reaper = {
   TrackFX_GetFXGUID=function(_,i) return guid..i end, TrackFX_GetFXName=function(_,i) return true,"FX"..i end,
   TrackFX_GetParamName=function(_,_,i) return true,"Param"..i end,
   TrackFX_GetFormattedParamValue=function(_,i,j) return i~=2, "440 Hz" end,
-  TrackFX_GetParamNormalized=function() return .25 end
+  TrackFX_GetParamNormalized=function() return fxvalue end,
+  TrackFX_GetParamIdent=function() return true,ident end,
+  TrackFX_GetParamFromIdent=function(_,_,id) return id==ident and 0 or -1 end,
+  TrackFX_GetParameterStepSizes=function() return true,step,0,0,is_toggle end,
+  TrackFX_GetEnabled=function() return enabled end, TrackFX_GetOffline=function() return offline end,
+  GetProjectStateChangeCount=function() return revision end,
+  GetFXEnvelope=function(_,_,_,create) assert(not create); return fxenv and "envelope" or nil end,
+  TrackFX_SetParamNormalized=function(_,_,i,v) assert(i==0); fxvalue=v; fxwrites=fxwrites+1; revision=revision+1; return true end,
+  TrackFX_FormatParamValueNormalized=function(_,_,_,v) return true,string.format("%.1f units",v*100) end
 }
 io.open=function() return nil end
 do
@@ -368,6 +414,43 @@ assert(execute("items"):find("Audio") and execute("items"):find("length 4.000 se
 item_count=21; assert(execute("items"):find("First 20")); item_count=0; assert(execute("items"):find("No media"))
 assert(execute("armed"):find("No record armed")); values.I_RECARM=1; assert(execute("armed"):find("Track 1"))
 assert(changes==2 and undo==2)
+
+-- The effect edit is separate from read-only review. Preview never writes.
+execute("param_first")
+assert(execute("param_apply"):find("not prepared"))
+assert(execute("param_prepare"):find("Edit ready"))
+assert(execute("param_apply"):find("No changed value"))
+execute("param_prepare")
+assert(execute("param_preview_up"):find("26.0 units"))
+assert(execute("param_fine_down"):find("25.9 units"))
+assert(fxwrites==0 and undo==2 and fxvalue==.25)
+assert(execute("transport"):find("Stopped")) -- monitoring cannot cancel the transaction
+assert(execute("param_apply"):find("Applied"))
+assert(fxwrites==1 and undo==3 and math.abs(fxvalue-.259)<1e-9)
+assert(execute("param_apply"):find("not prepared"))
+execute("param_prepare"); execute("param_preview_up")
+assert(execute("param_cancel"):find("canceled")); assert(execute("param_apply"):find("not prepared"))
+execute("param_prepare"); execute("param_preview_up"); revision=revision+1
+assert(execute("param_apply"):find("refused"))
+execute("param_prepare"); execute("param_preview_up"); fxvalue=.40
+assert(execute("param_apply"):find("refused"))
+execute("param_prepare"); execute("param_preview_up"); playing=1
+assert(execute("param_apply"):find("refused")); playing=0
+execute("param_prepare"); execute("param_preview_up"); selected="b"
+assert(execute("param_apply"):find("refused")); selected="a"
+execute("param_prepare"); execute("param_preview_up"); now=now+31
+assert(execute("param_apply"):find("expired"))
+execute("param_prepare"); execute("param_preview_up"); execute("param_next")
+assert(execute("param_apply"):find("not prepared")); execute("param_first")
+step=.1; assert(execute("param_prepare"):find("read only")); step=0
+offline=true; assert(execute("param_prepare"):find("offline")); offline=false
+enabled=false; assert(execute("param_prepare"):find("bypassed")); enabled=true
+fxenv=true; assert(execute("param_prepare"):find("automation envelope")); fxenv=false
+ident=":bypass"; assert(execute("param_prepare"):find("stable identity")); ident="param-id"
+assert(fxwrites==1 and undo==3)
+is_toggle=true; fxvalue=0; execute("param_prepare")
+assert(execute("param_preview_up"):find("100.0 units"))
+assert(execute("param_apply"):find("Applied")); assert(fxvalue==1 and fxwrites==2 and undo==4)
 """
         state = lua.luaL_newstate()
         self.assertTrue(state)
