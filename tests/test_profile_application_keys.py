@@ -176,3 +176,53 @@ class NativeCompatibility(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NavigatorFocusMode(unittest.TestCase):
+    def test_only_automatic_focus_mode_consumes_escape(self):
+        rt = runtime("navigator", AccessibleNode("edit", "Search", Role.EDIT, "Chrome"))
+        rt.mode = "browse"
+        rt.buffer = BrowseBuffer([BrowseItem("edit", "Search", "edit")])
+        reader = Mock()
+        reader.activate.return_value = "focused"
+        reader.web_document_for_focus.return_value = (None, None)
+        tracker = ChordTracker(lambda _: False, mode=rt._hook_keyboard_mode)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+            rt._uia_requests.put((10, ("toggle_mode",), rt.buffer))
+            rt._process_uia_requests(reader)
+            self.assertEqual(rt.mode, "focus")
+            self.assertFalse(tracker.on_key(0x1B, True)[0])
+            tracker.on_key(0x1B, False)
+
+            rt._uia_requests.put((10, ("toggle_mode",), rt.buffer))
+            rt._process_uia_requests(reader)
+            self.assertEqual(rt.mode, "browse")
+
+            rt.mode = "focus"  # Entered automatically by focusing a field.
+            self.assertEqual(tracker.on_key(0x1B, True)[:2], (True, "browse:escape"))
+
+
+class ClassicFormsMode(unittest.TestCase):
+    def test_virtual_cursor_toggle_does_not_enter_the_browse_item(self):
+        rt = runtime("classic", AccessibleNode("edit", "Search", Role.EDIT, "Chrome"))
+        rt.mode = "browse"
+        rt.buffer = BrowseBuffer([BrowseItem("edit", "Search", "edit")])
+        reader = Mock()
+        tracker = ChordTracker(lambda _: False, mode=rt._hook_keyboard_mode, intercept=rt._intercept_key)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+            rt._uia_requests.put((10, ("toggle_mode",), rt.buffer))
+            rt._process_uia_requests(reader)
+            reader.activate.assert_not_called()
+            self.assertTrue(rt._manual_focus_mode())
+            self.assertFalse(tracker.on_key(0x1B, True)[0])
+            self.assertEqual(tracker.on_key(0x6B, True)[:2], (True, "numpadplus"))
+            rt._pc_cursor()
+            self.assertEqual(rt.mode, "browse")
+            self.assertFalse(rt._manual_focus_mode())
+
+    def test_classic_desktop_escape_is_native_in_automatic_forms_mode(self):
+        rt = runtime("classic", AccessibleNode("edit", "Search", Role.EDIT, "Chrome"))
+        rt.buffer = BrowseBuffer()
+        rt.mode = "focus"
+        tracker = ChordTracker(lambda _: False, mode=rt._hook_keyboard_mode)
+        self.assertFalse(tracker.on_key(0x1B, True)[0])

@@ -2360,6 +2360,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "app"  # still reading the page: keys work in the page as usual, never "still loading"
         return mode
 
+    def _manual_focus_mode(self) -> bool:
+        return getattr(self.buffer, "manual_focus_profile", None) == self._active_profile()
+
+    def _hook_keyboard_mode(self) -> str:
+        mode = self._keyboard_mode()
+        if mode == "focus":
+            classic_desktop = (self._active_profile() == "classic"
+                               and self.sr.input_manager.profile_layout == "desktop")
+            if self._manual_focus_mode() or classic_desktop:
+                return "focus_locked"  # Escape goes to the application.
+        return mode
+
     def _single_letter_navigation_enabled(self) -> bool:
         b = self.buffer
         return (self._active_profile() != "navigator" or b is None
@@ -2384,7 +2396,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self._keyboard_focus_is_current():
             self._wake.set()
             return None
-        if self._keyboard_mode() == "browse" and getattr(self.sr.input_manager, "profile", "standard") == "classic":
+        mode = self._keyboard_mode()
+        if (mode == "focus" and vk == 0x6B and not mods and self._active_profile() == "classic"
+                and self.sr.input_manager.profile_layout == "desktop" and self.buffer is not None):
+            return "numpadplus"
+        if mode == "browse" and self._active_profile() == "classic":
             if vk == 0x4B and mods == {"Ctrl", "Win"}:
                 return "browse:marker_set"
             if vk == 0x4B and mods == {"Ctrl", "Shift"}:
@@ -3274,7 +3290,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if play("focus-mode" if typing else "browse-mode"):
                 return True
         if explicit:
-            self.say("Focus mode" if typing else "Browse mode", SpeechPriority.KEYBOARD_NAV)
+            if self._active_profile() == "classic":
+                label = ("Virtual PC Cursor off" if self._manual_focus_mode() else "Forms mode") if typing else "Virtual PC Cursor"
+            else:
+                label = "Focus mode" if typing else "Browse mode"
+            self.say(label, SpeechPriority.KEYBOARD_NAV)
         return False
 
     def _toggle_mode_request(self) -> str:
@@ -5215,16 +5235,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._announce_input_mode(True, explicit=True)
                     elif self.mode == "browse":
                         cur = self.buffer.current if self.buffer else None
-                        if cur is not None and cur.kind in FOCUS_MODE_KINDS:
+                        profile = self._active_profile()
+                        if profile != "classic" and cur is not None and cur.kind in FOCUS_MODE_KINDS:
                             if "disabled" in cur.states or reader.activate(cur, focus_only=True) != "focused":
                                 self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
                                 continue
                         self.mode = "focus"
                         self._typing_field = True
+                        if profile in ("classic", "navigator") and self.buffer is not None:
+                            self.buffer.manual_focus_profile = profile
+                        self._announce_input_mode(True, explicit=True)
+                    elif (self.mode == "focus" and self._active_profile() == "classic"
+                          and self.buffer is not None and not self._manual_focus_mode()):
+                        self.buffer.manual_focus_profile = "classic"
                         self._announce_input_mode(True, explicit=True)
                     elif self.mode == "focus":
                         self.mode = "browse"
                         self._typing_field = False
+                        if self.buffer is not None:
+                            self.buffer.manual_focus_profile = None
                         _, el = reader.web_document_for_focus()
                         if el is not None and self.buffer is not None:
                             self.buffer.sync_to_key(reader.runtime_key(el))
@@ -5374,6 +5403,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             after.doc_key = after.doc_key or before.doc_key
             after.single_letter_navigation = before.single_letter_navigation
+            after.manual_focus_profile = getattr(before, "manual_focus_profile", None)
             after.index = fresh[0]
             self.buffer = after
             text = news_speech([after.items[i] for i in fresh])
@@ -5447,6 +5477,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         new.doc_key = new.doc_key or old_key
         if old is not None:
             new.single_letter_navigation = old.single_letter_navigation
+            new.manual_focus_profile = getattr(old, "manual_focus_profile", None)
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -5663,7 +5694,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif time.monotonic() - self.buffer.built_at > 2 and not getattr(self, "_rebuilding", False):
                     self._rebuilding = True
                     self._request("refresh_bg")
-        elif self.mode == "focus" and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
+        elif self.mode == "focus" and not self._manual_focus_mode() and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
                 and self.sr.settings.auto_browse_when_leaving_field \
                 and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
             # Tab leaves the editing interaction. App-driven arrow movements can
@@ -9435,9 +9466,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode == "focus" and self.buffer is not None:
             self.mode = "browse"
             self._typing_field = False
+            self.buffer.manual_focus_profile = None
             self._announce_input_mode(False, explicit=True)
             self._request("rebuild_sync")
-            return "Virtual cursor."
+            return ""
         handler = self.sr.input_manager._handlers.get("say_focus")
         return "Focus. " + (handler() or "") if handler else "Focus."
 
@@ -9546,7 +9578,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = sr.input_manager
         keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
-                               mode=self._keyboard_mode, intercept=self._intercept_key,
+                               mode=self._hook_keyboard_mode, intercept=self._intercept_key,
                                app_intercept=self._reaper_key,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,

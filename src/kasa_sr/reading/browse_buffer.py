@@ -102,6 +102,7 @@ class BrowseBuffer:
         self.index = 0
         self.built_at = time.monotonic()
         self.single_letter_navigation = True
+        self.manual_focus_profile: Optional[str] = None
 
     # ------------------------------------------------------------- position
     @property
