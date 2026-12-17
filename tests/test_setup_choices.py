@@ -65,9 +65,10 @@ class TestRuntimeWelcome(unittest.TestCase):
         with patch("kasa_sr.platform_win.runtime.threading.Thread") as thread:
             runtime._welcome_after_setup(installed_setup=True)
             runtime._welcome_after_setup(installed_setup=True)
-            thread.assert_not_called()
-        runtime.sr.speech.speak.assert_called_once()
-        self.assertIn("F1", runtime.sr.speech.speak.call_args.args[0])
+            thread.assert_called_once()
+            self.assertEqual(thread.call_args.kwargs["args"], (True,))
+            thread.return_value.start.assert_called_once()
+        runtime.sr.speech.speak.assert_not_called()
         self.assertEqual(runtime.sr.settings.kasa_keys, "insert")
         runtime._save_settings_soon.assert_called_once()
 

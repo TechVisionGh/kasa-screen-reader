@@ -25,7 +25,7 @@ from ..core.event_pipeline import AccessibilityEvent, EventType
 from ..core.models import AccessibleNode, CursorKind, Role
 from ..core.screen_diff import new_lines, preview_lines, split_lines
 from ..core.typing_echo import (
-    UNIT_LINE, VK_BACK, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
+    UNIT_LINE, VK_BACK, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP, VK_TAB,
     TypingEcho, describe_selection, speakable_char, speakable_text,
 )
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
@@ -151,6 +151,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._tab_request = None
         self._document_lock = threading.Lock()
         self._ocr_init_lock = threading.Lock()
+        self._recognition_lock = threading.RLock()
+        self._recognition_generation = 0
+        self._ocr_active = False
+        self._pdf_starting = False
         self._caret_requests: deque[tuple] = deque(maxlen=1)
         self._last_edit_selection: str | None = None
         self._live_events: deque[tuple] = deque(maxlen=32)
@@ -161,6 +165,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._uia_requests: "queue.Queue[tuple]" = queue.Queue()
         self._char_pos = -1
         self._override_text: Optional[str] = None
+        from ..enterprise.office_headers import OfficeHeaders
+        self._office_headers = OfficeHeaders()
         sr.typing_echo = self.echo
 
     # ------------------------------------------------------------------ helpers
@@ -178,6 +184,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _register_runtime_handlers(self) -> None:
         im = self.sr.input_manager
+        im.register_handler("classic_typing_echo", self._classic_typing_echo)
+        im.register_handler("navigator_command_feedback", self._toggle_navigator_command_feedback)
+        im.register_handler("toggle_single_letter_navigation", self._toggle_single_letter_navigation)
         im.register_handler("quit", self._quit)
         im.register_handler("restart_speech", self._restart_speech_request)
         im.register_handler("toggle_start_at_sign_in", self._start_at_sign_in_toggle)
@@ -224,6 +233,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("read_window_title", self._read_window_title)
         im.register_handler("name_control", self._name_control_request)
         im.register_handler("say_all", self._say_all_request)
+        im.register_handler("say_all_review", self._say_all_review_request)
         im.register_handler("notification_history", self._notification_history)
         im.register_handler("clipboard_history", self._clipboard_history)
         im.register_handler("tab_list", self._tab_list_request)
@@ -246,11 +256,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("access_recovery", self._access_recovery_request)
         im.register_handler("terminal_search", self._terminal_search_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
+        im.register_handler("ocr_selected_control", lambda: self._ocr_review_request("control"))
+        im.register_handler("ocr_entire_screen", lambda: self._ocr_review_request("screen"))
+        im.register_handler("cancel_recognition", self._cancel_recognition)
+        im.register_handler("cycle_mouse_echo_unit", self._cycle_mouse_echo_unit)
+        im.register_handler("classic_skim_read", self._classic_skim_request)
+        im.register_handler("classic_text_colour", lambda: self._profile_control_request("colour"))
+        im.register_handler("classic_virtual_control", lambda: self._profile_control_request("virtual"))
+        im.register_handler("classic_rate_temp_up", lambda: self._classic_temp_rate(1))
+        im.register_handler("classic_rate_temp_down", lambda: self._classic_temp_rate(-1))
+        im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
+        im.register_handler("profile_speech_settings", lambda: self._profile_settings_request("Speech"))
+        im.register_handler("profile_keyboard_settings", lambda: self._profile_settings_request("Keyboard"))
+        im.register_handler("classic_rate_save_up", lambda: self._classic_save_rate(1))
+        im.register_handler("classic_rate_save_down", lambda: self._classic_save_rate(-1))
+        im.register_handler("navigator_containing_document", lambda: self._profile_control_request("containing"))
+        im.register_handler("classic_element_display", lambda: self._classic_element_info(False))
+        im.register_handler("classic_element_details", lambda: self._classic_element_info(True))
         im.register_handler("kasa_modifier_settings", self._kasa_modifier_request)
         im.register_handler("read_paper", self._document_reader_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
         im.register_handler("remember_app_mode", self._remember_app_mode)
         im.register_handler("excel_formula", self._excel_formula)
+        im.register_handler("office_column_headers", lambda: self._office_header_request("column"))
+        im.register_handler("office_row_headers", lambda: self._office_header_request("row"))
         im.register_handler("read_edit_selection", self._edit_selection_request)
         im.register_handler("office_context", self._office_context_request)
         im.register_handler("ai_recognize", lambda: self._ai_start(self._ai_recognize, "Looking at the screen."))
@@ -348,12 +377,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         st.welcomed = True
         self._save_settings_soon()
-        if not installed_setup:
-            threading.Thread(target=self._first_run_questions, name="kasa-first-run", daemon=True).start()
-        else:
-            self.sr.speech.speak("Kasa is ready to use. Hold your Kasa key and press F1 to hear the commands. "
-                                 "Press Control, Alt and K to start Kasa again later.",
-                                 priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+        threading.Thread(target=self._first_run_questions, args=(installed_setup,),
+                         name="kasa-first-run", daemon=True).start()
 
     # ----------------------------------------------------------- diagnostics for the Kasa team (by consent)
     def _diag_report(self, kind: str, description: str = "") -> dict:
@@ -1583,7 +1608,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             def still_here() -> bool:
                 return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set()
-                            and (requested_at is None or getattr(self, "_last_move_key", 0.0) <= requested_at))
+                            and (requested_at is None or (getattr(self, "_last_move_key", 0.0) <= requested_at
+                                 and self._wa_chat_shortcut_context(self._focus_node()))))
 
             def modifiers_down() -> bool:
                 return any(hook.u32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
@@ -1779,6 +1805,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             engine.system_voice_override = None if voice == "Default" else voice
             engine._apply_voice_to_backend()
         if draft["rate"] != previous_rate:
+            self.sr.__dict__.pop("_classic_temp_rate_base", None)
             engine.rate_multiplier = draft["rate"] / 100
             base = getattr(self.sr, "_speech_profile_base", None)
             if base is not None:
@@ -1836,7 +1863,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  "defaults": {"desktop": modifier, "laptop": modifier}})
                 continue
             layout = getattr(st, f"{p}_layout", "desktop") or "desktop"
-            modifier = getattr(st, f"{p}_modifier", "") or DEFAULT_MODIFIER[(p, layout)]
+            if layout not in ("desktop", "laptop"):
+                layout = "desktop"
+            modifier = getattr(st, f"{p}_modifier", "")
+            if modifier not in self._KEY_IDS:
+                modifier = DEFAULT_MODIFIER[(p, layout)]
             profiles.append({"id": p, "layout": layout, "modifier": modifier,
                              "defaults": {lay: DEFAULT_MODIFIER[(p, lay)] for lay in ("desktop", "laptop")}})
         labels = {"standard": "Kasa Standard: Kasa's own keys", "classic": "Kasa Classic: keys familiar to JAWS users",
@@ -1852,7 +1883,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.keyboard_profiles import announcement
         st = self.sr.settings
         profile, layout, modifier = draft["profile"], draft["profile_layout"], draft["modifier"]
-        if modifier not in self._KEY_IDS or layout not in ("desktop", "laptop"):
+        if profile not in ("standard", "classic", "navigator") or modifier not in self._KEY_IDS or layout not in ("desktop", "laptop"):
             return ""
         before = self._profile_choice()
         if profile == "standard":
@@ -1877,12 +1908,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         choices = {"Use Caps Lock and Insert": "capslock,insert", "Use Caps Lock only": "capslock",
                    "Use Insert only": "insert"}
-        current = {"desktop": 0, "laptop": 1, "insert": 2}[layout_of(self.sr.settings.kasa_keys)]
+        profile, layout, modifier = self._profile_choice()
+        current = {"desktop": 0, "laptop": 1, "insert": 2}[layout_of(modifier)]
         answer = self._ask_user("Which keys should work as the Kasa modifier?", "Kasa modifier keys",
                                 choices=list(choices), selected=current)
         if answer in choices:
-            self.sr.settings.kasa_keys = choices[answer]
-            self._apply_setting("layout")
+            self._apply_keyboard_draft({"profile": profile, "profile_layout": layout, "modifier": choices[answer]})
             self._save_settings_soon()
             self._say_after_box(answer + ". The change is active now.")
 
@@ -1896,9 +1927,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from .autostart import set_enabled
                 set_enabled(st.start_at_sign_in)
             elif changed == "layout":
-                keys = {KASA_KEY_CHOICES[k.strip()] for k in st.kasa_keys.split(",") if k.strip() in KASA_KEY_CHOICES}
-                if keys and getattr(self, "hook", None) is not None:
-                    self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
+                self._apply_keyboard_profile()  # use the active profile's own modifier, not Standard's
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
@@ -2037,27 +2066,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             "your Kasa Assistant.", voice_name=st.assistant_voice):
             self.say("The assistant voice is ready.")
 
-    def _first_run_questions(self) -> None:
-        """Like NVDA's welcome: which keyboard you have, and whether Kasa starts when you sign in."""
-        from ..core import settings_menu as m
+    def _first_run_questions(self, installed_setup: bool = False) -> None:
+        """Spoken first-start profile selection for installed and portable Kasa alike."""
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER, PROFILES, announcement
         st = self.sr.settings
         if self._stop.wait(4):
             return
-        layout = self._ask_user("Welcome to Kasa. Which keyboard do you use?", "Kasa setup",
-                                choices=[m.LAYOUTS["desktop"][0], m.LAYOUTS["laptop"][0]],
-                                selected=0 if m.layout_of(st.kasa_keys) == "desktop" else 1)
-        if layout:
-            st.kasa_keys = m.LAYOUTS["laptop" if layout.startswith("Laptop") else "desktop"][1]
-            self._apply_setting("layout")
-        start = self._ask_user("Start Kasa by itself every time you sign in to Windows?", "Kasa setup",
-                               choices=["Yes, start Kasa when I sign in", "No, I will press Control Alt K"],
-                               selected=0 if st.start_at_sign_in else 1)
-        if start:
-            st.start_at_sign_in = start.startswith("Yes")
-            self._apply_setting("start_at_sign_in")
+        choices = ["Kasa Standard: I am new to screen readers or prefer Kasa keys",
+                   "Kasa Classic: I know JAWS keyboard commands",
+                   "Kasa Navigator: I know NVDA keyboard commands"]
+        ids = ["standard", "classic", "navigator"]
+        current = self._profile_choice()[0]
+        answer = self._ask_user("Which screen reader's keyboard commands are familiar to you? Choose a profile.",
+                                "Kasa first-start keyboard setup", choices=choices, selected=ids.index(current))
+        if answer in choices:
+            profile = ids[choices.index(answer)]
+            layouts = ["Desktop keyboard with a number pad", "Laptop keyboard or no number pad"]
+            _, old_layout, old_modifier = self._profile_choice()
+            chosen = self._ask_user("Choose the keyboard layout you normally use.", "Kasa keyboard layout",
+                                    choices=layouts, selected=int(old_layout == "laptop"))
+            layout = "laptop" if chosen == layouts[1] else "desktop" if chosen == layouts[0] else old_layout
+            default = DEFAULT_MODIFIER.get((profile, layout), "capslock,insert" if layout == "desktop" else "capslock")
+            modifier = self._ask_user("Which key should act as your screen reader modifier?",
+                                      "Kasa screen reader key", choices=self._KEY_LABELS,
+                                      selected=self._KEY_IDS.index(default))
+            modifier = self._KEY_IDS[self._KEY_LABELS.index(modifier)] if modifier in self._KEY_LABELS else default
+            self._apply_keyboard_draft({"profile": profile, "profile_layout": layout, "modifier": modifier})
+            self._save_settings_soon()
+            self._say_after_box(announcement(*self._profile_choice()))
+        if not installed_setup:
+            start = self._ask_user("Start Kasa at Windows sign in?", "Kasa setup",
+                                   choices=["Yes, start Kasa when I sign in", "No, I will press Control Alt K"],
+                                   selected=0 if st.start_at_sign_in else 1)
+            if start:
+                st.start_at_sign_in = start.startswith("Yes")
+                self._apply_setting("start_at_sign_in")
         self._save_settings_soon()
-        self.say("Setup done. Kasa plus Control plus S opens settings any time. Kasa plus F1 lists the keys. "
-                 "Please join the Kasa community with Kasa plus Alt plus J.", SpeechPriority.DIRECT_REQUEST)
+        self.say("Setup complete. Hold your chosen screen reader key and press 1 for keyboard help. "
+                 "Press your screen reader key, Control, Shift and K to change the profile at any time.",
+                 SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------ after unlocking the computer
     def _unlock_watch(self) -> None:
@@ -2303,6 +2350,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "app"  # still reading the page: keys work in the page as usual, never "still loading"
         return mode
 
+    def _single_letter_navigation_enabled(self) -> bool:
+        b = self.buffer
+        return (self._active_profile() != "navigator" or b is None
+                or getattr(b, "single_letter_navigation", True))
+
+    def _toggle_single_letter_navigation(self) -> str:
+        b = self.buffer
+        if self._active_profile() != "navigator" or self._keyboard_mode() not in ("browse", "focus") or b is None:
+            return "No browse document."
+        b.single_letter_navigation = not b.single_letter_navigation
+        return "Single-letter navigation " + ("on." if b.single_letter_navigation else "off.")
+
     def _keyboard_focus_is_current(self) -> bool:
         from .winevents import foreground_window
         focused_hwnd = getattr(self, "_focused_hwnd", 0)
@@ -2315,6 +2374,52 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self._keyboard_focus_is_current():
             self._wake.set()
             return None
+        if self._keyboard_mode() == "browse" and getattr(self.sr.input_manager, "profile", "standard") == "classic":
+            if vk == 0x4B and mods == {"Ctrl", "Win"}:
+                return "browse:marker_set"
+            if vk == 0x4B and mods == {"Ctrl", "Shift"}:
+                return "browse:marker_manage"
+            if vk == 0x72 and mods in (set(), {"Shift"}):  # F3 and Shift+F3
+                return "browse:find_previous" if mods else "browse:find_next"
+            b = self.buffer
+            if (b is not None and vk in (0x77, 0x25, 0x26, 0x27, 0x28, 0xBC, 0xBE, 0x0C, 0x4A)
+                    and (not mods or "Win" in mods) and not self._focus_state()[0]
+                    and b.table_context(header=True) is not None):
+                if vk == 0x77 and not mods and b.current.kind == "table":
+                    return "browse:table_select"
+                if mods == {"Win", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28):
+                    return "browse:table_move_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down"}[vk]
+                if mods == {"Win"} and vk in (0xBC, 0xBE, 0x0C):
+                    return "browse:table_read_column" if vk == 0xBE else "browse:table_read_row"
+                if vk == 0x4A and mods in ({"Win", "Ctrl"}, {"Win", "Ctrl", "Shift"}):
+                    return "browse:table_return" if "Shift" in mods else "browse:table_jump"
+            if (self.sr.input_manager.profile_layout == "laptop" and mods == {"Alt", "Shift"}
+                    and b is not None and b.current is not None and b.current.cell is not None):
+                cmds = {0x4D: "cell_left", 0xBE: "cell_right", 0x59: "cell_up",
+                        0x4E: "cell_down", 0xBC: "cell_current"}
+                if vk in cmds:
+                    return "browse:" + cmds[vk]
+        if "Win" in mods:
+            return None  # never treat unrelated Windows shortcuts as application keys
+        if (mods == {"Ctrl", "Alt"} and self._active_profile() in ("classic", "navigator")
+                and self._keyboard_mode() == "app" and not self._focus_state()[0]
+                and self._keyboard_focus_is_current()):
+            node = self._focus_node()
+            if (node is not None and not node.is_protected
+                    and node.app_name.casefold().removesuffix(".exe") == "winword"
+                    and node.role in (Role.DOCUMENT, Role.CELL, Role.TEXT)):
+                command = {0x25: "left", 0x27: "right", 0x26: "up", 0x28: "down",
+                           0x24: "first column", 0x23: "last column",
+                           0x21: "first row", 0x22: "last row"}.get(vk)
+                if command:
+                    return "office_table:" + command
+        if (mods == {"Ctrl", "Alt"} and vk in (0x26, 0x28)
+                and self._active_profile() == "classic"):
+            b = self.buffer
+            in_table = (self._keyboard_mode() == "browse" and b is not None
+                        and b.table_context(header=True) is not None)
+            if not in_table:
+                return "ctrl+alt+pageup" if vk == 0x26 else "ctrl+alt+pagedown"
         try:
             self._browser_key(vk, mods)
         except Exception:
@@ -2331,10 +2436,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
             return None
+        if (vk == 0x57 and mods == {"Ctrl"}) or (vk == 0x1B and not mods):
+            node = self._focus_node()
+            if not self._wa_chat_shortcut_context(node):
+                return None  # search, popups, menus and unrelated fields keep their native keys
         if vk == 0x57 and mods == {"Ctrl"}:
             return f"wa:close:{self._focused_hwnd}"
         if vk == 0x1B and not mods:
-            if self.mode == "focus":
+            if self.mode == "focus" and getattr(self, "_wa_composer", False):
                 return f"wa:close:{self._focused_hwnd}"
             if self.mode == "app":
                 # Native Escape reaches WhatsApp immediately; cancel old chat speech independently.
@@ -2386,6 +2495,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return None
         return None
+
+    def _wa_chat_shortcut_context(self, node) -> bool:
+        from ..apps.whatsapp import is_composer, is_whatsapp
+        if (node is None or not is_whatsapp(node.app_name) or node.is_protected
+                or node.role in (Role.PASSWORD_EDIT, Role.DIALOG, Role.MENU, Role.MENU_ITEM, Role.COMBOBOX)
+                or node.dialog_title):
+            return False
+        if node.role == Role.EDIT:
+            return is_composer(node.name, node.automation_id)
+        return self._is_wa_message(node) or bool(getattr(getattr(self, "chat", None), "title", ""))
 
     @staticmethod
     def _is_wa_message(node) -> bool:
@@ -2451,7 +2570,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node = self._focus_node()
         if node is None or not is_browser(node.app_name):
             return
-        hit = classify(vk, mods)
+        hit = classify(vk, mods, node.app_name)
         if hit is None:
             return
         kind, to_field = hit
@@ -2459,9 +2578,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
         hwnd, now = foreground_window(), time.monotonic()
         self._browser_transition = (hwnd, now + 1.2, node.window_title)
+        self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
         self._last_field_tab = now if to_field else None
         self._last_nav_key = self._last_move_key = self._last_key_time = now
         self._building_key = self._building_token = None
+        if kind in ("reload", "history") and self.mode in ("browse", "focus"):
+            old = self.buffer
+            if old is not None:
+                getattr(self, "_buffer_cache", {}).pop(old.doc_key, None)
+            self.buffer = None
+            self._browser_refresh_pending = (hwnd, now + 0.25)
+            # Force a fresh document even if the browser reuses the same UIA focus ID.
         self._tab_request = (kind, node.window_title, node.runtime_id, hwnd)
         self._urgent.put(("nav_stop", time.perf_counter()))
         self._tab_wake.set()
@@ -2629,10 +2756,48 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return "Kasa Screen Reader exiting."
 
     # ---------------------------------------------------------------- keyboard
-    def _on_key_event(self, gesture: Optional[str], action: Optional[str]) -> None:
+    def _key_feedback_mode(self) -> str:
+        profile = self.sr.input_manager.profile
+        settings = self.sr.settings
+        if profile == "classic" and settings.classic_escape_feedback:
+            return "escape"
+        if profile == "navigator" and settings.navigator_command_feedback:
+            return "commands"
+        return "off"
+
+    def _toggle_navigator_command_feedback(self) -> str:
+        settings = self.sr.settings
+        settings.navigator_command_feedback = not settings.navigator_command_feedback
+        self._save_settings_soon()
+        return "Speak command keys " + ("on." if settings.navigator_command_feedback else "off.")
+
+    def _classic_typing_echo(self) -> str:
+        settings = self.sr.settings
+        modes = ((False, False, "Off"), (True, False, "Characters"),
+                 (False, True, "Words"), (True, True, "Characters and words"))
+        current = next(i for i, (c, w, _) in enumerate(modes)
+                       if (settings.echo_characters, settings.echo_words) == (c, w))
+        c, w, label = modes[(current + 1) % len(modes)]
+        settings.echo_characters = self.echo.echo_characters = c
+        settings.echo_words = self.echo.echo_words = w
+        self.echo.reset()
+        self._save_settings_soon()
+        return "Typing echo: " + label + "."
+
+    def _on_key_event(self, gesture: Optional[str], action) -> None:
         # Called inside the hook callback: enqueue only.
+        feedback = None
+        if isinstance(action, tuple) and action[0] == "command_feedback":
+            _, feedback, action = action
         self._last_key_time = time.monotonic()
-        if gesture or (action and action not in URGENT_ACTIONS):
+        self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
+        office_move = bool(gesture and gesture.startswith("office_table:"))
+        if not office_move and (gesture or (action and action not in URGENT_ACTIONS)):
+            self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
+        if getattr(self, "_navigator_review_mode", "") == "screen" and (
+                (gesture and gesture.startswith("browse:")) or (action and action not in URGENT_ACTIONS)):
+            self._screen_review = self._screen_review_token = None  # underlying app navigation invalidates snapshot
+        if feedback or gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action and action.startswith(("char:", "nav:", "edit:")):
@@ -2666,10 +2831,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Like NVDA: an arrow, Tab, Enter, Backspace, Home, End or Page key silences what is being read at
             # once, even when focus cannot move (the top or bottom of a list or a chat).
             self._urgent.put(("nav_stop", time.perf_counter()))  # precise clock: Windows' monotonic ticks 15 ms
-        elif gesture and self.sr.settings.interrupt_on_navigation and action not in URGENT_ACTIONS:
+        elif (gesture or feedback) and self.sr.settings.interrupt_on_navigation and action not in URGENT_ACTIONS:
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
+        if action == "native_shortcut":
+            if self.sr.settings.interrupt_on_navigation:
+                self._urgent.put(("nav_stop", time.perf_counter()))
+            self._wake.set()
+            return
+        if office_move:
+            feedback = self._office_table_request(gesture.partition(":")[2], direct=True)
+            if feedback:
+                self._commands.put((None, ("command_feedback", feedback, self._key_event_sequence)))
+                self._wake.set()
+            return
+        if feedback:
+            self._commands.put((None, ("command_feedback", feedback, self._key_event_sequence)))
+            self._wake.set()
+            if not gesture and not action:
+                return
         if action and (action in URGENT_ACTIONS or action.startswith("lock_state:")) and not gesture:
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
@@ -2682,10 +2863,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
             elif gesture and gesture.startswith("browse:"):
                 from .winevents import foreground_window
-                action = ("browse_context", foreground_window(), self.buffer, self.mode)
+                action = ("browse_context", foreground_window(), self.buffer, self.mode,
+                          getattr(self, "_browse_epoch", 0), self._key_event_sequence)
             elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
                 from .winevents import foreground_window
                 action = ("edit_context", action, foreground_window(), self._last_key_time)
+            if gesture == "kasa+f12":
+                previous = getattr(self, "_profile_clock_at", None)
+                double = previous is not None and 0 <= self._last_key_time - previous <= 0.5
+                self._profile_clock_at = None if double else self._last_key_time
+                action = ("clock_context", double)
+            elif gesture or action:
+                self._profile_clock_at = None
             self._commands.put((gesture, action))
         self._wake.set()
 
@@ -2763,6 +2952,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._char_before_caret = None
                 self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))  # look again
                 self._wake.set()
+            if (vk == VK_TAB and not protected and node is not None
+                    and node.app_name.casefold().removesuffix(".exe") == "winword"
+                    and self._office_header_registry().has_app("winword")):
+                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))
+                self._wake.set()
             if res.caret_unit is not None and node is not None:
                 self._char_before_caret = self._text_before_caret = None
                 self._backspace_unsaid = False
@@ -2774,6 +2968,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _edit_selection_request(self) -> str:
         if self._focus_state()[0]:
             return "Protected input."
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            from ..core.typing_echo import describe_selection
+            text = self._browse_caret(self.buffer).selected_text()
+            return describe_selection(None, text, False) or "Nothing selected."
         node = self._focus_node()
         if node is None:
             return "No text selection."
@@ -2818,6 +3016,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
         request = (*request[:5], context, reader, getattr(reader, "focus_event_count", 0))
         if unit is None:  # only note the character before the caret (after Backspace)
+            if vk == VK_TAB and node.app_name.casefold().removesuffix(".exe") == "winword":
+                words = self._word_header_context(context[0])
+                if words and self._editing_request_current(request):
+                    self.say(words, SpeechPriority.KEYBOARD_NAV)
+                return
             if getattr(self, "_backspace_unsaid", False) and vk == VK_BACK:
                 self._backspace_unsaid = False
                 self._say_deleted_by_comparing(reader, runtime_id, request)
@@ -2900,6 +3103,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
         if text and self._editing_request_current(request):
+            if not shift and node.app_name.casefold().removesuffix(".exe") == "winword":
+                from .winevents import foreground_window
+                words = self._word_header_context(foreground_window())
+                if words:
+                    text = words + ". " + text
+            if not self._editing_request_current(request):
+                return
             self.say(text, SpeechPriority.KEYBOARD_NAV)
             if not shift and unit == UNIT_LINE:
                 self._describe_caret_pictures(reader)
@@ -2940,19 +3150,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 self.log("urgent key error:\n" + traceback.format_exc())
 
+    def _speak_current_key_feedback(self, words: str, sequence: int) -> None:
+        if sequence == getattr(self, "_key_event_sequence", 0):
+            self.sr.speech.speak(words, priority=SpeechPriority.KEYBOARD_NAV, key_feedback=True)
+
     def _dispatcher(self) -> None:
         while not self._stop.is_set():
             try:
                 gesture, action = self._commands.get(timeout=0.1)
             except queue.Empty:
                 continue
+            browse_seq = None
+            clock_double = None
+            if isinstance(action, tuple) and action[0] == "clock_context":
+                clock_double = action[1]
+                action = None
             if isinstance(action, tuple) and action[0] == "browse_context":
                 from .winevents import foreground_window
-                _, hwnd, source_buffer, mode = action
+                _, hwnd, source_buffer, mode, epoch, browse_seq = action
                 same_page = (source_buffer is self.buffer or
                              (getattr(source_buffer, "doc_key", None) and
                               source_buffer.doc_key == getattr(self.buffer, "doc_key", None)))
-                if (hwnd != foreground_window() or mode != self.mode or not same_page or self._browser_transition_active()
+                if (hwnd != foreground_window() or epoch != getattr(self, "_browse_epoch", 0)
+                        or mode != self.mode or not same_page or self._browser_transition_active()
                         or (gesture in ("browse:enter", "browse:space", "browse:copy")
                             and source_buffer is not self.buffer)):
                     continue
@@ -2973,7 +3193,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
-                if isinstance(action, tuple) and action[0] == "nav_stop":
+                if isinstance(action, tuple) and action[0] == "command_feedback":
+                    self._speak_current_key_feedback(action[1], action[2])
+                elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
                     self._vdj_after_key()
@@ -2994,17 +3216,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                      daemon=True).start()
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
-                    self._handle_browse(gesture[7:])
-                elif gesture and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
+                    self._handle_browse(gesture[7:], sequence=browse_seq)
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
                     self._vdj_command(self._vdj_key_of(gesture))
-                elif gesture and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
                     self._vmix_command(self._vmix_key_of(gesture))
-                elif gesture and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
                     entry = self._premiere_key_of(gesture)
                     threading.Thread(target=self._premiere_run, args=(entry[0],), name="kasa-premiere",
                                      daemon=True).start()
                 elif gesture:
-                    result = self.sr.input_manager.process_gesture(gesture)
+                    self._profile_clock_double = clock_double
+                    try:
+                        result = self.sr.input_manager.process_gesture(gesture)
+                    finally:
+                        self._profile_clock_double = None
                     self._speak_result(result)
             except Exception:
                 self.log("dispatcher error:\n" + traceback.format_exc())
@@ -3267,56 +3493,122 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._ocr = WindowsOcr()
             return self._ocr
 
-    def _ocr_review_request(self) -> str:
+    def _begin_recognition(self, pdf=False):
+        with self._recognition_lock:
+            self._recognition_generation += 1
+            self._ocr_active = not pdf
+            self._pdf_starting = pdf
+            return self._recognition_generation
+
+    def _cancel_recognition(self) -> str:
+        """Invalidate pending results immediately; stopping the helper is not required for safe cancellation."""
+        with self._recognition_lock:
+            job = getattr(self, "_pdf_job", None)
+            active = self._ocr_active or self._pdf_starting or job is not None
+            if not active:
+                return "No recognition is in progress."
+            self._recognition_generation += 1
+            self._ocr_active = self._pdf_starting = False
+            self._pdf_job = None
+        if job is not None:
+            try:
+                job.stop()
+            except Exception:
+                pass
+        return "Recognition cancelled. Completed pages remain available." if job is not None else "Recognition cancelled."
+
+    def _ocr_review_request(self, scope="window") -> str:
         if self._focus_state()[0]:
             return "Protected input. Screen recognition is unavailable here."
-        threading.Thread(target=self._ocr_review, name="kasa-ocr", daemon=True).start()
-        return "Reading screen."
-
-    def _ocr_review(self) -> None:
-        result = self._capture_ocr_review()
-        if result.startswith("Screen recognition,"):
-            result += " Press Enter to click the current line or Escape to finish."
-        self.say(result, SpeechPriority.DIRECT_REQUEST)
-
-    def _capture_ocr_review(self) -> str:
-        from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.windows_ocr import foreground_window_rect
-        if self._focus_state()[0]:
-            return "Screen review is unavailable in protected input."
         try:
             target = foreground_window_rect()
-            hwnd, x, y, w, h = target
-            lines = self._get_ocr().recognize(x, y, w, h)
-            if foreground_window_rect() != target or self._focus_state()[0]:
-                return "The screen changed during recognition. Ask me to scan again."
         except Exception:
-            self.log("OCR failed:\n" + traceback.format_exc())
-            return "Screen recognition failed."
-        if not lines:
-            return "No visible text found."
-        items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center) for i, ln in enumerate(lines)]
-        if self.mode != "ocr":
-            self._before_ocr = (self.mode, self.buffer)
-        self.buffer = BrowseBuffer(items, title="OCR")
-        self._ocr_capture = (self.buffer, target)
-        self.mode = "ocr"
-        return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
-                f"{items[0].name[:250]}")
+            return "The foreground window is unavailable."
+        node = self._focus_node() if scope == "control" else None
+        if scope == "control" and (not self._keyboard_focus_is_current() or node is None or not node.bounds):
+            return "No visible control is focused."
+        token = self._begin_recognition()
+        threading.Thread(target=self._ocr_review, args=(scope, token, target, node),
+                         name="kasa-ocr", daemon=True).start()
+        return {"window": "Reading window.", "screen": "Reading entire screen locally.",
+                "control": "Reading focused control."}[scope]
+
+    def _ocr_review(self, scope="window", token=None, target=None, node=None) -> None:
+        token = self._begin_recognition() if token is None else token
+        result = self._capture_ocr_review(scope, token, target, node)
+        if result.startswith("Screen recognition,"):
+            result += (" Press Enter to click the current line or Escape to finish." if scope == "window"
+                       else " Use arrows to read. Escape to finish.")
+        with self._recognition_lock:
+            if token == self._recognition_generation and result:
+                self.say(result, SpeechPriority.DIRECT_REQUEST)
+
+    def _capture_ocr_review(self, scope="window", token=None, target=None, node=None) -> str:
+        from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
+        from ..vision_comm.windows_ocr import foreground_window_rect, virtual_screen_rect
+        from .vision_util import focused_control_rect
+        token = self._begin_recognition() if token is None else token
+        def valid():
+            return token == self._recognition_generation and not self._focus_state()[0]
+        try:
+            if not valid():
+                return ""
+            target = target if target is not None else foreground_window_rect()
+            if target != foreground_window_rect() or not target[0]:
+                return "The screen changed during recognition. Ask me to scan again."
+            area = target[1:]
+            if scope == "screen":
+                area = virtual_screen_rect()
+            elif scope == "control":
+                if node is None or self._focus_node() is not node or not self._keyboard_focus_is_current():
+                    return "Focus changed. Ask me to scan the control again."
+                area = focused_control_rect(node.bounds, area)
+            if area is None or min(area[2:]) <= 0:
+                return "The requested area is not visible."
+            lines = self._get_ocr().recognize(*area)
+            with self._recognition_lock:
+                if not valid():
+                    return ""
+                if (foreground_window_rect() != target
+                        or (scope == "control" and self._focus_node() is not node)
+                        or (scope == "screen" and virtual_screen_rect() != area)):
+                    return "The screen changed during recognition. Ask me to scan again."
+                if not lines:
+                    return "No visible text found."
+                # Only original window review has click coordinates. Whole-screen and control scans are read-only.
+                items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center if scope == "window" else None)
+                         for i, ln in enumerate(lines)]
+                if self.mode != "ocr":
+                    self._before_ocr = (self.mode, self.buffer)
+                self.buffer = BrowseBuffer(items, title="OCR")
+                self._ocr_capture = (self.buffer, target) if scope == "window" else (None, None)
+                self.mode = "ocr"
+                return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
+                        f"{items[0].name[:250]}")
+        except Exception:
+            if valid():
+                self.log("OCR failed:\n" + traceback.format_exc())
+                return "Screen recognition failed."
+            return ""
+        finally:
+            with self._recognition_lock:
+                if token == self._recognition_generation:
+                    self._ocr_active = False
 
     def _browse_caret(self, b):
         """The letter and word position inside browse mode's lines (for Ctrl+arrows and selecting)."""
         from ..reading.browse_select import BrowseCaret
         caret = getattr(self, "_caret", None)
         if caret is None or getattr(self, "_caret_buffer", None) is not b:
-            caret = BrowseCaret(lambda: [it.speech() for it in b.items])
+            caret = BrowseCaret(lambda: [it.speech() for it in b.items], b.line_bounds)
             caret.place(b.index, 0)
             self._caret, self._caret_buffer = caret, b
         elif caret.pos[0] != b.index:
             caret.place(b.index, 0)  # the cursor moved another way (quick keys, find, focus)
         return caret
 
-    def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool) -> None:
+    def _caret_move(self, b, caret, key: str, ctrl: bool, shift: bool, announce=None) -> None:
         previous = caret.pos
         if key in ("left", "right"):
             step = 1 if key == "right" else -1
@@ -3324,7 +3616,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not ctrl and said:
                 said = speakable_char(said)
         elif key in ("up", "down"):
-            said, moved = caret.line(1 if key == "down" else -1, shift)
+            step = 1 if key == "down" else -1
+            if ctrl and not shift and getattr(getattr(getattr(self, "sr", None), "input_manager", None), "profile", "") == "classic":
+                self._review("paragraph", step, announce=announce)
+                return
+            said, moved = caret.line(step, shift)
         else:
             said, moved = caret.edge(key == "end", whole_page=ctrl, select=shift)
         if moved and caret.pos[0] != b.index:
@@ -3334,7 +3630,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._char_pos = caret.pos[1]
         if shift:
             said = caret.selection_words(previous)
-        self.say(said or "blank", SpeechPriority.KEYBOARD_NAV)
+        (announce or self.say)(said or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _leave_ocr(self) -> None:
         job = getattr(self, "_pdf_job", None)
@@ -3352,7 +3648,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._open_pdf_view()  # back to the PDF you were reading
                 return ""
             return f"Still reading: page {job.done + 1} of {job.pages or 'the PDF'}." if job.pages else "Opening the PDF."
-        threading.Thread(target=self._read_pdf, name="kasa-pdf-start", daemon=True).start()
+        if self._pdf_starting:
+            return "PDF recognition is already starting."
+        token = self._begin_recognition(pdf=True)
+        threading.Thread(target=self._read_pdf, kwargs={"token": token}, name="kasa-pdf-start", daemon=True).start()
         return "Reading the PDF. Kasa will use embedded text or local recognition. Page 1 comes first."
 
     def _pdf_path(self) -> Optional[str]:
@@ -3419,54 +3718,73 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if before:
                 self._front_hwnd(before)
 
-    def _read_pdf(self, path_override: str | None = None, handwritten: bool = False) -> None:
+    def _read_pdf(self, path_override: str | None = None, handwritten: bool = False, token=None) -> None:
         from ..reading.browse_buffer import HEADING, TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.pdf_ocr import PdfReader
+        token = self._begin_recognition(pdf=True) if token is None else token
         path = path_override or self._pdf_path()
-        if not path:
-            self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
-            return
+        with self._recognition_lock:
+            if token != self._recognition_generation:
+                return
+            if not path or self._focus_state()[0]:
+                self._pdf_starting = False
+                if not path:
+                    self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
+                return
         name = os.path.basename(path)
         self.log("pdf: checking text layers and local recognition")
         buffer = BrowseBuffer([], title=name)
-        self._pdf_buffer = buffer
         started = time.monotonic()
 
         def on_page(no: int, total: int, lines) -> None:
-            if self._pdf_job is not job:
-                return
-            source = ("handwriting recognition" if handwritten else
-                      "embedded text" if no in job.embedded_pages else "local text recognition")
-            heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
-            heading.level = 2
-            buffer.items.append(heading)
-            if lines:
-                buffer.items.extend(BrowseItem(TEXT, ln, key=f"pdf-{no}-{i}") for i, ln in enumerate(lines))
-            else:
-                buffer.items.append(BrowseItem(TEXT, "No text found on this page.", key=f"pdf-{no}-0"))
-            if no == 1:
-                self._open_pdf_view(first=True, total=total)
+            with self._recognition_lock:
+                if self._pdf_job is not job:
+                    return
+                source = ("handwriting recognition" if handwritten else
+                          "embedded text" if no in job.embedded_pages else "local text recognition")
+                heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
+                heading.level = 2
+                buffer.items.append(heading)
+                if lines:
+                    buffer.items.extend(BrowseItem(TEXT, ln, key=f"pdf-{no}-{i}") for i, ln in enumerate(lines))
+                else:
+                    buffer.items.append(BrowseItem(TEXT, "No text found on this page.", key=f"pdf-{no}-0"))
+                if no == 1:
+                    self._open_pdf_view(first=True, total=total)
 
         def on_end(error) -> None:
-            if self._pdf_job is not job:
-                return
-            self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
-                     f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
-            if error:
+            with self._recognition_lock:
+                if self._pdf_job is not job:
+                    return
+                self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
+                         f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
+                if error:
+                    self._pdf_job = None
+                    said = (f"PDF reading stopped after {job.done} pages. You can review those pages."
+                            if buffer.items else "Kasa could not read this PDF.")
+                    self.say(said, SpeechPriority.DIRECT_REQUEST)
+                    return
+                if job.pages > 1:
+                    self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
+                                         defer_if_busy=True)
                 self._pdf_job = None
-                said = (f"PDF reading stopped after {job.done} pages. You can review those pages."
-                        if buffer.items else "Kasa could not read this PDF.")
-                self.say(said, SpeechPriority.DIRECT_REQUEST)
-                return
-            if job.pages > 1:
-                self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
-                                     defer_if_busy=True)
-            self._pdf_job = None
 
-        recognizer = self._local_handwriting_reader().read_page if handwritten else None
-        job = PdfReader(path, on_page, on_end, image_reader=recognizer)
-        self._pdf_job = job
-        job.start()
+        try:
+            recognizer = self._local_handwriting_reader().read_page if handwritten else None
+            job = PdfReader(path, on_page, on_end, image_reader=recognizer)
+        except Exception:
+            with self._recognition_lock:
+                if token == self._recognition_generation:
+                    self._pdf_starting = False
+                    self.say("Kasa could not start PDF recognition.", SpeechPriority.DIRECT_REQUEST)
+            return
+        with self._recognition_lock:
+            if token != self._recognition_generation:
+                return
+            self._pdf_starting = False
+            self._pdf_buffer = buffer
+            self._pdf_job = job
+            job.start()
 
     def _open_pdf_view(self, first: bool = False, total: int = 0) -> None:
         buffer = getattr(self, "_pdf_buffer", None)
@@ -4411,39 +4729,155 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _office_context_request(self) -> str:
         node = self._focus_node()
-        if node is None or self._focus_state()[0]:
+        if node is None or self._focus_state()[0] or not self._keyboard_focus_is_current():
             return "Office context is unavailable here."
         app = node.app_name.casefold().removesuffix(".exe")
         if app not in ("excel", "msaccess"):
             return "Open an Excel cell or an Access field first."
-        threading.Thread(target=self._speak_office_context, args=(node, app),
+        from .winevents import foreground_window
+        threading.Thread(target=self._speak_office_context, args=(node, app, foreground_window()),
                          name="kasa-office-context", daemon=True).start()
         return ""
 
-    def _speak_office_context(self, node, app: str) -> None:
+    def _speak_office_context(self, node, app: str, hwnd: int) -> None:
         import pythoncom
+        from .winevents import foreground_window
         from ..enterprise.office_com import office_context
         pythoncom.CoInitialize()
         try:
-            if self._focus_node() is not node or self._focus_state()[0]:
+            if self._focus_node() is not node or self._focus_state()[0] or hwnd != foreground_window():
                 return
-            words = office_context(app)
-            if self._focus_node() is node and not self._focus_state()[0]:
+            words = office_context(app, expected_hwnd=hwnd)
+            if self._focus_node() is node and not self._focus_state()[0] and hwnd == foreground_window():
                 self.say(words)
         finally:
             pythoncom.CoUninitialize()
 
-    def _excel_formula(self) -> str:
-        try:
-            import pythoncom  # type: ignore
-            pythoncom.CoInitialize()
-        except Exception:
-            pass
-        from ..enterprise.office_com import excel_formula
-        return excel_formula()
+    def _office_header_registry(self):
+        from ..enterprise.office_headers import OfficeHeaders
+        if not hasattr(self, "_office_headers"):
+            self._office_headers = OfficeHeaders()
+        return self._office_headers
 
-    def _handle_browse(self, cmd: str) -> None:
-        """Runs on the dispatcher thread: movement uses the buffer only (fast, no UI Automation)."""
+    def _office_cell_app(self, node) -> str:
+        if node is None or node.is_protected or self._focus_state()[0] or not self._keyboard_focus_is_current():
+            return ""
+        app = node.app_name.casefold().removesuffix(".exe")
+        if app == "excel" and node.role == Role.CELL:
+            return app
+        if app == "winword" and node.role in (Role.DOCUMENT, Role.EDIT, Role.CELL, Role.TEXT):
+            return app
+        return ""
+
+    def _office_table_request(self, operation: str, direct=False) -> str:
+        if self.mode not in ("app", "focus"):
+            return "Not in a table."
+        node = self._focus_node()
+        app = self._office_cell_app(node)
+        if not app:
+            return "Not in a table."
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        seq = getattr(self, "_key_event_sequence", 0)
+        epoch = getattr(self, "_office_table_epoch", 0)
+        self._uia_requests.put((hwnd, ("office_table", app, operation, node.window_title, seq, epoch, direct), None))
+        self._wake.set()
+        return ""
+
+    def _office_table_now(self, app, operation, title, seq, epoch, direct, hwnd):
+        from .winevents import foreground_window
+        from ..enterprise.office_tables import office_table_command
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and node is not None and node.window_title == title
+                    and self._office_cell_app(node) == app
+                    and (epoch == getattr(self, "_office_table_epoch", 0) if direct
+                         else seq == getattr(self, "_key_event_sequence", 0)))
+        if not valid():
+            return
+        words = office_table_command(app, hwnd, operation, guard=valid, headers=self._office_header_registry())
+        if words and valid() and seq == getattr(self, "_key_event_sequence", 0):
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
+
+    def _office_header_request(self, axis: str) -> str:
+        node = self._focus_node()
+        app = self._office_cell_app(node)
+        if not app:
+            return "Move to an Excel cell or Word table cell first."
+        clear = self._twice("office_header:" + app + ":" + axis)
+        self._request("office_header", app, axis, clear, node.runtime_id, getattr(self, "_key_event_sequence", 0))
+        return ""
+
+    def _office_header_now(self, app, axis, clear, runtime_id, seq, hwnd) -> None:
+        from .winevents import foreground_window
+        from ..enterprise.office_com import office_cell_context
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and seq == getattr(self, "_key_event_sequence", 0)
+                    and node is not None and node.runtime_id == runtime_id and self._office_cell_app(node) == app)
+        if not valid():
+            return
+        ctx = office_cell_context(app, hwnd)
+        if not valid():
+            return
+        if ctx is None:
+            self.say("The active Office table cell is unavailable.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._office_header_registry().configure(ctx, axis, clear)
+        self._word_last_header_cell = None
+        self.say(f"{axis.capitalize()} headers cleared." if clear else
+                 f"{axis.capitalize()} headers set at row {ctx.row}, column {ctx.column}.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _word_header_context(self, hwnd) -> str:
+        from ..enterprise.office_com import office_cell_context
+        store = self._office_header_registry()
+        if not store.has_app("winword") or self._focus_state()[0]:
+            return ""
+        from .winevents import foreground_window
+        if hwnd != foreground_window():
+            return ""
+        ctx = office_cell_context("winword", hwnd)
+        if hwnd != foreground_window() or self._focus_state()[0]:
+            return ""
+        if ctx is None:
+            self._word_last_header_cell = None
+            return ""
+        key = (ctx.key, ctx.row, ctx.column)
+        if key == getattr(self, "_word_last_header_cell", None):
+            return ""
+        self._word_last_header_cell = key
+        return ", ".join(store.labels(ctx))
+
+    def _excel_formula(self) -> str:
+        node = self._focus_node()
+        if self._office_cell_app(node) != "excel":
+            return "Move to an Excel cell first."
+        self._request("office_formula", node.runtime_id, getattr(self, "_key_event_sequence", 0))
+        return ""
+
+    def _office_formula_now(self, runtime_id, seq, hwnd) -> None:
+        from .winevents import foreground_window
+        from ..enterprise.office_com import excel_formula
+        def valid():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and seq == getattr(self, "_key_event_sequence", 0)
+                    and node is not None and node.runtime_id == runtime_id and self._office_cell_app(node) == "excel")
+        if valid():
+            words = excel_formula(expected_hwnd=hwnd)
+            if valid():
+                self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _handle_browse(self, cmd: str, sequence=None) -> None:
+        """Move on every key, but do not speak superseded navigation answers."""
+        key = cmd.split("+")[-1]
+        coalesce = (sequence is not None and self.mode in ("browse", "ocr")
+                    and (key in ("up", "down", "left", "right", "home", "end", "top", "bottom", "pageup", "pagedown")
+                         or cmd.startswith(("cell_", "table_move_")))
+                    and self.sr.settings.interrupt_on_navigation)
+        def say(words, priority=SpeechPriority.KEYBOARD_NAV):
+            if not coalesce or sequence == getattr(self, "_key_event_sequence", 0):
+                self.say(words, priority)
         if self.mode == "elements":
             self._elements_key(cmd)
             return
@@ -4452,28 +4886,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if closes:
                 self.mode = getattr(self, "_pick_back_mode", "app")
             if said:
-                self.say(said, SpeechPriority.KEYBOARD_NAV)
+                say(said, SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "explore":
             self._request("explore", cmd)
+            return
+        if cmd in ("find_next", "find_previous"):
+            say(self._find_again(cmd == "find_previous"), SpeechPriority.KEYBOARD_NAV)
+            return
+        if cmd.startswith("table_") and self.mode == "browse" and self._active_profile() == "classic":
+            say(self._classic_table_command(cmd), SpeechPriority.KEYBOARD_NAV)
+            return
+        if cmd == "cell_current":
+            say(self._profile_table_cell("current"), SpeechPriority.KEYBOARD_NAV)
             return
         if cmd in ("cell_home", "cell_end", "cell_pageup", "cell_pagedown") and self.buffer is not None:
             item, text = self.buffer.cell_edge({"cell_home": "first column", "cell_end": "last column",
                                                 "cell_pageup": "first row", "cell_pagedown": "last row"}[cmd])
             if item is not None:
                 self._request("scroll", item)
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
             return
         if cmd.startswith("cell_") and self.buffer is not None:
             d = {"cell_up": (-1, 0), "cell_down": (1, 0), "cell_left": (0, -1), "cell_right": (0, 1)}[cmd]
             item, text = self.buffer.move_cell(*d)
             if item is not None:
                 self._request("scroll", item)
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "escape" and self.mode == "ocr":
             self._leave_ocr()
-            self.say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
+            say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
             return
         if cmd in ("enter", "space") and self.mode == "ocr":
             item = self.buffer.current if self.buffer else None
@@ -4481,12 +4924,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from ..vision_comm.windows_ocr import click_at, foreground_window_rect
                 captured_buffer, target = getattr(self, "_ocr_capture", (None, None))
                 if captured_buffer is not self.buffer or foreground_window_rect() != target or self._focus_state()[0]:
-                    self.say("The window changed. Run screen recognition again before activating anything.",
+                    say("The window changed. Run screen recognition again before activating anything.",
                              SpeechPriority.KEYBOARD_NAV)
                     return
                 self._leave_ocr()
                 click_at(*item.handle)
-                self.say(f"Clicked {item.name}", SpeechPriority.KEYBOARD_NAV)
+                say(f"Clicked {item.name}", SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "escape":
             self.mode = "browse"
@@ -4498,18 +4941,35 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         b = self.buffer
         if b is None or not b.items:
             self._request("refresh")
-            self.say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
+            say("Page is still loading.", SpeechPriority.KEYBOARD_NAV)
             return
+        if self.mode == "browse" and self._active_profile() == "classic":
+            if cmd == "j":
+                words = self._classic_jump_line_request()
+                if words:
+                    say(words, SpeechPriority.KEYBOARD_NAV)
+                return
+            if cmd in ("marker_set", "marker_manage", "k", "shift+k", "7", "8", "9", "0",
+                       "shift+7", "shift+8", "shift+9", "shift+0"):
+                say(self._classic_marker_command(cmd), SpeechPriority.KEYBOARD_NAV)
+                return
         caret = self._browse_caret(b)
+        if cmd == "select_all":
+            caret.select_all()
+            b.index, self._char_pos = caret.pos
+            from ..core.typing_echo import describe_selection
+            say(describe_selection(None, caret.selected_text(), False) or "Nothing selected.",
+                     SpeechPriority.KEYBOARD_NAV)
+            return
         if cmd == "copy":
             words = caret.selected_text()
             if not words:
-                self.say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
+                say("Nothing selected.", SpeechPriority.KEYBOARD_NAV)
             elif set_clipboard_text(words):
                 lines = words.rstrip("\n").count("\n") + 1
-                self.say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
+                say(f"Copied, {lines} lines." if lines > 1 else "Copied.", SpeechPriority.KEYBOARD_NAV)
             else:
-                self.say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
+                say("Could not copy. The selection is still available.", SpeechPriority.KEYBOARD_NAV)
             return
         changed = getattr(self, "_page_changed", 0.0)
         if self.mode == "browse" and not caret.selecting and changed > b.built_at and time.monotonic() - b.built_at > 1.0 and not getattr(self, "_rebuilding", False):
@@ -4527,14 +4987,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..vision_comm.handwriting import find_uncertain_line
             index = find_uncertain_line(b.items, b.index, backwards=shift)
             if index is None:
-                self.say("No more uncertain or unreadable lines.", SpeechPriority.KEYBOARD_NAV)
+                say("No more uncertain or unreadable lines.", SpeechPriority.KEYBOARD_NAV)
             else:
                 b.index = index
-                self.say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
+                say(b.current.speech(), SpeechPriority.KEYBOARD_NAV)
             return
         item, text = None, ""
         if mods & {"ctrl", "shift"} and key in ("left", "right", "up", "down", "home", "end"):
-            self._caret_move(b, caret, key, "ctrl" in mods, shift)
+            self._caret_move(b, caret, key, "ctrl" in mods, shift, announce=say)
             return
         caret.anchor = None
         if key in ("down", "up", "pagedown", "pageup"):
@@ -4546,10 +5006,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key == "bottom":
             item, text = b.bottom()
         elif key in ("left", "right"):
-            self._caret_move(b, caret, key, False, False)
+            self._caret_move(b, caret, key, False, False, announce=say)
             return
         elif key in ("home", "end"):
-            item, text = b.current, b.current.speech()
+            self._caret_move(b, caret, key, False, False, announce=say)
+            return
         elif key in ("enter", "space"):
             self._request("activate", b.line_action_item())  # on a line with one link: that link
             return
@@ -4569,7 +5030,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if b.index >= len(b.items) - 3:
                     self._request("refresh_more")
         if text:
-            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _process_uia_requests(self, reader) -> None:
         """Runs on the focus thread, which owns UI Automation."""
@@ -4641,12 +5102,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._navigator_mouse(reader)
                 elif op == "navigator_focus":
                     self._navigator_focus(reader)
+                elif op == "navigator_report":
+                    self._navigator_start(reader)
+                    el = getattr(self, "_explore_el", None)
+                    self.say(reader.describe(el) if el is not None else "Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
+                elif op == "navigator_to_focus":
+                    self._navigator_to_focus(reader)
+                elif op == "mouse_to_navigator":
+                    self._mouse_to_navigator(reader)
+                elif op == "classic_pc_to_review":
+                    self._classic_pc_to_review(reader)
+                elif op == "classic_review_to_pc":
+                    self._classic_review_to_pc(reader)
+                elif op == "classic_sentence":
+                    if not self._focus_state()[0]:
+                        text = reader.review_sentence(req[1])
+                        self.say(text or "No sentence available.", SpeechPriority.KEYBOARD_NAV)
+                elif op == "navigator_review_range":
+                    if not self._focus_state()[0]:
+                        self._navigator_start(reader)
+                        target = getattr(self, "_explore_el", None)
+                        message, copied = reader.navigator_review_range(req[1], element=target)
+                        if copied is not None:
+                            self._copy_text(copied)
+                        elif message:
+                            self.say(message, SpeechPriority.DIRECT_REQUEST)
                 elif op == "review":
                     self._review_now(reader, *req[1:])
+                elif op == "profile_control":
+                    self._profile_control_now(reader, *req[1:], source_buffer, hwnd)
                 elif op == "reader_info":
                     self._reader_info_now(reader, req[1])
                 elif op == "read_window":
                     self._read_window(reader)
+                elif op == "refresh_focus":
+                    node = reader.focused_node()
+                    self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
                 elif op == "browse_check_state":
@@ -4664,6 +5155,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_edit_selection_now(reader, req[1])
                 elif op == "read_unit":
                     self._read_unit_now(reader, req[1], req[2])
+                elif op == "office_table":
+                    self._office_table_now(*req[1:], hwnd)
+                elif op == "office_header":
+                    self._office_header_now(*req[1:], hwnd)
+                elif op == "office_formula":
+                    self._office_formula_now(*req[1:], hwnd)
+                elif op == "say_all_review_object":
+                    if not self._focus_state()[0] and getattr(self, "_say_all_run", 0) == req[1]:
+                        self._navigator_start(reader)
+                        el = getattr(self, "_explore_el", None)
+                        text = reader.text_from_review(el) if el is not None else None
+                        if text is None and el is not None:
+                            text = reader.describe(el)
+                        threading.Thread(target=self._say_all_pieces, args=(req[1], text),
+                                         name="kasa-say-all-review", daemon=True).start()
                 elif op == "say_all_document":
                     text = reader.text_from_caret()
                     threading.Thread(target=self._say_all_pieces, args=(req[1], text), name="kasa-say-all",
@@ -4681,7 +5187,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     elif self.mode == "browse":
                         cur = self.buffer.current if self.buffer else None
                         if cur is not None and cur.kind in FOCUS_MODE_KINDS:
-                            reader.activate(cur, focus_only=True)
+                            if "disabled" in cur.states or reader.activate(cur, focus_only=True) != "focused":
+                                self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
+                                continue
                         self.mode = "focus"
                         self._typing_field = True
                         self._announce_input_mode(True, explicit=True)
@@ -4701,8 +5209,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _activate(self, reader, item) -> None:
         if item is None or self.buffer is None:
             return
+        if "disabled" in item.states:
+            self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
+            return
         if item.kind in FOCUS_MODE_KINDS:
-            reader.activate(item, focus_only=True)
+            if reader.activate(item, focus_only=True) != "focused":
+                self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
+                return
             self.mode = "focus"
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self._announce_input_mode(True, explicit=True)
@@ -4831,6 +5344,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     or getattr(self, "_last_key_time", 0.0) > started):
                 return
             after.doc_key = after.doc_key or before.doc_key
+            after.single_letter_navigation = before.single_letter_navigation
             after.index = fresh[0]
             self.buffer = after
             text = news_speech([after.items[i] for i in fresh])
@@ -4902,6 +5416,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if old_key and new.doc_key and old_key != new.doc_key:
             return  # a different document is now focused in the same window
         new.doc_key = new.doc_key or old_key
+        if old is not None:
+            new.single_letter_navigation = old.single_letter_navigation
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
         if keep and not new.sync_to_key(keep) and old is not None and new.items:
             # The item you were on changed (live page, new posts): stay at the same place, never the top.
@@ -5005,7 +5521,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
-        if (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML"):
+        pending = getattr(self, "_browser_refresh_pending", None)
+        if pending:
+            from .winevents import foreground_window
+            if pending[0] == foreground_window() and time.monotonic() < pending[1]:
+                return  # native reload/history key has not settled yet
+            self._browser_refresh_pending = None
+        if ((node.app_name or "").casefold().removesuffix(".exe") == "explorer"
+                or (node.framework_id or "") not in ("Chrome", "Gecko", "MicrosoftEdge", "WebView", "MSHTML")):
             # Native programs (Explorer, Office, dialogs) have no web page: skip the walk up the tree, which cost
             # up to 800 ms per focus change in File Explorer.
             if self.mode in ("browse", "focus"):
@@ -5960,6 +6483,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
                 self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
+                pending = getattr(self, "_browser_refresh_pending", None)
+                if pending and pending[0] == hwnd and time.monotonic() >= pending[1]:
+                    self._browser_refresh_pending = None
+                    self._update_document(reader, node)
+                elif pending and pending[0] != hwnd:
+                    self._browser_refresh_pending = None
                 identity = self._focus_identity(node)
                 if (node.runtime_id != st["last_id"] or
                         (st.get("last_identity") is not None and identity != st["last_identity"])):
@@ -6234,20 +6763,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_reading_key = (name, now)
         return last[0] == name and now - last[1] < 0.5
 
-    def _read_unit_request(self, unit: str) -> str:
-        twice = self._twice(unit)
+    def _read_unit_request(self, unit: str, presses: Optional[int] = None) -> str:
+        twice = self._twice(unit) if presses is None else presses >= 2
+        phonetic_all = presses is not None and presses >= 3
         if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current is not None:
             from ..reading.reading_tools import phonetic, spell, word_at
             words = self.buffer.current.speech()
             pos = getattr(self, "_char_pos", -1)
             if unit == "line":
+                words = self.buffer.line_speech()
+                if phonetic_all:
+                    return ", ".join(phonetic(c) for c in words[:120] if not c.isspace())
                 return spell(words) if twice else words
             if unit == "word":
                 w = word_at(words, pos)
-                return spell(w) if twice else w
+                return ", ".join(phonetic(c) for c in w[:120]) if phonetic_all else spell(w) if twice else w
             ch = words[pos] if 0 <= pos < len(words) else (words[:1] or "")
-            return phonetic(ch) if twice else speakable_char(ch)
-        self._request("read_unit", unit, twice)
+            return (f"{ord(ch)} decimal, {ord(ch):X} hexadecimal" if phonetic_all and ch else
+                    phonetic(ch) if twice else speakable_char(ch))
+        self._request("read_unit", unit, 3 if phonetic_all else twice)
         return ""
 
     def _read_unit_now(self, reader, unit: str, twice: bool) -> None:
@@ -6258,7 +6792,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if text is None:  # no caret here: use the focused item's words
             node = self._focus_node()
             words = node.to_summary() if node else ""
-            text = words if unit == "line" else word_at(words, -1) if unit == "word" else words[:1]
+            text = words if unit in ("line", "paragraph", "page") else word_at(words, -1) if unit == "word" else words[:1]
         if unit == "line":
             self._describe_caret_pictures(reader)
         text = (text or "").rstrip("\r\n")
@@ -6267,9 +6801,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if unit == "char":
             out = phonetic(text[:1]) if twice else speakable_char(text[:1])
+        elif twice == 3:
+            out = ", ".join(phonetic(c) for c in text[:120] if not c.isspace())
         else:
             out = spell(text.strip()) if twice else text
         self.say(out, SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_skim_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        if self.mode != "browse" or self.buffer is None or not self.buffer.items:
+            return "Skim reading is available in browse mode."
+        run = getattr(self, "_say_all_run", 0)
+        threading.Thread(target=self._classic_skim_browse, args=(run, self.buffer),
+                         name="kasa-skim-reading", daemon=True).start()
+        return ""
+
+    def _classic_skim_browse(self, run, buffer) -> None:
+        """Speak heading text and the opening line of each paragraph. Any key stops at the current passage."""
+        for i in range(buffer.index, len(buffer.items)):
+            if (self.buffer is not buffer or self.mode != "browse" or self._focus_state()[0]
+                    or getattr(self, "_say_all_run", 0) != run or self._stop.is_set()):
+                return
+            if i >= len(buffer.items):
+                return
+            item = buffer.items[i]
+            if item.kind not in ("text", "heading"):
+                continue
+            if "#" in item.key and "paragraph" not in item.starts:
+                # Wrapped continuation of the same source element, not a new paragraph.
+                continue
+            words = item.speech()
+            if not words.strip():
+                continue
+            buffer.index = i
+            self._browse_caret(buffer).place(i, 0)
+            self._request("scroll", item)
+            self.sr.speech.speak(words, priority=SpeechPriority.CONTINUOUS_READING)
+            if not self._wait_spoken(run, words):
+                return
 
     def _say_all_request(self) -> str:
         run = getattr(self, "_say_all_run", 0)
@@ -6281,6 +6851,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._request("say_all_document", run)
             return ""
         return (node.to_summary() + ". " if node else "") + "Say all reads web pages and documents."
+
+    def _say_all_review_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        run = getattr(self, "_say_all_run", 0)
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            if view is None:
+                return "No current screen review text."
+            threading.Thread(target=self._say_all_screen_review, args=(run, view),
+                             name="kasa-say-all-screen", daemon=True).start()
+        elif self._review_uses_buffer():
+            threading.Thread(target=self._say_all_browse, args=(run,),
+                             name="kasa-say-all-review", daemon=True).start()
+        else:
+            self._request("say_all_review_object", run)
+        return ""
+
+    def _say_all_screen_review(self, run, view) -> None:
+        while getattr(self, "_say_all_run", 0) == run and self._screen_review_current() is view:
+            i, pos = view.caret.pos
+            text = view.buffer.items[i].name[pos:]
+            if text:
+                self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
+                if not self._wait_spoken(run, text):
+                    return
+            if i + 1 >= len(view.buffer.items):
+                return
+            view.caret.place(i + 1, 0)
+            view.buffer.index = i + 1
 
     def _wait_spoken(self, run: int, text: str) -> bool:
         """Wait until the phrase has been spoken, or a key was pressed (False)."""
@@ -6365,6 +6965,152 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(said or "Letters: H headings, K links, D landmarks, F form fields, B buttons, G graphics.",
                      SpeechPriority.KEYBOARD_NAV)
 
+    def _classic_jump_line_request(self) -> str:
+        if self._focus_state()[0] or self.buffer is None or self.mode != "browse":
+            return "Jump to line is available in browse mode."
+        from .winevents import foreground_window
+        buffer, hwnd = self.buffer, foreground_window()
+        starts = buffer.line_starts()
+        def run():
+            answer = self._ask_user(f"Type a line number from 1 to {len(starts)}.", "Kasa: jump to line")
+            if not answer:
+                return
+            if (self.buffer is not buffer or self.mode != "browse" or hwnd != foreground_window()
+                    or self._focus_state()[0] or starts != buffer.line_starts()):
+                self.say("The page changed. Open Jump to line again.", SpeechPriority.DIRECT_REQUEST)
+                return
+            self.say(self._classic_jump_line(buffer, answer), SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=run, name="kasa-jump-line", daemon=True).start()
+        return ""
+
+    def _classic_jump_line(self, buffer, answer: str) -> str:
+        starts = buffer.line_starts()
+        try:
+            number = int(answer)
+        except (ValueError, TypeError):
+            number = 0
+        if not 1 <= number <= len(starts):
+            return f"Enter a line number from 1 to {len(starts)}."
+        buffer.index = starts[number-1]
+        self._browse_caret(buffer).place(buffer.index, 0)
+        self._char_pos = 0
+        self._request("scroll", buffer.current)
+        return f"Line {number}. {buffer.line_speech()}"
+
+    def _classic_temp_rate(self, step: int) -> str:
+        # Ordinary autosaves should not turn this session-only adjustment into a saved preference.
+        if not hasattr(self.sr, "_classic_temp_rate_base"):
+            base = getattr(self.sr, "_speech_profile_base", None)
+            self.sr._classic_temp_rate_base = base[0] if base is not None else self.sr.speech.rate_multiplier
+        return self.sr.speech.adjust_rate(step)
+
+    def _classic_save_rate(self, step: int) -> str:
+        speech = self.sr.speech
+        words = speech.adjust_rate(step)
+        profile = getattr(self.sr.settings, "app_profiles", {}).get(getattr(self, "_profile_app", ""))
+        if profile is not None and getattr(self.sr, "_speech_profile_base", None) is not None:
+            profile["rate"] = speech.rate_multiplier
+            description = "Saved for this application."
+        else:
+            self.sr.__dict__.pop("_classic_temp_rate_base", None)
+            self.sr.settings.rate_multiplier = speech.rate_multiplier
+            description = "Saved."
+        self._save_settings_soon()
+        return f"{words} {description}"
+
+    def _profile_control_request(self, operation: str) -> str:
+        if self._focus_state()[0] or not self._keyboard_focus_is_current():
+            return "No unprotected control is available."
+        if operation == "containing" and self.mode not in ("browse", "focus", "app"):
+            return "No containing document available."
+        node = self._focus_node()
+        if node is None:
+            return "No focused control."
+        b = self.buffer
+        item = b.current if operation != "containing" and self.mode == "browse" and b is not None else None
+        if item is not None and item.protected:
+            return "Protected input."
+        self._request("profile_control", operation, node.runtime_id, getattr(self, "_key_event_sequence", 0), item)
+        return ""
+
+    def _profile_control_now(self, reader, operation, runtime_id, sequence, item, source_buffer, hwnd):
+        from .winevents import foreground_window
+        def valid():
+            node = self._focus_node()
+            if (node is None or node.runtime_id != runtime_id or self._focus_state()[0]
+                    or sequence != getattr(self, "_key_event_sequence", 0) or hwnd != foreground_window()):
+                return False
+            return (item is None or (source_buffer is self.buffer and self.mode == "browse"
+                    and self.buffer.current is item and not item.protected))
+        if not valid():
+            return
+        if item is None:
+            try:
+                element = reader.focused_element(poll=True)
+                if element is None or reader.runtime_key(element) != runtime_id or element.CurrentIsPassword:
+                    return
+            except Exception:
+                return
+        else:
+            element = item.handle
+        if operation == "colour":
+            # A browse item without a caret has no trustworthy character colour. Do not use an unrelated focus.
+            words = reader.colour_at_caret(element) if item is None or element is not None else ""
+            if valid():
+                self.say(words or "Text colour is unavailable here.", SpeechPriority.DIRECT_REQUEST)
+        elif operation == "virtual":
+            words = (reader.virtual_control_text(element) if item is None or element is not None else "")
+            if not words and item is not None:
+                words = item.speech()
+            if valid():
+                from ..reading.browse_buffer import wrap_line
+                lines = [part for line in words.splitlines() if line.strip()
+                         for part in wrap_line(line, 100)]
+                if lines:
+                    self._show_lines("Control review", lines, newest_first=False)
+                else:
+                    self.say("No control text available.", SpeechPriority.DIRECT_REQUEST)
+        elif operation == "containing":
+            parent = reader.containing_browse_document(element)
+            if not valid():
+                return
+            if parent is None:
+                self.say("No containing document available.", SpeechPriority.DIRECT_REQUEST)
+                return
+            # Focus once; normal focus events rebuild the correct buffer.
+            ok = reader.set_focus_to(parent)
+            if hwnd == foreground_window():
+                self.say("Requested focus in containing document." if ok else "The containing document cannot take focus.",
+                         SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_element_info(self, detailed: bool) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        b = self.buffer
+        if self.mode == "browse" and b is not None and b.current is not None:
+            item = b.current
+            if item.protected:
+                return "Protected input."
+            words = item.speech()
+            if detailed:
+                from bisect import bisect_right
+                number = bisect_right(b.line_starts(), b.index)
+                words += f". Role: {item.kind}. Line {number}."
+                if item.cell:
+                    words += f" Row {item.cell[1]+1}, column {item.cell[2]+1}."
+                if item.starts:
+                    words += " Marked as " + ", ".join(item.starts) + "."
+            return words
+        node = self._focus_node()
+        if node is None or node.is_protected:
+            return "No unprotected element in focus."
+        words = node.to_summary(include_origin=detailed)
+        if detailed:
+            words += f". Role: {node.role.value}. Application: {node.app_name}."
+            if node.shortcut:
+                words += f" Shortcut: {node.shortcut}."
+        return words
+
     def _find_request(self) -> str:
         if self.buffer is None or not self.buffer.items or self.mode not in ("browse", "focus", "ocr"):
             return "Find works on web pages in browse mode."
@@ -6407,7 +7153,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _explore_start(self, reader) -> None:
-        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        el = reader.focused_element()
         if el is None:
             self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
             return
@@ -6427,15 +7173,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if key in ("enter", "space"):
             from types import SimpleNamespace
             result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
-            if result == "failed":
+            if result in ("failed", "none"):
                 # Many drawn controls ignore Invoke but answer a real click: click its middle, like a sighted user.
                 said = self._click_object(reader, el, "left", 1)
                 if said.startswith("Clicked"):
                     self.say("Clicked.", SpeechPriority.KEYBOARD_NAV)
                     return
                 result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
-            self.say("Activated." if result != "failed" else "This object cannot be activated.",
-                     SpeechPriority.KEYBOARD_NAV)
+            words = ("Activated." if result in ("toggle", "select", "invoke", "clicked") else
+                     "Focused. Use the application keys to interact." if result == "focused" else
+                     "This object cannot be activated.")
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
             return
         if key in ("c", "r", "d"):
             button, count = {"c": ("left", 1), "r": ("right", 1), "d": ("left", 2)}[key]
@@ -6453,6 +7201,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                       "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
             return
         self._explore_el = target
+        self._navigator_fallback = None
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
@@ -6472,6 +7221,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             before.states = after.states  # so the next press compares with what is true now
             self.say(words, SpeechPriority.KEYBOARD_NAV)
 
+    def _active_profile(self) -> str:
+        return getattr(getattr(getattr(self, "sr", None), "input_manager", None), "profile", "standard")
+
     def _click_object(self, reader, el, button: str, count: int) -> str:
         """Click (count 1 or 2) or just move the pointer (count 0) to the middle of an object."""
         from . import mouse
@@ -6479,15 +7231,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if point is None or not mouse.on_screen(point):
             return "This object is not on screen, so it cannot be clicked. Scroll to it first."
         if count == 0:
-            mouse.move(*point)
-            return "Mouse moved."
-        mouse.click(*point, button=button, count=count)
+            return "Could not move the mouse." if mouse.move(*point) is False else "Mouse moved."
+        if button in getattr(self, "_mouse_held", set()):
+            if mouse.move(*point) is False:
+                return "Could not move the mouse; the button is still held."
+            return self._mouse_lock(button)
+        if mouse.click(*point, button=button, count=count) is False:
+            return "Could not move the mouse. No click sent."
         self.log(f"keyboard mouse: {button} x{count} on an object")
         return {("left", 1): "Clicked.", ("right", 1): "Right clicked.",
                 ("left", 2): "Double clicked."}[(button, count)]
 
     def _mouse_request(self, what: str) -> str:
-        if self.mode == "explore" and what in ("left", "right"):
+        if self.mode == "explore" and self._active_profile() != "navigator" and what in ("left", "right"):
             self._request("explore", "c" if what == "left" else "r")
             return ""
         self._request("mouse_key", what)
@@ -6496,11 +7252,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _mouse_key(self, reader, what: str) -> None:
         from . import mouse
         if what in ("left", "right"):
-            mouse.click(button=what)
-            self.say("Clicked." if what == "left" else "Right clicked.", SpeechPriority.KEYBOARD_NAV)
+            if what in getattr(self, "_mouse_held", set()):
+                self.say(self._mouse_lock(what), SpeechPriority.KEYBOARD_NAV)
+            else:
+                ok = mouse.click(button=what)
+                self.say(("Clicked." if what == "left" else "Right clicked.") if ok is not False else "Mouse click failed.",
+                         SpeechPriority.KEYBOARD_NAV)
             return
         el = getattr(self, "_explore_el", None) if self.mode == "explore" else None
-        el = el or getattr(reader, "last_focus_el", None) or reader.focused_element()
+        el = el or reader.focused_element()
         if el is None:
             self.say("Nothing is focused.", SpeechPriority.KEYBOARD_NAV)
             return
@@ -6515,6 +7275,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if on:
             self._start_mouse_thread()
         return "Mouse reading on." if on else "Mouse reading off."
+
+    def _cycle_mouse_echo_unit(self) -> str:
+        units = ("character", "word", "line", "paragraph")
+        current = getattr(self.sr.settings, "mouse_echo_unit", "line")
+        next_unit = units[(units.index(current) + 1) % len(units)] if current in units else "line"
+        self.sr.settings.mouse_echo_unit = next_unit
+        self._mouse_last = ""
+        self._save_settings_soon()
+        return f"Mouse echo: {next_unit}."
 
     def _mouse_on(self) -> bool:
         st = self.sr.settings
@@ -6553,15 +7322,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if el is None:
             return
         key = reader.runtime_key(el)
-        line = reader.line_at_point(el, x, y)  # in documents and pages: the line under the pointer
-        mark = f"{key}|{line}"
-        if mark == getattr(self, "_mouse_last", ""):
-            return  # same thing as before: said once
-        self._mouse_last = mark
         try:
             protected = bool(el.CurrentIsPassword)
         except Exception:
-            protected = False
+            protected = True
+        if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
+            protected = True
+        unit = getattr(self.sr.settings, "mouse_echo_unit", "line")
+        if unit not in ("character", "word", "line", "paragraph"):
+            unit = "line"
+        line = "" if protected else (reader.line_at_point(el, x, y) if unit == "line"
+                                    else reader.text_at_point(el, x, y, unit))
+        mark = f"{key}|{unit}|{line}"
+        if mark == getattr(self, "_mouse_last", ""):
+            return  # same thing as before: said once
+        self._mouse_last = mark
         text = "protected" if protected else (line or reader.describe(el))
         if self.sr.settings.debug_log:
             self.log(f"mouse: {'line' if line else 'item'} chars={len(text or '')}")
@@ -6621,9 +7396,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _close_transient_mode(self, why: str) -> None:
         """Lists and object navigation belong to the window they were opened in: leave them when you switch
         window, so arrow keys go back to the program."""
+        if why == "window switch":
+            self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
+            self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
+            self._classic_table_previous = None
+            # Runtime IDs may be reused in a new application; never retain a review object across windows.
+            self._explore_el = self._navigator_from = self._navigator_fallback = None
+            self._navigator_review_mode = "auto"
         im = getattr(getattr(self, "sr", None), "input_manager", None)
         if im is not None:
             im.cancel_layer()  # a new window never inherits a half-entered layered command
+        if self._screen_review_active():
+            self._screen_review = self._screen_review_token = None
+            self._navigator_review_mode = "auto"
         if self.mode not in ("pick", "elements", "explore"):
             return
         back = {"pick": "_pick_back_mode", "explore": "_explore_back_mode",
@@ -6922,7 +7707,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and not self.sr.security.private_mode
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
-        app = node.app_name.lower()
+        app = node.app_name.lower().removesuffix(".exe")
         # Only real rows: on the WhatsApp host (a nameless region holding the whole web view) reading every
         # inner name walked the entire app and stalled the focus thread for over 13 seconds.
         if (not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop")
@@ -6934,10 +7719,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             inner = reader.inner_names(el) if el is not None else []
             call = call_words("", inner)
             node.name = call[0] if call else ", ".join(inner)[:400]
-        if app == "excel" and node.role in (Role.CELL, Role.ROW, Role.EDIT, Role.UNKNOWN):
+        if node.is_protected or self.sr.security.private_mode:
+            return  # never obtain Office content through COM in protected/private input
+        if app != "winword":
+            self._word_last_header_cell = None
+        if app == "excel" and node.role == Role.CELL:
             info = self._office("excel")
             if info and info.replace_name:
                 self._override_text = info.replace_name
+        elif app == "winword" and node.role in (Role.DOCUMENT, Role.EDIT, Role.CELL, Role.TEXT):
+            from .winevents import foreground_window
+            words = self._word_header_context(foreground_window())
+            if words:
+                self._override_text = words + ". " + node.to_summary()
         elif app == "msaccess":
             info = self._office("access", node.name)
             if info:
@@ -6950,10 +7744,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..enterprise.office_com import AccessTracker, excel_info
         try:
             if which == "excel":
-                return excel_info(header_row=1 if self.sr.settings.excel_column_headers else None)
+                from .winevents import foreground_window
+                hwnd = foreground_window()
+                info = excel_info(header_row=1 if self.sr.settings.excel_column_headers else None,
+                                  headers=self._office_header_registry(), expected_hwnd=hwnd)
+                return info if hwnd == foreground_window() and not self._focus_state()[0] else None
             if not hasattr(self, "_access"):
                 self._access = AccessTracker()
-            return self._access.info(current_name)
+            from .winevents import foreground_window
+            hwnd = foreground_window()
+            info = self._access.info(current_name, expected_hwnd=hwnd)
+            return info if hwnd == foreground_window() and not self._focus_state()[0] else None
         except Exception:
             return None
 
@@ -7161,27 +7962,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else "Phone numbers read with the sender's name.")
 
     # ------------------------------------------------------------- keyboard profiles
+    def _profile_owns(self, gesture: str) -> bool:
+        from ..core.input_manager import canonical_gesture
+        im = self.sr.input_manager
+        from ..core.keyboard_profiles import GLOBAL
+        key = canonical_gesture(gesture)
+        return bool(im.pending_layer or key in GLOBAL or key in getattr(im, "profile_keys", set()))
+
     def _profile_choice(self):
         """(profile, layout, modifier) in use."""
         st = self.sr.settings
         profile = getattr(st, "keyboard_profile", "standard")
         if profile not in ("classic", "navigator"):
             return "standard", "desktop", st.kasa_keys
-        return profile, getattr(st, f"{profile}_layout", "desktop"), getattr(st, f"{profile}_modifier", "insert")
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER
+        layout = getattr(st, f"{profile}_layout", "desktop")
+        if layout not in ("desktop", "laptop"):
+            layout = "desktop"
+        modifier = getattr(st, f"{profile}_modifier", "")
+        if modifier not in self._KEY_IDS:
+            modifier = DEFAULT_MODIFIER[(profile, layout)]
+        return profile, layout, modifier
 
     def _apply_keyboard_profile(self) -> set:
         """Give the profile's keys to the input manager and its modifier to the keyboard hook, at once."""
         from ..core.keyboard_profiles import QUICK_NAV_CHANGES
         from ..reading import browse_buffer
         profile, layout, modifier = self._profile_choice()
+        self._release_mouse_buttons()
+        self._navigator_review_mode = "auto"
+        self._screen_review = self._screen_review_token = None
+        self._explore_el = self._navigator_from = None
+        self._profile_clock_at = None
         self.sr.input_manager.apply_profile(profile, layout)
         browse_buffer.PROFILE_QUICK_NAV.clear()
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
         keys = {KASA_KEY_CHOICES[k.strip()] for k in modifier.split(",") if k.strip() in KASA_KEY_CHOICES} \
             or {VK_CAPITAL, VK_INSERT}
-        if self.hook is not None:
+        if getattr(self, "hook", None) is not None:
             self.hook.tracker.kasa_vks = keys
+            self.hook.tracker.kasa_down = None
+            self.hook.tracker.kasa_used = False
         return keys
+
+    def _profile_settings_request(self, category: str) -> str:
+        self._settings_category = category
+        threading.Thread(target=self._settings_menu, name="kasa-profile-settings", daemon=True).start()
+        return ""
 
     def _keyboard_profile_request(self) -> str:
         threading.Thread(target=self._keyboard_profile_chooser, name="kasa-profile", daemon=True).start()
@@ -7202,21 +8029,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         last, at = getattr(self, "_line_presses", (0, 0.0))
         presses = last + 1 if now - at < 0.5 else 1
         self._line_presses = (presses if presses < 3 else 0, now)
-        if presses >= 3 and self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.current:
-            from ..reading.reading_tools import phonetic
-            return ", ".join(phonetic(c) for c in self.buffer.current.speech()[:120] if not c.isspace())
-        return self._read_unit_request("line")
+        return self._read_unit_request("line", presses)
 
     def _report_navigator_object(self) -> str:
-        if self.mode == "explore" and getattr(self, "_explore_el", None) is not None:
-            self._request("explore_say")
-            return ""
-        handler = self.sr.input_manager._handlers.get("say_focus")  # the navigator follows focus
-        return handler() if handler else ""
+        self._request("navigator_report")
+        return ""
 
     # ------------------------------------------------------------- keyboard profile commands (stage 3)
     def _register_profile_commands(self, im) -> None:
         """Commands behind the JAWS and NVDA keys of Kasa Classic and Kasa Navigator."""
+        im.register_handler("classic_virtual_features", lambda: self._elements_request() if self.mode in ("browse", "focus") else self._find_again(False))
+        im.register_handler("classic_table_layer", lambda: "Table navigation layer.")
+        im.register_handler("profile_time_date", self._profile_time_date)
+        im.register_handler("profile_battery", self._profile_battery)
+        im.register_handler("save_profile_settings", self._save_profile_settings)
+        im.register_handler("table_move_up", lambda: self._profile_table_move(-1, 0))
+        im.register_handler("table_move_down", lambda: self._profile_table_move(1, 0))
+        im.register_handler("table_move_left", lambda: self._profile_table_move(0, -1))
+        im.register_handler("table_move_right", lambda: self._profile_table_move(0, 1))
+        im.register_handler("table_first_cell", lambda: self._profile_table_cell("first"))
+        im.register_handler("table_last_cell", lambda: self._profile_table_cell("last"))
+        im.register_handler("table_current", lambda: self._profile_table_cell("current"))
+        im.register_handler("table_next", lambda: self._profile_table_jump(False))
+        im.register_handler("table_previous", lambda: self._profile_table_jump(True))
+        im.register_handler("navigator_to_focus", lambda: (self._request("navigator_to_focus"), "")[1])
+        im.register_handler("classic_sentence_current", lambda: self._classic_sentence(0))
+        im.register_handler("classic_sentence_previous", lambda: self._classic_sentence(-1))
+        im.register_handler("classic_sentence_next", lambda: self._classic_sentence(1))
+        im.register_handler("classic_paragraph_previous", lambda: self._review("paragraph", -1))
+        im.register_handler("classic_paragraph_next", lambda: self._review("paragraph", 1))
+        im.register_handler("navigator_mark", lambda: self._navigator_review_range("mark"))
+        im.register_handler("navigator_select_copy", lambda: self._navigator_review_range("select_copy"))
+        im.register_handler("navigator_mark_start", lambda: self._navigator_review_range("marked_start"))
+        im.register_handler("navigator_selection_start", lambda: self._navigator_review_range("selection_start"))
+        im.register_handler("navigator_selection_end", lambda: self._navigator_review_range("selection_end"))
+        im.register_handler("review_current_line", lambda: self._review_current("line"))
+        im.register_handler("review_current_word", lambda: self._review_current("word"))
+        im.register_handler("review_current_char", lambda: self._review_current("char"))
         im.register_handler("review_prev_line", lambda: self._review("line", -1))
         im.register_handler("review_next_line", lambda: self._review("line", 1))
         im.register_handler("review_prev_word", lambda: self._review("word", -1))
@@ -7240,7 +8089,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("review_line_end", lambda: self._review("char", 0, "end"))
         im.register_handler("say_paragraph", lambda: self._reader_info("paragraph"))
         im.register_handler("caret_location", lambda: self._reader_info("caret"))
-        im.register_handler("review_location", lambda: self._reader_info("review caret"))
+        im.register_handler("review_location", self._review_location)
         im.register_handler("describe_clipboard_image",
                             lambda: self._ai_start(self._describe_clipboard_image, "Describing the copied picture."))
         im.register_handler("say_to_cursor", lambda: self._reader_info("to"))
@@ -7256,6 +8105,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("windows_keys_help", self._windows_keys_help)
         im.register_handler("cycle_speech_mode", self._cycle_speech_mode)
         im.register_handler("sleep_mode", self._sleep_mode_toggle)
+        im.register_handler("mouse_to_navigator", lambda: (self._request("mouse_to_navigator"), "")[1])
+        im.register_handler("classic_pc_to_review", lambda: (self._request("classic_pc_to_review"), "")[1])
+        im.register_handler("classic_review_to_pc", lambda: (self._request("classic_review_to_pc"), "")[1])
+        im.register_handler("classic_cursor_type", self._classic_cursor_type)
+        im.register_handler("review_mode_next", lambda: self._navigator_switch_review(1))
+        im.register_handler("review_mode_previous", lambda: self._navigator_switch_review(-1))
+        im.register_handler("classic_marker_select", self._classic_marker_select)
         im.register_handler("mouse_lock_left", lambda: self._mouse_lock("left"))
         im.register_handler("mouse_lock_right", lambda: self._mouse_lock("right"))
         im.register_handler("nav_flat_next", lambda: (self._request("navigator_flat", True), "")[1])
@@ -7272,6 +8128,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("say_all_column", lambda: self._table_line(True, True))
         im.register_handler("first_form_field", lambda: self._browse_jump("form field", False))
         im.register_handler("last_form_field", lambda: self._browse_jump("form field", True))
+        im.register_handler("elements_frames", lambda: self._elements_of("frame"))
         im.register_handler("elements_radios", lambda: self._elements_of("radio button"))
         im.register_handler("elements_combos", lambda: self._elements_of("combo box"))
         im.register_handler("elements_edits", lambda: self._elements_of("edit"))
@@ -7279,15 +8136,185 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("settings_ring_increase_big", lambda: self._ring_steps("settings_ring_increase"))
         im.register_handler("settings_ring_decrease_big", lambda: self._ring_steps("settings_ring_decrease"))
 
+    def _classic_marker_store(self, b):
+        if not b.doc_key:
+            return None
+        stores = self.__dict__.setdefault("_classic_markers", {})
+        if b.doc_key not in stores and len(stores) >= 64:
+            stores.pop(next(iter(stores)))
+        return stores.setdefault(b.doc_key, {})
+
+    def _classic_marker_command(self, cmd: str) -> str:
+        from ..reading.placemarkers import PlaceMarker
+        from ..core.histories import PickList
+        b = self.buffer
+        if self._focus_state()[0] or b is None or b.current is None or b.current.protected:
+            return "PlaceMarkers unavailable in protected input."
+        store = self._classic_marker_store(b)
+        if store is None:
+            return "No identifiable web document."
+        caret = self._browse_caret(b)
+
+        def capture(slot):
+            if self.buffer is not b or self._focus_state()[0]:
+                return "Document changed."
+            marker = PlaceMarker.capture(b.current, caret.pos[1])
+            if marker is None:
+                return "Protected input."
+            store[slot] = marker
+            return "Temporary PlaceMarker set." if slot == 0 else f"Session PlaceMarker {slot} set."
+
+        def go(slot, move=True):
+            if self.buffer is not b or self._focus_state()[0]:
+                return "Document changed."
+            marker = store.get(slot)
+            pos = marker.resolve(b) if marker else None
+            if pos is None:
+                return "PlaceMarker not set or no longer found."
+            if move:
+                b.index, self._char_pos = pos
+                caret.place(*pos)
+                self._request("scroll", b.current)
+            return b.items[pos[0]].speech()
+
+        if cmd == "marker_set":
+            return capture(0)
+        if cmd == "marker_manage":
+            def label(slot):
+                title = "Temporary" if slot == 0 else f"PlaceMarker {slot}"
+                m = store.get(slot)
+                return title + (": " + m.text[:100] if m else ": empty")
+            def letter(key, slot):
+                if key == "a":
+                    return capture(slot)
+                if key == "d":
+                    store.pop(slot, None)
+                    return "PlaceMarker cleared."
+                return None
+            return self._open_pick(PickList("Session PlaceMarkers", list(range(5)), label, go, letter,
+                "A sets this slot at your position, D clears it, Enter moves there, Escape closes."))
+        if cmd.endswith("k"):
+            backwards = cmd.startswith("shift+")
+            candidates = [(m.resolve(b), slot) for slot, m in store.items()]
+            candidates = [(pos, slot) for pos, slot in candidates if pos is not None
+                          and (pos < caret.pos if backwards else pos > caret.pos)]
+            if candidates:
+                return go((max if backwards else min)(candidates)[1])
+            return "No previous PlaceMarker." if backwards else "No next PlaceMarker."
+        slot = {"7": 1, "8": 2, "9": 3, "0": 4}[cmd[-1]]
+        return go(slot, move=cmd.startswith("shift+"))
+
+    def _classic_marker_select(self) -> str:
+        b = self.buffer
+        if self.mode != "browse" or b is None or not b.items or self._focus_state()[0]:
+            return "No available browse document."
+        store = self._classic_marker_store(b)
+        marker = store.get(0) if store else None
+        pos = marker.resolve(b) if marker else None
+        if pos is None:
+            return "Temporary PlaceMarker not found."
+        caret = self._browse_caret(b)
+        first, last = sorted((pos, caret.pos))
+        if any(it.protected for it in b.items[first[0]:last[0]+1]):
+            return "Selection contains protected input."
+        caret.select_marked(pos, caret.pos)
+        b.index, self._char_pos = caret.pos
+        from ..core.typing_echo import describe_selection
+        return describe_selection(None, caret.selected_text(), False) or "Nothing selected."
+
+    def _classic_sentence(self, step: int) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        b = self.buffer
+        if self.mode not in ("browse", "ocr") or b is None or not b.items:
+            self._request("classic_sentence", step)
+            return ""
+        from ..reading.reading_tools import sentence_spans, sentence_index
+        caret = self._browse_caret(b)
+        i, c = caret.pos
+        text = b.items[i].speech()
+        spans = sentence_spans(text)
+        target = sentence_index(spans, c) + step
+        while not 0 <= target < len(spans):
+            if not step:
+                return "blank"
+            i += step
+            if not 0 <= i < len(b.items):
+                return "Top." if step < 0 else "Bottom."
+            text = b.items[i].speech()
+            spans = sentence_spans(text)
+            target = 0 if step > 0 else len(spans) - 1
+        start, end = spans[target]
+        if step:
+            caret.place(i, start)
+            b.index, self._char_pos = caret.pos
+            if self.mode == "browse":
+                self._request("scroll", b.current)
+        return text[start:end]
+
+    def _navigator_review_range(self, operation: str) -> str:
+        """NVDA-style mark, select then copy, and review jumps without losing the selection."""
+        if self._focus_state()[0]:
+            return "Protected input."
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            return self._screen_review_range(view, operation) if view else "Screen review unavailable. Switch review modes to scan again."
+        b = self.buffer
+        if not self._review_uses_buffer():
+            self._request("navigator_review_range", operation)
+            return ""
+        caret = self._browse_caret(b)
+        if operation == "mark":
+            self._navigator_mark = (b, caret.pos)
+            self._navigator_selected = None
+            return "Start marked."
+        if operation in ("selection_start", "selection_end"):
+            pos = caret.move_to_selection_edge(operation == "selection_end")
+            if pos is None:
+                return "Nothing selected."
+        else:
+            mark = getattr(self, "_navigator_mark", None)
+            if mark is None or mark[0] is not b:
+                return "No start marked in this document."
+            if operation == "marked_start":
+                caret.place(*mark[1])
+                self._navigator_selected = None
+                pos = caret.pos
+            else:
+                selected = getattr(self, "_navigator_selected", None)
+                if selected == (b, caret.pos, caret.anchor) and caret.selecting:
+                    return self._copy_text(caret.selected_text())
+                caret.select_marked(mark[1], caret.pos)
+                self._navigator_selected = (b, caret.pos, caret.anchor)
+                b.index, self._char_pos = caret.pos
+                from ..core.typing_echo import describe_selection
+                return (describe_selection(None, caret.selected_text(), False) or "Nothing selected.") + " Press again to copy."
+        b.index, self._char_pos = pos
+        if self.mode == "browse":
+            self._request("scroll", b.current)
+        word = b.current.speech()
+        return speakable_char(word[pos[1]:pos[1]+1]) or "blank"
+
     _REVIEW_BROWSE = {("line", -1): "up", ("line", 1): "down", ("word", -1): "ctrl+left", ("word", 1): "ctrl+right",
                       ("char", -1): "left", ("char", 1): "right", ("page", -1): "pageup", ("page", 1): "pagedown"}
 
-    def _review(self, unit: str, step: int, edge: str = "") -> str:
+    def _review(self, unit: str, step: int, edge: str = "", announce=None) -> str:
         """The review cursor: in a page or recognised text it moves through Kasa's copy; in a text box it moves
         through the text without moving the caret; elsewhere it reads the item you are on."""
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            return view.move(unit, step, edge) if view else "Screen review unavailable. Switch review modes to scan again."
         b = self.buffer
-        if self.mode in ("browse", "ocr") and b is not None and b.items:
-            if edge in ("top", "bottom"):
+        if self._review_uses_buffer():
+            if unit == "paragraph":
+                item, words = b.quick_nav("p", backwards=step < 0)
+                if item is not None:
+                    self._browse_caret(b).place(b.index, 0)
+                    self._char_pos = 0
+                    if self.mode == "browse":
+                        self._request("scroll", item)
+                (announce or self.say)(words or "No paragraph found.", SpeechPriority.KEYBOARD_NAV)
+            elif edge in ("top", "bottom"):
                 self._handle_browse(edge)
             elif edge in ("start", "end"):
                 self._caret_move(b, self._browse_caret(b), "home" if edge == "start" else "end", False, False)
@@ -7297,10 +8324,52 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._request("review", unit, step, edge)
         return ""
 
-    def _review_now(self, reader, unit: str, step: int, edge: str) -> None:
-        from ..reading.reading_tools import word_at
-        code = {"line": 3, "word": 2, "char": 0, "page": 5}[unit]
-        text = reader.review_text(code, step, edge)
+    def _review_current(self, unit: str) -> str:
+        now = time.monotonic()
+        last, at, count = getattr(self, "_review_presses", ("", 0.0, 0))
+        presses = count + 1 if last == unit and now - at < 0.5 else 1
+        self._review_presses = (unit, now, presses if presses < 3 else 0)
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            return view.current(unit, presses) if view else "Screen review unavailable. Switch review modes to scan again."
+        if self._review_uses_buffer():
+            return self._read_unit_request(unit, presses)
+        self._request("review", unit, 0, "", presses)
+        return ""
+
+    def _review_now(self, reader, unit: str, step: int, edge: str, presses: int = 1) -> None:
+        from ..reading.reading_tools import word_at, spell, phonetic
+        if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
+            self.say("Protected input.", SpeechPriority.KEYBOARD_NAV)
+            return
+        target = None
+        if self._active_profile() == "navigator":
+            self._navigator_start(reader)
+            target = getattr(self, "_explore_el", None)
+        code = {"line": 3, "word": 2, "char": 0, "page": 5, "paragraph": 4}[unit]
+        text = reader.review_text(code, step, edge, element=target) if target is not None else reader.review_text(code, step, edge)
+        if text is None and target is not None:
+            from ..reading.browse_select import BrowseCaret
+            words = reader.describe(target)
+            signature = (reader.runtime_key(target), words)
+            fallback = getattr(self, "_navigator_fallback", None)
+            if not fallback or fallback[0] != signature:
+                fallback = (signature, BrowseCaret(lambda: [words]))
+                self._navigator_fallback = fallback
+            caret = fallback[1]
+            if edge in ("start", "end", "top", "bottom"):
+                caret.edge(edge in ("end", "bottom"))
+            elif step and unit in ("word", "char"):
+                text, moved = caret.word(step) if unit == "word" else caret.char(step)
+                if not moved:
+                    self.say(text + ".", SpeechPriority.KEYBOARD_NAV)
+                    return
+            elif step:
+                self.say("Top." if step < 0 else "Bottom.", SpeechPriority.KEYBOARD_NAV)
+                return
+            if text is None:
+                pos = min(caret.pos[1], max(0, len(words) - 1))
+                text = word_at(words, pos) if unit == "word" else words[pos:pos+1] if unit == "char" else words
         if text is None:
             node = self._focus_node()
             words = node.to_summary() if node else ""
@@ -7315,10 +8384,27 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Top." if step < 0 else "Bottom.", SpeechPriority.KEYBOARD_NAV)
             return
         if unit == "char" or edge in ("start", "end"):
-            text = speakable_char(text[:1]) if text else "blank"
+            ch = text[:1]
+            text = (f"{ord(ch)} decimal, {ord(ch):X} hexadecimal" if ch and presses >= 3 else
+                    phonetic(ch) if presses == 2 else speakable_char(ch) if ch else "blank")
+        elif presses >= 3:
+            text = ", ".join(phonetic(c) for c in text[:120] if not c.isspace())
+        elif presses == 2:
+            text = spell(text)
         self.say(text.strip() or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _reader_info(self, what: str) -> str:
+        b = self.buffer
+        if self.mode in ("browse", "ocr") and b is not None and b.current is not None and what in ("paragraph", "to", "from"):
+            caret = self._browse_caret(b)
+            if what == "paragraph":
+                start, end = b.paragraph_bounds(b.index)
+                return " ".join(it.speech() for it in b.items[start:end+1])
+            i, c = caret.pos
+            start, end = b.line_bounds(i)
+            text = [it.speech() for it in b.items]
+            parts = [*text[start:i], text[i][:c]] if what == "to" else [text[i][c:], *text[i+1:end+1]]
+            return " ".join(p for p in parts if p).strip() or "blank"
         self._request("reader_info", what)
         return ""
 
@@ -7412,6 +8498,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             words = f"Sleep mode off for {node.app_name}."
         else:
             sleepers.add(app)
+            self._release_mouse_buttons()
             self.sr.speech.asleep = True
             if self.mode in ("browse", "focus", "explore", "elements", "pick"):
                 self.mode = "app"
@@ -7438,6 +8525,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return {"zoom in": "Zoom in.", "zoom out": "Zoom out.", "colours": "Colour filter changed.",
                 "overview": "Screen overview."}.get(what, "")
 
+    def _release_mouse_buttons(self) -> None:
+        for button in list(getattr(self, "_mouse_held", ())):
+            try:
+                self._mouse_lock(button)
+            except Exception:
+                pass
+
     def _mouse_lock(self, button: str) -> str:
         from .system_tools import mouse_button
         held = getattr(self, "_mouse_held", set())
@@ -7450,10 +8544,114 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         held.add(button)
         return f"{button.capitalize()} mouse button held down. Press the same keys again to let go."
 
+    def _save_profile_settings(self) -> str:
+        self.sr.__dict__.pop("_classic_temp_rate_base", None)
+        self._save_settings_soon()
+        return "Kasa settings saved."
+
+    def _profile_time_date(self) -> str:
+        from datetime import datetime
+        from ..core.status import describe_time
+        now = datetime.now()
+        double = getattr(self, "_profile_clock_double", None)
+        if double if double is not None else self._twice("profile_time_date"):
+            return now.strftime("%A, %d %B %Y")
+        return describe_time(now).split(",")[0]
+
+    def _profile_battery(self) -> str:
+        from ..core.status import describe_battery, read_battery
+        return describe_battery(read_battery())
+
+    def _classic_table_command(self, cmd: str) -> str:
+        """Contextual JAWS-style commands on Kasa's read-only web buffer."""
+        b = self.buffer
+        if self.mode != "browse" or b is None or self._focus_state()[0]:
+            return "Not in a table."
+        here = b.table_context(header=True)
+        if here is None:
+            return "Not in a table."
+        table, row, col = here
+        cells = b._cells(table)
+        if cmd.startswith("table_move_"):
+            direction = cmd.rsplit("_", 1)[1]
+            item, words = b.table_axis(direction in ("left", "right"), -1 if direction in ("left", "up") else 1)
+            if item is not None:
+                self._browse_caret(b).place(b.index, 0)
+                self._request("scroll", item)
+            return words
+        if cmd in ("table_read_row", "table_read_column"):
+            return ". ".join(b.row_or_column(cmd.endswith("column"))) or "Empty."
+        if cmd == "table_select":
+            span = b.table_span()
+            if span is None:
+                return "Not in a table."
+            first, last = span
+            caret = self._browse_caret(b)
+            caret.select_marked((first, 0), (last, len(b.items[last].speech())))
+            b.index, self._char_pos = caret.pos
+            return "Table selected. Press Control+C to copy."
+        from .winevents import foreground_window
+        hwnd, epoch = foreground_window(), getattr(self, "_browse_epoch", 0)
+        def move(target):
+            b.index = cells[target]
+            self._browse_caret(b).place(b.index, 0)
+            self._request("scroll", b.current)
+            return f"Row {target[0]+1}, column {target[1]+1}. {b._cell_text(b.index)}"
+        if cmd == "table_return":
+            saved = getattr(self, "_classic_table_previous", None)
+            if saved is None or saved[:4] != (b, hwnd, epoch, table) or saved[4] not in cells:
+                return "No previous jump in this table."
+            self._classic_table_previous = None
+            return move(saved[4])
+        if cmd == "table_jump":
+            from ..core.histories import PickList
+            def choose(target):
+                if (self.buffer is not b or foreground_window() != hwnd
+                        or getattr(self, "_browse_epoch", 0) != epoch or self._focus_state()[0]):
+                    return "The table changed. Open the cell list again."
+                self._classic_table_previous = (b, hwnd, epoch, table, (row,col))
+                return move(target)
+            def label(target):
+                return f"Row {target[0]+1}, column {target[1]+1}. {b._cell_text(cells[target])}"
+            pick = PickList("Jump to table cell", sorted(cells), label, choose,
+                            help_text="Use arrows to find a cell, Enter to move, Escape to cancel.")
+            pick.pos = pick.entries.index((row,col))
+            return self._open_pick(pick)
+        return "Unknown table command."
+
+    def _profile_table_move(self, row, col) -> str:
+        b = self.buffer
+        if self.mode not in ("browse", "focus") or b is None:
+            return self._office_table_request({(-1, 0): "up", (1, 0): "down", (0, -1): "left", (0, 1): "right"}[(row, col)])
+        item, text = b.move_cell(row, col)
+        if item is not None:
+            self._request("scroll", item)
+        return text
+
+    def _profile_table_cell(self, which: str) -> str:
+        b = self.buffer
+        if self.mode not in ("browse", "focus") or b is None or b.current is None or b.current.cell is None:
+            return self._office_table_request(which)
+        table, row, col = b.current.cell
+        cells = b._cells(table)
+        if which != "current":
+            row, col = min(cells) if which == "first" else max(cells)
+            b.index = cells[(row, col)]
+            self._request("scroll", b.current)
+        return f"row {row+1}, column {col+1}. {b._cell_text(b.index)}"
+
+    def _profile_table_jump(self, backwards: bool) -> str:
+        if self.mode not in ("browse", "focus") or self.buffer is None:
+            return "Not in a document."
+        item, text = self.buffer.quick_nav("t", backwards=backwards)
+        if item is not None:
+            self._request("scroll", item)
+        return text
+
     def _table_edge(self, which: str) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or not b.items:
-            return "Table commands work on web pages."
+            return self._office_table_request(which)
         item, text = b.cell_edge(which)
         if item is not None:
             self._request("scroll", item)
@@ -7462,12 +8660,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _table_line(self, column: bool, from_here: bool) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or b.current is None or b.current.cell is None:
-            return "Not in a table."
-        cells = b.row_or_column(column)
-        if from_here:
-            here = b.current.cell
-            position = here[1] if column else here[2]
-            cells = cells[position:] if position < len(cells) else cells
+            return self._office_table_request(("from " if from_here else "read ") + ("column" if column else "row"))
+        cells = b.row_or_column(column, from_here=from_here)
         return ". ".join(c for c in cells if c) or "Empty."
 
     def _browse_jump(self, kind: str, last: bool) -> str:
@@ -7476,6 +8670,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "This works on web pages."
         item, text = b.jump_to(kind, last)
         if item is not None:
+            if self.mode == "focus":
+                self.mode = "browse"
+                self._typing_field = False
+                self._announce_input_mode(False, explicit=True)
+            self._browse_caret(b).place(b.index, 0)
+            self._char_pos = 0
             self._request("scroll", item)
         return text
 
@@ -7490,25 +8690,76 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._navigator_start(reader)
         el = getattr(self, "_explore_el", None)
         if el is None:
+            self.say("Nothing to explore.", SpeechPriority.KEYBOARD_NAV)
             return
         target = reader.explore_flat(el, forward)
         if target is None:
             self.say("No next object." if forward else "No previous object.", SpeechPriority.KEYBOARD_NAV)
             return
         self._explore_el = target
+        self._navigator_review_mode = "object"
+        self._navigator_fallback = None
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
 
     def _navigator_start(self, reader) -> None:
-        """Start the navigator on the focus, or keep it where it is while the focus has not moved."""
-        focus = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        """Keep the navigator independent of focus, but discard stale objects after a real focus change."""
         try:
-            focus_key = reader.runtime_key(focus) if focus is not None else None
+            focus = reader.focused_element()
+            key = reader.runtime_key(focus) if focus is not None else None
         except Exception:
-            focus_key = None
-        if self.mode != "explore" and focus is not None and (getattr(self, "_explore_el", None) is None or
-                                                             focus_key != getattr(self, "_navigator_from", None)):
-            self._explore_el = focus
-        self._navigator_from = focus_key
+            focus, key = None, None
+        current = getattr(self, "_explore_el", None)
+        try:
+            current_key = reader.runtime_key(current) if current is not None else None
+        except Exception:
+            current, current_key = None, None
+        if self.mode != "explore" and (focus is None or current is None or key != getattr(self, "_navigator_from", None)):
+            if focus is None:
+                self._explore_el = None
+                self._navigator_fallback = None
+            elif current is None or current_key != key:
+                self._explore_el = focus
+                self._navigator_fallback = None
+                self._navigator_review_mode = "auto"
+        self._navigator_from = key
+
+    def _navigator_to_focus(self, reader) -> None:
+        self._explore_el = reader.focused_element()
+        self._navigator_from = reader.runtime_key(self._explore_el) if self._explore_el is not None else None
+        self._navigator_fallback = None
+        self._navigator_review_mode = "auto"
+        self._screen_review = self._screen_review_token = None
+        reader.reset_review_position()
+        self.say(reader.describe(self._explore_el) if self._explore_el is not None else "No focus.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _mouse_to_navigator(self, reader) -> None:
+        from . import mouse
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            point = view.buffer.current.handle if view else None
+            if point and mouse.on_screen(point):
+                self.say("Could not move the mouse." if mouse.move(*point) is False else "Mouse moved to recognized line.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                self.say("No current screen review mouse target.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._navigator_start(reader)
+        if self._review_uses_buffer():
+            item = self.buffer.current
+            el = item.handle if item is not None and self.mode == "browse" else None
+            if el is None:
+                self.say("The document review position has no visible mouse target.", SpeechPriority.DIRECT_REQUEST)
+                return
+        else:
+            el = getattr(self, "_explore_el", None)
+            route = getattr(reader, "review_point", None)
+            point = route(el) if route is not None and el is not None else None
+            if point is not None and mouse.on_screen(point):
+                self.say("Could not move the mouse." if mouse.move(*point) is False else "Mouse moved.",
+                         SpeechPriority.DIRECT_REQUEST)
+                return
+        self.say(self._click_object(reader, el, "left", 0) if el is not None else "No navigator object.",
+                 SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_mouse(self, reader) -> None:
         from . import mouse
@@ -7518,24 +8769,171 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._navigator_start(reader)
         self._explore_el = el
+        self._navigator_review_mode = "object"
+        self._navigator_fallback = None
         self.say(reader.describe(el), SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_focus(self, reader) -> None:
+        self._navigator_start(reader)
         el = getattr(self, "_explore_el", None)
         if el is None:
             self.say("No object to move to.", SpeechPriority.DIRECT_REQUEST)
             return
-        self.say("Focus moved." if reader.set_focus_to(el) else "This object cannot take focus.",
-                 SpeechPriority.DIRECT_REQUEST)
+        key = reader.runtime_key(el)
+        if self._twice("navigator_focus:" + str(key)):
+            words = ("Caret moved to the review position." if reader.route_caret_to_review(el)
+                     else "This object does not expose a movable review caret.")
+        else:
+            words = "Focus moved." if reader.set_focus_to(el) else "This object cannot take focus."
+        self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_cursor_type(self) -> str:
+        return "Review cursor." if self.mode == "explore" else "Virtual cursor." if self.mode == "browse" else "PC cursor."
+
+    def _classic_pc_to_review(self, reader) -> None:
+        self._navigator_start(reader)
+        el = getattr(self, "_explore_el", None)
+        if el is None:
+            self.say("No review object.", SpeechPriority.DIRECT_REQUEST)
+        elif reader.set_focus_to(el):
+            self._navigator_from = reader.runtime_key(el)
+            self.say("PC cursor routed to the review object.", SpeechPriority.DIRECT_REQUEST)
+        else:
+            self.say("The review object cannot take focus.", SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_review_to_pc(self, reader) -> None:
+        el = reader.focused_element()
+        if el is None:
+            self.say("No focus.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._explore_el, self._navigator_from = el, reader.runtime_key(el)
+        self._navigator_fallback = None
+        reader.reset_review_position()
+        self.say(self._click_object(reader, el, "left", 0), SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_key(self, reader, key: str) -> None:
-        """Kasa Navigator's object keys outside object navigation: the navigator starts on the focus and follows it
-        when the focus moves, like the reference; it never changes the reading mode."""
+        """Navigate objects without turning on the modal object explorer or moving system focus."""
         self._navigator_start(reader)
         if getattr(self, "_explore_el", None) is None:
             self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
             return
+        if key in ("up", "down", "left", "right"):
+            self._navigator_review_mode = "object"
         self._explore_key(reader, key)
+
+    def _review_location(self) -> str:
+        if self._screen_review_active():
+            view = self._screen_review_current()
+            if view is None:
+                return "No current screen review position."
+            line, char = view.caret.pos
+            return f"Screen review, line {line + 1} of {len(view.buffer.items)}, character {char + 1}."
+        return self._reader_info("review caret")
+
+    def _screen_review_active(self) -> bool:
+        return self._active_profile() == "navigator" and getattr(self, "_navigator_review_mode", "auto") == "screen"
+
+    def _screen_review_current(self):
+        from ..vision_comm.windows_ocr import foreground_window_rect
+        view = getattr(self, "_screen_review", None)
+        try:
+            if (view is not None and view.token is getattr(self, "_screen_review_token", None)
+                    and not self._focus_state()[0] and self._keyboard_focus_is_current()
+                    and foreground_window_rect() == view.target):
+                return view
+        except Exception:
+            pass
+        self._screen_review = None
+        return None
+
+    def _capture_screen_review(self, token, target, received) -> None:
+        from ..vision_comm.windows_ocr import foreground_window_rect
+        from ..reading.screen_review import ScreenReview
+        def valid():
+            return (self._screen_review_active() and token is getattr(self, "_screen_review_token", None)
+                    and not self._focus_state()[0] and self._keyboard_focus_is_current()
+                    and foreground_window_rect() == target)
+        try:
+            if not valid():
+                return
+            _, x, y, w, h = target
+            lines = self._get_ocr().recognize(x, y, w, h)
+            if not valid():
+                return
+            if getattr(self, "_key_event_sequence", 0) != received:
+                return  # do not interrupt newer input with delayed OCR output
+            if not lines:
+                self.say("No visible text found for screen review.", SpeechPriority.KEYBOARD_NAV)
+                return
+            self._screen_review = ScreenReview(target, lines, token=token)
+            self.say(f"Screen review ready, {len(lines)} recognized lines. {lines[0].text[:200]}", SpeechPriority.KEYBOARD_NAV)
+        except Exception:
+            self.log("screen review failed:\n" + traceback.format_exc())
+            if token is getattr(self, "_screen_review_token", None) and self._screen_review_active():
+                self.say("Screen review recognition failed.", SpeechPriority.KEYBOARD_NAV)
+
+    def _screen_review_range(self, view, operation) -> str:
+        c = view.caret
+        if operation == "mark":
+            view.mark, view.selected = c.pos, None
+            return "Start marked."
+        if operation in ("selection_start", "selection_end"):
+            if c.move_to_selection_edge(operation == "selection_end") is None:
+                return "Nothing selected."
+        elif view.mark is None:
+            return "No start marked in screen review."
+        elif operation == "marked_start":
+            c.place(*view.mark)
+            view.selected = None
+        else:
+            if view.selected == (c.pos, c.anchor) and c.selecting:
+                return self._copy_text(c.selected_text())
+            c.select_marked(view.mark, c.pos)
+            view.selected = (c.pos, c.anchor)
+            view.buffer.index = c.pos[0]
+            from ..core.typing_echo import describe_selection
+            return (describe_selection(None, c.selected_text(), False) or "Nothing selected.") + " Press again to copy."
+        view.buffer.index = c.pos[0]
+        return view.current("char")
+
+    def _navigator_switch_review(self, step: int) -> str:
+        """Switch between object, virtual document and local screen-text review."""
+        available = ["object"]
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            available.append("document")
+        current = getattr(self, "_navigator_review_mode", "auto")
+        if current not in available and current != "screen":
+            current = available[-1]
+        available.append("screen")
+        target = available.index(current) + step
+        if not 0 <= target < len(available):
+            return ("No next review mode." if step > 0 else "No previous review mode.")
+        chosen = available[target]
+        if chosen == "screen":
+            from ..vision_comm.windows_ocr import foreground_window_rect
+            if self._focus_state()[0] or not self._keyboard_focus_is_current():
+                return "Screen review unavailable in protected or changing input."
+            try:
+                screen = foreground_window_rect()
+                if not screen[0] or screen[3] <= 0 or screen[4] <= 0:
+                    return "Screen review unavailable."
+            except Exception:
+                return "Screen review unavailable."
+            self._navigator_review_mode = "screen"
+            self._screen_review = None
+            token = self._screen_review_token = object()
+            threading.Thread(target=self._capture_screen_review,
+                             args=(token, screen, getattr(self, "_key_event_sequence", 0)),
+                             name="kasa-screen-review", daemon=True).start()
+            return "Screen review, recognizing visible text locally."
+        self._screen_review = self._screen_review_token = None
+        self._navigator_review_mode = chosen
+        return chosen.capitalize() + " review."
+
+    def _review_uses_buffer(self) -> bool:
+        b = self.buffer
+        return (self.mode in ("browse", "ocr") and b is not None and bool(b.items)
+                and not (self._active_profile() == "navigator" and getattr(self, "_navigator_review_mode", "auto") in ("object", "screen")))
 
     def _read_window(self, reader) -> None:
         """Read the window from the top: a page reads all from its start, a dialog reads its text."""
@@ -7565,6 +8963,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _refresh_browse(self) -> str:
         if self.mode not in ("browse", "focus"):
+            if self._active_profile() == "classic":
+                self._request("refresh_focus")
+                return "Refreshing the current window."
             return "Refresh works on web pages in browse mode."
         self._request("refresh")
         return "Refreshing the page view."
@@ -7578,6 +8979,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _pc_cursor(self) -> str:
         if self.mode == "explore":
             self._close_transient_mode("pc cursor")
+        if self.mode == "focus" and self.buffer is not None:
+            self.mode = "browse"
+            self._typing_field = False
+            self._announce_input_mode(False, explicit=True)
+            self._request("rebuild_sync")
+            return "Virtual cursor."
         handler = self.sr.input_manager._handlers.get("say_focus")
         return "Focus. " + (handler() or "") if handler else "Focus."
 
@@ -7686,8 +9093,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._keyboard_mode, intercept=self._intercept_key,
-                               layer_pending=lambda: bool(im.pending_layer),
-                               numpad_free=lambda: not self.sr.speech.asleep and not self._focus_state()[1])
+                               layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
+                               feedback_mode=self._key_feedback_mode,
+                               single_letter_navigation=self._single_letter_navigation_enabled,
+                               numpad_free=lambda: not self.sr.speech.asleep and
+                               (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
+                                or not self._focus_state()[1]))
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
 
         try:
@@ -7747,8 +9158,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     curtain.toggle()  # never leave the screen black after Kasa closes
                 except Exception:
                     pass
-            for button in list(getattr(self, "_mouse_held", ())):
-                self._mouse_lock(button)  # never leave a mouse button held down
+            self._release_mouse_buttons()  # never leave a mouse button held down
             self._stop.set()
             self._audio_awake.stop()
             self._remember_place()

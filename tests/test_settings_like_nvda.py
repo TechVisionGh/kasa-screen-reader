@@ -78,7 +78,7 @@ class TestKeyboardPage(unittest.TestCase):
         self.assertEqual(data["profile"], 0)
         nav = data["profiles"][2]
         self.assertEqual((nav["layout"], nav["modifier"]), ("laptop", "capslock"))
-        self.assertEqual(nav["defaults"], {"desktop": "insert", "laptop": "capslock"})
+        self.assertEqual(nav["defaults"], {"desktop": "capslock,insert", "laptop": "capslock,insert"})
 
     def test_ok_applies_profile_layout_and_key_at_once(self):
         rt = self.runtime()

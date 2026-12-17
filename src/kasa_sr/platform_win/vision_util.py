@@ -13,3 +13,12 @@ def nearby_control_rect(bounds, window: tuple[int, int, int, int]) -> tuple[int,
     right = min(x + width, bounds.left + bounds.width + 110)
     bottom = min(y + height, bounds.top + bounds.height + 44)
     return left, top, right - left, bottom - top
+
+
+def focused_control_rect(bounds, window: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    """Intersect control and foreground-window bounds, without capturing neighbouring content."""
+    x, y, width, height = window
+    left, top = max(x, bounds.left), max(y, bounds.top)
+    right = min(x + width, bounds.left + bounds.width)
+    bottom = min(y + height, bounds.top + bounds.height)
+    return (left, top, right-left, bottom-top) if left < right and top < bottom else None

@@ -66,11 +66,21 @@ and start NVDA again with Ctrl+Alt+N.
 
 **Keyboard profiles: keys you already know from JAWS or NVDA**
 
+On the first launch after a fresh installation, Kasa asks which keyboard commands you already know: Kasa Standard for the original Kasa keys, Kasa Classic for JAWS users, or Kasa Navigator for NVDA users. Choose Desktop or Laptop, then select Insert, Caps Lock or both. The selection takes effect immediately and is saved for future starts. Existing installations keep their saved profile. To change it, hold your screen reader modifier and press Control+Shift+K.
+
+Classic users: Shift+Period and Shift+Comma move through web elements. J opens Jump to line; type the line number in the current browse document. Slash and Shift+Slash move forward and backward among enabled clickable elements reported by Windows. Kasa+Shift+F1 speaks the current element; Kasa+Ctrl+Shift+F1 additionally reads available role, line, cell or application details. Navigator: A and Shift+A move among annotations exposed by the application, without guessing spelling errors or missing comments. These commands depend on provider accessibility metadata. Ctrl+Windows+K sets a temporary PlaceMarker in the current web document. Ctrl+Shift+K opens session PlaceMarkers (A sets a slot, D deletes it, Enter moves there). K and Shift+K move among markers. Number-row 7 through 0 reads slots 1 through 4; Shift with those keys moves to them. Kasa+Space then M selects from the temporary marker to the cursor. These markers are session-only and are not permanent JAWS markers. Kasa+Space, T opens the table layer; arrows move between cells, Home/End move within the row, Ctrl+Home/End move to the first or last cell, Shift+Up reads the row, Shift+Numpad5 reads the column, and Escape exits. In browser tables, F8 on the table heading selects the table for Control+C; Windows+Comma or Windows+Numpad5 reads its row, Windows+Period reads its column. Windows+Alt+Up/Down and Left/Right move to the adjacent populated row/column and read it. Control+Windows+J opens an arrow-key cell picker; Enter moves to the chosen cell and Control+Shift+Windows+J returns to the previous cell in the same unchanged table. Question Mark in the table layer lists its keys. These contextual shortcuts are not taken outside Classic browser tables. Irregular tables and nested cells depend on the accessibility information supplied by the page. For Classic, the assistant is on Kasa+Alt+Shift+A, leaving Kasa+Ctrl+A available for the radio-button list. In Navigator laptop mode, the assistant remains on Kasa+Ctrl+A.
+
+In File Explorer, F2, Ctrl+L, Ctrl+F, Ctrl+Shift+N and other native file commands stay with Windows, even in newer Explorer panes. In browsers, reload and history navigation invalidate the old page buffer before reading resumes. In WhatsApp, Ctrl+W closes a chat from its message list or composer, not from unrelated search fields or menus.
+
+In both compatibility profiles, Ctrl+A selects the virtual document while browsing, Shift with navigation keys selects text, Home and End move to line edges, and Ctrl+C copies the selection. In focus mode the application retains its native editing keys.
+
+Some commands that depend on functionality specific to another screen reader are not yet available in Kasa. Kasa reports that rather than invoking a different feature. Input help is on the screen reader modifier+1.
+
 | Keys | What it does |
 | --- | --- |
 | Kasa+Ctrl+Shift+K | Opens Kasa settings on the Keyboard page, on "Keyboard profile". Use the arrows to choose Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users); your choice is already selected, there is nothing to press. Tab to "Layout" and arrow to Desktop or Laptop, Tab to "Screen reader key" and arrow to Insert, Caps Lock or both. Then press Enter for OK. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart. |
 
-This key, Kasa+Q and Kasa+Ctrl+K work the same in every profile. In Kasa Classic and Kasa Navigator, "Kasa"
+This key and Kasa+Q work the same in every profile. Ctrl+Alt+K restarts speech in all profiles; Kasa+Ctrl+K restarts speech in Standard and Classic, but opens Keyboard settings in Navigator. Compatibility profiles now enable both Insert and Caps Lock by default; the Keyboard page still permits either one alone. In Kasa Classic and Kasa Navigator, "Kasa"
 means the screen reader key you chose. Their first shortcuts:
 
 | Kasa Classic keys (Desktop, then Laptop) | What it does |
@@ -79,13 +89,22 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Space then J | Search Kasa's commands by name. |
 | Kasa+Space then H | Speech history. |
 | Kasa+Space then O then W | Read the window in front with text recognition. |
+| Escape | Says “Escape” once per press, while still closing dialogs or leaving modes normally. Turn this off in Keyboard settings if preferred. |
+| Kasa+2 | Cycle typing echo through characters, words, both, and off. |
 | Kasa+3 | Send the next key straight to the program. |
 | Numpad Plus; Kasa+Semicolon | Follow Windows focus again. |
 | Numpad Minus; Kasa+P | Review cursor: explore the screen without moving focus. |
+| Kasa+Numpad Plus; Kasa+Apostrophe | Route PC focus to the review object, if it can take focus. |
+| Kasa+Numpad Minus; Kasa+Left Bracket | Return the review object and mouse pointer to PC focus. |
+| Kasa+Numpad Slash/Star; Ctrl+Windows+8/9 | Lock or release left/right mouse button. |
+| Alt+Delete; Kasa+Ctrl+Shift+C | Report the active Kasa cursor. |
 | Kasa+Z | Virtual cursor on or off on web pages. |
 | Kasa+F6, Kasa+F7 | List the page's headings, or its links. |
 | A, R (browse mode) | Next radio button, next region. |
 | Kasa+Up Arrow; Kasa+I | Read the current line. |
+| Alt+Numpad5, Alt+Numpad Minus, Alt+Numpad Plus; Kasa+H, Kasa+Y, Kasa+N | Read the current, previous or next sentence in browse text or a supported native text control. |
+| Ctrl+Up/Down; Kasa+Ctrl+U/O | Move by paragraph where the document exposes text structure. |
+| Kasa+Shift+Down | Read the current selection in the virtual page or native editor. |
 | Kasa+Numpad 5; Kasa+K | Read the current word. |
 | Numpad 5; Kasa+Comma | Read the current character. |
 | Kasa+B | Read the window from the top. |
@@ -93,7 +112,11 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+F12 | Say the time. |
 | Kasa+F | Say the font and formatting. |
 | Numpad Slash, Numpad Star; Kasa+8, Kasa+9 | Left click, right click. |
-| Kasa+Space then O then A, F, D, S or C | Text recognition: camera, picture file, PDF, whole screen, or the item you are on. |
+| Kasa+Space then O then A or F | Open the document reader to choose camera or picture file. |
+| Kasa+Space then O then D | Read PDF. |
+| Kasa+Space then O then S or C | Local text recognition of the whole virtual screen or the focused control (read-only). |
+| Kasa+Space then O then Q | Cancel pending local screen/control/PDF recognition. A local OCR helper may finish internally, but cancelled results are ignored. Completed PDF pages remain available. |
+| Classic: Kasa+Ctrl+Down | Skim reading in browse mode: headings and opening lines of paragraphs. Any key stops. |
 | Kasa+Space then P then C | Describe the item you are on with AI. |
 
 | Kasa Navigator keys (Desktop, then Laptop) | What it does |
@@ -103,19 +126,32 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+Shift+Up Arrow; Kasa+Shift+S | Read the selected text. |
 | Kasa+Numpad 5; Kasa+Shift+O | Say the object you are reviewing. |
 | Kasa+R | Read the item you are on with text recognition. |
+| Kasa+2; Kasa+3 | Turn spoken characters or words on or off. |
+| Kasa+Numpad7 / Numpad1; laptop Kasa+PageUp / PageDown | Move between object, virtual document and screen review. Screen review takes a local OCR snapshot of the foreground window; it does not move focus or replace your normal browse cursor. Switch out and back to refresh the snapshot. |
+| Kasa+Shift+C / Kasa+Shift+R | In an Excel cell or Word table cell, set the column / row header anchor. Press the same command twice quickly to clear it. Header anchors are session-only and do not modify your document. |
+| Kasa+Shift+Space | Toggle single-letter navigation for the current web document. When off, letters, number-row digits and punctuation reach the web app while arrows still read the page. |
+| Kasa+4 | Turn command-key names (including Escape and other ordinary command keys) on or off. Off by default; the choice is saved independently of Classic. |
 | Kasa+F2 | Send the next key straight to the program. |
 | Kasa+Space | Switch between browse mode and focus mode. |
 | Kasa+X; Kasa+Ctrl+X | Repeat what Kasa just said; copy it to the clipboard (Ctrl key added). |
 | Kasa+C | Say the text on the clipboard. |
 | Kasa+B | Read the window from the top. |
-| Kasa+F12; Kasa+Shift+B | Say the time; say the time and the battery. |
+| Kasa+F12; Kasa+Shift+B | Say the time (press twice to hear the date); report battery percentage and charging state. |
 | Kasa+Numpad 8, 2, 4, 6; Kasa+Shift+Up, Down, Left, Right | Review the object that holds this one, the first one inside, the previous one, the next one. |
 | Kasa+Numpad Enter; Kasa+Enter | Activate the object you are reviewing. |
+| Kasa+Shift+Numpad Minus; Kasa+Shift+Backspace | Move focus to the navigator object; press twice to route a supported native caret to the review position. |
+| Kasa+Numpad 9/3; Kasa+Shift+Left/Right Bracket | Previous/next object in flattened tree order. |
+| Kasa+Numpad 7/1; Kasa+PageUp/PageDown | Next/previous available object or document review mode. Full screen review is not yet supported by this switch. |
+| Kasa+Numpad Slash; Kasa+Shift+M | Move the pointer to the navigator object or exposed review character. |
+| Kasa+Numpad Star; Kasa+Shift+N | Set the navigator to the object under the pointer. |
+| Shift+Numpad Slash/Star; Kasa+Ctrl+Left/Right Bracket | Hold or release left/right mouse button. |
 | Kasa+Numpad Minus; Kasa+Backspace | Go back to the focus. |
 | Numpad 8, 5, 2; Kasa+Shift+Period, Kasa+Ctrl+Period, Kasa+Period | Read the current line, word, character. |
 | Numpad Plus; Kasa+Shift+A | Read continuously. |
 | Numpad Slash, Numpad Star; Kasa+Left Bracket, Kasa+Right Bracket | Left click, right click. |
-| Kasa+F9, Kasa+F10 | Mark the start of text to copy; copy up to here. |
+| Kasa+F9, Kasa+F10 | Mark the review start; first F10 selects up to the review position, second F10 copies. Native selection requires a supported text provider. |
+| Kasa+Shift+F9 | Return the review cursor to its marked start. |
+| Kasa+Alt+Home/End | Move to the start or end of the current selection. |
 | Kasa+F5 | Build the page view again. |
 | Kasa+Ctrl+Arrows; Kasa+Ctrl+Shift+Arrows | Settings ring: choose a speech setting, then change it. |
 
@@ -150,7 +186,7 @@ More keys from JAWS and NVDA that now work in these profiles (desktop keys first
 The full list of every JAWS and NVDA key and its status is in KEYBOARD_PROFILES.md.
 
 Number pad keys without the Kasa key work only with Num Lock off, and never while you type in a text box. With
-Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Ctrl+A in both profiles,
+Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Alt+Shift+A in Classic and Kasa+Ctrl+A in Navigator,
 because Kasa+A reads continuously there.
 
 Kasa+T, Kasa+Tab, Kasa+1, Kasa+F7 and Kasa+Ctrl+F work in both, as in the rest of this guide. The full list,
@@ -207,7 +243,7 @@ with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
 | Kasa+Shift+V | Choose any voice of the speech engine you are using. |
 | Kasa+Ctrl+P | Keep the current speech rate and punctuation for this program only. Press again to remove it. |
 | Kasa+Shift+D | Pronunciation dictionary: teach Kasa how to say a word, hear it, and keep it. |
-| Kasa+Ctrl+K | Restart the speech engine with your own voice settings. |
+| Kasa+Ctrl+K | Restart the speech engine with your own voice settings in Standard and Classic. In Navigator it opens Keyboard settings; Ctrl+Alt+K restarts speech instead. |
 | Kasa+Alt+R | Reset speech if it goes silent; you keep your place. |
 
 ---
@@ -342,8 +378,8 @@ describes stickers and photos. While you scroll, old messages are not read out a
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+Alt+W | Read the newest message you received in this chat. |
-| Kasa+Alt+Shift+W | Move to the newest message. |
+| Kasa+Alt+W | Read the newest message you received in this chat (Classic uses Kasa+Ctrl+Alt+W). |
+| Kasa+Alt+Shift+W | Move to the newest message (Classic uses Kasa+Ctrl+Alt+Shift+W). |
 | Kasa+Shift+W | Inbox: the messages received in this chat. Arrows read them, Escape closes. |
 | Kasa+Alt+H | Recent messages Kasa read out, from every chat. |
 | Kasa+Ctrl+W | Read new messages by themselves (on or off). |
@@ -424,6 +460,14 @@ it closes a window or locks the computer.
 
 ---
 
+**Advanced profile reading commands**
+
+- Classic: Kasa+5 reports text and background colours when the focused text caret exposes colour attributes. Kasa does not guess colours of browse items without a real caret.
+- Classic: Kasa+Alt+Shift+W opens a read-only control review. Use arrows, Control+C for selected text, and Escape to leave. The review is limited to the selected control's text or its accessible summary, with a 16,000-character limit.
+- Classic: Kasa+6 or Kasa+V opens settings; Kasa+J (desktop) or Kasa+Ctrl+Shift+J (laptop) opens settings too. Kasa+Shift+B reports battery status; Kasa+F12 reports time or date on a second press. Ctrl+Alt+PageUp/PageDown temporarily changes speech rate; Ctrl+Alt+Up/Down also works outside browser and Word table navigation. Ctrl+Alt+Windows+PageUp/PageDown (or Up/Down) changes the speech rate and requests an immediate settings save. When an application speech profile is active, the rate is saved in that profile.
+- Navigator: Kasa+N opens settings; Kasa+Ctrl+G, Ctrl+S/V, and Ctrl+K (all with the modifier) open General, Speech, and Keyboard pages respectively. Kasa+Shift+B reports battery; Kasa+F12 reports time or date on a second press.
+- Navigator: Kasa+Ctrl+Space requests focus in the outer web document when Windows exposes an embedded document or web application. If the provider refuses focus, Kasa reports that instead.
+
 ## 14. Mouse and exploring the screen
 
 | Keys | What it does |
@@ -433,6 +477,7 @@ it closes a window or locks the computer.
 | Kasa+] | Right mouse click where the mouse pointer is (or on the item you are exploring). |
 | Kasa+\ | Move the mouse pointer to the item you are on. |
 | Kasa+Ctrl+M | Mouse reading on or off: Kasa reads what is under the mouse pointer. |
+| Classic: Kasa+Space then E then C | Cycle mouse echo unit: character, word, line, paragraph. If the application does not supply UIA text at the pointer, Kasa reads the object instead. |
 | Kasa+M | Bring speech, braille and the magnifier to the same place. (Not ready yet: braille and the magnifier are still being built.) |
 | Kasa+Alt+C | Screen curtain: blacks out the screen for privacy while Kasa keeps working. (Not ready yet: Kasa says so and the screen stays visible.) |
 
@@ -450,6 +495,17 @@ Notifications are read in a slightly higher voice so you can tell them apart.
 ---
 
 ## 16. Office, terminals and other programs
+
+In Word tables, Classic and Navigator can use Control+Alt+arrow keys to move between cells.
+Classic also supports its table layer (Kasa+Space, then T): arrows move by cell; Home and End
+move to the first and last column; Control+Up and Down move to the first and last row;
+Shift+Up reads the row; Shift+Numpad 5 reads the column. Escape leaves the layer.
+In Excel, use the native spreadsheet arrow keys or the explicit table layer, keeping ordinary
+Excel shortcuts available. Navigator's row and column reading commands also work in Office.
+Office row/column reading does not move the selection and reads at most 40 cells per command;
+Excel uses the worksheet's used range. If Word cannot resolve a merged or irregular table,
+Kasa reports that limitation rather than guessing a cell. These commands require desktop
+Office and the foreground Office document. Native Windows/Office testing remains necessary.
 
 | Keys | What it does |
 | --- | --- |

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Callable, Dict, Optional, Set, Tuple
+from typing import Callable, Dict, Optional, Set, Tuple, Union
 
 VK_BACK, VK_TAB, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_MENU = 0x08, 0x09, 0x0D, 0x10, 0x11, 0x12
 VK_CAPITAL, VK_ESCAPE, VK_SPACE, VK_INSERT, VK_DELETE = 0x14, 0x1B, 0x20, 0x2D, 0x2E
@@ -83,7 +83,15 @@ class ChordTracker:
         intercept: Callable[[int, Set[str]], Optional[str]] = lambda vk, mods: None,
         layer_pending: Callable[[], bool] = lambda: False,
         numpad_free: Callable[[], bool] = lambda: True,
+        layer_capture: Optional[Callable[[str], bool]] = None,
+        feedback_mode: Callable[[], str] = lambda: "off",
+        single_letter_navigation: Callable[[], bool] = lambda: True,
     ) -> None:
+        self.single_letter_navigation = single_letter_navigation
+        self.feedback_mode = feedback_mode
+        self.command_feedback: Optional[str] = None
+        self._escape_down = False
+        self.layer_capture = layer_capture
         self.layer_pending = layer_pending  # a layered command waits for its next key (Kasa Classic: Insert+Space)
         self.numpad_free = numpad_free      # False while typing in a text box: the numpad types there
         self.intercept = intercept  # app-specific keys (WhatsApp: Escape in the message box, Ctrl+W)
@@ -93,6 +101,7 @@ class ChordTracker:
         self.pass_through_armed = pass_through_armed
         self.kasa_vks: Set[int] = set(kasa_vks or {VK_CAPITAL, VK_INSERT})
         self.mods: Set[str] = set()
+        self._mod_keys: Dict[str, Set[int]] = {m: set() for m in ("Ctrl", "Alt", "Shift")}
         self.kasa_down: Optional[int] = None
         self.kasa_used = False
         self._last_tap: Tuple[Optional[int], float] = (None, 0.0)
@@ -100,6 +109,7 @@ class ChordTracker:
         self._swallowed_down: Set[int] = set()
         self._shift_clean = False
         self.win_down = False
+        self._win_keys: Set[int] = set()
         # Set when Kasa kept a key pressed with Alt: Word and other programs open their menus when Alt is let go
         # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
         self.mask_menu = False
@@ -120,6 +130,38 @@ class ChordTracker:
     def on_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
                extended: bool = True, from_kasa: bool = False,
                injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
+        """Route the key normally; expose optional feedback separately from the action."""
+        self.command_feedback = None
+        repeat_escape = self._escape_down
+        if not injected and vk == VK_ESCAPE:
+            self._escape_down = down
+        help_on = self.help_mode()
+        passthrough = self.pass_through_armed()
+        result = self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
+        if not down or injected or help_on or passthrough or self.win_down or self.kasa_down is not None:
+            return result
+        mode = self.feedback_mode()
+        if mode == "off" or vk in _MOD_OF or vk in LOCK_KEY_NAMES or vk in (VK_LWIN, VK_RWIN):
+            return result
+        if vk == VK_ESCAPE and not self.mods:
+            if not repeat_escape:
+                self.command_feedback = "Escape"
+            return result
+        if mode != "commands" or result[0]:
+            return result  # consumed screen reader commands already give their own feedback
+        mods = self.mods
+        if {"Ctrl", "Alt"} <= mods:
+            return result  # AltGr can produce printable (including protected) text
+        if vk in NAV_VKS or vk == VK_ESCAPE or 0x70 <= vk <= 0x87 or vk in (VK_INSERT, 0x2C, 0x5D, 0x13) or (
+                mods & {"Ctrl", "Alt"} and vk in _KEY_NAMES):
+            name = {0x2C: "Print Screen", 0x5D: "Applications", 0x13: "Pause", 0x21: "Page Up",
+                    0x22: "Page Down"}.get(vk, key_name(vk))
+            self.command_feedback = " plus ".join([m for m in _MOD_ORDER if m in mods] + [name])
+        return result
+
+    def _route_key(self, vk: int, down: bool, injected: bool = False, now: Optional[float] = None,
+                   extended: bool = True, from_kasa: bool = False,
+                   injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Return (swallow, gesture, action). gesture -> InputManager; action -> runtime built-ins."""
         now = time.monotonic() if now is None else now
         if injected:
@@ -148,11 +190,14 @@ class ChordTracker:
             if self.kasa_down is not None:
                 self.kasa_used = True
 
-        # Windows key: never Kasa's business. Win+D, Win+E... pass straight through with no echo or work.
+        # Windows shortcuts remain native except specifically bound Classic mouse locks.
         if vk in (VK_LWIN, VK_RWIN):
-            self.win_down = down
-            return False, None, None
-        if self.win_down:
+            if down:
+                self._win_keys.add(vk)
+                self._shift_clean = False
+            else:
+                self._win_keys.discard(vk)
+            self.win_down = bool(self._win_keys)
             return False, None, None
 
         # Ordinary modifiers
@@ -162,16 +207,19 @@ class ChordTracker:
             if down:
                 if mod != "Shift":
                     self._shift_clean = False
-                if mod not in self.mods and mod == "Ctrl" and self.kasa_down is None:
+                if mod not in self.mods and mod == "Ctrl" and self.kasa_down is None and not self.win_down:
                     action = "stop_speech"
                 if mod == "Shift" and "Shift" not in self.mods:
-                    self._shift_clean = len(self.mods) == 0 and self.kasa_down is None
+                    self._shift_clean = len(self.mods) == 0 and self.kasa_down is None and not self.win_down
+                self._mod_keys[mod].add(vk)
                 self.mods.add(mod)
             else:
-                self.mods.discard(mod)
-                if mod == "Shift" and self._shift_clean:
-                    action = "pause_resume_speech"
-                self._shift_clean = False
+                self._mod_keys[mod].discard(vk)
+                if not self._mod_keys[mod]:
+                    self.mods.discard(mod)
+                    if mod == "Shift" and self._shift_clean:
+                        action = "pause_resume_speech"
+                    self._shift_clean = False
             return False, None, action
 
         if down:
@@ -186,6 +234,38 @@ class ChordTracker:
                 return False, None, f"lock_state:{vk}"
             return False, None, None
 
+        if self.win_down:
+            if (vk in (0x21, 0x22, 0x26, 0x28) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.layer_pending()):
+                gesture = "ctrl+alt+win+" + ("pageup" if vk in (0x21, 0x26) else "pagedown")
+                if self.is_bound(gesture):
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, gesture, None
+            contextual = ((vk == 0x4B and self.mods == {"Ctrl"})
+                          or (vk == 0x4A and self.mods in ({"Ctrl"}, {"Ctrl", "Shift"}))
+                          or (vk in (0x25, 0x26, 0x27, 0x28) and self.mods == {"Alt"})
+                          or (vk in (0xBC, 0xBE, 0x0C) and not self.mods))
+            if (contextual and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.layer_pending() and not self.help_mode()):
+                special = self.intercept(vk, self.mods | {"Win"})
+                if special:
+                    if vk in self._swallowed_down and not special.startswith("browse:table_move_"):
+                        return True, None, None
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, special, None
+            if (vk in (0x38, 0x39) and self.mods == {"Ctrl"} and self.kasa_down is None
+                    and not self.pass_through_armed() and not self.layer_pending()):
+                gesture = "ctrl+win+" + chr(vk)
+                if self.is_bound(gesture):
+                    if vk in self._swallowed_down:
+                        return True, None, None
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, gesture, None
+            return False, None, None
+
         mods = set(self.mods)
         if self.kasa_down is not None:
             self.kasa_used = True
@@ -198,12 +278,15 @@ class ChordTracker:
             # Only when the profile gives the number pad key a command: otherwise it stays an arrow, Home, Enter...
             pad_gesture = canonical_gesture("+".join([m for m in _MOD_ORDER if m in mods] + [pad])) \
                 if mods else pad.lower()
-            if self.is_bound(pad_gesture):
+            if self.is_bound(pad_gesture) or pad == "Numpad5":
                 gesture = pad_gesture
 
+        if gesture in {"kasa+f12", "kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",
+                       "kasa+ctrl+numpadslash", "kasa+ctrl+[", "kasa+ctrl+]", "kasa+ctrl+8"} and vk in self._swallowed_down:
+            return True, None, None  # holding the clock or mouse lock key must not trigger repeated commands
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
-        if self.layer_pending():
+        if (self.layer_capture(gesture) if self.layer_capture is not None else self.layer_pending()):
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
             self._swallowed_down.add(vk)
             return True, gesture, None
@@ -211,6 +294,12 @@ class ChordTracker:
         typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
         if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
             self._swallowed_down.add(vk)
+            self.mask_menu = "Alt" in mods
+            return True, gesture, None
+        # Classic rate adjustments have a documented modifier-only chord; no Kasa key is required.
+        if gesture in ("ctrl+alt+pageup", "ctrl+alt+pagedown", "alt+delete") and self.is_bound(gesture):
+            self._swallowed_down.add(vk)
+            self.mask_menu = True
             return True, gesture, None
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
             self._swallowed_down.add(vk)
@@ -236,7 +325,13 @@ class ChordTracker:
             return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x24: "home",
                                            0x23: "end", 0x21: "pageup", 0x22: "pagedown"}[vk], None
         if current_mode in ("browse", "ocr", "elements", "explore", "pick") and "Alt" not in mods:
+            if (current_mode == "browse" and not ({"Ctrl", "Alt"} & mods)
+                    and (0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39 or vk in _PUNCTUATION)
+                    and not self.single_letter_navigation()):
+                return False, None, "native_shortcut"  # native web-app shortcut, not typing echo or quick navigation
             g = self._browse_gesture(vk, mods)
+            if g == "browse:select_all" and current_mode not in ("browse", "ocr"):
+                g = None
             if g:
                 self._swallowed_down.add(vk)
                 return True, g, None
@@ -265,6 +360,8 @@ class ChordTracker:
         ctrl, shift = "Ctrl" in mods, "Shift" in mods
         simple = {0x26: "up", 0x28: "down", 0x25: "left", 0x27: "right", 0x24: "home", 0x23: "end",
                   0x21: "pageup", 0x22: "pagedown", VK_RETURN: "enter", VK_SPACE: "space"}
+        if ctrl and not shift and vk == 0x41:
+            return "browse:select_all"
         if ctrl and not shift and vk in (0x24, 0x23):
             return {0x24: "browse:top", 0x23: "browse:bottom"}[vk]
         if (ctrl or shift) and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23):
@@ -280,6 +377,8 @@ class ChordTracker:
         if mark:
             # Taken only when the keyboard profile gives it a quick key (Kasa Classic: ' tab control, - separator).
             from ..reading.browse_buffer import PROFILE_QUICK_NAV, QUICK_NAV
+            if ("shift+" + mark if shift else mark) in PROFILE_QUICK_NAV:
+                return "browse:" + ("shift+" if shift else "") + mark
             if mark in PROFILE_QUICK_NAV or mark in QUICK_NAV:
                 return "browse:" + ("shift+" if shift else "") + mark
         return None
@@ -313,7 +412,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
     WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_QUIT = 0x100, 0x101, 0x104, 0x105, 0x12
     LLKHF_INJECTED = 0x10
 
-    def __init__(self, tracker: ChordTracker, on_event: Callable[[Optional[str], Optional[str]], None]) -> None:
+    def __init__(self, tracker: ChordTracker, on_event: Callable[[Optional[str], Union[str, tuple, None]], None]) -> None:
         if sys.platform != "win32":
             raise RuntimeError("Win32KeyboardHook requires Windows")
         import ctypes
@@ -404,7 +503,10 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 if self.tracker.mask_menu:
                     self.tracker.mask_menu = False
                     self.send_key(0xFF)  # an unused key: Alt is no longer "pressed alone", so no menu opens
-                if gesture or action:
+                feedback = self.tracker.command_feedback
+                if feedback:
+                    self.on_event(gesture, ("command_feedback", feedback, action))
+                elif gesture or action:
                     self.on_event(gesture, action)
                 if swallow:
                     return 1

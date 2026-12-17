@@ -281,6 +281,12 @@ def foreground_window_rect():  # pragma: no cover - Windows only
     return hwnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
 
+def virtual_screen_rect():  # pragma: no cover - Windows only
+    import ctypes
+    metrics = ctypes.WinDLL("user32").GetSystemMetrics
+    return tuple(metrics(index) for index in (76, 77, 78, 79))
+
+
 def click_at(x: int, y: int) -> None:  # pragma: no cover - Windows only
     import ctypes
     u32 = ctypes.WinDLL("user32")

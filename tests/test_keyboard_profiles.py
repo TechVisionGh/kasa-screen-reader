@@ -117,7 +117,8 @@ class SwitchingProfiles(unittest.TestCase):
                 im = InputManager()
                 im.apply_profile(profile, layout)
                 for gesture, command in GLOBAL.items():
-                    self.assertEqual(im.bindings[gesture].command, command, (profile, layout))
+                    expected = "profile_keyboard_settings" if profile == "navigator" and gesture == "kasa+ctrl+k" else command
+                    self.assertEqual(im.bindings[gesture].command, expected, (profile, layout))
 
     def test_back_to_standard_restores_its_keys(self):
         im = InputManager()
@@ -204,7 +205,7 @@ class TestCatalogue(unittest.TestCase):
     def test_kasa_takes_keys_only_with_its_modifier_or_on_the_number_pad(self):
         self.assertTrue(bindable("Kasa+F7"))
         self.assertTrue(bindable("NumpadPlus"))
-        self.assertFalse(bindable("Ctrl+Alt+PageUp"))
+        self.assertTrue(bindable("Ctrl+Alt+PageUp"))
         self.assertFalse(bindable("F3"))
         for profile in ("classic", "navigator"):
             for layout in LAYOUTS:
@@ -220,12 +221,12 @@ class TestCatalogue(unittest.TestCase):
         for profile, layout, gesture, command in (
                 ("classic", "desktop", "Kasa+B", "read_window"), ("classic", "laptop", "Kasa+I", "read_line"),
                 ("classic", "laptop", "Kasa+K", "read_word"), ("classic", "laptop", "Kasa+,", "read_char"),
-                ("classic", "desktop", "Kasa+F5", "elements_fields"), ("classic", "desktop", "Kasa+F12", "say_time"),
+                ("classic", "desktop", "Kasa+F5", "elements_fields"), ("classic", "desktop", "Kasa+F12", "profile_time_date"),
                 ("navigator", "desktop", "Kasa+Numpad8", "nav_parent"), ("navigator", "laptop", "Kasa+Shift+Up",
                                                                          "nav_parent"),
                 ("navigator", "desktop", "Kasa+C", "read_clipboard"), ("navigator", "desktop", "Kasa+X",
                                                                        "repeat_last_spoken"),
-                ("navigator", "desktop", "NumpadPlus", "say_all"), ("navigator", "laptop", "Kasa+Ctrl+A",
+                ("navigator", "desktop", "NumpadPlus", "say_all_review"), ("navigator", "laptop", "Kasa+Ctrl+A",
                                                                     "assistant_summon")):
             calls = []
             im = manager(profile, layout, calls)

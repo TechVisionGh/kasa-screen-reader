@@ -32,7 +32,7 @@ def read_battery() -> Optional[Battery]:
             return None
         flag = st.BatteryFlag
         return Battery(
-            percent=None if st.BatteryLifePercent == 255 else int(st.BatteryLifePercent),
+            percent=int(st.BatteryLifePercent) if 0 <= st.BatteryLifePercent <= 100 else None,
             on_power={0: False, 1: True}.get(st.ACLineStatus),
             charging=bool(flag != 255 and flag & 8),
             has_battery=not (flag != 255 and flag & 128),

@@ -38,6 +38,13 @@ TAB_KEYS = {
     (0x4B, frozenset({"Ctrl"})): ("search", True),
     (0x45, frozenset({"Ctrl"})): ("search", True),
     (0x44, frozenset({"Ctrl"})): ("bookmark", True),
+    (0x74, frozenset()): ("reload", False),  # F5
+    (0x74, frozenset({"Ctrl"})): ("reload", False),
+    (0x74, frozenset({"Shift"})): ("reload", False),
+    (0x52, frozenset({"Ctrl"})): ("reload", False),
+    (0x52, frozenset({"Ctrl", "Shift"})): ("reload", False),
+    (0x25, frozenset({"Alt"})): ("history", False),
+    (0x27, frozenset({"Alt"})): ("history", False),
 }
 for _d in range(0x31, 0x3A):  # Ctrl+1 to Ctrl+9
     TAB_KEYS[(_d, frozenset({"Ctrl"}))] = ("tab", False)
@@ -50,8 +57,16 @@ def is_browser(app: Optional[str]) -> bool:
     return (app or "").lower().removesuffix(".exe") in BROWSERS
 
 
-def classify(vk: int, mods) -> Optional[Tuple[str, bool]]:
-    return TAB_KEYS.get((vk, frozenset(m for m in mods if m in ("Ctrl", "Shift", "Alt"))))
+def classify(vk: int, mods, app: str = "") -> Optional[Tuple[str, bool]]:
+    mods = frozenset(mods)
+    if not mods <= {"Ctrl", "Shift", "Alt"}:
+        return None
+    if app.lower().removesuffix(".exe") == "firefox" and mods == {"Ctrl", "Shift"}:
+        if vk == 0x50:
+            return "new private window", True
+        if vk == 0x4E:
+            return "window reopened", False
+    return TAB_KEYS.get((vk, mods))
 
 
 def tab_title(window_title: str) -> str:

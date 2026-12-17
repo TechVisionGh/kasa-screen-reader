@@ -27,8 +27,8 @@ PROFILES: Dict[str, Tuple[str, str]] = {
 }
 LAYOUTS = ("desktop", "laptop")
 MODIFIERS = {"insert": "Insert modifier", "capslock": "Caps Lock modifier", "capslock,insert": "Caps Lock and Insert modifiers"}
-DEFAULT_MODIFIER = {("classic", "desktop"): "insert", ("classic", "laptop"): "capslock",
-                    ("navigator", "desktop"): "insert", ("navigator", "laptop"): "capslock"}
+DEFAULT_MODIFIER = {(profile, layout): "capslock,insert"
+                    for profile in ("classic", "navigator") for layout in LAYOUTS}
 
 # The references each profile is checked against (pinned releases).
 SOURCES = {
@@ -77,8 +77,13 @@ def _rows() -> List[Row]:
             "General")
         add("classic", layout, "Kasa+1", "toggle_keyboard_help",
             "Keyboard help on or off: keys say what they do instead of doing it.", J, "General")
+        if lap:
+            add("classic", layout, "Escape", "builtin:leave_focus_mode",
+                "Leave forms mode when editing a web field; otherwise Escape remains native.", J, "Forms", context="web page")
         add("classic", layout, "Kasa+Space J", "open_help_search", "Search Kasa's commands by name.", J,
             "Layered commands", context="layer")
+        add("classic", layout, "Kasa+2", "classic_typing_echo", "Cycle typing echo: characters, words, both or off.",
+            "jaws-keystrokes", "Miscellaneous")
         add("classic", layout, "Kasa+3", "pass_through_next", "Send the next key straight to the program.", J,
             "General")
         add("classic", layout, "Kasa+Space H", "open_speech_history", "Speech history: what Kasa said recently.", J,
@@ -101,7 +106,7 @@ def _rows() -> List[Row]:
             context="web page")
         add("classic", layout, "Kasa+Ctrl+F", "find_text", "Find text on this web page (not the browser's own find).",
             JW, "Web: find", context="web page")
-        add("classic", layout, "Kasa+F3", "find_next", "Find the next match on the page.", JW, "Web: find",
+        add("classic", layout, "Kasa+F3", "classic_virtual_features", "List virtual page features, or continue a search outside browse mode.", JW, "Web: find",
             context="web page")
 
     # ---------------------------------------------------------------- Kasa Navigator (NVDA keys)
@@ -119,6 +124,9 @@ def _rows() -> List[Row]:
             repeat="twice: spell it")
         add("navigator", layout, "Kasa+1", "toggle_keyboard_help",
             "Input help on or off: keys say what they do instead of doing it.", N, "General")
+        add("navigator", layout, "Kasa+2", "toggle_echo_characters", "Toggle spoken typed characters.", N, "Keyboard")
+        add("navigator", layout, "Kasa+3", "toggle_echo_words", "Toggle spoken typed words.", N, "Keyboard")
+        add("navigator", layout, "Kasa+4", "navigator_command_feedback", "Toggle spoken command keys.", N, "Keyboard")
         add("navigator", layout, "Kasa+F2", "pass_through_next", "Send the next key straight to the program.", N,
             "General")
         add("navigator", layout, "Kasa+Space", "toggle_browse_focus", "Switch between browse mode and focus mode.", N,
@@ -133,10 +141,21 @@ def _rows() -> List[Row]:
             "Object navigation")
         add("navigator", layout, "Kasa+R", "ocr_focused", "Read the words in the item you are on with text recognition.",
             N, "OCR")
-    # Kasa's own: the laptop layouts give Kasa+A to say all, so the voice assistant moves to Kasa+Ctrl+A there.
-    for profile in ("classic", "navigator"):
-        add(profile, "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call the Kasa voice assistant.", "kasa",
-            "Kasa features")
+    # The JAWS radio-button list uses Control+modifier+A. Never replace that key with the assistant.
+    add("classic", "laptop", "Kasa+Shift+A", "read_edit_selection", "Read selected text (alternate laptop key).", J, "Reading")
+    add("classic", "laptop", "Kasa+Shift+Y", "review_top", "Review the top line (alternate laptop key).", J, "Reading")
+    add("classic", "laptop", "Kasa+Shift+N", "review_bottom", "Review the bottom line (alternate laptop key).", J, "Reading")
+    add("classic", "both", "Kasa+Ctrl+Alt+W", "chat_latest", "WhatsApp: read the newest message.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Ctrl+Alt+Shift+W", "chat_focus_messages", "WhatsApp: move focus to the newest message.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Alt+Shift+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
+    add("navigator", "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
+    for layout in LAYOUTS:
+        add("classic", layout, "Kasa+Space C", "read_clipboard", "Read clipboard text.", J, "Layered commands")
+        add("classic", layout, "Kasa+Space T", "classic_table_layer", "Open the table navigation layer.", J, "Tables")
+        add("classic", layout, "Kasa+Shift+Down", "read_edit_selection", "Read selected text.", J, "Reading")
+        add("classic", layout, "Kasa+F2", "open_settings", "Open Kasa settings and tools.", J, "General")
+        add("navigator", layout, "Kasa+F1", "open_help_search", "Search Kasa commands.", "kasa", "Help")
+        add("navigator", layout, "Kasa+Ctrl+C", "save_profile_settings", "Save current Kasa settings.", N, "Configuration")
     return r
 
 
@@ -147,6 +166,11 @@ _STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa let
 # Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
 _WORDS = {"read_window": "Read the window from the top: a page from its start, a dialog's text.",
           "read_clipboard": "Say the text on the clipboard.",
+          "classic_skim_read": "Read the opening line of each paragraph and headings in browse mode.",
+          "ocr_selected_control": "Recognize the focused control locally, without clicking.",
+          "ocr_entire_screen": "Recognize text on all monitors locally, without clicking.",
+          "cancel_recognition": "Cancel local screen or PDF recognition and discard late results.",
+          "cycle_mouse_echo_unit": "Cycle the mouse echo between character, word, line and paragraph.",
           "copy_last_spoken": "Copy the last thing Kasa said to the clipboard.",
           "refresh_browse": "Build the page view again, to catch what changed.",
           "elements_buttons": "List the page's buttons.", "elements_fields": "List the page's form fields.",
@@ -156,7 +180,8 @@ _WORDS = {"read_window": "Read the window from the top: a page from its start, a
           "read_line_nvda": "Read the current line.", "report_navigator_object": "Say the object you are reviewing.",
           "pc_cursor": "Follow Windows focus again.", "review_cursor": "Review cursor: explore without moving focus.",
           "elements_headings": "List the page's headings.", "elements_links": "List the page's links."}
-_BUILTIN_WORDS = {"stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
+_BUILTIN_WORDS = {"classic_table": "Classic table command (in browser tables or table layer help).",
+                  "stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
                   "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
                   "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",
                   "leave_focus_mode": "Leave focus mode and go back to browsing."}
@@ -167,7 +192,9 @@ def bindable(gesture: str) -> bool:
     if not gesture or " to " in gesture:
         return False
     first = gesture.split(" ")[0].lower()
-    return first.startswith("kasa+") or (first.split("+")[-1].startswith("numpad") and "kasa+" not in first)
+    return (first.startswith("kasa+") or
+            (first.split("+")[-1].startswith("numpad") and "kasa+" not in first)
+            or first in {"ctrl+alt+pageup", "ctrl+alt+pagedown", "ctrl+alt+win+pageup", "ctrl+alt+win+pagedown", "ctrl+win+8", "ctrl+win+9", "alt+delete"})
 
 
 def _where(section: str) -> str:
@@ -184,7 +211,8 @@ def _catalog_rows(hand: List[Row]) -> List[Row]:
     standard = {}
     for b in InputManager().bindings.values():
         standard.setdefault(b.command, b.description)
-    taken = {(r.profile, r.layout, r.gesture.lower()) for r in hand}
+    taken = {(r.profile, layout, r.gesture.lower()) for r in hand
+             for layout in (LAYOUTS if r.layout == "both" else (r.layout,))}
     out: List[Row] = []
     for profile, source, entries in (("classic", "jaws-keystrokes", JAWS), ("navigator", "nvda-userguide", NVDA)):
         for section, name, desk, lap, action in entries:
@@ -197,6 +225,8 @@ def _catalog_rows(hand: List[Row]) -> List[Row]:
                     status, command, words = _STATUS[action], "", f"{name}: {_STATUS_WORDS[_STATUS[action]]}"
                 elif action.startswith("builtin:"):
                     status, command, words = "implemented", action, _BUILTIN_WORDS[action[8:]]
+                    if action == "builtin:classic_table":
+                        words = f"{name}: {words}"
                 elif bindable(gesture):
                     status, command = "implemented", action
                     words = _WORDS.get(action) or standard.get(action) or name
@@ -224,7 +254,7 @@ def _layers() -> Tuple[Dict[str, Dict[str, str]], Dict[Tuple[str, str], str]]:
     openers: Dict[Tuple[str, str], str] = {}
     for r in ROWS:
         steps = r.gesture.split(" ")
-        if len(steps) < 2 or r.status != "implemented" or not bindable(r.gesture):
+        if len(steps) < 2 or r.status != "implemented" or r.command.startswith("builtin:") or not bindable(r.gesture):
             continue
         name = f"{r.profile}.{steps[0].lower().replace('kasa+', '')}"
         openers[(r.profile, steps[0].lower())] = name
@@ -232,6 +262,19 @@ def _layers() -> Tuple[Dict[str, Dict[str, str]], Dict[Tuple[str, str], str]]:
             layers.setdefault(name, {})[key.lower()] = f"layer:{name}.{key.lower()}"
             name = f"{name}.{key.lower()}"
         layers.setdefault(name, {}).setdefault(steps[-1].lower(), r.command)
+    # JAWS table mode is persistent until Escape, not a one-key sequence.
+    for name in tuple(layers):
+        if name == "classic.space":
+            layers[name]["t"] = "layer:classic.table"
+    layers["classic.table"] = {
+        "up": "table_move_up", "down": "table_move_down", "left": "table_move_left", "right": "table_move_right",
+        "home": "table_first_column", "end": "table_last_column",
+        "ctrl+left": "table_first_column", "ctrl+right": "table_last_column",
+        "ctrl+up": "table_first_row", "ctrl+down": "table_last_row",
+        "ctrl+home": "table_first_cell", "ctrl+end": "table_last_cell",
+        "numpad5": "table_current", "shift+up": "read_row", "shift+numpad5": "read_column",
+        "ctrl+enter": "table_next", "ctrl+shift+enter": "table_previous",
+    }
     return layers, openers
 
 
@@ -242,8 +285,14 @@ LAYERS, LAYER_OPENERS = _layers()
 QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
     "classic": {"a": ("radio button", None), "r": ("landmark", None), "d": ("different", None),
                 "s": ("same", None), "o": ("article", None), "q": ("main", None), "'": ("tab control", None),
-                "-": ("separator", None)},
-    "navigator": {},
+                "-": ("separator", None), "k": ("session PlaceMarker", None),
+                "j": ("jump to line", None), "z": ("unsupported Division", None),
+                "/": ("clickable", None), ";": ("unsupported Mouse over element", None),
+                ",": ("unsupported Container quick key", None), "shift+,": ("element", None),
+                "shift+.": ("element", None),
+                **{str(n): ("session PlaceMarker", None) for n in (7, 8, 9, 0)}},
+    "navigator": {"a": ("annotation", None),
+                  "w": ("unsupported Spelling error navigation", None)},
 }
 
 
@@ -257,7 +306,15 @@ def bindings_for(profile: str, layout: str) -> List[Tuple[str, str, str]]:
     out: List[Tuple[str, str, str]] = []
     seen = set()
     for row in rows_for(profile, layout):
-        if row.status != "implemented" or row.command.startswith("builtin:") or not bindable(row.gesture):
+        if row.status != "implemented":
+            if (" " not in row.gesture and row.gesture.lower().startswith("kasa+")
+                    and "win+" not in row.gesture.lower() and bindable(row.gesture)):
+                key = row.gesture.lower()
+                if key not in seen:
+                    seen.add(key)
+                    out.append((row.gesture, "profile_unavailable", row.description))
+            continue
+        if row.command.startswith("builtin:") or not bindable(row.gesture):
             continue
         first, *rest = row.gesture.split(" ")
         if rest:

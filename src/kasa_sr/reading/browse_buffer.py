@@ -101,6 +101,7 @@ class BrowseBuffer:
         self.doc_key = doc_key
         self.index = 0
         self.built_at = time.monotonic()
+        self.single_letter_navigation = True
 
     # ------------------------------------------------------------- position
     @property
@@ -137,6 +138,29 @@ class BrowseBuffer:
         """The whole line, as NVDA reads it: "Read the docs at example.com link for more"."""
         start, end = self.line_bounds(self.index if i is None else i)
         return " ".join(it.speech() for it in self.items[start:end + 1])
+
+    def line_starts(self) -> List[int]:
+        return [i for i, item in enumerate(self.items)
+                if i == 0 or item.line < 0 or item.line != self.items[i-1].line]
+
+    def paragraph_bounds(self, i: int) -> Tuple[int, int]:
+        """Wrapped text from one provider element, stopping at explicit paragraph boundaries."""
+        start, end = self.line_bounds(i)
+        item = self.items[i]
+        key = item.key.split("#", 1)[0]
+        if item.kind != TEXT or not key:
+            return start, end
+        while start > 0 and "paragraph" not in self.items[start].starts:
+            prev = self.items[start - 1]
+            if prev.kind != TEXT or prev.key.split("#", 1)[0] != key:
+                break
+            start -= 1
+        while end + 1 < len(self.items):
+            nxt = self.items[end + 1]
+            if nxt.kind != TEXT or nxt.key.split("#", 1)[0] != key or "paragraph" in nxt.starts:
+                break
+            end += 1
+        return start, end
 
     def line_action_item(self) -> Optional[BrowseItem]:
         """What Enter presses: the item you are on, or, on a line of text with one link or button in it, that one."""
@@ -187,6 +211,11 @@ class BrowseBuffer:
             return it.kind == LINK and "visited" not in it.states
         if kind == "visited link":
             return it.kind == LINK and "visited" in it.states
+        if kind == "clickable":
+            return ("disabled" not in it.states and not it.protected and
+                    ("clickable" in it.starts or it.kind in (LINK, BUTTON, CHECKBOX, RADIO)))
+        if kind == "annotation":
+            return "annotation" in it.starts and not it.protected
         if kind == "main":
             return (it.kind == LANDMARK and it.level == 80002) or "main" in it.starts
         if kind == "paragraph":
@@ -211,10 +240,28 @@ class BrowseBuffer:
         return it.is_kind(kind, level)
 
     def quick_nav(self, letter: str, backwards: bool = False) -> Tuple[Optional[BrowseItem], str]:
-        target = PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
+        target = (PROFILE_QUICK_NAV.get("shift+" + letter.lower()) if backwards else None)
+        target = target or PROFILE_QUICK_NAV.get(letter.lower()) or QUICK_NAV.get(letter.lower())
         if target is None:
             return None, ""
         kind, level = target
+        if kind == "session PlaceMarker":
+            return None, "Use Classic PlaceMarker commands in a web document."
+        if kind.startswith("unsupported "):
+            return None, kind.removeprefix("unsupported ") + " is not available yet."
+        if kind == "element":
+            backwards = letter == ","  # Classic Shift+period is forward.
+            # Wrapped fragments of one UIA element are not separate elements.
+            here = self.current.key.split("#", 1)[0] if self.current else ""
+            rng = range(self.index - 1, -1, -1) if backwards else range(self.index + 1, len(self.items))
+            for i in rng:
+                key = self.items[i].key.split("#", 1)[0]
+                if not here or key != here:
+                    while backwards and key and i > 0 and self.items[i - 1].key.split("#", 1)[0] == key:
+                        i -= 1  # start of the previous element, not its last wrapped fragment
+                    self.index = i
+                    return self.current, self.current.speech()
+            return None, "No previous element." if backwards else "No next element."
         if kind == "container":
             return self.container_edge(start=backwards)
         here = self.current
@@ -225,6 +272,8 @@ class BrowseBuffer:
                 if kind in ("paragraph", "text after links", "block quote", "article", "frame", "main",
                             "embedded object", "tab control"):
                     return self.current, self.line_speech()
+                if kind in ("clickable", "annotation"):
+                    return self.current, f"{kind.capitalize()}. {self.current.speech()}"
                 return self.current, self.current.speech()
         word = f"heading level {level}" if level else KIND_WORDS.get(kind, kind)
         return None, f"No {'previous' if backwards else 'next'} {word}."
@@ -313,14 +362,77 @@ class BrowseBuffer:
         return None, f"No {KIND_WORDS.get(kind, kind)} on this page."
 
     # ----------------------------------------------------------- tables
+    def table_context(self, header: bool = False):
+        """Return the current cell or the first cell of this table's heading, never the next table."""
+        it = self.current
+        if it is None:
+            return None
+        if it.cell is not None:
+            return it.cell
+        if it.kind == TABLE and header:
+            for index in range(self.index + 1, min(len(self.items), self.index + 40)):
+                item = self.items[index]
+                if item.kind == TABLE:
+                    break
+                if item.cell is not None:
+                    return item.cell
+        if it.line >= 0:
+            for index in range(self.index - 1, max(-1, self.index - 40), -1):
+                item = self.items[index]
+                if item.kind == TABLE or (item.line != it.line and not (
+                        item.key and it.key and it.key.startswith(item.key + "#"))):
+                    break
+                if item.cell is not None:
+                    return item.cell
+        return None
+
+    def table_span(self):
+        """Conservative bounds for a table selection, excluding unrelated content after its last cell."""
+        here = self.table_context(header=True)
+        if here is None:
+            return None
+        cells = self._cells(here[0])
+        first, last = min(cells.values()), max(cells.values())
+        if first and self.items[first - 1].kind == TABLE:
+            first -= 1
+        line = self.items[last].line
+        cell_key = self.items[last].key
+        while last + 1 < len(self.items):
+            item = self.items[last + 1]
+            if (item.cell is not None or item.kind == TABLE or
+                    not ((line >= 0 and item.line == line) or
+                         (cell_key and item.key.startswith(cell_key + "#")))):
+                break
+            last += 1
+        return first, last
+
+    def table_axis(self, column: bool, step: int):
+        """Move to the nearest populated row or column, using its first cell if the old axis is missing."""
+        here = self.table_context(header=True)
+        if here is None:
+            return None, "Not in a table."
+        table, row, col = here
+        cells = self._cells(table)
+        axis = 1 if column else 0
+        coordinate = (row, col)[axis]
+        options = [k for k in cells if (k[axis] - coordinate) * step > 0]
+        if not options:
+            return None, "Edge of table."
+        target = min(options, key=lambda k: (abs(k[axis] - coordinate), abs(k[1-axis] - (row,col)[1-axis]), k))
+        self.index = cells[target]
+        words = self.row_or_column(column)
+        return self.current, f"{'Column' if column else 'Row'} {target[axis] + 1}. " + ". ".join(words)
+
     def _cells(self, table: int) -> Dict[Tuple[int, int], int]:
         return {(it.cell[1], it.cell[2]): i for i, it in enumerate(self.items) if it.cell and it.cell[0] == table}
 
     def _cell_text(self, i: int) -> str:
         """All the items of the cell that starts at ``i`` (up to the next cell or the end of the table)."""
         parts = [self.items[i].speech()]
+        line, key = self.items[i].line, self.items[i].key
         for it in self.items[i + 1:i + 30]:
-            if it.cell is not None or it.kind == TABLE:
+            if (it.cell is not None or it.kind == TABLE or
+                    not ((line >= 0 and it.line == line) or (key and it.key.startswith(key + "#")))):
                 break
             parts.append(it.speech())
         return " ".join(p for p in parts if p)
@@ -341,14 +453,16 @@ class BrowseBuffer:
         self.index = cells[want]
         return self.current, f"row {want[0] + 1}, column {want[1] + 1}. {self._cell_text(self.index)}"
 
-    def row_or_column(self, column: bool) -> List[str]:
+    def row_or_column(self, column: bool, from_here: bool = False) -> List[str]:
         """Every cell of this row (or column), in order: read entire row or column, say all in row or column."""
-        here = self.current.cell if self.current else None
+        here = self.table_context(header=True)
         if here is None:
             return []
         table, row, col = here
         cells = self._cells(table)
         keys = sorted(k for k in cells if (k[1] == col if column else k[0] == row))
+        if from_here:
+            keys = [k for k in keys if (k[0] >= row if column else k[1] >= col)]
         return [self._cell_text(cells[k]) for k in keys]
 
     def say_all_from_here(self, limit: int = 40) -> List[str]:

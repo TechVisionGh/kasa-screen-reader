@@ -35,15 +35,16 @@ def position() -> Tuple[int, int]:  # pragma: no cover - Windows only
     return pt.x, pt.y
 
 
-def move(x: int, y: int) -> None:  # pragma: no cover - Windows only
-    ctypes.WinDLL("user32").SetCursorPos(int(x), int(y))
+def move(x: int, y: int) -> bool:  # pragma: no cover - Windows only
+    return bool(ctypes.WinDLL("user32").SetCursorPos(int(x), int(y)))
 
 
-def click(x: Optional[int] = None, y: Optional[int] = None, button: str = "left", count: int = 1) -> None:
+def click(x: Optional[int] = None, y: Optional[int] = None, button: str = "left", count: int = 1) -> bool:
     """Click at a point (or where the pointer is). The pointer stays there, as NVDA leaves it."""
     u32 = ctypes.WinDLL("user32")  # pragma: no cover - Windows only
     if x is not None and y is not None:
-        u32.SetCursorPos(int(x), int(y))
+        if not u32.SetCursorPos(int(x), int(y)):
+            return False  # never click the old location on a failed move
         time.sleep(0.03)  # let the app see the pointer arrive (hover) before the press
     down, up = _DOWN_UP[button]
     for i in range(count):
@@ -51,3 +52,4 @@ def click(x: Optional[int] = None, y: Optional[int] = None, button: str = "left"
         u32.mouse_event(up, 0, 0, 0, 0)
         if i + 1 < count:
             time.sleep(0.05)
+    return True

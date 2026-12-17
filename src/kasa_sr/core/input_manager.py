@@ -50,6 +50,8 @@ class InputManager:
         self.profile = "standard"
         self.profile_layout = "desktop"
         self.pending_layer: Optional[str] = None
+        self.capture_layer: Optional[str] = None
+        self.profile_keys = set()
         self._load_default_bindings()
         self._standard = dict(self.bindings)
 
@@ -179,30 +181,63 @@ class InputManager:
         if profile not in PROFILES:
             profile = "standard"
         self.bindings = dict(self._standard)
-        self.pending_layer = None
+        self.pending_layer = self.capture_layer = None
+        self.pass_through_next = False
+        self.keyboard_help_mode = False
+        self.profile_keys = set()
         for gesture, command, description in bindings_for(profile, layout):
             key = canonical_gesture(gesture)
-            if key in GLOBAL:
-                continue  # never taken from the profile switch, quitting or restarting speech
+            if key in GLOBAL and not (profile == "navigator" and key == "kasa+ctrl+k"):
+                continue  # keep rescue shortcuts; Navigator uses Ctrl+modifier+K for its Keyboard page
             self.bindings[key] = GestureBinding(gesture, command, description)
+            self.profile_keys.add(key)
         self.profile, self.profile_layout = profile, layout
 
     def cancel_layer(self) -> None:
-        self.pending_layer = None
+        self.pending_layer = self.capture_layer = None
+
+    def capture_layer_key(self, gesture: str) -> bool:
+        """Mirror only layer transitions in the hook; actions remain on the dispatcher."""
+        from .keyboard_profiles import GLOBAL, LAYERS
+        key = canonical_gesture(gesture)
+        if key in GLOBAL:
+            self.capture_layer = None
+            return False
+        layer = self.capture_layer
+        if layer:
+            key = key.removeprefix("kasa+")
+            target = LAYERS.get(layer, {}).get(key, "")
+            if key in ("shift+/", "?"):
+                return True
+            self.capture_layer = (target[6:] if target.startswith("layer:") else
+                                  layer if layer == "classic.table" and target else None)
+            return True
+        binding = self.bindings.get(key)
+        if binding and binding.command.startswith("layer:"):
+            self.capture_layer = binding.command[6:]
+            return True
+        return False
 
     def _layer_key(self, gesture: str) -> str:
         """The second (or third) key of a layered command, such as J after Kasa+Space in Kasa Classic."""
         from .keyboard_profiles import LAYERS
         layer, self.pending_layer = self.pending_layer, None
-        key = canonical_gesture(gesture).split("+")[-1]
+        key = canonical_gesture(gesture)
+        if key.startswith("kasa+"):
+            key = key[5:]
         if key == "escape":
             return "Layer closed."
+        if key in ("shift+/", "?"):
+            self.pending_layer = layer
+            return "Layer keys: " + ", ".join(LAYERS.get(layer or "", {}))
         target = LAYERS.get(layer or "", {}).get(key)
+        if layer == "classic.table" and target:
+            self.pending_layer = layer
         if target is None:
             return "Layer closed. That key has no command there."
         if target.startswith("layer:"):
             self.pending_layer = target[6:]
-            return ""
+            return "Table navigation. Use arrows, Home, End, or Escape to close." if target == "layer:classic.table" else ""
         if self.keyboard_help_mode:
             return f"{gesture}: {target.replace('_', ' ')}"
         handler = self._handlers.get(target)
@@ -247,10 +282,16 @@ class InputManager:
         if self.pass_through_next:
             self.pass_through_next = False
             return f"PASS_THROUGH:{gesture}"
+        from .keyboard_profiles import GLOBAL
+        key = canonical_gesture(gesture)
+        if key in GLOBAL:
+            self.cancel_layer()
+            if key == "kasa+ctrl+shift+k":
+                self.keyboard_help_mode = False  # always allow the user to recover their preferred profile
         if self.pending_layer:
             return self._layer_key(gesture)
 
-        binding = self.bindings.get(canonical_gesture(gesture))
+        binding = self.bindings.get(key)
         if self.keyboard_help_mode:
             if binding and binding.command == "toggle_keyboard_help":
                 self.keyboard_help_mode = False
@@ -265,6 +306,8 @@ class InputManager:
         if not binding:
             return f"UNBOUND:{gesture}"
 
+        if binding.command == "profile_unavailable":
+            return binding.description
         if binding.command == "toggle_keyboard_help":
             self.keyboard_help_mode = not self.keyboard_help_mode
             return "Keyboard help on." if self.keyboard_help_mode else "Keyboard help off."

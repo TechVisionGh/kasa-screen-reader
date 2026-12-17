@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 7
+SETTINGS_VERSION = 8
 
 
 def default_config_dir() -> Path:
@@ -35,12 +35,14 @@ class UserSettings:
     kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
     keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
     classic_layout: str = "desktop"     # each profile keeps its own layout and modifier
-    classic_modifier: str = "insert"
+    classic_modifier: str = "capslock,insert"
     navigator_layout: str = "desktop"
-    navigator_modifier: str = "insert"
+    navigator_modifier: str = "capslock,insert"
     announce_window_changes: bool = True
     lower_priority_policy: str = "wait"
     record_control_names_in_barrier_log: bool = True
+    classic_escape_feedback: bool = True  # speak Escape without changing its routing
+    navigator_command_feedback: bool = False  # NVDA-style optional command-key echo
     echo_characters: bool = True
     echo_words: bool = False            # like NVDA: typed letters are spoken, the whole word is not repeated
     say_cap_before_capitals: bool = True  # "cap A" when typing or reading by letter
@@ -112,6 +114,7 @@ class UserSettings:
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     auto_read_no_text_terminals: bool = True  # Git Bash, PuTTY and the like: read with screen recognition
     mouse_tracking: bool = False        # (old setting, kept for saved files)
+    mouse_echo_unit: str = "line"       # character, word, line, or paragraph
     mouse_reading: bool = True          # read what is under the mouse as it moves, like touch on a phone (Kasa+Ctrl+M)
     muted_notification_apps: list = field(default_factory=list)  # apps whose notifications are kept, not read
     notification_pitch: int = 4         # notifications in a higher voice, so they sound apart from your reading
@@ -162,6 +165,11 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         data["usage_hints"] = False
         data["ai_auto_labels"] = False
         data["version"] = 7
+    if int(data.get("version", 7)) < 8:
+        # Enable both modifier keys after reports of familiar shortcuts failing on different keyboards.
+        # Users may still explicitly select one modifier in Keyboard settings.
+        data["classic_modifier"] = data["navigator_modifier"] = "capslock,insert"
+        data["version"] = 8
     return data
 
 

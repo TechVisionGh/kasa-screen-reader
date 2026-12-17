@@ -25,10 +25,64 @@ def _get_active(progid: str) -> Any:  # pragma: no cover - Windows only
     return win32com.client.GetActiveObject(progid)
 
 
+def office_window_matches(app: Any, expected_hwnd: Optional[int]) -> bool:
+    """GetActiveObject can return another instance. Refuse to read it if the active window differs."""
+    if expected_hwnd is None:
+        return True
+    if not expected_hwnd:
+        return False
+    try:
+        hwnd = int(app.ActiveWindow.Hwnd)
+    except Exception:
+        try:
+            hwnd = int(app.Hwnd)
+        except Exception:
+            return False
+    return hwnd == expected_hwnd
+
+
+def excel_cell_context(app: Any):
+    from .office_headers import CellContext
+    cell, sheet = app.ActiveCell, app.ActiveSheet
+    try:
+        key = ("excel", int(app.ActiveWindow.Hwnd), str(app.ActiveWorkbook.FullName), str(sheet.CodeName))
+    except Exception:
+        return None
+    return CellContext(key, int(cell.Row), int(cell.Column),
+                       lambda r, c: str(sheet.Cells(r, c).Text or ""))
+
+
+def word_cell_context(app: Any):
+    from .office_headers import CellContext
+    sel = app.Selection
+    if not sel.Information(12):  # wdWithInTable
+        return None
+    if sel.Cells.Count != 1:
+        return None  # multiple selections must not silently choose an arbitrary cell
+    cell, table = sel.Cells(1), sel.Tables(1)
+    key = ("winword", int(app.ActiveWindow.Hwnd), str(app.ActiveDocument.FullName), int(table.Range.Start))
+    return CellContext(key, int(cell.RowIndex), int(cell.ColumnIndex),
+                       lambda r, c: str(table.Cell(r, c).Range.Text or ""))
+
+
+def office_cell_context(app_name: str, expected_hwnd: int, get_app=None):
+    if app_name not in ("excel", "winword"):
+        return None
+    try:
+        app = (get_app or (lambda: _get_active("Excel.Application" if app_name == "excel" else "Word.Application")))()
+        if not office_window_matches(app, expected_hwnd):
+            return None
+        return excel_cell_context(app) if app_name == "excel" else word_cell_context(app)
+    except Exception:
+        return None
+
+
 def excel_info(get_app: Callable[[], Any] = lambda: _get_active("Excel.Application"),
-               header_row: Optional[int] = 1) -> Optional[OfficeInfo]:
+               header_row: Optional[int] = 1, *, headers=None, expected_hwnd=None) -> Optional[OfficeInfo]:
     try:
         app = get_app()
+        if not office_window_matches(app, expected_hwnd):
+            return None
         cell = app.ActiveCell
         if cell is None:
             return None
@@ -36,28 +90,50 @@ def excel_info(get_app: Callable[[], Any] = lambda: _get_active("Excel.Applicati
         text = str(cell.Text or "")
         info = OfficeInfo()
         parts = []
-        if header_row and cell.Row > header_row:
-            header = str(app.ActiveSheet.Cells(header_row, cell.Column).Text or "").strip()
-            if header:
-                parts.append(header)
+        ctx = excel_cell_context(app) if headers is not None else None
+        if ctx is not None:
+            parts.extend(headers.labels(ctx, header_row))
+        elif header_row and cell.Row > header_row:
+            try:
+                header = str(app.ActiveSheet.Cells(header_row, cell.Column).Text or "").strip()
+                if header:
+                    parts.append(header)
+            except Exception:
+                pass
         parts.append(text if text else "blank")
         parts.append(address)
         if cell.HasFormula:
             parts.append("has formula")
-        if cell.Comment is not None:
-            parts.append("has note")
+        try:
+            if cell.Comment is not None:
+                parts.append("has note")
+        except Exception:
+            pass
         info.replace_name = " ".join(parts)
         return info
     except Exception:
         return None
 
 
-def excel_formula(get_app: Callable[[], Any] = lambda: _get_active("Excel.Application")) -> str:
+def excel_formula(get_app: Callable[[], Any] = lambda: _get_active("Excel.Application"), *, expected_hwnd=None) -> str:
     try:
-        cell = get_app().ActiveCell
+        app = get_app()
+        if not office_window_matches(app, expected_hwnd):
+            return "The foreground Excel workbook is unavailable."
+        cell = app.ActiveCell
         return f"{cell.Address(False, False)} formula {cell.Formula}" if cell.HasFormula else "No formula."
     except Exception:
         return "Excel did not answer."
+
+
+def access_window_matches(app: Any, expected_hwnd: Optional[int]) -> bool:
+    if expected_hwnd is None:
+        return True
+    try:
+        hwnd = app.hWndAccessApp
+        return bool(expected_hwnd and int(hwnd() if callable(hwnd) else hwnd) == expected_hwnd)
+    except Exception:
+        return False
 
 
 class AccessTracker:
@@ -67,9 +143,11 @@ class AccessTracker:
         self.get_app = get_app
         self._last_record = None
 
-    def info(self, current_name: str = "") -> Optional[OfficeInfo]:
+    def info(self, current_name: str = "", *, expected_hwnd=None) -> Optional[OfficeInfo]:
         try:
             app = self.get_app()
+            if not access_window_matches(app, expected_hwnd):
+                return None
         except Exception:
             return None
         out = OfficeInfo()
@@ -182,15 +260,19 @@ def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Ap
     return out
 
 
-def office_context(app: str, get_app=None) -> str:
+def office_context(app: str, get_app=None, *, expected_hwnd=None) -> str:
     """Read the active object's address or field identity on request."""
     try:
         if app == "excel":
             excel = (get_app or (lambda: _get_active("Excel.Application")))()
+            if not office_window_matches(excel, expected_hwnd):
+                return "The foreground Excel workbook is unavailable."
             cell = excel.ActiveCell
             address = cell.Address(False, False)
             return f"{excel.ActiveSheet.Name}. Cell {address}. Row {cell.Row}, column {cell.Column}."
         access = (get_app or (lambda: _get_active("Access.Application")))()
+        if not access_window_matches(access, expected_hwnd):
+            return "The foreground Access database is unavailable."
         screen = access.Screen
         control = screen.ActiveControl
         source = str(getattr(control, "ControlSource", "") or "").strip()
