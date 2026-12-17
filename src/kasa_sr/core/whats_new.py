@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.11": "JAWS-style and NVDA-style keyboard profiles now support both Insert and Caps Lock, direct settings access, speech speed adjustments, battery status, and time and date. Navigation and first-start profile selection have also been improved.",
     "0.55.10": "Community testing update: improved checkbox announcements, speech recovery, keyboard navigation, text selection, WhatsApp, browser, microphone and Sound Recorder accessibility. Please report any remaining bugs on the Kasa GitHub issue tracker.",
     "0.55.8": "WhatsApp Read more: Kasa now also finds the Read more button next to a long message, not only inside it, so the whole message opens and is read.",
     "0.55.7": "Arrows, Home, End and Tab sent by the on-screen keyboard, Voice Access, AnyDesk or TeamViewer now move Kasa's reading too, so you hear where the cursor went. They are never taken as Kasa commands. Excel no longer reads an empty pane when you start a formula. Links no longer read their web address on focus.",

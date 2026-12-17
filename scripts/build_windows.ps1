@@ -161,7 +161,9 @@ if ($env:GITHUB_ACTIONS -eq "true") {
     if ($LASTEXITCODE -ne 0) { throw "Frozen build failed the speech recognition check." }
 }
 $installedMb = [Math]::Round(((Get-ChildItem "dist\KasaScreenReader" -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
-Write-Host "Program folder size: $installedMb MB"
+Write-Host "Program folder size: $installedMb MiB"
+& $py scripts/check_package_size.py program "dist/KasaScreenReader"
+if ($LASTEXITCODE -ne 0) { throw "Kasa program folder exceeds the package size budget or cannot be measured." }
 
 if (-not $SkipInstaller) {
     $Iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
@@ -171,6 +173,8 @@ if (-not $SkipInstaller) {
         if ($LASTEXITCODE -ne 0) { throw "Could not generate the installer shutdown tone." }
         & $Iscc /DMyAppVersion=$Version /DMyArch=$Arch "installer\kasa_sr.iss"
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
+        & $py scripts/check_package_size.py installer "dist/KasaSetup-$Version-$Arch.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Kasa installer exceeds the download size budget or cannot be measured." }
 
         if ($env:GITHUB_ACTIONS -eq "true") {
             $updateSmoke = Join-Path $env:RUNNER_TEMP ("kasa-update-" + [Guid]::NewGuid().ToString("N"))
