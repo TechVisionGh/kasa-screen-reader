@@ -24,6 +24,54 @@ SEND = ("send voice message", "send", "send message")
 STOP = ("stop recording", "stop", "pause recording")
 REPLY = ("reply",)
 
+# Explicit semantic identifiers only. Unknown icons stay unknown: a guessed
+# call action is particularly risky when the user is navigating a chat.
+_CALL_LABELS = {
+    "voicecall": "Voice call", "voicecallbutton": "Voice call", "startvoicecall": "Voice call",
+    "startvoicecallbutton": "Voice call", "audiocall": "Voice call", "audiocallbutton": "Voice call",
+    "videocall": "Video call", "videocallbutton": "Video call", "startvideocall": "Video call",
+    "startvideocallbutton": "Video call",
+    "call": "Call", "callbutton": "Call", "startcall": "Call",
+    "calloptions": "Call options", "calloptionsbutton": "Call options",
+    "callmenu": "Call options", "callmenubutton": "Call options",
+}
+
+
+def call_control_label(name: str, automation_id: str = "", help_text: str = "",
+                       legacy_name: str = "") -> str:
+    """Give an icon-only call control a name without guessing from its position.
+
+    Preserve useful provider names (including localized ones) and do not
+    confuse voice messages, call history, or answer/end controls with new calls.
+    """
+    from ..core.names import generic_control_name
+
+    current = (name or "").strip()
+    key = lambda value: re.sub(r"[\s_.-]+", "", (value or "").casefold())
+    current_key = key(current)
+    if not generic_control_name(current) and current_key not in {
+            "call", "callbutton", "startcall", "voicecallbutton", "videocallbutton",
+            "audiocallbutton", "calloptionsbutton", "callmenubutton"}:
+        return current
+    explicit = _CALL_LABELS.get(current_key)
+    if explicit and explicit != "Call":
+        return explicit
+    fallback = explicit or current
+    for value in (help_text, legacy_name, automation_id, current):
+        token = key(value)
+        # Accept explicit button prefixes often used by native/HTML controls.
+        for prefix in ("btn", "button"):
+            if token.startswith(prefix):
+                token = token[len(prefix):]
+                break
+        label = _CALL_LABELS.get(token)
+        if label:
+            if label == "Call":
+                fallback = label
+                continue  # keep looking for voice, video or call options
+            return label
+    return fallback
+
 
 def best_match(names: Sequence[str], wanted: Sequence[str]) -> Optional[int]:
     """Index of the control whose words best fit ``wanted`` (earlier words win), or None.

@@ -1,9 +1,24 @@
 import unittest
 
 from kasa_sr.apps.chat_rows import call_words, row_message
+from kasa_sr.apps.wa_actions import call_control_label
 
 
 class TestWhatsAppCalls(unittest.TestCase):
+    def test_unlabelled_chat_call_controls(self):
+        self.assertEqual(call_control_label("", "btn_voice_call"), "Voice call")
+        self.assertEqual(call_control_label("button", "VideoCallButton"), "Video call")
+        self.assertEqual(call_control_label("Call", "start_video_call"), "Video call")
+        self.assertEqual(call_control_label("icon", help_text="Start voice call"), "Voice call")
+        self.assertEqual(call_control_label("", legacy_name="Call options"), "Call options")
+        self.assertEqual(call_control_label("", "CallButton"), "Call")
+
+    def test_call_labels_are_not_guessed_or_overwritten(self):
+        self.assertEqual(call_control_label("End call", "VoiceCallButton"), "End call")
+        self.assertEqual(call_control_label("Llamada de voz", "VoiceCallButton"), "Llamada de voz")
+        for aid in ("voice-message", "call-history", "video-call-settings", "voice-call123"):
+            self.assertEqual(call_control_label("", aid), "")
+
     def test_missed(self):
         self.assertEqual(call_words("Missed voice call", ["10:42 AM"]), ("Missed voice call, at 10:42 AM", True))
 

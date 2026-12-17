@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.13": "Improved focus recovery and speech timing when switching windows, with labels for identifiable WhatsApp call controls. REAPER users can now preview and confirm supported effect parameter changes.",
     "0.55.12": "Classic now reports battery and network status, and opens settings with Kasa plus V, 6 or 8. Unwanted row and column numbers are removed from ordinary controls, and the REAPER companion adds accessible mixer, effects and recording review.",
     "0.55.11": "JAWS-style and NVDA-style keyboard profiles now support both Insert and Caps Lock, direct settings access, speech speed adjustments, battery status, and time and date. Navigation and first-start profile selection have also been improved.",
     "0.55.10": "Community testing update: improved checkbox announcements, speech recovery, keyboard navigation, text selection, WhatsApp, browser, microphone and Sound Recorder accessibility. Please report any remaining bugs on the Kasa GitHub issue tracker.",
