@@ -83,7 +83,9 @@ class ChordTracker:
         intercept: Callable[[int, Set[str]], Optional[str]] = lambda vk, mods: None,
         layer_pending: Callable[[], bool] = lambda: False,
         numpad_free: Callable[[], bool] = lambda: True,
+        layer_capture: Optional[Callable[[str], bool]] = None,
     ) -> None:
+        self.layer_capture = layer_capture
         self.layer_pending = layer_pending  # a layered command waits for its next key (Kasa Classic: Insert+Space)
         self.numpad_free = numpad_free      # False while typing in a text box: the numpad types there
         self.intercept = intercept  # app-specific keys (WhatsApp: Escape in the message box, Ctrl+W)
@@ -203,7 +205,7 @@ class ChordTracker:
 
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
-        if self.layer_pending():
+        if (self.layer_capture(gesture) if self.layer_capture is not None else self.layer_pending()):
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
             self._swallowed_down.add(vk)
             return True, gesture, None
@@ -211,6 +213,11 @@ class ChordTracker:
         typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
         if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
             self._swallowed_down.add(vk)
+            return True, gesture, None
+        # Classic rate adjustments have a documented modifier-only chord; no Kasa key is required.
+        if gesture in ("ctrl+alt+pageup", "ctrl+alt+pagedown") and self.is_bound(gesture):
+            self._swallowed_down.add(vk)
+            self.mask_menu = True
             return True, gesture, None
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
             self._swallowed_down.add(vk)

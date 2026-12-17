@@ -110,7 +110,8 @@ class ElementsList:
 
     def switch(self, kind: str) -> str:
         self.kind = kind
-        self.entries = [i for i, it in enumerate(self.buffer.items) if it.is_kind(kind)]
+        self.entries = [i for i, it in enumerate(self.buffer.items)
+                        if it.is_kind(kind) or kind in it.starts]
         # Start at the first one after where you were on the page, like NVDA.
         after = [n for n, i in enumerate(self.entries) if i >= self.return_index]
         self.pos = after[0] if after else 0

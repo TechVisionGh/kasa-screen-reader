@@ -34,7 +34,9 @@ class TestSettingsMenu(unittest.TestCase):
         from kasa_sr.platform_win.keyboard_hook import VK_CAPITAL, VK_INSERT
 
         runtime = WindowsRuntime.__new__(WindowsRuntime)
-        runtime.sr = SimpleNamespace(settings=UserSettings(kasa_keys="insert"))
+        from kasa_sr.core.input_manager import InputManager
+        runtime.sr = SimpleNamespace(settings=UserSettings(kasa_keys="insert"), input_manager=InputManager())
+        runtime.log = Mock()
         runtime.hook = SimpleNamespace(tracker=SimpleNamespace(kasa_vks={VK_INSERT}))
         runtime._ask_user = Mock(return_value="Use Caps Lock and Insert")
         runtime._say_after_box = Mock()

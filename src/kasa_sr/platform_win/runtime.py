@@ -348,12 +348,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         st.welcomed = True
         self._save_settings_soon()
-        if not installed_setup:
-            threading.Thread(target=self._first_run_questions, name="kasa-first-run", daemon=True).start()
-        else:
-            self.sr.speech.speak("Kasa is ready to use. Hold your Kasa key and press F1 to hear the commands. "
-                                 "Press Control, Alt and K to start Kasa again later.",
-                                 priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+        threading.Thread(target=self._first_run_questions, args=(installed_setup,),
+                         name="kasa-first-run", daemon=True).start()
 
     # ----------------------------------------------------------- diagnostics for the Kasa team (by consent)
     def _diag_report(self, kind: str, description: str = "") -> dict:
@@ -1836,7 +1832,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  "defaults": {"desktop": modifier, "laptop": modifier}})
                 continue
             layout = getattr(st, f"{p}_layout", "desktop") or "desktop"
-            modifier = getattr(st, f"{p}_modifier", "") or DEFAULT_MODIFIER[(p, layout)]
+            if layout not in ("desktop", "laptop"):
+                layout = "desktop"
+            modifier = getattr(st, f"{p}_modifier", "")
+            if modifier not in self._KEY_IDS:
+                modifier = DEFAULT_MODIFIER[(p, layout)]
             profiles.append({"id": p, "layout": layout, "modifier": modifier,
                              "defaults": {lay: DEFAULT_MODIFIER[(p, lay)] for lay in ("desktop", "laptop")}})
         labels = {"standard": "Kasa Standard: Kasa's own keys", "classic": "Kasa Classic: keys familiar to JAWS users",
@@ -1852,7 +1852,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.keyboard_profiles import announcement
         st = self.sr.settings
         profile, layout, modifier = draft["profile"], draft["profile_layout"], draft["modifier"]
-        if modifier not in self._KEY_IDS or layout not in ("desktop", "laptop"):
+        if profile not in ("standard", "classic", "navigator") or modifier not in self._KEY_IDS or layout not in ("desktop", "laptop"):
             return ""
         before = self._profile_choice()
         if profile == "standard":
@@ -1877,12 +1877,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         choices = {"Use Caps Lock and Insert": "capslock,insert", "Use Caps Lock only": "capslock",
                    "Use Insert only": "insert"}
-        current = {"desktop": 0, "laptop": 1, "insert": 2}[layout_of(self.sr.settings.kasa_keys)]
+        profile, layout, modifier = self._profile_choice()
+        current = {"desktop": 0, "laptop": 1, "insert": 2}[layout_of(modifier)]
         answer = self._ask_user("Which keys should work as the Kasa modifier?", "Kasa modifier keys",
                                 choices=list(choices), selected=current)
         if answer in choices:
-            self.sr.settings.kasa_keys = choices[answer]
-            self._apply_setting("layout")
+            self._apply_keyboard_draft({"profile": profile, "profile_layout": layout, "modifier": choices[answer]})
             self._save_settings_soon()
             self._say_after_box(answer + ". The change is active now.")
 
@@ -1896,9 +1896,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from .autostart import set_enabled
                 set_enabled(st.start_at_sign_in)
             elif changed == "layout":
-                keys = {KASA_KEY_CHOICES[k.strip()] for k in st.kasa_keys.split(",") if k.strip() in KASA_KEY_CHOICES}
-                if keys and getattr(self, "hook", None) is not None:
-                    self.hook.tracker.kasa_vks = keys  # takes effect at once, no restart
+                self._apply_keyboard_profile()  # use the active profile's own modifier, not Standard's
             elif changed == "mouse_reading" and self._mouse_on():
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
@@ -2037,27 +2035,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             "your Kasa Assistant.", voice_name=st.assistant_voice):
             self.say("The assistant voice is ready.")
 
-    def _first_run_questions(self) -> None:
-        """Like NVDA's welcome: which keyboard you have, and whether Kasa starts when you sign in."""
-        from ..core import settings_menu as m
+    def _first_run_questions(self, installed_setup: bool = False) -> None:
+        """Spoken first-start profile selection for installed and portable Kasa alike."""
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER, PROFILES, announcement
         st = self.sr.settings
         if self._stop.wait(4):
             return
-        layout = self._ask_user("Welcome to Kasa. Which keyboard do you use?", "Kasa setup",
-                                choices=[m.LAYOUTS["desktop"][0], m.LAYOUTS["laptop"][0]],
-                                selected=0 if m.layout_of(st.kasa_keys) == "desktop" else 1)
-        if layout:
-            st.kasa_keys = m.LAYOUTS["laptop" if layout.startswith("Laptop") else "desktop"][1]
-            self._apply_setting("layout")
-        start = self._ask_user("Start Kasa by itself every time you sign in to Windows?", "Kasa setup",
-                               choices=["Yes, start Kasa when I sign in", "No, I will press Control Alt K"],
-                               selected=0 if st.start_at_sign_in else 1)
-        if start:
-            st.start_at_sign_in = start.startswith("Yes")
-            self._apply_setting("start_at_sign_in")
+        choices = ["Kasa Standard: I am new to screen readers or prefer Kasa keys",
+                   "Kasa Classic: I know JAWS keyboard commands",
+                   "Kasa Navigator: I know NVDA keyboard commands"]
+        ids = ["standard", "classic", "navigator"]
+        current = self._profile_choice()[0]
+        answer = self._ask_user("Which screen reader's keyboard commands are familiar to you? Choose a profile.",
+                                "Kasa first-start keyboard setup", choices=choices, selected=ids.index(current))
+        if answer in choices:
+            profile = ids[choices.index(answer)]
+            layouts = ["Desktop keyboard with a number pad", "Laptop keyboard or no number pad"]
+            _, old_layout, old_modifier = self._profile_choice()
+            chosen = self._ask_user("Choose the keyboard layout you normally use.", "Kasa keyboard layout",
+                                    choices=layouts, selected=int(old_layout == "laptop"))
+            layout = "laptop" if chosen == layouts[1] else "desktop" if chosen == layouts[0] else old_layout
+            default = DEFAULT_MODIFIER.get((profile, layout), "capslock,insert" if layout == "desktop" else "capslock")
+            modifier = self._ask_user("Which key should act as your screen reader modifier?",
+                                      "Kasa screen reader key", choices=self._KEY_LABELS,
+                                      selected=self._KEY_IDS.index(default))
+            modifier = self._KEY_IDS[self._KEY_LABELS.index(modifier)] if modifier in self._KEY_LABELS else default
+            self._apply_keyboard_draft({"profile": profile, "profile_layout": layout, "modifier": modifier})
+            self._save_settings_soon()
+            self._say_after_box(announcement(*self._profile_choice()))
+        if not installed_setup:
+            start = self._ask_user("Start Kasa at Windows sign in?", "Kasa setup",
+                                   choices=["Yes, start Kasa when I sign in", "No, I will press Control Alt K"],
+                                   selected=0 if st.start_at_sign_in else 1)
+            if start:
+                st.start_at_sign_in = start.startswith("Yes")
+                self._apply_setting("start_at_sign_in")
         self._save_settings_soon()
-        self.say("Setup done. Kasa plus Control plus S opens settings any time. Kasa plus F1 lists the keys. "
-                 "Please join the Kasa community with Kasa plus Alt plus J.", SpeechPriority.DIRECT_REQUEST)
+        self.say("Setup complete. Hold your chosen screen reader key and press 1 for keyboard help. "
+                 "Press your screen reader key, Control, Shift and K to change the profile at any time.",
+                 SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------ after unlocking the computer
     def _unlock_watch(self) -> None:
@@ -2315,6 +2331,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self._keyboard_focus_is_current():
             self._wake.set()
             return None
+        if self._keyboard_mode() == "browse" and getattr(self.sr.input_manager, "profile", "standard") == "classic":
+            if vk == 0x72 and mods in (set(), {"Shift"}):  # F3 and Shift+F3
+                return "browse:find_previous" if mods else "browse:find_next"
+            b = self.buffer
+            if (self.sr.input_manager.profile_layout == "laptop" and mods == {"Alt", "Shift"}
+                    and b is not None and b.current is not None and b.current.cell is not None):
+                cmds = {0x4D: "cell_left", 0xBE: "cell_right", 0x59: "cell_up",
+                        0x4E: "cell_down", 0xBC: "cell_current"}
+                if vk in cmds:
+                    return "browse:" + cmds[vk]
         try:
             self._browser_key(vk, mods)
         except Exception:
@@ -2995,11 +3021,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif gesture and gesture.startswith("browse:"):
                     self._last_browse_key = time.monotonic()
                     self._handle_browse(gesture[7:])
-                elif gesture and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
                     self._vdj_command(self._vdj_key_of(gesture))
-                elif gesture and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
                     self._vmix_command(self._vmix_key_of(gesture))
-                elif gesture and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
+                elif gesture and not self._profile_owns(gesture) and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
                     entry = self._premiere_key_of(gesture)
                     threading.Thread(target=self._premiere_run, args=(entry[0],), name="kasa-premiere",
                                      daemon=True).start()
@@ -4457,6 +4483,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode == "explore":
             self._request("explore", cmd)
             return
+        if cmd in ("find_next", "find_previous"):
+            self.say(self._find_again(cmd == "find_previous"), SpeechPriority.KEYBOARD_NAV)
+            return
+        if cmd == "cell_current":
+            self.say(self._profile_table_cell("current"), SpeechPriority.KEYBOARD_NAV)
+            return
         if cmd in ("cell_home", "cell_end", "cell_pageup", "cell_pagedown") and self.buffer is not None:
             item, text = self.buffer.cell_edge({"cell_home": "first column", "cell_end": "last column",
                                                 "cell_pageup": "first row", "cell_pagedown": "last row"}[cmd])
@@ -4641,6 +4673,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._navigator_mouse(reader)
                 elif op == "navigator_focus":
                     self._navigator_focus(reader)
+                elif op == "navigator_report":
+                    self._navigator_start(reader)
+                    el = getattr(self, "_explore_el", None)
+                    self.say(reader.describe(el) if el is not None else "Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
+                elif op == "navigator_to_focus":
+                    self._explore_el = getattr(reader, "last_focus_el", None) or reader.focused_element()
+                    self._navigator_from = reader.runtime_key(self._explore_el) if self._explore_el is not None else None
+                    self.say(reader.describe(self._explore_el) if self._explore_el is not None else "No focus.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "review":
                     self._review_now(reader, *req[1:])
                 elif op == "reader_info":
@@ -7161,13 +7201,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else "Phone numbers read with the sender's name.")
 
     # ------------------------------------------------------------- keyboard profiles
+    def _profile_owns(self, gesture: str) -> bool:
+        from ..core.input_manager import canonical_gesture
+        im = self.sr.input_manager
+        return bool(im.pending_layer or canonical_gesture(gesture) in getattr(im, "profile_keys", set()))
+
     def _profile_choice(self):
         """(profile, layout, modifier) in use."""
         st = self.sr.settings
         profile = getattr(st, "keyboard_profile", "standard")
         if profile not in ("classic", "navigator"):
             return "standard", "desktop", st.kasa_keys
-        return profile, getattr(st, f"{profile}_layout", "desktop"), getattr(st, f"{profile}_modifier", "insert")
+        from ..core.keyboard_profiles import DEFAULT_MODIFIER
+        layout = getattr(st, f"{profile}_layout", "desktop")
+        if layout not in ("desktop", "laptop"):
+            layout = "desktop"
+        modifier = getattr(st, f"{profile}_modifier", "")
+        if modifier not in self._KEY_IDS:
+            modifier = DEFAULT_MODIFIER[(profile, layout)]
+        return profile, layout, modifier
 
     def _apply_keyboard_profile(self) -> set:
         """Give the profile's keys to the input manager and its modifier to the keyboard hook, at once."""
@@ -7179,8 +7231,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
         keys = {KASA_KEY_CHOICES[k.strip()] for k in modifier.split(",") if k.strip() in KASA_KEY_CHOICES} \
             or {VK_CAPITAL, VK_INSERT}
-        if self.hook is not None:
+        if getattr(self, "hook", None) is not None:
             self.hook.tracker.kasa_vks = keys
+            self.hook.tracker.kasa_down = None
+            self.hook.tracker.kasa_used = False
         return keys
 
     def _keyboard_profile_request(self) -> str:
@@ -7208,15 +7262,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._read_unit_request("line")
 
     def _report_navigator_object(self) -> str:
-        if self.mode == "explore" and getattr(self, "_explore_el", None) is not None:
-            self._request("explore_say")
-            return ""
-        handler = self.sr.input_manager._handlers.get("say_focus")  # the navigator follows focus
-        return handler() if handler else ""
+        self._request("navigator_report")
+        return ""
 
     # ------------------------------------------------------------- keyboard profile commands (stage 3)
     def _register_profile_commands(self, im) -> None:
         """Commands behind the JAWS and NVDA keys of Kasa Classic and Kasa Navigator."""
+        im.register_handler("classic_virtual_features", lambda: self._elements_request() if self.mode in ("browse", "focus") else self._find_again(False))
+        im.register_handler("classic_table_layer", lambda: "Table navigation layer.")
+        im.register_handler("profile_time_date", self._profile_time_date)
+        im.register_handler("profile_battery", self._profile_battery)
+        im.register_handler("save_profile_settings", lambda: (self._save_settings_soon(), "Kasa settings saved.")[1])
+        im.register_handler("table_move_up", lambda: self._profile_table_move(-1, 0))
+        im.register_handler("table_move_down", lambda: self._profile_table_move(1, 0))
+        im.register_handler("table_move_left", lambda: self._profile_table_move(0, -1))
+        im.register_handler("table_move_right", lambda: self._profile_table_move(0, 1))
+        im.register_handler("table_first_cell", lambda: self._profile_table_cell("first"))
+        im.register_handler("table_last_cell", lambda: self._profile_table_cell("last"))
+        im.register_handler("table_current", lambda: self._profile_table_cell("current"))
+        im.register_handler("table_next", lambda: self._profile_table_jump(False))
+        im.register_handler("table_previous", lambda: self._profile_table_jump(True))
+        im.register_handler("navigator_to_focus", lambda: (self._request("navigator_to_focus"), "")[1])
+        im.register_handler("review_current_line", lambda: self._review_current("line"))
+        im.register_handler("review_current_word", lambda: self._review_current("word"))
+        im.register_handler("review_current_char", lambda: self._review_current("char"))
         im.register_handler("review_prev_line", lambda: self._review("line", -1))
         im.register_handler("review_next_line", lambda: self._review("line", 1))
         im.register_handler("review_prev_word", lambda: self._review("word", -1))
@@ -7272,6 +7341,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("say_all_column", lambda: self._table_line(True, True))
         im.register_handler("first_form_field", lambda: self._browse_jump("form field", False))
         im.register_handler("last_form_field", lambda: self._browse_jump("form field", True))
+        im.register_handler("elements_frames", lambda: self._elements_of("frame"))
         im.register_handler("elements_radios", lambda: self._elements_of("radio button"))
         im.register_handler("elements_combos", lambda: self._elements_of("combo box"))
         im.register_handler("elements_edits", lambda: self._elements_of("edit"))
@@ -7295,6 +7365,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._handle_browse(self._REVIEW_BROWSE[(unit, step)])
             return ""
         self._request("review", unit, step, edge)
+        return ""
+
+    def _review_current(self, unit: str) -> str:
+        if self.mode in ("browse", "ocr"):
+            return self._read_unit_request(unit)
+        self._request("review", unit, 0, "")
         return ""
 
     def _review_now(self, reader, unit: str, step: int, edge: str) -> None:
@@ -7450,6 +7526,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         held.add(button)
         return f"{button.capitalize()} mouse button held down. Press the same keys again to let go."
 
+    def _profile_time_date(self) -> str:
+        from datetime import datetime
+        from ..core.status import describe_time
+        now = datetime.now()
+        if self._twice("profile_time_date"):
+            return now.strftime("%A, %d %B %Y")
+        return describe_time(now).split(",")[0]
+
+    def _profile_battery(self) -> str:
+        from ..core.status import describe_battery, read_battery
+        return describe_battery(read_battery())
+
+    def _profile_table_move(self, row, col) -> str:
+        b = self.buffer
+        if self.mode not in ("browse", "focus") or b is None:
+            return "Not in a table."
+        item, text = b.move_cell(row, col)
+        if item is not None:
+            self._request("scroll", item)
+        return text
+
+    def _profile_table_cell(self, which: str) -> str:
+        b = self.buffer
+        if self.mode not in ("browse", "focus") or b is None or b.current is None or b.current.cell is None:
+            return "Not in a table."
+        table, row, col = b.current.cell
+        cells = b._cells(table)
+        if which != "current":
+            row, col = min(cells) if which == "first" else max(cells)
+            b.index = cells[(row, col)]
+            self._request("scroll", b.current)
+        return f"row {row+1}, column {col+1}. {b._cell_text(b.index)}"
+
+    def _profile_table_jump(self, backwards: bool) -> str:
+        if self.mode not in ("browse", "focus") or self.buffer is None:
+            return "Not in a document."
+        item, text = self.buffer.quick_nav("t", backwards=backwards)
+        if item is not None:
+            self._request("scroll", item)
+        return text
+
     def _table_edge(self, which: str) -> str:
         b = self.buffer
         if self.mode not in ("browse", "focus") or b is None or not b.items:
@@ -7578,6 +7695,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _pc_cursor(self) -> str:
         if self.mode == "explore":
             self._close_transient_mode("pc cursor")
+        if self.mode == "focus" and self.buffer is not None:
+            self.mode = "browse"
+            self._typing_field = False
+            self._announce_input_mode(False, explicit=True)
+            self._request("rebuild_sync")
+            return "Virtual cursor."
         handler = self.sr.input_manager._handlers.get("say_focus")
         return "Focus. " + (handler() or "") if handler else "Focus."
 
@@ -7686,8 +7809,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._keyboard_mode, intercept=self._intercept_key,
-                               layer_pending=lambda: bool(im.pending_layer),
-                               numpad_free=lambda: not self.sr.speech.asleep and not self._focus_state()[1])
+                               layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
+                               numpad_free=lambda: not self.sr.speech.asleep and
+                               (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
+                                or not self._focus_state()[1]))
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
 
         try:

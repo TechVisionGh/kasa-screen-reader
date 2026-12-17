@@ -66,6 +66,12 @@ and start NVDA again with Ctrl+Alt+N.
 
 **Keyboard profiles: keys you already know from JAWS or NVDA**
 
+On the first launch after a fresh installation, Kasa asks which keyboard commands you already know: Kasa Standard for the original Kasa keys, Kasa Classic for JAWS users, or Kasa Navigator for NVDA users. Choose Desktop or Laptop, then select Insert, Caps Lock or both. The selection takes effect immediately and is saved for future starts. Existing installations keep their saved profile. To change it, hold your screen reader modifier and press Control+Shift+K.
+
+Classic users: Kasa+Space, T opens the table layer; arrows move between cells, Home/End move within the row, Ctrl+Home/End move to the first or last cell, Shift+Up reads the row, Shift+Numpad5 reads the column, and Escape exits. For Classic, the assistant is on Kasa+Alt+Shift+A, leaving Kasa+Ctrl+A available for the radio-button list. In Navigator laptop mode, the assistant remains on Kasa+Ctrl+A.
+
+Some commands that depend on functionality specific to another screen reader are not yet available in Kasa. Kasa reports that rather than invoking a different feature. Input help is on the screen reader modifier+1.
+
 | Keys | What it does |
 | --- | --- |
 | Kasa+Ctrl+Shift+K | Opens Kasa settings on the Keyboard page, on "Keyboard profile". Use the arrows to choose Kasa Standard (the keys in this guide), Kasa Classic (keys familiar to JAWS users) or Kasa Navigator (keys familiar to NVDA users); your choice is already selected, there is nothing to press. Tab to "Layout" and arrow to Desktop or Laptop, Tab to "Screen reader key" and arrow to Insert, Caps Lock or both. Then press Enter for OK. Kasa says, for example, "Kasa Navigator, Laptop layout, Caps Lock modifier." Speech does not restart. |
@@ -150,7 +156,7 @@ More keys from JAWS and NVDA that now work in these profiles (desktop keys first
 The full list of every JAWS and NVDA key and its status is in KEYBOARD_PROFILES.md.
 
 Number pad keys without the Kasa key work only with Num Lock off, and never while you type in a text box. With
-Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Ctrl+A in both profiles,
+Num Lock on, the number pad types numbers. On laptops, the voice assistant is on Kasa+Alt+Shift+A in Classic and Kasa+Ctrl+A in Navigator,
 because Kasa+A reads continuously there.
 
 Kasa+T, Kasa+Tab, Kasa+1, Kasa+F7 and Kasa+Ctrl+F work in both, as in the rest of this guide. The full list,
