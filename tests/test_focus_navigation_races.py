@@ -102,6 +102,38 @@ class TestRuntimeNavigationOrdering(unittest.TestCase):
     def spoken(self):
         return [call.args[0] for call in self.rt.say.call_args_list]
 
+    def test_usage_hint_is_idle_only_and_discarded_on_recycled_focus_or_key(self):
+        for change in ("none", "recycled", "key", "window", "disabled"):
+            with self.subTest(change=change):
+                focused = node("same", "First")
+                self.rt.sr.settings.usage_hints = True
+                self.rt._loop_state["last_node"] = focused
+                self.rt._key_event_sequence = 1
+                self.rt.sr.speech.current_utterance = None
+                self.rt.sr.speech.speak_if_idle = Mock()
+                hwnd = [10]
+                def wait(delay):
+                    if delay == 0.5:
+                        if change == "recycled":
+                            self.rt._loop_state["last_node"] = node("same", "Second")
+                        elif change == "key":
+                            self.rt._key_event_sequence += 1
+                        elif change == "window":
+                            hwnd[0] = 20
+                        elif change == "disabled":
+                            self.rt.sr.settings.usage_hints = False
+                    return False
+                with patch.object(self.rt._stop, "wait", side_effect=wait), \
+                     patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]), \
+                     patch("kasa_sr.platform_win.runtime.threading.Thread",
+                           side_effect=lambda target, **kw: Mock(start=target)):
+                    self.rt._usage_hint_later(focused)
+                if change == "none":
+                    self.rt.sr.speech.speak_if_idle.assert_called_once_with(
+                        "Press Enter or Space to activate.", app_name="notepad")
+                else:
+                    self.rt.sr.speech.speak_if_idle.assert_not_called()
+
     def test_virtualized_control_reusing_runtime_id_is_read(self):
         reader = Reader(node("same", "First", Role.LIST_ITEM, position_in_set=1, set_size=3),
                         node("same", "Second", Role.LIST_ITEM, position_in_set=2, set_size=3))

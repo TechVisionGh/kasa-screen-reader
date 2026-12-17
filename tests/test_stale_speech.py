@@ -1,10 +1,54 @@
 """Talkative's lesson for Kasa: when you move on, speech still waiting for the item you left is dropped."""
 import unittest
 
-from kasa_sr.speech.speech_engine import SpeechEngine, SpeechPriority
+from kasa_sr.speech.speech_engine import SpeechEngine, SpeechPriority, UtteranceStatus
 
 
 class TestStaleSpeech(unittest.TestCase):
+    def test_queued_key_feedback_keeps_original_priority_pitch_and_history(self):
+        from unittest.mock import Mock
+        eng = SpeechEngine()
+        eng._emit = Mock()
+        eng.speak("Alert", SpeechPriority.URGENT_ALERT)
+        key = eng.speak("Escape", SpeechPriority.KEYBOARD_NAV, key_feedback=True, pitch_delta=4)
+        eng.speak("Old control", SpeechPriority.KEYBOARD_NAV)
+        self.assertEqual(eng.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True), 1)
+        focus = eng.speak("New control", SpeechPriority.KEYBOARD_NAV)
+        eng._on_backend_idle()
+        self.assertIs(eng.current_utterance, key)
+        self.assertTrue(key.key_feedback)
+        eng._emit.assert_called_with(key, 4, False)
+        self.assertEqual(key.status, UtteranceStatus.SPOKEN)
+        self.assertEqual(len(eng.search_history("Escape")), 1)
+        self.assertEqual(list(eng.deferred_queue), [focus])
+        eng._on_backend_idle()
+        self.assertIs(eng.current_utterance, focus)
+        self.assertEqual(len(eng.search_history("New control")), 1)
+
+    def test_key_pressed_before_deferred_focus_starts_still_cancels_it(self):
+        import time
+        eng = SpeechEngine()
+        eng.speak("Alert", SpeechPriority.URGENT_ALERT)
+        old = eng.speak("Old control", SpeechPriority.KEYBOARD_NAV)
+        cutoff = time.perf_counter()
+        eng._on_backend_idle()
+        self.assertIs(eng.current_utterance, old)
+        self.assertTrue(eng.stop_if_older(cutoff))
+        self.assertIsNone(eng.current_utterance)
+
+    def test_forced_mode_confirmation_survives_defer_and_muted_items_do_not(self):
+        eng = SpeechEngine()
+        eng.speak("Alert", SpeechPriority.URGENT_ALERT)
+        old = eng.speak("Old control", SpeechPriority.KEYBOARD_NAV)
+        eng.speech_mode = "off"
+        confirm = eng.speak("Speech mode off", force=True)
+        eng._on_backend_idle()
+        self.assertEqual(old.status, UtteranceStatus.SILENCED)
+        self.assertIs(eng.current_utterance, confirm)
+        self.assertEqual(confirm.status, UtteranceStatus.SPOKEN)
+        eng._on_backend_idle()
+        self.assertIsNone(eng.current_utterance)
+
     def test_only_old_focus_readings_are_dropped(self):
         eng = SpeechEngine()
         eng.attach_backends([])
