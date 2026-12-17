@@ -151,6 +151,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._tab_request = None
         self._document_lock = threading.Lock()
         self._ocr_init_lock = threading.Lock()
+        self._recognition_lock = threading.RLock()
+        self._recognition_generation = 0
+        self._ocr_active = False
+        self._pdf_starting = False
         self._caret_requests: deque[tuple] = deque(maxlen=1)
         self._last_edit_selection: str | None = None
         self._live_events: deque[tuple] = deque(maxlen=32)
@@ -252,6 +256,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("access_recovery", self._access_recovery_request)
         im.register_handler("terminal_search", self._terminal_search_request)
         im.register_handler("ocr_focused", self._ocr_review_request)
+        im.register_handler("ocr_selected_control", lambda: self._ocr_review_request("control"))
+        im.register_handler("ocr_entire_screen", lambda: self._ocr_review_request("screen"))
+        im.register_handler("cancel_recognition", self._cancel_recognition)
+        im.register_handler("cycle_mouse_echo_unit", self._cycle_mouse_echo_unit)
+        im.register_handler("classic_skim_read", self._classic_skim_request)
         im.register_handler("kasa_modifier_settings", self._kasa_modifier_request)
         im.register_handler("read_paper", self._document_reader_request)
         im.register_handler("ocr_watch", self._ocr_watch_toggle)
@@ -3449,42 +3458,108 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._ocr = WindowsOcr()
             return self._ocr
 
-    def _ocr_review_request(self) -> str:
+    def _begin_recognition(self, pdf=False):
+        with self._recognition_lock:
+            self._recognition_generation += 1
+            self._ocr_active = not pdf
+            self._pdf_starting = pdf
+            return self._recognition_generation
+
+    def _cancel_recognition(self) -> str:
+        """Invalidate pending results immediately; stopping the helper is not required for safe cancellation."""
+        with self._recognition_lock:
+            job = getattr(self, "_pdf_job", None)
+            active = self._ocr_active or self._pdf_starting or job is not None
+            if not active:
+                return "No recognition is in progress."
+            self._recognition_generation += 1
+            self._ocr_active = self._pdf_starting = False
+            self._pdf_job = None
+        if job is not None:
+            try:
+                job.stop()
+            except Exception:
+                pass
+        return "Recognition cancelled. Completed pages remain available." if job is not None else "Recognition cancelled."
+
+    def _ocr_review_request(self, scope="window") -> str:
         if self._focus_state()[0]:
             return "Protected input. Screen recognition is unavailable here."
-        threading.Thread(target=self._ocr_review, name="kasa-ocr", daemon=True).start()
-        return "Reading screen."
-
-    def _ocr_review(self) -> None:
-        result = self._capture_ocr_review()
-        if result.startswith("Screen recognition,"):
-            result += " Press Enter to click the current line or Escape to finish."
-        self.say(result, SpeechPriority.DIRECT_REQUEST)
-
-    def _capture_ocr_review(self) -> str:
-        from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.windows_ocr import foreground_window_rect
-        if self._focus_state()[0]:
-            return "Screen review is unavailable in protected input."
         try:
             target = foreground_window_rect()
-            hwnd, x, y, w, h = target
-            lines = self._get_ocr().recognize(x, y, w, h)
-            if foreground_window_rect() != target or self._focus_state()[0]:
-                return "The screen changed during recognition. Ask me to scan again."
         except Exception:
-            self.log("OCR failed:\n" + traceback.format_exc())
-            return "Screen recognition failed."
-        if not lines:
-            return "No visible text found."
-        items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center) for i, ln in enumerate(lines)]
-        if self.mode != "ocr":
-            self._before_ocr = (self.mode, self.buffer)
-        self.buffer = BrowseBuffer(items, title="OCR")
-        self._ocr_capture = (self.buffer, target)
-        self.mode = "ocr"
-        return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
-                f"{items[0].name[:250]}")
+            return "The foreground window is unavailable."
+        node = self._focus_node() if scope == "control" else None
+        if scope == "control" and (not self._keyboard_focus_is_current() or node is None or not node.bounds):
+            return "No visible control is focused."
+        token = self._begin_recognition()
+        threading.Thread(target=self._ocr_review, args=(scope, token, target, node),
+                         name="kasa-ocr", daemon=True).start()
+        return {"window": "Reading window.", "screen": "Reading entire screen locally.",
+                "control": "Reading focused control."}[scope]
+
+    def _ocr_review(self, scope="window", token=None, target=None, node=None) -> None:
+        token = self._begin_recognition() if token is None else token
+        result = self._capture_ocr_review(scope, token, target, node)
+        if result.startswith("Screen recognition,"):
+            result += (" Press Enter to click the current line or Escape to finish." if scope == "window"
+                       else " Use arrows to read. Escape to finish.")
+        with self._recognition_lock:
+            if token == self._recognition_generation and result:
+                self.say(result, SpeechPriority.DIRECT_REQUEST)
+
+    def _capture_ocr_review(self, scope="window", token=None, target=None, node=None) -> str:
+        from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
+        from ..vision_comm.windows_ocr import foreground_window_rect, virtual_screen_rect
+        from .vision_util import focused_control_rect
+        token = self._begin_recognition() if token is None else token
+        def valid():
+            return token == self._recognition_generation and not self._focus_state()[0]
+        try:
+            if not valid():
+                return ""
+            target = target if target is not None else foreground_window_rect()
+            if target != foreground_window_rect() or not target[0]:
+                return "The screen changed during recognition. Ask me to scan again."
+            area = target[1:]
+            if scope == "screen":
+                area = virtual_screen_rect()
+            elif scope == "control":
+                if node is None or self._focus_node() is not node or not self._keyboard_focus_is_current():
+                    return "Focus changed. Ask me to scan the control again."
+                area = focused_control_rect(node.bounds, area)
+            if area is None or min(area[2:]) <= 0:
+                return "The requested area is not visible."
+            lines = self._get_ocr().recognize(*area)
+            with self._recognition_lock:
+                if not valid():
+                    return ""
+                if (foreground_window_rect() != target
+                        or (scope == "control" and self._focus_node() is not node)
+                        or (scope == "screen" and virtual_screen_rect() != area)):
+                    return "The screen changed during recognition. Ask me to scan again."
+                if not lines:
+                    return "No visible text found."
+                # Only original window review has click coordinates. Whole-screen and control scans are read-only.
+                items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center if scope == "window" else None)
+                         for i, ln in enumerate(lines)]
+                if self.mode != "ocr":
+                    self._before_ocr = (self.mode, self.buffer)
+                self.buffer = BrowseBuffer(items, title="OCR")
+                self._ocr_capture = (self.buffer, target) if scope == "window" else (None, None)
+                self.mode = "ocr"
+                return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
+                        f"{items[0].name[:250]}")
+        except Exception:
+            if valid():
+                self.log("OCR failed:\n" + traceback.format_exc())
+                return "Screen recognition failed."
+            return ""
+        finally:
+            with self._recognition_lock:
+                if token == self._recognition_generation:
+                    self._ocr_active = False
 
     def _browse_caret(self, b):
         """The letter and word position inside browse mode's lines (for Ctrl+arrows and selecting)."""
@@ -3538,7 +3613,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._open_pdf_view()  # back to the PDF you were reading
                 return ""
             return f"Still reading: page {job.done + 1} of {job.pages or 'the PDF'}." if job.pages else "Opening the PDF."
-        threading.Thread(target=self._read_pdf, name="kasa-pdf-start", daemon=True).start()
+        if self._pdf_starting:
+            return "PDF recognition is already starting."
+        token = self._begin_recognition(pdf=True)
+        threading.Thread(target=self._read_pdf, kwargs={"token": token}, name="kasa-pdf-start", daemon=True).start()
         return "Reading the PDF. Kasa will use embedded text or local recognition. Page 1 comes first."
 
     def _pdf_path(self) -> Optional[str]:
@@ -3605,54 +3683,73 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if before:
                 self._front_hwnd(before)
 
-    def _read_pdf(self, path_override: str | None = None, handwritten: bool = False) -> None:
+    def _read_pdf(self, path_override: str | None = None, handwritten: bool = False, token=None) -> None:
         from ..reading.browse_buffer import HEADING, TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.pdf_ocr import PdfReader
+        token = self._begin_recognition(pdf=True) if token is None else token
         path = path_override or self._pdf_path()
-        if not path:
-            self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
-            return
+        with self._recognition_lock:
+            if token != self._recognition_generation:
+                return
+            if not path or self._focus_state()[0]:
+                self._pdf_starting = False
+                if not path:
+                    self.say("No PDF chosen.", SpeechPriority.DIRECT_REQUEST)
+                return
         name = os.path.basename(path)
         self.log("pdf: checking text layers and local recognition")
         buffer = BrowseBuffer([], title=name)
-        self._pdf_buffer = buffer
         started = time.monotonic()
 
         def on_page(no: int, total: int, lines) -> None:
-            if self._pdf_job is not job:
-                return
-            source = ("handwriting recognition" if handwritten else
-                      "embedded text" if no in job.embedded_pages else "local text recognition")
-            heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
-            heading.level = 2
-            buffer.items.append(heading)
-            if lines:
-                buffer.items.extend(BrowseItem(TEXT, ln, key=f"pdf-{no}-{i}") for i, ln in enumerate(lines))
-            else:
-                buffer.items.append(BrowseItem(TEXT, "No text found on this page.", key=f"pdf-{no}-0"))
-            if no == 1:
-                self._open_pdf_view(first=True, total=total)
+            with self._recognition_lock:
+                if self._pdf_job is not job:
+                    return
+                source = ("handwriting recognition" if handwritten else
+                          "embedded text" if no in job.embedded_pages else "local text recognition")
+                heading = BrowseItem(HEADING, f"Page {no} of {total}, {source}", key=f"pdf-page-{no}")
+                heading.level = 2
+                buffer.items.append(heading)
+                if lines:
+                    buffer.items.extend(BrowseItem(TEXT, ln, key=f"pdf-{no}-{i}") for i, ln in enumerate(lines))
+                else:
+                    buffer.items.append(BrowseItem(TEXT, "No text found on this page.", key=f"pdf-{no}-0"))
+                if no == 1:
+                    self._open_pdf_view(first=True, total=total)
 
         def on_end(error) -> None:
-            if self._pdf_job is not job:
-                return
-            self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
-                     f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
-            if error:
+            with self._recognition_lock:
+                if self._pdf_job is not job:
+                    return
+                self.log(f"pdf: finished pages={job.done if job else 0}/{job.pages if job else 0} "
+                         f"in {int(time.monotonic() - started)} s" + (f" error={error}" if error else ""))
+                if error:
+                    self._pdf_job = None
+                    said = (f"PDF reading stopped after {job.done} pages. You can review those pages."
+                            if buffer.items else "Kasa could not read this PDF.")
+                    self.say(said, SpeechPriority.DIRECT_REQUEST)
+                    return
+                if job.pages > 1:
+                    self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
+                                         defer_if_busy=True)
                 self._pdf_job = None
-                said = (f"PDF reading stopped after {job.done} pages. You can review those pages."
-                        if buffer.items else "Kasa could not read this PDF.")
-                self.say(said, SpeechPriority.DIRECT_REQUEST)
-                return
-            if job.pages > 1:
-                self.sr.speech.speak(f"All {job.done} pages of {name} are ready.", priority=SpeechPriority.BACKGROUND,
-                                     defer_if_busy=True)
-            self._pdf_job = None
 
-        recognizer = self._local_handwriting_reader().read_page if handwritten else None
-        job = PdfReader(path, on_page, on_end, image_reader=recognizer)
-        self._pdf_job = job
-        job.start()
+        try:
+            recognizer = self._local_handwriting_reader().read_page if handwritten else None
+            job = PdfReader(path, on_page, on_end, image_reader=recognizer)
+        except Exception:
+            with self._recognition_lock:
+                if token == self._recognition_generation:
+                    self._pdf_starting = False
+                    self.say("Kasa could not start PDF recognition.", SpeechPriority.DIRECT_REQUEST)
+            return
+        with self._recognition_lock:
+            if token != self._recognition_generation:
+                return
+            self._pdf_starting = False
+            self._pdf_buffer = buffer
+            self._pdf_job = job
+            job.start()
 
     def _open_pdf_view(self, first: bool = False, total: int = 0) -> None:
         buffer = getattr(self, "_pdf_buffer", None)
@@ -6668,6 +6765,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             out = spell(text.strip()) if twice else text
         self.say(out, SpeechPriority.DIRECT_REQUEST)
 
+    def _classic_skim_request(self) -> str:
+        if self._focus_state()[0]:
+            return "Protected input."
+        if self.mode != "browse" or self.buffer is None or not self.buffer.items:
+            return "Skim reading is available in browse mode."
+        run = getattr(self, "_say_all_run", 0)
+        threading.Thread(target=self._classic_skim_browse, args=(run, self.buffer),
+                         name="kasa-skim-reading", daemon=True).start()
+        return ""
+
+    def _classic_skim_browse(self, run, buffer) -> None:
+        """Speak heading text and the opening line of each paragraph. Any key stops at the current passage."""
+        for i in range(buffer.index, len(buffer.items)):
+            if (self.buffer is not buffer or self.mode != "browse" or self._focus_state()[0]
+                    or getattr(self, "_say_all_run", 0) != run or self._stop.is_set()):
+                return
+            if i >= len(buffer.items):
+                return
+            item = buffer.items[i]
+            if item.kind not in ("text", "heading"):
+                continue
+            if "#" in item.key and "paragraph" not in item.starts:
+                # Wrapped continuation of the same source element, not a new paragraph.
+                continue
+            words = item.speech()
+            if not words.strip():
+                continue
+            buffer.index = i
+            self._browse_caret(buffer).place(i, 0)
+            self._request("scroll", item)
+            self.sr.speech.speak(words, priority=SpeechPriority.CONTINUOUS_READING)
+            if not self._wait_spoken(run, words):
+                return
+
     def _say_all_request(self) -> str:
         run = getattr(self, "_say_all_run", 0)
         if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
@@ -6957,6 +7088,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._start_mouse_thread()
         return "Mouse reading on." if on else "Mouse reading off."
 
+    def _cycle_mouse_echo_unit(self) -> str:
+        units = ("character", "word", "line", "paragraph")
+        current = getattr(self.sr.settings, "mouse_echo_unit", "line")
+        next_unit = units[(units.index(current) + 1) % len(units)] if current in units else "line"
+        self.sr.settings.mouse_echo_unit = next_unit
+        self._mouse_last = ""
+        self._save_settings_soon()
+        return f"Mouse echo: {next_unit}."
+
     def _mouse_on(self) -> bool:
         st = self.sr.settings
         return bool(getattr(st, "mouse_reading", False) or st.mouse_tracking)
@@ -7000,8 +7140,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             protected = True
         if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
             protected = True
-        line = "" if protected else reader.line_at_point(el, x, y)
-        mark = f"{key}|{line}"
+        unit = getattr(self.sr.settings, "mouse_echo_unit", "line")
+        if unit not in ("character", "word", "line", "paragraph"):
+            unit = "line"
+        line = "" if protected else (reader.line_at_point(el, x, y) if unit == "line"
+                                    else reader.text_at_point(el, x, y, unit))
+        mark = f"{key}|{unit}|{line}"
         if mark == getattr(self, "_mouse_last", ""):
             return  # same thing as before: said once
         self._mouse_last = mark

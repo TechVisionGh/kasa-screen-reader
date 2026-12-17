@@ -77,6 +77,9 @@ def _rows() -> List[Row]:
             "General")
         add("classic", layout, "Kasa+1", "toggle_keyboard_help",
             "Keyboard help on or off: keys say what they do instead of doing it.", J, "General")
+        if lap:
+            add("classic", layout, "Escape", "builtin:leave_focus_mode",
+                "Leave forms mode when editing a web field; otherwise Escape remains native.", J, "Forms", context="web page")
         add("classic", layout, "Kasa+Space J", "open_help_search", "Search Kasa's commands by name.", J,
             "Layered commands", context="layer")
         add("classic", layout, "Kasa+2", "classic_typing_echo", "Cycle typing echo: characters, words, both or off.",
@@ -161,6 +164,11 @@ _STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa let
 # Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
 _WORDS = {"read_window": "Read the window from the top: a page from its start, a dialog's text.",
           "read_clipboard": "Say the text on the clipboard.",
+          "classic_skim_read": "Read the opening line of each paragraph and headings in browse mode.",
+          "ocr_selected_control": "Recognize the focused control locally, without clicking.",
+          "ocr_entire_screen": "Recognize text on all monitors locally, without clicking.",
+          "cancel_recognition": "Cancel local screen or PDF recognition and discard late results.",
+          "cycle_mouse_echo_unit": "Cycle the mouse echo between character, word, line and paragraph.",
           "copy_last_spoken": "Copy the last thing Kasa said to the clipboard.",
           "refresh_browse": "Build the page view again, to catch what changed.",
           "elements_buttons": "List the page's buttons.", "elements_fields": "List the page's form fields.",

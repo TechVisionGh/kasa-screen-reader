@@ -312,7 +312,7 @@ JAWS: List[Entry] = [
     ("Reading", "Voice rate up for now", "ALT+CTRL+PAGE UP", "ALT+CTRL+PAGE UP", "speech_rate_up"),
     ("Reading", "Voice rate down for now", "ALT+CTRL+PAGE DOWN", "ALT+CTRL+PAGE DOWN", "speech_rate_down"),
     ("Reading", "Voice rate up, kept", "ALT+WINDOWS+CTRL+PAGE UP", "ALT+WINDOWS+CTRL+PAGE UP", "todo"),
-    ("Reading", "Skim reading", "CTRL+INSERT+DOWN ARROW", "CAPS LOCK+CTRL+DOWN ARROW", "todo"),
+    ("Reading", "Skim reading", "CTRL+INSERT+DOWN ARROW", "CAPS LOCK+CTRL+DOWN ARROW", "classic_skim_read"),
     ("Reading", "Skim reading preferences", "CTRL+SHIFT+INSERT+DOWN ARROW", "CAPS LOCK+CTRL+SHIFT+DOWN ARROW",
      "product"),
     ("Reading", "Speech mode", "INSERT+SPACEBAR S", "CAPS LOCK+SPACEBAR S", "cycle_speech_mode"),
@@ -382,15 +382,15 @@ JAWS: List[Entry] = [
     ("OCR", "Image into Word", "INSERT+SPACEBAR O R", "CAPS LOCK+SPACEBAR O R", "todo"),
     ("OCR", "Open PDF", "INSERT+SPACEBAR O D", "CAPS LOCK+SPACEBAR O D", "read_pdf"),
     ("OCR", "Application window", "INSERT+SPACEBAR O W", "CAPS LOCK+SPACEBAR O W", "ocr_focused"),
-    ("OCR", "Entire screen", "INSERT+SPACEBAR O S", "CAPS LOCK+SPACEBAR O S", "ai_recognize"),
-    ("OCR", "Selected control", "INSERT+SPACEBAR O C", "CAPS LOCK+SPACEBAR O C", "ocr_focused"),
-    ("OCR", "Cancel recognition", "INSERT+SPACEBAR O Q", "CAPS LOCK+SPACEBAR O Q", "todo"),
+    ("OCR", "Entire screen", "INSERT+SPACEBAR O S", "CAPS LOCK+SPACEBAR O S", "ocr_entire_screen"),
+    ("OCR", "Selected control", "INSERT+SPACEBAR O C", "CAPS LOCK+SPACEBAR O C", "ocr_selected_control"),
+    ("OCR", "Cancel recognition", "INSERT+SPACEBAR O Q", "CAPS LOCK+SPACEBAR O Q", "cancel_recognition"),
     ("Picture Smart", "From camera or scanner", "INSERT+SPACEBAR P A", "CAPS LOCK+SPACEBAR P A", "todo"),
     ("Picture Smart", "Selected image file", "INSERT+SPACEBAR P F", "CAPS LOCK+SPACEBAR P F", "todo"),
     ("Picture Smart", "Clipboard image", "INSERT+SPACEBAR P B", "CAPS LOCK+SPACEBAR P B", "describe_clipboard_image"),
     ("Picture Smart", "Current control", "INSERT+SPACEBAR P C", "CAPS LOCK+SPACEBAR P C", "ai_describe"),
     ("Mouse echo", "Mouse echo on or off", "INSERT+SPACEBAR E O", "CAPS LOCK+SPACEBAR E O", "mouse_tracking"),
-    ("Mouse echo", "Echo character, word, line, paragraph", "INSERT+SPACEBAR E C", "CAPS LOCK+SPACEBAR E C", "todo"),
+    ("Mouse echo", "Echo character, word, line, paragraph", "INSERT+SPACEBAR E C", "CAPS LOCK+SPACEBAR E C", "cycle_mouse_echo_unit"),
     ("Touch cursor", "Touch cursor keys", "SHIFT+NUM PAD PLUS", "CAPS LOCK+SHIFT+SEMICOLON", "todo"),
     ("Windows", "Start, Action Center, Explorer, Settings, Run, search, taskbar (WINDOWS+key)", "WINDOWS", "WINDOWS",
      "app"),
@@ -423,7 +423,10 @@ def kasa_gesture(ref: str) -> Optional[str]:
     if not ref or " to " in ref or ref.lower() in ("in math", "arrows", "windows"):
         return None
     steps = []
-    for step in ref.split(" ") if "SPACEBAR " in ref.upper() else [ref]:
+    # The opener may itself contain spaces (CAPS LOCK, NUM PAD). Split only after Spacebar.
+    layered = re.fullmatch(r"(.+\+SPACEBAR)\s+(.+)", ref, re.IGNORECASE)
+    sequence = [layered.group(1), *layered.group(2).split()] if layered else [ref]
+    for step in sequence:
         parts = []
         for raw in step.split("+"):
             key = raw.strip().lower()

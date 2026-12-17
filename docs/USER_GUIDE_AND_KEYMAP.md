@@ -112,7 +112,11 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+F12 | Say the time. |
 | Kasa+F | Say the font and formatting. |
 | Numpad Slash, Numpad Star; Kasa+8, Kasa+9 | Left click, right click. |
-| Kasa+Space then O then A, F, D, S or C | Text recognition: camera, picture file, PDF, whole screen, or the item you are on. |
+| Kasa+Space then O then A or F | Open the document reader to choose camera or picture file. |
+| Kasa+Space then O then D | Read PDF. |
+| Kasa+Space then O then S or C | Local text recognition of the whole virtual screen or the focused control (read-only). |
+| Kasa+Space then O then Q | Cancel pending local screen/control/PDF recognition. A local OCR helper may finish internally, but cancelled results are ignored. Completed PDF pages remain available. |
+| Classic: Kasa+Ctrl+Down | Skim reading in browse mode: headings and opening lines of paragraphs. Any key stops. |
 | Kasa+Space then P then C | Describe the item you are on with AI. |
 
 | Kasa Navigator keys (Desktop, then Laptop) | What it does |
@@ -465,6 +469,7 @@ it closes a window or locks the computer.
 | Kasa+] | Right mouse click where the mouse pointer is (or on the item you are exploring). |
 | Kasa+\ | Move the mouse pointer to the item you are on. |
 | Kasa+Ctrl+M | Mouse reading on or off: Kasa reads what is under the mouse pointer. |
+| Classic: Kasa+Space then E then C | Cycle mouse echo unit: character, word, line, paragraph. If the application does not supply UIA text at the pointer, Kasa reads the object instead. |
 | Kasa+M | Bring speech, braille and the magnifier to the same place. (Not ready yet: braille and the magnifier are still being built.) |
 | Kasa+Alt+C | Screen curtain: blacks out the screen for privacy while Kasa keeps working. (Not ready yet: Kasa says so and the screen stays visible.) |
 

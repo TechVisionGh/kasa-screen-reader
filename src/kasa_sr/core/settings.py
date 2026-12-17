@@ -114,6 +114,7 @@ class UserSettings:
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     auto_read_no_text_terminals: bool = True  # Git Bash, PuTTY and the like: read with screen recognition
     mouse_tracking: bool = False        # (old setting, kept for saved files)
+    mouse_echo_unit: str = "line"       # character, word, line, or paragraph
     mouse_reading: bool = True          # read what is under the mouse as it moves, like touch on a phone (Kasa+Ctrl+M)
     muted_notification_apps: list = field(default_factory=list)  # apps whose notifications are kept, not read
     notification_pitch: int = 4         # notifications in a higher voice, so they sound apart from your reading

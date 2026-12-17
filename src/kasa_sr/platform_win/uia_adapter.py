@@ -890,7 +890,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         return out
 
     def line_at_point(self, el: Any, x: int, y: int) -> str:
-        """The line of text under the mouse, as NVDA reads it, when the element holds text (documents, pages)."""
+        """The line of text under the mouse."""
+        return self.text_at_point(el, x, y, "line")
+
+    def text_at_point(self, el: Any, x: int, y: int, unit: str) -> str:
+        """Read a UIA text unit at the pointer without moving focus or the system caret."""
         try:
             if el is None or el.CurrentIsPassword:
                 return ""
@@ -900,8 +904,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if not pat:
                 return ""
             rng = pat.QueryInterface(IUIAutomationTextPattern).RangeFromPoint(wintypes.POINT(x, y))
-            rng.ExpandToEnclosingUnit(3)  # TextUnit_Line
-            return " ".join((rng.GetText(400) or "").split())
+            rng.ExpandToEnclosingUnit({"character": 0, "word": 2, "line": 3, "paragraph": 4}[unit])
+            raw = rng.GetText(400) or ""
+            if unit == "character":
+                from ..core.typing_echo import speakable_char
+                return speakable_char(raw) if raw else ""
+            return " ".join(raw.split())
         except Exception:
             return ""
 
