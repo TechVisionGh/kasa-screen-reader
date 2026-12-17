@@ -272,15 +272,15 @@ JAWS: List[Entry] = [
     ("Forms", "List combo boxes", "CTRL+INSERT+C", "CAPS LOCK+CTRL+C", "elements_combos"),
     ("Forms", "List edit boxes", "CTRL+INSERT+E", "CAPS LOCK+CTRL+E", "elements_edits"),
     ("Forms", "List check boxes", "CTRL+INSERT+X", "CAPS LOCK+CTRL+X", "elements_checkboxes"),
-    ("Tables", "Table layer help", "INSERT+SPACEBAR T ?", "CAPS LOCK+SPACEBAR T ?", "todo"),
-    ("Tables", "Select table", "F8", "F8", "todo"),
-    ("Tables", "Next or prior row", "WINDOWS+ALT+DOWN ARROW", "WINDOWS+ALT+DOWN ARROW", "todo"),
-    ("Tables", "Read row", "WINDOWS+COMMA", "WINDOWS+COMMA", "todo"),
-    ("Tables", "Next or prior column", "WINDOWS+ALT+RIGHT ARROW", "WINDOWS+ALT+RIGHT ARROW", "todo"),
-    ("Tables", "Read column", "WINDOWS+PERIOD", "WINDOWS+PERIOD", "todo"),
+    ("Tables", "Table layer help", "INSERT+SPACEBAR T ?", "CAPS LOCK+SPACEBAR T ?", "builtin:classic_table"),
+    ("Tables", "Select table", "F8", "F8", "builtin:classic_table"),
+    ("Tables", "Next or prior row", "WINDOWS+ALT+DOWN ARROW", "WINDOWS+ALT+DOWN ARROW", "builtin:classic_table"),
+    ("Tables", "Read row", "WINDOWS+COMMA", "WINDOWS+COMMA", "builtin:classic_table"),
+    ("Tables", "Next or prior column", "WINDOWS+ALT+RIGHT ARROW", "WINDOWS+ALT+RIGHT ARROW", "builtin:classic_table"),
+    ("Tables", "Read column", "WINDOWS+PERIOD", "WINDOWS+PERIOD", "builtin:classic_table"),
     ("Tables", "Cell right, left, below, above", "ALT+CTRL+ARROWS", "ALT+CTRL+ARROWS", "builtin:table_cells"),
-    ("Tables", "Jump to cell", "CTRL+WINDOWS+J", "CTRL+WINDOWS+J", "todo"),
-    ("Tables", "Return to previous cell", "CTRL+WINDOWS+SHIFT+J", "CTRL+WINDOWS+SHIFT+J", "todo"),
+    ("Tables", "Jump to cell", "CTRL+WINDOWS+J", "CTRL+WINDOWS+J", "builtin:classic_table"),
+    ("Tables", "Return to previous cell", "CTRL+WINDOWS+SHIFT+J", "CTRL+WINDOWS+SHIFT+J", "builtin:classic_table"),
     ("PlaceMarkers", "Temporary PlaceMarker", "CTRL+WINDOWS+K", "CTRL+WINDOWS+K", "builtin:quick_nav"),
     ("PlaceMarkers", "Manage session PlaceMarkers", "CTRL+SHIFT+K", "CTRL+SHIFT+K", "builtin:quick_nav"),
     ("PlaceMarkers", "Read or move to session PlaceMarkers 1 to 4", "7 to 0", "7 to 0", "builtin:quick_nav"),
@@ -420,7 +420,7 @@ def kasa_gesture(ref: str) -> Optional[str]:
     """'INSERT+NUM PAD 5' -> 'Kasa+Numpad5'; 'INSERT+SPACEBAR O W' -> 'Kasa+Space O W'; None when the reference
     describes a range or a group ("1 to 6", "ARROWS") rather than one key."""
     ref = ref.strip()
-    if not ref or " to " in ref or ref.lower() in ("in math", "arrows", "windows") or "?" in ref:
+    if not ref or " to " in ref or ref.lower() in ("in math", "arrows", "windows"):
         return None
     steps = []
     for step in ref.split(" ") if "SPACEBAR " in ref.upper() else [ref]:

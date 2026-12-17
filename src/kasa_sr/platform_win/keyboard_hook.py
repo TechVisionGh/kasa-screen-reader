@@ -235,11 +235,15 @@ class ChordTracker:
             return False, None, None
 
         if self.win_down:
-            if (vk == 0x4B and self.mods == {"Ctrl"} and self.kasa_down is None
+            contextual = ((vk == 0x4B and self.mods == {"Ctrl"})
+                          or (vk == 0x4A and self.mods in ({"Ctrl"}, {"Ctrl", "Shift"}))
+                          or (vk in (0x25, 0x26, 0x27, 0x28) and self.mods == {"Alt"})
+                          or (vk in (0xBC, 0xBE, 0x0C) and not self.mods))
+            if (contextual and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending() and not self.help_mode()):
-                special = self.intercept(vk, {"Ctrl", "Win"})
+                special = self.intercept(vk, self.mods | {"Win"})
                 if special:
-                    if vk in self._swallowed_down:
+                    if vk in self._swallowed_down and not special.startswith("browse:table_move_"):
                         return True, None, None
                     self._swallowed_down.add(vk)
                     self.mask_menu = True
@@ -267,7 +271,7 @@ class ChordTracker:
             # Only when the profile gives the number pad key a command: otherwise it stays an arrow, Home, Enter...
             pad_gesture = canonical_gesture("+".join([m for m in _MOD_ORDER if m in mods] + [pad])) \
                 if mods else pad.lower()
-            if self.is_bound(pad_gesture):
+            if self.is_bound(pad_gesture) or pad == "Numpad5":
                 gesture = pad_gesture
 
         if gesture in {"kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",

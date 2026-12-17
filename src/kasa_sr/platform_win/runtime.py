@@ -2360,6 +2360,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if vk == 0x72 and mods in (set(), {"Shift"}):  # F3 and Shift+F3
                 return "browse:find_previous" if mods else "browse:find_next"
             b = self.buffer
+            if (b is not None and vk in (0x77, 0x25, 0x26, 0x27, 0x28, 0xBC, 0xBE, 0x0C, 0x4A)
+                    and (not mods or "Win" in mods) and not self._focus_state()[0]
+                    and b.table_context(header=True) is not None):
+                if vk == 0x77 and not mods and b.current.kind == "table":
+                    return "browse:table_select"
+                if mods == {"Win", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28):
+                    return "browse:table_move_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down"}[vk]
+                if mods == {"Win"} and vk in (0xBC, 0xBE, 0x0C):
+                    return "browse:table_read_column" if vk == 0xBE else "browse:table_read_row"
+                if vk == 0x4A and mods in ({"Win", "Ctrl"}, {"Win", "Ctrl", "Shift"}):
+                    return "browse:table_return" if "Shift" in mods else "browse:table_jump"
             if (self.sr.input_manager.profile_layout == "laptop" and mods == {"Alt", "Shift"}
                     and b is not None and b.current is not None and b.current.cell is not None):
                 cmds = {0x4D: "cell_left", 0xBE: "cell_right", 0x59: "cell_up",
@@ -4730,7 +4741,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         key = cmd.split("+")[-1]
         coalesce = (sequence is not None and self.mode in ("browse", "ocr")
                     and (key in ("up", "down", "left", "right", "home", "end", "top", "bottom", "pageup", "pagedown")
-                         or cmd.startswith("cell_"))
+                         or cmd.startswith(("cell_", "table_move_")))
                     and self.sr.settings.interrupt_on_navigation)
         def say(words, priority=SpeechPriority.KEYBOARD_NAV):
             if not coalesce or sequence == getattr(self, "_key_event_sequence", 0):
@@ -4750,6 +4761,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if cmd in ("find_next", "find_previous"):
             say(self._find_again(cmd == "find_previous"), SpeechPriority.KEYBOARD_NAV)
+            return
+        if cmd.startswith("table_") and self.mode == "browse" and self._active_profile() == "classic":
+            say(self._classic_table_command(cmd), SpeechPriority.KEYBOARD_NAV)
             return
         if cmd == "cell_current":
             say(self._profile_table_cell("current"), SpeechPriority.KEYBOARD_NAV)
@@ -7053,6 +7067,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if why == "window switch":
             self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
             self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
+            self._classic_table_previous = None
+            # Runtime IDs may be reused in a new application; never retain a review object across windows.
+            self._explore_el = self._navigator_from = self._navigator_fallback = None
+            self._navigator_review_mode = "auto"
         im = getattr(getattr(self, "sr", None), "input_manager", None)
         if im is not None:
             im.cancel_layer()  # a new window never inherits a half-entered layered command
@@ -8197,6 +8215,63 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _profile_battery(self) -> str:
         from ..core.status import describe_battery, read_battery
         return describe_battery(read_battery())
+
+    def _classic_table_command(self, cmd: str) -> str:
+        """Contextual JAWS-style commands on Kasa's read-only web buffer."""
+        b = self.buffer
+        if self.mode != "browse" or b is None or self._focus_state()[0]:
+            return "Not in a table."
+        here = b.table_context(header=True)
+        if here is None:
+            return "Not in a table."
+        table, row, col = here
+        cells = b._cells(table)
+        if cmd.startswith("table_move_"):
+            direction = cmd.rsplit("_", 1)[1]
+            item, words = b.table_axis(direction in ("left", "right"), -1 if direction in ("left", "up") else 1)
+            if item is not None:
+                self._browse_caret(b).place(b.index, 0)
+                self._request("scroll", item)
+            return words
+        if cmd in ("table_read_row", "table_read_column"):
+            return ". ".join(b.row_or_column(cmd.endswith("column"))) or "Empty."
+        if cmd == "table_select":
+            span = b.table_span()
+            if span is None:
+                return "Not in a table."
+            first, last = span
+            caret = self._browse_caret(b)
+            caret.select_marked((first, 0), (last, len(b.items[last].speech())))
+            b.index, self._char_pos = caret.pos
+            return "Table selected. Press Control+C to copy."
+        from .winevents import foreground_window
+        hwnd, epoch = foreground_window(), getattr(self, "_browse_epoch", 0)
+        def move(target):
+            b.index = cells[target]
+            self._browse_caret(b).place(b.index, 0)
+            self._request("scroll", b.current)
+            return f"Row {target[0]+1}, column {target[1]+1}. {b._cell_text(b.index)}"
+        if cmd == "table_return":
+            saved = getattr(self, "_classic_table_previous", None)
+            if saved is None or saved[:4] != (b, hwnd, epoch, table) or saved[4] not in cells:
+                return "No previous jump in this table."
+            self._classic_table_previous = None
+            return move(saved[4])
+        if cmd == "table_jump":
+            from ..core.histories import PickList
+            def choose(target):
+                if (self.buffer is not b or foreground_window() != hwnd
+                        or getattr(self, "_browse_epoch", 0) != epoch or self._focus_state()[0]):
+                    return "The table changed. Open the cell list again."
+                self._classic_table_previous = (b, hwnd, epoch, table, (row,col))
+                return move(target)
+            def label(target):
+                return f"Row {target[0]+1}, column {target[1]+1}. {b._cell_text(cells[target])}"
+            pick = PickList("Jump to table cell", sorted(cells), label, choose,
+                            help_text="Use arrows to find a cell, Enter to move, Escape to cancel.")
+            pick.pos = pick.entries.index((row,col))
+            return self._open_pick(pick)
+        return "Unknown table command."
 
     def _profile_table_move(self, row, col) -> str:
         b = self.buffer

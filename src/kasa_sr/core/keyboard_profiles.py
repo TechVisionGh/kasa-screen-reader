@@ -170,7 +170,8 @@ _WORDS = {"read_window": "Read the window from the top: a page from its start, a
           "read_line_nvda": "Read the current line.", "report_navigator_object": "Say the object you are reviewing.",
           "pc_cursor": "Follow Windows focus again.", "review_cursor": "Review cursor: explore without moving focus.",
           "elements_headings": "List the page's headings.", "elements_links": "List the page's links."}
-_BUILTIN_WORDS = {"stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
+_BUILTIN_WORDS = {"classic_table": "Classic table command (in browser tables or table layer help).",
+                  "stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
                   "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
                   "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",
                   "leave_focus_mode": "Leave focus mode and go back to browsing."}
@@ -214,6 +215,8 @@ def _catalog_rows(hand: List[Row]) -> List[Row]:
                     status, command, words = _STATUS[action], "", f"{name}: {_STATUS_WORDS[_STATUS[action]]}"
                 elif action.startswith("builtin:"):
                     status, command, words = "implemented", action, _BUILTIN_WORDS[action[8:]]
+                    if action == "builtin:classic_table":
+                        words = f"{name}: {words}"
                 elif bindable(gesture):
                     status, command = "implemented", action
                     words = _WORDS.get(action) or standard.get(action) or name
@@ -241,7 +244,7 @@ def _layers() -> Tuple[Dict[str, Dict[str, str]], Dict[Tuple[str, str], str]]:
     openers: Dict[Tuple[str, str], str] = {}
     for r in ROWS:
         steps = r.gesture.split(" ")
-        if len(steps) < 2 or r.status != "implemented" or not bindable(r.gesture):
+        if len(steps) < 2 or r.status != "implemented" or r.command.startswith("builtin:") or not bindable(r.gesture):
             continue
         name = f"{r.profile}.{steps[0].lower().replace('kasa+', '')}"
         openers[(r.profile, steps[0].lower())] = name

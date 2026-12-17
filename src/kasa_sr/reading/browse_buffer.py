@@ -351,14 +351,77 @@ class BrowseBuffer:
         return None, f"No {KIND_WORDS.get(kind, kind)} on this page."
 
     # ----------------------------------------------------------- tables
+    def table_context(self, header: bool = False):
+        """Return the current cell or the first cell of this table's heading, never the next table."""
+        it = self.current
+        if it is None:
+            return None
+        if it.cell is not None:
+            return it.cell
+        if it.kind == TABLE and header:
+            for index in range(self.index + 1, min(len(self.items), self.index + 40)):
+                item = self.items[index]
+                if item.kind == TABLE:
+                    break
+                if item.cell is not None:
+                    return item.cell
+        if it.line >= 0:
+            for index in range(self.index - 1, max(-1, self.index - 40), -1):
+                item = self.items[index]
+                if item.kind == TABLE or (item.line != it.line and not (
+                        item.key and it.key and it.key.startswith(item.key + "#"))):
+                    break
+                if item.cell is not None:
+                    return item.cell
+        return None
+
+    def table_span(self):
+        """Conservative bounds for a table selection, excluding unrelated content after its last cell."""
+        here = self.table_context(header=True)
+        if here is None:
+            return None
+        cells = self._cells(here[0])
+        first, last = min(cells.values()), max(cells.values())
+        if first and self.items[first - 1].kind == TABLE:
+            first -= 1
+        line = self.items[last].line
+        cell_key = self.items[last].key
+        while last + 1 < len(self.items):
+            item = self.items[last + 1]
+            if (item.cell is not None or item.kind == TABLE or
+                    not ((line >= 0 and item.line == line) or
+                         (cell_key and item.key.startswith(cell_key + "#")))):
+                break
+            last += 1
+        return first, last
+
+    def table_axis(self, column: bool, step: int):
+        """Move to the nearest populated row or column, using its first cell if the old axis is missing."""
+        here = self.table_context(header=True)
+        if here is None:
+            return None, "Not in a table."
+        table, row, col = here
+        cells = self._cells(table)
+        axis = 1 if column else 0
+        coordinate = (row, col)[axis]
+        options = [k for k in cells if (k[axis] - coordinate) * step > 0]
+        if not options:
+            return None, "Edge of table."
+        target = min(options, key=lambda k: (abs(k[axis] - coordinate), abs(k[1-axis] - (row,col)[1-axis]), k))
+        self.index = cells[target]
+        words = self.row_or_column(column)
+        return self.current, f"{'Column' if column else 'Row'} {target[axis] + 1}. " + ". ".join(words)
+
     def _cells(self, table: int) -> Dict[Tuple[int, int], int]:
         return {(it.cell[1], it.cell[2]): i for i, it in enumerate(self.items) if it.cell and it.cell[0] == table}
 
     def _cell_text(self, i: int) -> str:
         """All the items of the cell that starts at ``i`` (up to the next cell or the end of the table)."""
         parts = [self.items[i].speech()]
+        line, key = self.items[i].line, self.items[i].key
         for it in self.items[i + 1:i + 30]:
-            if it.cell is not None or it.kind == TABLE:
+            if (it.cell is not None or it.kind == TABLE or
+                    not ((line >= 0 and it.line == line) or (key and it.key.startswith(key + "#")))):
                 break
             parts.append(it.speech())
         return " ".join(p for p in parts if p)
@@ -381,7 +444,7 @@ class BrowseBuffer:
 
     def row_or_column(self, column: bool, from_here: bool = False) -> List[str]:
         """Every cell of this row (or column), in order: read entire row or column, say all in row or column."""
-        here = self.current.cell if self.current else None
+        here = self.table_context(header=True)
         if here is None:
             return []
         table, row, col = here
