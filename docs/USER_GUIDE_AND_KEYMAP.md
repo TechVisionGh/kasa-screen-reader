@@ -92,6 +92,10 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+3 | Send the next key straight to the program. |
 | Numpad Plus; Kasa+Semicolon | Follow Windows focus again. |
 | Numpad Minus; Kasa+P | Review cursor: explore the screen without moving focus. |
+| Kasa+Numpad Plus; Kasa+Apostrophe | Route PC focus to the review object, if it can take focus. |
+| Kasa+Numpad Minus; Kasa+Left Bracket | Return the review object and mouse pointer to PC focus. |
+| Kasa+Numpad Slash/Star; Ctrl+Windows+8/9 | Lock or release left/right mouse button. |
+| Alt+Delete; Kasa+Ctrl+Shift+C | Report the active Kasa cursor. |
 | Kasa+Z | Virtual cursor on or off on web pages. |
 | Kasa+F6, Kasa+F7 | List the page's headings, or its links. |
 | A, R (browse mode) | Next radio button, next region. |
@@ -126,6 +130,12 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+F12; Kasa+Shift+B | Say the time; say the time and the battery. |
 | Kasa+Numpad 8, 2, 4, 6; Kasa+Shift+Up, Down, Left, Right | Review the object that holds this one, the first one inside, the previous one, the next one. |
 | Kasa+Numpad Enter; Kasa+Enter | Activate the object you are reviewing. |
+| Kasa+Shift+Numpad Minus; Kasa+Shift+Backspace | Move focus to the navigator object; press twice to route a supported native caret to the review position. |
+| Kasa+Numpad 9/3; Kasa+Shift+Left/Right Bracket | Previous/next object in flattened tree order. |
+| Kasa+Numpad 7/1; Kasa+PageUp/PageDown | Next/previous available object or document review mode. Full screen review is not yet supported by this switch. |
+| Kasa+Numpad Slash; Kasa+Shift+M | Move the pointer to the navigator object or exposed review character. |
+| Kasa+Numpad Star; Kasa+Shift+N | Set the navigator to the object under the pointer. |
+| Shift+Numpad Slash/Star; Kasa+Ctrl+Left/Right Bracket | Hold or release left/right mouse button. |
 | Kasa+Numpad Minus; Kasa+Backspace | Go back to the focus. |
 | Numpad 8, 5, 2; Kasa+Shift+Period, Kasa+Ctrl+Period, Kasa+Period | Read the current line, word, character. |
 | Numpad Plus; Kasa+Shift+A | Read continuously. |

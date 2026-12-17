@@ -844,11 +844,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if child:
                     return child
                 cur = el
-                while cur and not self._uia.CompareElements(cur, root):
+                for _ in range(200):
+                    if not cur or self._uia.CompareElements(cur, root):
+                        break
                     nxt = w.GetNextSiblingElement(cur)
                     if nxt:
                         return nxt
-                    cur = w.GetParentElement(cur)
+                    parent = w.GetParentElement(cur)
+                    if parent and self._uia.CompareElements(parent, cur):
+                        break
+                    cur = parent
                 return None
             prev = w.GetPreviousSiblingElement(el)
             if not prev:
@@ -887,6 +892,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def line_at_point(self, el: Any, x: int, y: int) -> str:
         """The line of text under the mouse, as NVDA reads it, when the element holds text (documents, pages)."""
         try:
+            if el is None or el.CurrentIsPassword:
+                return ""
             from ctypes import wintypes
             from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
             pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
@@ -1745,12 +1752,50 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
 
     # ------------------------------------------------------------- review cursor in text (NVDA numpad 7 to 3)
-    def review_text(self, unit: int, step: int = 0, edge: str = "") -> Optional[str]:
+    def reset_review_position(self) -> None:
+        self._review_range = self._review_key = None
+
+    def review_point(self, element: Any) -> Optional[Tuple[int, int]]:
+        """Screen point of the currently reviewed character, if the provider exposes it."""
+        try:
+            if element is None or element.CurrentIsPassword or self.runtime_key(element) != getattr(self, "_review_key", None):
+                return None
+            point = self._review_range.Clone()
+            point.ExpandToEnclosingUnit(0)
+            boxes = point.GetBoundingRectangles()
+            for i in range(0, len(boxes) - 3, 4):
+                x, y, width, height = boxes[i:i+4]
+                if width > 0 and height > 0:
+                    return int(x + width / 2), int(y + height / 2)
+        except Exception:
+            pass
+        return None
+
+    def route_caret_to_review(self, element: Any) -> bool:
+        """Select the collapsed review point only if the same non-protected control has system focus."""
+        try:
+            focused = self.focused_element()
+            if focused is None or focused.CurrentIsPassword or element is None:
+                return False
+            key = self.runtime_key(element)
+            if key != self.runtime_key(focused) or key != getattr(self, "_review_key", None):
+                return False
+            point = getattr(self, "_review_range", None)
+            if point is None:
+                return False
+            point = point.Clone()
+            point.MoveEndpointByRange(1, point, 0)
+            point.Select()
+            return True
+        except Exception:
+            return False
+
+    def review_text(self, unit: int, step: int = 0, edge: str = "", element: Any = None) -> Optional[str]:
         """Move the review cursor in the focused text, never the caret, and return the unit it lands on.
         unit: 0 character, 2 word, 3 line. edge: "top", "bottom", "start" or "end" (of the line).
         Returns "" at the edge of the text, None when there is no text here (or it is a password)."""
         from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
-        el = self.focused_element()
+        el = element if element is not None else self.focused_element()
         try:
             if el is None or el.CurrentIsPassword:
                 return None
@@ -1763,7 +1808,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if rng is None or getattr(self, "_review_key", None) != key:
                 rng = self._active_caret_range(el)
                 if not rng:
-                    sel = pat.GetSelection()
+                    try:
+                        sel = pat.GetSelection()
+                    except Exception:
+                        sel = None
                     rng = sel.GetElement(0).Clone() if sel and sel.Length else pat.DocumentRange.Clone()
                 rng.MoveEndpointByRange(1, rng, 0)  # a point: where the caret is
                 self._review_range, self._review_key = rng, key
@@ -1836,15 +1884,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"sentence review: {exc}"
             return None
 
-    def navigator_review_range(self, operation: str) -> Tuple[str, Optional[str]]:
+    def navigator_review_range(self, operation: str, element: Any = None) -> Tuple[str, Optional[str]]:
         """NVDA-style review mark and selection on the currently focused TextPattern.
         COM ranges are held only on the focus thread and never used against a different control."""
         try:
             from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
-            el = self.focused_element()
-            if el is None or el.CurrentIsPassword:
+            focused = self.focused_element()
+            el = element if element is not None else focused
+            if el is None or el.CurrentIsPassword or focused is None or focused.CurrentIsPassword:
                 return "No review text here.", None
             key = self.runtime_key(el)
+            focus_key = self.runtime_key(focused)
             pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
             if not pat:
                 return "This control does not expose review text.", None
@@ -1860,7 +1910,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             point = point.Clone()
             point.MoveEndpointByRange(1, point, 0)
             if operation == "mark":
-                self._navigator_range_mark = (key, point)
+                self._navigator_range_mark = (key, point, focus_key)
                 self._navigator_range_selected = None
                 return "Start marked.", None
             if operation in ("selection_start", "selection_end"):
@@ -1881,7 +1931,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 shown.ExpandToEnclosingUnit(0)
                 return shown.GetText(8) or "blank", None
             mark = getattr(self, "_navigator_range_mark", None)
-            if not mark or mark[0] != key:
+            if not mark or mark[0] != key or mark[2] != focus_key:
                 return "No start marked in this control.", None
             if operation == "marked_start":
                 self._review_range = mark[1].Clone()
@@ -1896,7 +1946,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 # Read from the saved native range, not whichever selection now has focus.
                 text = prior[2].GetText(1000001)
                 current = self.focused_element()
-                if current is None or current.CurrentIsPassword or self.runtime_key(current) != key:
+                if current is None or current.CurrentIsPassword or self.runtime_key(current) != focus_key or el.CurrentIsPassword:
                     return "Focus changed. Nothing copied.", None
                 if len(text) > 1000000:
                     return "Selection too long to copy in one operation.", None
@@ -1907,6 +1957,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             selected.MoveEndpointByUnit(1, 0, 1)  # include the character at the review endpoint
             self._navigator_range_selected = (key, point.Clone(), selected.Clone())
             try:
+                if key != focus_key:
+                    raise RuntimeError("Nonfocused object: keep review range only")
                 selected.Select()
                 prefix = "Text selected."
             except Exception:

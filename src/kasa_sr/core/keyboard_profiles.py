@@ -183,7 +183,7 @@ def bindable(gesture: str) -> bool:
     first = gesture.split(" ")[0].lower()
     return (first.startswith("kasa+") or
             (first.split("+")[-1].startswith("numpad") and "kasa+" not in first)
-            or first in {"ctrl+alt+pageup", "ctrl+alt+pagedown"})
+            or first in {"ctrl+alt+pageup", "ctrl+alt+pagedown", "ctrl+win+8", "ctrl+win+9", "alt+delete"})
 
 
 def _where(section: str) -> str:

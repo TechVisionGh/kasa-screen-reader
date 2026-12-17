@@ -4734,16 +4734,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     el = getattr(self, "_explore_el", None)
                     self.say(reader.describe(el) if el is not None else "Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "navigator_to_focus":
-                    self._explore_el = getattr(reader, "last_focus_el", None) or reader.focused_element()
-                    self._navigator_from = reader.runtime_key(self._explore_el) if self._explore_el is not None else None
-                    self.say(reader.describe(self._explore_el) if self._explore_el is not None else "No focus.", SpeechPriority.DIRECT_REQUEST)
+                    self._navigator_to_focus(reader)
+                elif op == "mouse_to_navigator":
+                    self._mouse_to_navigator(reader)
+                elif op == "classic_pc_to_review":
+                    self._classic_pc_to_review(reader)
+                elif op == "classic_review_to_pc":
+                    self._classic_review_to_pc(reader)
                 elif op == "classic_sentence":
                     if not self._focus_state()[0]:
                         text = reader.review_sentence(req[1])
                         self.say(text or "No sentence available.", SpeechPriority.KEYBOARD_NAV)
                 elif op == "navigator_review_range":
                     if not self._focus_state()[0]:
-                        message, copied = reader.navigator_review_range(req[1])
+                        self._navigator_start(reader)
+                        target = getattr(self, "_explore_el", None)
+                        message, copied = reader.navigator_review_range(req[1], element=target)
                         if copied is not None:
                             self._copy_text(copied)
                         elif message:
@@ -4754,6 +4760,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._reader_info_now(reader, req[1])
                 elif op == "read_window":
                     self._read_window(reader)
+                elif op == "refresh_focus":
+                    node = reader.focused_node()
+                    self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
                 elif op == "browse_check_state":
@@ -6362,9 +6371,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return spell(words) if twice else words
             if unit == "word":
                 w = word_at(words, pos)
-                return spell(w) if twice else w
+                return ", ".join(phonetic(c) for c in w[:120]) if phonetic_all else spell(w) if twice else w
             ch = words[pos] if 0 <= pos < len(words) else (words[:1] or "")
-            return phonetic(ch) if twice else speakable_char(ch)
+            return (f"{ord(ch)} decimal, {ord(ch):X} hexadecimal" if phonetic_all and ch else
+                    phonetic(ch) if twice else speakable_char(ch))
         self._request("read_unit", unit, 3 if phonetic_all else twice)
         return ""
 
@@ -6527,7 +6537,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _explore_start(self, reader) -> None:
-        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        el = reader.focused_element()
         if el is None:
             self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
             return
@@ -6547,15 +6557,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if key in ("enter", "space"):
             from types import SimpleNamespace
             result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
-            if result == "failed":
+            if result in ("failed", "none"):
                 # Many drawn controls ignore Invoke but answer a real click: click its middle, like a sighted user.
                 said = self._click_object(reader, el, "left", 1)
                 if said.startswith("Clicked"):
                     self.say("Clicked.", SpeechPriority.KEYBOARD_NAV)
                     return
                 result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
-            self.say("Activated." if result != "failed" else "This object cannot be activated.",
-                     SpeechPriority.KEYBOARD_NAV)
+            words = ("Activated." if result in ("toggle", "select", "invoke", "clicked") else
+                     "Focused. Use the application keys to interact." if result == "focused" else
+                     "This object cannot be activated.")
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
             return
         if key in ("c", "r", "d"):
             button, count = {"c": ("left", 1), "r": ("right", 1), "d": ("left", 2)}[key]
@@ -6573,6 +6585,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                       "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
             return
         self._explore_el = target
+        self._navigator_fallback = None
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
@@ -6592,6 +6605,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             before.states = after.states  # so the next press compares with what is true now
             self.say(words, SpeechPriority.KEYBOARD_NAV)
 
+    def _active_profile(self) -> str:
+        return getattr(getattr(getattr(self, "sr", None), "input_manager", None), "profile", "standard")
+
     def _click_object(self, reader, el, button: str, count: int) -> str:
         """Click (count 1 or 2) or just move the pointer (count 0) to the middle of an object."""
         from . import mouse
@@ -6599,15 +6615,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if point is None or not mouse.on_screen(point):
             return "This object is not on screen, so it cannot be clicked. Scroll to it first."
         if count == 0:
-            mouse.move(*point)
-            return "Mouse moved."
-        mouse.click(*point, button=button, count=count)
+            return "Could not move the mouse." if mouse.move(*point) is False else "Mouse moved."
+        if button in getattr(self, "_mouse_held", set()):
+            if mouse.move(*point) is False:
+                return "Could not move the mouse; the button is still held."
+            return self._mouse_lock(button)
+        if mouse.click(*point, button=button, count=count) is False:
+            return "Could not move the mouse. No click sent."
         self.log(f"keyboard mouse: {button} x{count} on an object")
         return {("left", 1): "Clicked.", ("right", 1): "Right clicked.",
                 ("left", 2): "Double clicked."}[(button, count)]
 
     def _mouse_request(self, what: str) -> str:
-        if self.mode == "explore" and what in ("left", "right"):
+        if self.mode == "explore" and self._active_profile() != "navigator" and what in ("left", "right"):
             self._request("explore", "c" if what == "left" else "r")
             return ""
         self._request("mouse_key", what)
@@ -6616,11 +6636,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _mouse_key(self, reader, what: str) -> None:
         from . import mouse
         if what in ("left", "right"):
-            mouse.click(button=what)
-            self.say("Clicked." if what == "left" else "Right clicked.", SpeechPriority.KEYBOARD_NAV)
+            if what in getattr(self, "_mouse_held", set()):
+                self.say(self._mouse_lock(what), SpeechPriority.KEYBOARD_NAV)
+            else:
+                ok = mouse.click(button=what)
+                self.say(("Clicked." if what == "left" else "Right clicked.") if ok is not False else "Mouse click failed.",
+                         SpeechPriority.KEYBOARD_NAV)
             return
         el = getattr(self, "_explore_el", None) if self.mode == "explore" else None
-        el = el or getattr(reader, "last_focus_el", None) or reader.focused_element()
+        el = el or reader.focused_element()
         if el is None:
             self.say("Nothing is focused.", SpeechPriority.KEYBOARD_NAV)
             return
@@ -6673,15 +6697,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if el is None:
             return
         key = reader.runtime_key(el)
-        line = reader.line_at_point(el, x, y)  # in documents and pages: the line under the pointer
+        try:
+            protected = bool(el.CurrentIsPassword)
+        except Exception:
+            protected = True
+        if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
+            protected = True
+        line = "" if protected else reader.line_at_point(el, x, y)
         mark = f"{key}|{line}"
         if mark == getattr(self, "_mouse_last", ""):
             return  # same thing as before: said once
         self._mouse_last = mark
-        try:
-            protected = bool(el.CurrentIsPassword)
-        except Exception:
-            protected = False
         text = "protected" if protected else (line or reader.describe(el))
         if self.sr.settings.debug_log:
             self.log(f"mouse: {'line' if line else 'item'} chars={len(text or '')}")
@@ -7306,6 +7332,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.keyboard_profiles import QUICK_NAV_CHANGES
         from ..reading import browse_buffer
         profile, layout, modifier = self._profile_choice()
+        self._release_mouse_buttons()
+        self._navigator_review_mode = "auto"
+        self._explore_el = self._navigator_from = None
         self.sr.input_manager.apply_profile(profile, layout)
         browse_buffer.PROFILE_QUICK_NAV.clear()
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
@@ -7412,6 +7441,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("windows_keys_help", self._windows_keys_help)
         im.register_handler("cycle_speech_mode", self._cycle_speech_mode)
         im.register_handler("sleep_mode", self._sleep_mode_toggle)
+        im.register_handler("mouse_to_navigator", lambda: (self._request("mouse_to_navigator"), "")[1])
+        im.register_handler("classic_pc_to_review", lambda: (self._request("classic_pc_to_review"), "")[1])
+        im.register_handler("classic_review_to_pc", lambda: (self._request("classic_review_to_pc"), "")[1])
+        im.register_handler("classic_cursor_type", self._classic_cursor_type)
+        im.register_handler("review_mode_next", lambda: self._navigator_switch_review(1))
+        im.register_handler("review_mode_previous", lambda: self._navigator_switch_review(-1))
         im.register_handler("mouse_lock_left", lambda: self._mouse_lock("left"))
         im.register_handler("mouse_lock_right", lambda: self._mouse_lock("right"))
         im.register_handler("nav_flat_next", lambda: (self._request("navigator_flat", True), "")[1])
@@ -7471,7 +7506,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self._focus_state()[0]:
             return "Protected input."
         b = self.buffer
-        if self.mode not in ("browse", "ocr") or b is None or not b.items:
+        if not self._review_uses_buffer():
             self._request("navigator_review_range", operation)
             return ""
         caret = self._browse_caret(b)
@@ -7513,7 +7548,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """The review cursor: in a page or recognised text it moves through Kasa's copy; in a text box it moves
         through the text without moving the caret; elsewhere it reads the item you are on."""
         b = self.buffer
-        if self.mode in ("browse", "ocr") and b is not None and b.items:
+        if self._review_uses_buffer():
             if unit == "paragraph":
                 item, words = b.quick_nav("p", backwards=step < 0)
                 if item is not None:
@@ -7533,15 +7568,48 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ""
 
     def _review_current(self, unit: str) -> str:
-        if self.mode in ("browse", "ocr"):
-            return self._read_unit_request(unit)
-        self._request("review", unit, 0, "")
+        now = time.monotonic()
+        last, at, count = getattr(self, "_review_presses", ("", 0.0, 0))
+        presses = count + 1 if last == unit and now - at < 0.5 else 1
+        self._review_presses = (unit, now, presses if presses < 3 else 0)
+        if self._review_uses_buffer():
+            return self._read_unit_request(unit, presses)
+        self._request("review", unit, 0, "", presses)
         return ""
 
-    def _review_now(self, reader, unit: str, step: int, edge: str) -> None:
-        from ..reading.reading_tools import word_at
+    def _review_now(self, reader, unit: str, step: int, edge: str, presses: int = 1) -> None:
+        from ..reading.reading_tools import word_at, spell, phonetic
+        if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
+            self.say("Protected input.", SpeechPriority.KEYBOARD_NAV)
+            return
+        target = None
+        if self._active_profile() == "navigator":
+            self._navigator_start(reader)
+            target = getattr(self, "_explore_el", None)
         code = {"line": 3, "word": 2, "char": 0, "page": 5, "paragraph": 4}[unit]
-        text = reader.review_text(code, step, edge)
+        text = reader.review_text(code, step, edge, element=target) if target is not None else reader.review_text(code, step, edge)
+        if text is None and target is not None:
+            from ..reading.browse_select import BrowseCaret
+            words = reader.describe(target)
+            signature = (reader.runtime_key(target), words)
+            fallback = getattr(self, "_navigator_fallback", None)
+            if not fallback or fallback[0] != signature:
+                fallback = (signature, BrowseCaret(lambda: [words]))
+                self._navigator_fallback = fallback
+            caret = fallback[1]
+            if edge in ("start", "end", "top", "bottom"):
+                caret.edge(edge in ("end", "bottom"))
+            elif step and unit in ("word", "char"):
+                text, moved = caret.word(step) if unit == "word" else caret.char(step)
+                if not moved:
+                    self.say(text + ".", SpeechPriority.KEYBOARD_NAV)
+                    return
+            elif step:
+                self.say("Top." if step < 0 else "Bottom.", SpeechPriority.KEYBOARD_NAV)
+                return
+            if text is None:
+                pos = min(caret.pos[1], max(0, len(words) - 1))
+                text = word_at(words, pos) if unit == "word" else words[pos:pos+1] if unit == "char" else words
         if text is None:
             node = self._focus_node()
             words = node.to_summary() if node else ""
@@ -7556,7 +7624,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Top." if step < 0 else "Bottom.", SpeechPriority.KEYBOARD_NAV)
             return
         if unit == "char" or edge in ("start", "end"):
-            text = speakable_char(text[:1]) if text else "blank"
+            ch = text[:1]
+            text = (f"{ord(ch)} decimal, {ord(ch):X} hexadecimal" if ch and presses >= 3 else
+                    phonetic(ch) if presses == 2 else speakable_char(ch) if ch else "blank")
+        elif presses >= 3:
+            text = ", ".join(phonetic(c) for c in text[:120] if not c.isspace())
+        elif presses == 2:
+            text = spell(text)
         self.say(text.strip() or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _reader_info(self, what: str) -> str:
@@ -7664,6 +7738,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             words = f"Sleep mode off for {node.app_name}."
         else:
             sleepers.add(app)
+            self._release_mouse_buttons()
             self.sr.speech.asleep = True
             if self.mode in ("browse", "focus", "explore", "elements", "pick"):
                 self.mode = "app"
@@ -7689,6 +7764,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.hook.send_chord(self._MAGNIFIER_KEYS[what])
         return {"zoom in": "Zoom in.", "zoom out": "Zoom out.", "colours": "Colour filter changed.",
                 "overview": "Screen overview."}.get(what, "")
+
+    def _release_mouse_buttons(self) -> None:
+        for button in list(getattr(self, "_mouse_held", ())):
+            try:
+                self._mouse_lock(button)
+            except Exception:
+                pass
 
     def _mouse_lock(self, button: str) -> str:
         from .system_tools import mouse_button
@@ -7789,25 +7871,67 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._navigator_start(reader)
         el = getattr(self, "_explore_el", None)
         if el is None:
+            self.say("Nothing to explore.", SpeechPriority.KEYBOARD_NAV)
             return
         target = reader.explore_flat(el, forward)
         if target is None:
             self.say("No next object." if forward else "No previous object.", SpeechPriority.KEYBOARD_NAV)
             return
         self._explore_el = target
+        self._navigator_review_mode = "object"
+        self._navigator_fallback = None
         self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
 
     def _navigator_start(self, reader) -> None:
-        """Start the navigator on the focus, or keep it where it is while the focus has not moved."""
-        focus = getattr(reader, "last_focus_el", None) or reader.focused_element()
+        """Keep the navigator independent of focus, but discard stale objects after a real focus change."""
         try:
-            focus_key = reader.runtime_key(focus) if focus is not None else None
+            focus = reader.focused_element()
+            key = reader.runtime_key(focus) if focus is not None else None
         except Exception:
-            focus_key = None
-        if self.mode != "explore" and focus is not None and (getattr(self, "_explore_el", None) is None or
-                                                             focus_key != getattr(self, "_navigator_from", None)):
-            self._explore_el = focus
-        self._navigator_from = focus_key
+            focus, key = None, None
+        current = getattr(self, "_explore_el", None)
+        try:
+            current_key = reader.runtime_key(current) if current is not None else None
+        except Exception:
+            current, current_key = None, None
+        if self.mode != "explore" and (focus is None or current is None or key != getattr(self, "_navigator_from", None)):
+            if focus is None:
+                self._explore_el = None
+                self._navigator_fallback = None
+            elif current is None or current_key != key:
+                self._explore_el = focus
+                self._navigator_fallback = None
+                self._navigator_review_mode = "auto"
+        self._navigator_from = key
+
+    def _navigator_to_focus(self, reader) -> None:
+        self._explore_el = reader.focused_element()
+        self._navigator_from = reader.runtime_key(self._explore_el) if self._explore_el is not None else None
+        self._navigator_fallback = None
+        self._navigator_review_mode = "auto"
+        reader.reset_review_position()
+        self.say(reader.describe(self._explore_el) if self._explore_el is not None else "No focus.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _mouse_to_navigator(self, reader) -> None:
+        from . import mouse
+        self._navigator_start(reader)
+        if self._review_uses_buffer():
+            item = self.buffer.current
+            el = item.handle if item is not None and self.mode == "browse" else None
+            if el is None:
+                self.say("The document review position has no visible mouse target.", SpeechPriority.DIRECT_REQUEST)
+                return
+        else:
+            el = getattr(self, "_explore_el", None)
+            route = getattr(reader, "review_point", None)
+            point = route(el) if route is not None and el is not None else None
+            if point is not None and mouse.on_screen(point):
+                self.say("Could not move the mouse." if mouse.move(*point) is False else "Mouse moved.",
+                         SpeechPriority.DIRECT_REQUEST)
+                return
+        self.say(self._click_object(reader, el, "left", 0) if el is not None else "No navigator object.",
+                 SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_mouse(self, reader) -> None:
         from . import mouse
@@ -7817,24 +7941,76 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._navigator_start(reader)
         self._explore_el = el
+        self._navigator_review_mode = "object"
+        self._navigator_fallback = None
         self.say(reader.describe(el), SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_focus(self, reader) -> None:
+        self._navigator_start(reader)
         el = getattr(self, "_explore_el", None)
         if el is None:
             self.say("No object to move to.", SpeechPriority.DIRECT_REQUEST)
             return
-        self.say("Focus moved." if reader.set_focus_to(el) else "This object cannot take focus.",
-                 SpeechPriority.DIRECT_REQUEST)
+        key = reader.runtime_key(el)
+        if self._twice("navigator_focus:" + str(key)):
+            words = ("Caret moved to the review position." if reader.route_caret_to_review(el)
+                     else "This object does not expose a movable review caret.")
+        else:
+            words = "Focus moved." if reader.set_focus_to(el) else "This object cannot take focus."
+        self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_cursor_type(self) -> str:
+        return "Review cursor." if self.mode == "explore" else "Virtual cursor." if self.mode == "browse" else "PC cursor."
+
+    def _classic_pc_to_review(self, reader) -> None:
+        self._navigator_start(reader)
+        el = getattr(self, "_explore_el", None)
+        if el is None:
+            self.say("No review object.", SpeechPriority.DIRECT_REQUEST)
+        elif reader.set_focus_to(el):
+            self._navigator_from = reader.runtime_key(el)
+            self.say("PC cursor routed to the review object.", SpeechPriority.DIRECT_REQUEST)
+        else:
+            self.say("The review object cannot take focus.", SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_review_to_pc(self, reader) -> None:
+        el = reader.focused_element()
+        if el is None:
+            self.say("No focus.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._explore_el, self._navigator_from = el, reader.runtime_key(el)
+        self._navigator_fallback = None
+        reader.reset_review_position()
+        self.say(self._click_object(reader, el, "left", 0), SpeechPriority.DIRECT_REQUEST)
 
     def _navigator_key(self, reader, key: str) -> None:
-        """Kasa Navigator's object keys outside object navigation: the navigator starts on the focus and follows it
-        when the focus moves, like the reference; it never changes the reading mode."""
+        """Navigate objects without turning on the modal object explorer or moving system focus."""
         self._navigator_start(reader)
         if getattr(self, "_explore_el", None) is None:
             self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
             return
+        if key in ("up", "down", "left", "right"):
+            self._navigator_review_mode = "object"
         self._explore_key(reader, key)
+
+    def _navigator_switch_review(self, step: int) -> str:
+        """Switch between the available object and virtual document review modes."""
+        available = ["object"]
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            available.append("document")
+        current = getattr(self, "_navigator_review_mode", "auto")
+        if current not in available:
+            current = available[-1]
+        target = available.index(current) + step
+        if not 0 <= target < len(available):
+            return ("No next review mode." if step > 0 else "No previous review mode.")
+        self._navigator_review_mode = available[target]
+        return available[target].capitalize() + " review."
+
+    def _review_uses_buffer(self) -> bool:
+        b = self.buffer
+        return (self.mode in ("browse", "ocr") and b is not None and bool(b.items)
+                and not (self._active_profile() == "navigator" and getattr(self, "_navigator_review_mode", "auto") == "object"))
 
     def _read_window(self, reader) -> None:
         """Read the window from the top: a page reads all from its start, a dialog reads its text."""
@@ -7864,6 +8040,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _refresh_browse(self) -> str:
         if self.mode not in ("browse", "focus"):
+            if self._active_profile() == "classic":
+                self._request("refresh_focus")
+                return "Refreshing the current window."
             return "Refresh works on web pages in browse mode."
         self._request("refresh")
         return "Refreshing the page view."
@@ -8055,8 +8234,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     curtain.toggle()  # never leave the screen black after Kasa closes
                 except Exception:
                     pass
-            for button in list(getattr(self, "_mouse_held", ())):
-                self._mouse_lock(button)  # never leave a mouse button held down
+            self._release_mouse_buttons()  # never leave a mouse button held down
             self._stop.set()
             self._audio_awake.stop()
             self._remember_place()

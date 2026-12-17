@@ -54,7 +54,7 @@ class ProfileKeys(unittest.TestCase):
                     base = parts.pop()
                     tracker = ChordTracker(im.is_bound, kasa_vks={mod})
                     for part in parts:
-                        tracker.on_key({"kasa": mod, "ctrl": VK_CONTROL, "alt": VK_MENU, "shift": VK_SHIFT}[part], True)
+                        tracker.on_key({"kasa": mod, "ctrl": VK_CONTROL, "alt": VK_MENU, "shift": VK_SHIFT, "win": 0x5B}[part], True)
                     vk = nav.get(base, inverse[base])
                     swallowed, actual, _ = tracker.on_key(vk, True, extended=base not in nav)
                     self.assertEqual((swallowed, actual), (True, key), (profile, layout, gesture))
