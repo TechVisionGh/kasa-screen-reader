@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.15": "Added an optional local speech viewer. When Kasa cancels an old chat or browser announcement, it now advances to any valid speech still waiting.",
     "0.55.14": "Classic now uses the Virtual PC Cursor toggle and desktop Numpad Plus to leave forms. Navigator keeps manually selected Focus Mode until you toggle it off.",
     "0.55.13": "Improved focus recovery and speech timing when switching windows, with labels for identifiable WhatsApp call controls. REAPER users can now preview and confirm supported effect parameter changes.",
     "0.55.12": "Classic now reports battery and network status, and opens settings with Kasa plus V, 6 or 8. Unwanted row and column numbers are removed from ordinary controls, and the REAPER companion adds accessible mixer, effects and recording review.",

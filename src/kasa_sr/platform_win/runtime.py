@@ -292,6 +292,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
         im.register_handler("ai_set_key", lambda: self._ai_start(self._ai_set_key, ""))
+        from ..core.settings import default_config_dir
+        im.register_handler("speech_viewer", lambda: self.sr.speech.toggle_speech_viewer(
+            default_config_dir() / "speech_viewer.txt"))
         im.register_handler("open_speech_history", lambda: (
             "Use Kasa plus Shift plus Up arrow and Down arrow to step through speech history."))
         # These features exist only as tested models so far. In the live reader they must never claim

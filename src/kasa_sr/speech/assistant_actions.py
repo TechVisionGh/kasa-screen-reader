@@ -41,6 +41,7 @@ KASA_COMMANDS = {
     "clipboard_history": {"clipboard history", "what did i copy", "read my clipboard", "read the clipboard"},
     "find_text": {"find on this page", "search this page", "find text", "find a word"},
     "elements_list": {"show the elements list", "list links", "list the links", "list headings", "list the headings"},
+    "speech_viewer": {"toggle speech viewer", "speech viewer"},
     "open_speech_history": {"speech history", "what did you say", "repeat what you said", "say that again"},
     "check_update": {"check for updates", "update kasa", "is there an update"},
     "open_settings": {"open kasa settings", "kasa settings", "change kasa settings"},

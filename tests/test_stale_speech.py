@@ -87,10 +87,10 @@ class TestStaleSpeech(unittest.TestCase):
         eng = SpeechEngine()
         eng.speak("old chat message", priority=SpeechPriority.URGENT_ALERT, app_name="WhatsApp")
         eng.speak("another old chat message", priority=SpeechPriority.BACKGROUND, app_name="WhatsApp")
-        eng.speak("new chat focus", priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp.Root")
+        next_focus = eng.speak("new chat focus", priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp.Root")
         self.assertEqual(eng.drop_from("WhatsApp"), 2)
-        eng._on_backend_idle()
-        self.assertEqual(eng.last_spoken.original_text, "new chat focus")
+        self.assertIs(eng.current_utterance, next_focus)
+        self.assertFalse(eng.deferred_queue)
 
 
 if __name__ == "__main__":
@@ -145,3 +145,24 @@ class TestBackendPauseRecovery(unittest.TestCase):
         self.assertTrue(eng.speak_if_idle("Fresh meter", app_name="meter"))
         self.assertEqual(eng.current_utterance.original_text, "Fresh meter")
         self.assertEqual(eng.drop_from("meter"), 1)
+
+
+class TestSpeechViewer(unittest.TestCase):
+    def test_session_transcript_logs_started_speech_only(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "speech_viewer.txt"
+            speech = SpeechEngine()
+            speech.speak("Before viewer")
+            self.assertFalse(path.exists())
+            speech.toggle_speech_viewer(path)
+            speech.speak("Current alert", priority=SpeechPriority.URGENT_ALERT)
+            speech.speak("Canceled background", priority=SpeechPriority.BACKGROUND)
+            speech.stop(clear_pending=True)
+            speech.toggle_speech_viewer(path)
+            speech.speak("After viewer")
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].endswith(" Current alert"))

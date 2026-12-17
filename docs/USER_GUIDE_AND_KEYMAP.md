@@ -110,6 +110,7 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa+B | Read the window from the top. |
 | Kasa+F5; Kasa+F5 | List the page's form fields. Laptop: Kasa+Ctrl+B lists buttons. |
 | Kasa+F12 | Say the time. |
+| Kasa+Ctrl+Shift+F12 | Toggle the speech viewer for this session. It saves spoken text locally to speech_viewer.txt in Kasa's settings folder. Turning it on starts a fresh file. |
 | Kasa+F | Say the font and formatting. |
 | Numpad Slash, Numpad Star; Kasa+8, Kasa+9 | Left click, right click. |
 | Kasa+Space then O then A or F | Open the document reader to choose camera or picture file. |

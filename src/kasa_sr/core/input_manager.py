@@ -70,6 +70,7 @@ class InputManager:
             GestureBinding("Kasa+Alt+R", "reset_speech", "Reset speech if it goes silent; you keep your place"),
             GestureBinding("Kasa+Ctrl+K", "restart_speech", "Restart speech with your own voice (also Ctrl+Alt+K)"),
             GestureBinding("Kasa+V", "cycle_studio_voice", "Next named voice (only voices installed on this computer)"),
+            GestureBinding("Kasa+Ctrl+Shift+F12", "speech_viewer", "Toggle the speech transcript file for this session"),
             GestureBinding("Kasa+H", "open_speech_history", "Speech history: what Kasa said recently, to read and search"),
             GestureBinding("Kasa+Alt+P", "read_pdf", "Read the PDF in front, every page, with text recognition"),
             GestureBinding("Kasa+Shift+P", "read_paper", "Document Reader: camera, handwriting, Word, PDF and saved images"),

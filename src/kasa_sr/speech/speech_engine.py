@@ -9,6 +9,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import IntEnum, Enum
+from pathlib import Path
 from typing import Callable, Deque, Dict, List, Optional, Sequence
 
 from .backends import BackendWorker, SpeechBackend, rate_multiplier_to_sapi
@@ -75,6 +76,7 @@ class SpeechEngine:
         self.history: Deque[UtteranceRecord] = deque(maxlen=history_retention)
         self.deferred_queue: Deque[UtteranceRecord] = deque(maxlen=100)
         self._lock = threading.RLock()
+        self._viewer_path: Optional[Path] = None
 
         self.current_utterance: Optional[UtteranceRecord] = None
         self.last_spoken: Optional[UtteranceRecord] = None
@@ -308,6 +310,35 @@ class SpeechEngine:
                                                  emoji=self.speak_emoji),
                                 norm.substitutions_applied)
 
+    def toggle_speech_viewer(self, path: Path) -> str:
+        with self._lock:
+            if self._viewer_path is not None:
+                self._viewer_path = None
+                return "Speech viewer off. The transcript is still in Kasa's settings folder."
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("", encoding="utf-8")
+            except OSError:
+                return "Could not open the speech viewer file."
+            self._viewer_path = path
+        return "Speech viewer on. Spoken text is saved to speech viewer dot T X T in Kasa's settings folder."
+
+    def _write_speech_viewer(self, text: str) -> None:
+        path = self._viewer_path
+        if path is None:
+            return
+        stamp = datetime.now().strftime("%H:%M:%S")
+        line = f"{stamp} {' '.join(text.split())}\n".encode("utf-8", errors="replace")
+        try:
+            if path.stat().st_size + len(line) > 1_000_000:
+                # Keep the same file and begin a fresh log at the size limit.
+                path.write_bytes(b"")
+            if len(line) <= 1_000_000:
+                with path.open("ab") as output:
+                    output.write(line)
+        except OSError:
+            self._viewer_path = None
+
     def _start_record(self, rec: UtteranceRecord, *, after: bool = False) -> None:
         """Play a recorded request once, preserving its identity and key feedback."""
         if rec.status == UtteranceStatus.DEFERRED:
@@ -320,6 +351,7 @@ class SpeechEngine:
         self.paused = False
         self.history_review_index = None
         self._emit(rec, rec.pitch_delta, after)
+        self._write_speech_viewer(rec.spoken_text)
 
     def speak(
         self,
@@ -424,6 +456,9 @@ class SpeechEngine:
             speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
             if speaking:
                 self._stop_current()
+                # Canceling the worker does not trigger its normal completion callback.
+                # Promote the next surviving request now so it cannot replay after a later key.
+                self._on_backend_idle()
             return len(old) + (1 if speaking else 0)
 
     def stop_if_older(self, cutoff: float) -> bool:
