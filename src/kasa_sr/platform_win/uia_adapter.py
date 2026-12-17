@@ -95,6 +95,8 @@ MSAA_ROLE_MAP: Dict[int, Role] = {
 UIA_VALUE_VALUE = 30045
 UIA_VALUE_IS_READONLY = 30046
 UIA_TOGGLE_STATE = 30086
+UIA_LEGACY_NAME = 30092
+UIA_LEGACY_STATE = 30096
 UIA_EXPAND_COLLAPSE_STATE = 30070
 UIA_SELECTION_ITEM_IS_SELECTED = 30079
 UIA_IS_REQUIRED_FOR_FORM = 30025
@@ -216,7 +218,8 @@ class WindowsAccessibilityAdapter:
 
         flag_map = {
             "disabled": State.DISABLED, "selected": State.SELECTED, "checked": State.CHECKED,
-            "mixed": State.MIXED, "expanded": State.EXPANDED, "collapsed": State.COLLAPSED,
+            "mixed": State.MIXED, "check_unknown": State.CHECK_UNKNOWN,
+            "expanded": State.EXPANDED, "collapsed": State.COLLAPSED,
             "required": State.REQUIRED, "invalid": State.INVALID, "readonly": State.READONLY,
             "is_password": State.PASSWORD, "focused": State.FOCUSED,
         }
@@ -287,7 +290,39 @@ def _format_shortcut(accelerator: Optional[str], access_key: Optional[str]) -> O
 
 def _clean_variant(value: Any, expected: tuple) -> Any:
     """UIA returns a 'not supported' COM sentinel for missing properties; keep only plain values."""
+    # bool is a subclass of int in Python, but is not a UIA enum or numeric state.
+    if isinstance(value, bool) and bool not in expected:
+        return None
     return value if isinstance(value, expected) else None
+
+
+def _state_property(el: Any, cached: bool, pid: int, expected: tuple) -> Any:
+    """Use ignoreDefaultValue=True: unsupported UIA enums otherwise look like real zero states."""
+    prefix = "GetCachedPropertyValue" if cached else "GetCurrentPropertyValue"
+    try:
+        read = getattr(el, prefix + "Ex", None)
+        value = read(pid, True) if read is not None else getattr(el, prefix)(pid)
+        return _clean_variant(value, expected)
+    except Exception:
+        return None
+
+
+def _check_flags(role: Role, toggle: Any, selection: Any, legacy: Any) -> Dict[str, bool]:
+    """UIA Toggle is authoritative for checkboxes; radios normally use SelectionItem.
+    Fallback to actual MSAA check bits only for checkable controls.
+    """
+    if role == Role.RADIO and isinstance(selection, bool):
+        return {"checked": selection}
+    if type(toggle) is int and toggle in (0, 1, 2):
+        if toggle != 2 or role != Role.RADIO:
+            return {"checked": toggle == 1, "mixed": toggle == 2}
+    if role in (Role.CHECKBOX, Role.RADIO):
+        if type(legacy) is int:
+            if role == Role.CHECKBOX and legacy & 0x20:  # STATE_SYSTEM_MIXED
+                return {"mixed": True}
+            return {"checked": bool(legacy & 0x10)}  # STATE_SYSTEM_CHECKED
+        return {"check_unknown": True}
+    return {}
 
 
 class UIAReader:  # pragma: no cover - requires Windows + comtypes
@@ -1167,8 +1202,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
                     30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
-                    30028, 30064, 30065, 30013, 30159, 30011, 30009, 30018,
-                    30096,  # legacy state: "visited" links (u and v in browse mode)
+                    30028, 30064, 30065, 30013, UIA_LEGACY_NAME, 30011, 30009, 30018,
+                    UIA_SELECTION_ITEM_IS_SELECTED, 30010,
+                    UIA_LEGACY_STATE,  # legacy state: "visited" links (u and v in browse mode)
                     UIA_ARIA_ROLE):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
@@ -1183,7 +1219,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         def cached(e, pid, types):
             try:
                 v = e.GetCachedPropertyValue(pid)
-                return v if isinstance(v, types) else None
+                return _clean_variant(v, types)
             except Exception:
                 return None
 
@@ -1225,7 +1261,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 continue
             if not name and ctype in self._ACTION_TYPES | {50004}:
                 name = self._related_label(e, cached=True) or fallback_name(
-                    cached(e, 30013, (str,)), cached(e, 30159, (str,)), cached(e, 30011, (str,))
+                    cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)), cached(e, 30011, (str,))
                 )
             if kind == GRAPHIC and not cached(e, 30009, (bool,)) and ancestry_budget:
                 ancestry_budget -= 1
@@ -1299,14 +1335,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if kind == LINK and (cached(e, 30096, (int,)) or 0) & 0x800000:  # STATE_SYSTEM_TRAVERSED
                 item.states.append("visited")
             if kind in (CHECKBOX, RADIO):
-                t = cached(e, self._P_TOGGLE, (int,))
-                item.states.append({1: "checked", 2: "half checked"}.get(t, "not checked"))
-            expand = cached(e, self._P_EXPAND, (int,))  # 0 collapsed, 1 expanded, 2 partly, 3 no children
-            if kind in (COMBO, BUTTON, LINK, LIST_ITEM) and expand in (0, 1, 2):
-                # "Ran command, button, collapsed" (Claude's details, menus, accordions), as NVDA says it.
-                item.states.append("collapsed" if expand == 0 else "expanded")
+                role = Role.CHECKBOX if kind == CHECKBOX else Role.RADIO
+                flags = _check_flags(role, _state_property(e, True, self._P_TOGGLE, (int,)),
+                                     _state_property(e, True, UIA_SELECTION_ITEM_IS_SELECTED, (bool,)),
+                                     _state_property(e, True, UIA_LEGACY_STATE, (int,)))
+                node = AccessibleNode("", "", role, states=(State.CHECKED if flags.get("checked") else State.NONE)
+                                      | (State.MIXED if flags.get("mixed") else State.NONE)
+                                      | (State.CHECK_UNKNOWN if flags.get("check_unknown") else State.NONE))
+                item.states.append(node.check_state_word())
+                if cached(e, 30010, (bool,)) is False:
+                    item.states.append("disabled")
+            if kind in (COMBO, BUTTON, LINK, LIST_ITEM):
+                expand = _state_property(e, True, self._P_EXPAND, (int,))
+                if expand in (0, 1, 2):
+                    item.states.append("collapsed" if expand == 0 else "expanded")
             if kind == BUTTON:
-                toggle = cached(e, self._P_TOGGLE, (int,))
+                toggle = _state_property(e, True, self._P_TOGGLE, (int,))
                 if toggle in (0, 1):
                     item.states.append("pressed" if toggle == 1 else "not pressed")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
@@ -1938,7 +1982,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                   30011, 30002, UIA_VALUE_VALUE, UIA_VALUE_IS_READONLY, UIA_TOGGLE_STATE, UIA_EXPAND_COLLAPSE_STATE,
                   UIA_SELECTION_ITEM_IS_SELECTED, UIA_IS_REQUIRED_FOR_FORM, UIA_IS_DIALOG, UIA_HEADING_LEVEL,
                   UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
-                  30159)  # LegacyIAccessible name: a fallback for controls with no name
+                  UIA_LEGACY_STATE, UIA_LEGACY_NAME)  # LegacyIAccessible name: a fallback for controls with no name
 
     def _node_cache_request(self):
         cr = getattr(self, "_node_cr", None)
@@ -1985,7 +2029,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             # accessibility name, or a readable automation id, as NVDA and JAWS fall back to them.
             from ..core.names import fallback_name
             related = self._related_label(el, cached=False) if raw["control_type_id"] in self._ACTION_TYPES | {50004} else ""
-            raw["name"] = related or fallback_name(raw["description"], text(30159), text(30011))
+            raw["name"] = related or fallback_name(raw["description"], text(UIA_LEGACY_NAME), text(30011))
         enabled = prop(30010, (bool,))
         raw["disabled"] = enabled is False
         raw["is_password"] = bool(prop(30019, (bool,)))
@@ -1995,17 +2039,20 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         if value is not None and not raw["is_password"]:
             raw["value"] = value
         raw["readonly"] = bool(prop(UIA_VALUE_IS_READONLY, (bool,))) and raw["control_type_id"] == 50004
-        toggle = prop(UIA_TOGGLE_STATE, (int,))
-        if toggle == 1:
-            raw["checked"] = True
-        elif toggle == 2:
-            raw["mixed"] = True
-        ec = prop(UIA_EXPAND_COLLAPSE_STATE, (int,))
+        role = UIA_CONTROL_TYPE_MAP.get(raw["control_type_id"], Role.UNKNOWN)
+        toggle = _state_property(el, cached, UIA_TOGGLE_STATE, (int,))
+        selection = _state_property(el, cached, UIA_SELECTION_ITEM_IS_SELECTED, (bool,))
+        if role in (Role.CHECKBOX, Role.RADIO):
+            raw.update(_check_flags(role, toggle, selection,
+                                    _state_property(el, cached, UIA_LEGACY_STATE, (int,))))
+        else:
+            raw.update(_check_flags(role, toggle, selection, None))
+        ec = _state_property(el, cached, UIA_EXPAND_COLLAPSE_STATE, (int,))
         if ec == 0:
             raw["collapsed"] = True
         elif ec in (1, 2):
             raw["expanded"] = True
-        raw["selected"] = bool(prop(UIA_SELECTION_ITEM_IS_SELECTED, (bool,)))
+        raw["selected"] = selection is True
         raw["required"] = bool(prop(UIA_IS_REQUIRED_FOR_FORM, (bool,)))
         raw["is_dialog"] = bool(prop(UIA_IS_DIALOG, (bool,)))
         level = prop(UIA_HEADING_LEVEL, (int,))

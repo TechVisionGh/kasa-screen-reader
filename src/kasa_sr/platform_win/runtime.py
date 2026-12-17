@@ -85,22 +85,21 @@ def deleted_tail(old: Optional[str], new: Optional[str]) -> str:
 
 
 def state_change_words(before, after) -> str:
-    """What changed when a control was pressed, in NVDA's words: "checked", "not checked", "partially checked",
-    "pressed" / "not pressed" for toggle buttons, "expanded", "collapsed", "selected"."""
+    """Speak actual changes, not duplicate or unrelated selection flags."""
     from ..core.models import Role as _Role, State as _State
     words = []
     on = lambda node, flag: bool(node.states & flag)  # noqa: E731
-    if (on(before, _State.CHECKED), on(before, _State.MIXED)) != (on(after, _State.CHECKED), on(after, _State.MIXED)):
-        if after.role == _Role.BUTTON:
-            words.append("pressed" if on(after, _State.CHECKED) else "not pressed")
-        elif on(after, _State.MIXED):
-            words.append("partially checked")
-        else:
-            words.append("checked" if on(after, _State.CHECKED) else "not checked")
-    if on(before, _State.SELECTED) != on(after, _State.SELECTED):
-        if after.role == _Role.RADIO:
-            words.append("checked" if on(after, _State.SELECTED) else "not checked")
-        elif on(after, _State.SELECTED):
+    if after.role in (_Role.CHECKBOX, _Role.RADIO):
+        label = after.check_state_word()
+        if label != before.check_state_word():
+            words.append(label)
+    else:
+        if on(before, _State.CHECKED) != on(after, _State.CHECKED):
+            if after.role == _Role.BUTTON:
+                words.append("pressed" if on(after, _State.CHECKED) else "not pressed")
+            else:
+                words.append("checked" if on(after, _State.CHECKED) else "not checked")
+        if not on(before, _State.SELECTED) and on(after, _State.SELECTED):
             words.append("selected")
     if on(before, _State.EXPANDED) != on(after, _State.EXPANDED) or \
             on(before, _State.COLLAPSED) != on(after, _State.COLLAPSED):
@@ -2481,6 +2480,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Space or Enter on a check box, radio button, toggle or expandable item: say what changed
             # ("checked", "not checked", "expanded"), as NVDA does. Many programs send no event for it.
             threading.Timer(0.15, self._request, args=("state_check", node)).start()
+            if action == "char: " and node.role in (Role.CHECKBOX, Role.RADIO):
+                return  # Space operates the control; it is not typed into an editor.
         if action.startswith("char:"):
             self._last_edit_selection = None
             self._last_char_time = time.monotonic()
@@ -4320,6 +4321,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._read_window(reader)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
+                elif op == "browse_check_state":
+                    _, buffer, item, request = req
+                    if (self.buffer is buffer and buffer is not None and self.mode == "browse"
+                            and self._check_request == request and buffer.line_action_item() is item):
+                        self._browse_check_state(reader, item)
                 elif op == "mouse_key":
                     self._mouse_key(reader, req[1])
                 elif op == "mouse_point":
@@ -4372,7 +4378,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._typing_field = True  # stays until Escape, whatever pops up or reloads meanwhile
             self._announce_input_mode(True, explicit=True)
             return
-        before = self._button_state(item.handle)
+        checkable = item.kind in ("checkbox", "radio button")
+        before = None if checkable else self._button_state(item.handle)
         result = reader.activate(item)
         if result == "failed":
             result = self._activate_harder(reader, item)
@@ -4380,15 +4387,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if item.kind not in ("checkbox", "radio button") and before is not None:
             threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
                              name="kasa-pressed", daemon=True).start()
-        if result == "toggle" and item.kind in ("checkbox", "radio button"):
-            new = "not checked" if "checked" in item.states else "checked"
-            item.states = [s for s in item.states if s not in ("checked", "not checked", "half checked")] + [new]
-            self.say(new, SpeechPriority.KEYBOARD_NAV)
+        if result in ("toggle", "select", "invoke", "clicked") and checkable:
+            # Read the provider again on the UIA thread. A three-state control does not simply invert,
+            # and Select on a radio need not change it at all.
+            # Give the provider time to publish its state without blocking keyboard navigation.
+            buffer = self.buffer
+            fresh = buffer.line_action_item() if buffer is not None else None
+            if fresh is not None and fresh.kind == item.kind and fresh.name == item.name:
+                item = fresh
+            request = getattr(self, "_check_request", 0) + 1
+            self._check_request = request
+            timer = threading.Timer(0.15, self._request, args=("browse_check_state", buffer, item, request))
+            timer.daemon = True
+            timer.start()
+        elif result == "focused" and checkable:
+            self.mode = "focus"
+            self._typing_field = True
+            self._announce_input_mode(True, explicit=True)
+            self.say("Press Space to change the selection.", SpeechPriority.KEYBOARD_NAV)
         elif result == "failed":
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
         if result != "failed" and item.kind in ("button", "link", "list item", "other"):
             threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
                              name="kasa-after-press", daemon=True).start()
+
+    def _browse_check_state(self, reader, item) -> None:
+        try:
+            node = reader.element_to_node(item.handle)
+            label = node.check_state_word()
+        except Exception:
+            label = None
+        label = label or "check state unavailable"
+        check_words = {"checked", "not checked", "mixed selection", "half checked", "partially checked",
+                       "check state unavailable", "selected"}
+        item.states = [s for s in item.states if s not in check_words] + [label]
+        self.say(label, SpeechPriority.KEYBOARD_NAV)
 
     def _activate_harder(self, reader, item) -> str:
         """The page refused the usual press (no Invoke, Toggle or Select, and no focus): text made clickable by
@@ -4722,11 +4755,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             pressed = expanded = None
             try:
-                pressed = int(el.GetCurrentPropertyValue(30086))  # ToggleToggleState: 0 off, 1 on, 2 mixed
+                from .uia_adapter import _state_property, UIA_TOGGLE_STATE
+                pressed = _state_property(el, False, UIA_TOGGLE_STATE, (int,))
             except Exception:
                 pass
             try:
-                expanded = int(el.GetCurrentPropertyValue(30070))  # ExpandCollapseState: 0 collapsed, 1 expanded
+                from .uia_adapter import _state_property, UIA_EXPAND_COLLAPSE_STATE
+                expanded = _state_property(el, False, UIA_EXPAND_COLLAPSE_STATE, (int,))
             except Exception:
                 pass
             return (el.CurrentName or "", pressed, expanded)
@@ -5997,14 +6032,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
     def _state_check(self, reader, before) -> None:
-        el = getattr(reader, "last_focus_el", None) or reader.focused_element()
-        if el is None:
-            return
+        # A delayed check must not announce the previous control after the user tabs away.
         try:
+            el = reader.focused_element(poll=True)
+            if el is None:
+                return
             after = reader.element_to_node(el)
         except Exception:
             return
-        if after.runtime_id != before.runtime_id:
+        if after.runtime_id != before.runtime_id or after.role != before.role:
             return  # focus moved (a dialog opened): the focus announcement says what matters
         words = state_change_words(before, after)
         if words:

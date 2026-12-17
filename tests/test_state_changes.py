@@ -15,7 +15,7 @@ class TestStateChangeWords(unittest.TestCase):
         self.assertEqual(state_change_words(node(Role.CHECKBOX), node(Role.CHECKBOX, State.CHECKED)), "checked")
         self.assertEqual(state_change_words(node(Role.CHECKBOX, State.CHECKED), node(Role.CHECKBOX)), "not checked")
         self.assertEqual(state_change_words(node(Role.CHECKBOX), node(Role.CHECKBOX, State.MIXED)),
-                         "partially checked")
+                         "mixed selection")
 
     def test_toggle_button_says_pressed(self):
         self.assertEqual(state_change_words(node(Role.BUTTON), node(Role.BUTTON, State.CHECKED)), "pressed")
