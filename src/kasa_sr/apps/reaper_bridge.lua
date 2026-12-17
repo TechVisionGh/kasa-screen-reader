@@ -1,5 +1,5 @@
 -- Kasa REAPER Bridge: independent ReaScript, run from the Actions list.
--- Only explicitly requested read-only queries and track bookmark selection.
+-- Explicit queries, track bookmarks and guarded, undoable mixer adjustments.
 local r = reaper
 local root = (os.getenv("APPDATA") or "") .. "\\KasaScreenReader\\reaper-bridge"
 r.RecursiveCreateDirectory(root, 0)
@@ -46,11 +46,138 @@ local function bookmark(p, slot)
   return track_by_guid(p, guid)
 end
 
+-- A mixer reading arms exactly one adjustment on the same selected track.
+-- Do not retain permissions across a project change, automation, playback or a stale reading.
+local mix, cursor
+local function finite(v)
+  return type(v) == "number" and v == v and math.abs(v) < math.huge
+end
+local function mixer_words(tr)
+  local vol = r.GetMediaTrackInfo_Value(tr, "D_VOL")
+  local pan = r.GetMediaTrackInfo_Value(tr, "D_PAN")
+  local db = vol > 0 and string.format("%.1f decibels", 20 * math.log(vol, 10)) or "minus infinity decibels"
+  local mode = r.GetMediaTrackInfo_Value(tr, "I_PANMODE")
+  local stereo = mode == 6 and "dual pan mode; use native mixer for individual channels" or
+      math.abs(pan) < 0.005 and "center" or
+      string.format("%.0f percent %s", math.abs(pan) * 100, pan < 0 and "left" or "right")
+  return track_name(tr) .. ". Volume " .. db .. ". Pan " .. stereo
+    .. (r.GetMediaTrackInfo_Value(tr, "B_MUTE") > 0 and ". Muted" or ". Unmuted")
+    .. (r.GetMediaTrackInfo_Value(tr, "I_SOLO") > 0 and ". Soloed" or "")
+    .. (r.GetMediaTrackInfo_Value(tr, "I_RECARM") > 0 and ". Record armed" or "")
+end
+local function mixer_editable(p, tr)
+  -- Only trim/read, no active transport, single selection, and no track envelopes.
+  return r.GetPlayStateEx(p) == 0 and r.CountSelectedTracks2(p, true) == 1
+    and r.GetMediaTrackInfo_Value(tr, "I_AUTOMODE") == 0
+    and r.GetGlobalAutomationOverride() <= 0 and r.CountTrackEnvelopes(tr) == 0
+end
+local function mixer_command(p, tr, command)
+  if command == "mixer" then
+    mix = nil
+    if not tr then return "Select a track first." end
+    local words = mixer_words(tr)
+    if mixer_editable(p, tr) then
+      mix = {project=p, track=tr, guid=r.GetTrackGUID(tr), time=r.time_precise(),
+             vol=r.GetMediaTrackInfo_Value(tr, "D_VOL"), pan=r.GetMediaTrackInfo_Value(tr, "D_PAN")}
+      return words .. ". One adjustment available for 20 seconds."
+    end
+    return words .. ". Read only: stop playback, select one track, and use trim read with no track envelopes to adjust."
+  end
+  local saved = mix
+  mix = nil  -- consume authorization even when the adjustment is refused
+  if not tr or not saved or saved.project ~= p or saved.track ~= tr
+    or saved.guid ~= r.GetTrackGUID(tr) or r.time_precise() - saved.time > 20
+    or not mixer_editable(p, tr)
+    or saved.vol ~= r.GetMediaTrackInfo_Value(tr, "D_VOL")
+    or saved.pan ~= r.GetMediaTrackInfo_Value(tr, "D_PAN") then
+    return "Mixer adjustment refused. Read the selected track mixer again with B in the REAPER layer."
+  end
+  local field, target
+  if command == "volume_up" or command == "volume_down" then
+    field = "D_VOL"
+    if not finite(saved.vol) or saved.vol <= 0 then return "Volume is at silence or unavailable. Use the native mixer." end
+    local db = 20 * math.log(saved.vol, 10)
+    local nextdb = db + (command == "volume_up" and 1 or -1)
+    if nextdb > 6 or nextdb < -150 then return "Volume adjustment exceeds the supported range. Use the native mixer." end
+    target = 10 ^ (nextdb / 20)
+  else
+    field = "D_PAN"
+    if not finite(saved.pan) or math.abs(saved.pan) > 1
+      or (r.GetMediaTrackInfo_Value(tr, "I_PANMODE") ~= 0
+          and r.GetMediaTrackInfo_Value(tr, "I_PANMODE") ~= 3) then
+      return "This pan mode or value is not supported for adjustment."
+    end
+    target = math.max(-1, math.min(1, saved.pan + (command == "pan_right" and 0.05 or -0.05)))
+    if target == saved.pan then return mixer_words(tr) .. ". Pan limit reached." end
+  end
+  r.Undo_BeginBlock2(p)
+  local ok, changed = pcall(r.SetMediaTrackInfo_Value, tr, field, target)
+  r.Undo_EndBlock2(p, "Kasa mixer adjustment", 1)
+  if not ok or not changed then return "REAPER did not accept the mixer adjustment." end
+  r.TrackList_AdjustWindows(false)
+  r.UpdateArrange()
+  return mixer_words(tr) .. ". Adjustment complete."
+end
+local function param_cursor(p, tr, command)
+  if command == "param_first" then
+    cursor = nil
+    if not tr then return "Select a track first." end
+    for fx = 0, r.TrackFX_GetCount(tr)-1 do
+      if r.TrackFX_GetNumParams(tr, fx) > 0 then
+        cursor = {project=p, track=tr, guid=r.GetTrackGUID(tr), fx=fx,
+                  fxguid=r.TrackFX_GetFXGUID(tr, fx), param=0}
+        break
+      end
+    end
+    if not cursor then return "No exposed effect parameters on " .. track_name(tr) end
+  end
+  local c = cursor
+  if not c or not tr or c.project ~= p or c.track ~= tr or c.guid ~= r.GetTrackGUID(tr)
+    or not c.fxguid or c.fxguid == "" or c.fx >= r.TrackFX_GetCount(tr) or c.fxguid ~= r.TrackFX_GetFXGUID(tr, c.fx)
+    or c.param >= r.TrackFX_GetNumParams(tr, c.fx) then
+    cursor = nil
+    return "Effect selection changed. Restart parameter review with F in the REAPER layer."
+  end
+  if command == "param_next" or command == "param_prev" then
+    local direction = command == "param_next" and 1 or -1
+    local fx, param = c.fx, c.param + direction
+    while fx >= 0 and fx < r.TrackFX_GetCount(tr) do
+      local count = r.TrackFX_GetNumParams(tr, fx)
+      if param >= 0 and param < count then break end
+      fx = fx + direction
+      param = direction == 1 and 0 or (fx >= 0 and r.TrackFX_GetNumParams(tr, fx)-1 or -1)
+    end
+    if fx < 0 or fx >= r.TrackFX_GetCount(tr) then
+      return direction == 1 and "Last exposed parameter." or "First exposed parameter."
+    end
+    c.fx, c.param, c.fxguid = fx, param, r.TrackFX_GetFXGUID(tr, fx)
+  end
+  local _, fxname = r.TrackFX_GetFXName(tr, c.fx, "")
+  local ok, name = r.TrackFX_GetParamName(tr, c.fx, c.param, "")
+  local formatted, value = r.TrackFX_GetFormattedParamValue(tr, c.fx, c.param, "")
+  if not formatted or value == "" then
+    local normalized = r.TrackFX_GetParamNormalized(tr, c.fx, c.param)
+    value = finite(normalized) and string.format("%.1f percent of parameter range", normalized * 100)
+      or "value unavailable"
+  end
+  return track_name(tr) .. ", effect " .. (c.fx + 1) .. ", " .. fxname .. ", parameter "
+    .. (c.param + 1) .. " of " .. r.TrackFX_GetNumParams(tr, c.fx) .. ", "
+    .. (ok and name ~= "" and name or "unnamed parameter") .. ", " .. value
+end
+
 local function execute(command)
   local p = r.EnumProjects(-1, "")
   if not p then return "No REAPER project is open." end
   local tr = selected(p)
-  if command == "status" then
+  if command ~= "mixer" and command ~= "volume_up" and command ~= "volume_down"
+    and command ~= "pan_left" and command ~= "pan_right" and command ~= "compressor" then mix = nil end
+  if command == "mixer" or command == "volume_up" or command == "volume_down"
+    or command == "pan_left" or command == "pan_right" then
+    return mixer_command(p, tr, command)
+  elseif command == "param_first" or command == "param_next" or command == "param_prev" or command == "param_read" then
+    mix = nil
+    return param_cursor(p, tr, command)
+  elseif command == "status" then
     local state = r.GetPlayStateEx(p)
     local transport = (state & 4) ~= 0 and "Recording" or
                       (state & 2) ~= 0 and "Paused" or

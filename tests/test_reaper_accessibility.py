@@ -17,7 +17,11 @@ class ReaperKeys(unittest.TestCase):
     def test_new_layer_commands_and_meter_deduplication(self):
         router = reaper.Router()
         for key, expected in (("m", "monitor"), ("shift+m", "compressor"),
-                              ("l", "tracks"), ("u", "undo_status")):
+                              ("l", "tracks"), ("u", "undo_status"), ("b", "mixer"),
+                              ("ctrl+up", "volume_up"), ("ctrl+down", "volume_down"),
+                              ("ctrl+left", "pan_left"), ("ctrl+right", "pan_right"),
+                              ("f", "param_first"), ("left", "param_prev"),
+                              ("right", "param_next"), ("p", "param_read")):
             self.assertEqual(router.route("kasa+z", 5, active=True, enabled=True), "reaper:layer")
             self.assertEqual(router.route(key, 5, active=True, enabled=True), "reaper:" + expected)
         monitor = reaper.CompressorFeedback()
@@ -241,5 +245,83 @@ class LuaSyntax(unittest.TestCase):
         try:
             source = Path(reaper.__file__).with_name("reaper_bridge.lua")
             self.assertEqual(lua.luaL_loadfilex(state, str(source).encode(), None), 0)
+        finally:
+            lua.lua_close(state)
+
+
+    def test_lua_mixer_and_parameter_review_with_mocked_reaper(self):
+        # Execute the actual companion in Lua, with a fake DAW and no mailbox I/O.
+        lua = ctypes.CDLL(ctypes.util.find_library("lua5.4"))
+        lua.luaL_newstate.restype = ctypes.c_void_p
+        lua.luaL_openlibs.argtypes = (ctypes.c_void_p,)
+        lua.luaL_loadstring.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
+        lua.lua_pcallk.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                   ctypes.c_longlong, ctypes.c_void_p)
+        lua.lua_tolstring.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p)
+        lua.lua_tolstring.restype = ctypes.c_char_p
+        lua.lua_close.argtypes = (ctypes.c_void_p,)
+        code = r"""
+local selected, project, now, playing, count, envelopes, override = "a", "project", 1, 0, 1, 0, -1
+local values = {D_VOL=1, D_PAN=0, I_AUTOMODE=0, I_PANMODE=3}
+local ext, deferred, changes, undo, guid = "", nil, 0, 0, "effect1"
+reaper = {
+  RecursiveCreateDirectory=function() end, time_precise=function() return now end,
+  GetExtState=function() return ext end, SetExtState=function(_,_,v) ext=v end,
+  DeleteExtState=function() ext="" end, atexit=function() end,
+  defer=function(f) deferred=f end,
+  EnumProjects=function() return project end, GetSelectedTrack2=function() return selected end,
+  GetTrackName=function(t) return true, t end, GetTrackGUID=function(t) return "guid-"..t end,
+  GetMediaTrackInfo_Value=function(_,k) return values[k] or 0 end,
+  GetPlayStateEx=function() return playing end, CountSelectedTracks2=function() return count end,
+  CountTrackEnvelopes=function() return envelopes end, GetGlobalAutomationOverride=function() return override end,
+  Undo_BeginBlock2=function() end, Undo_EndBlock2=function() undo=undo+1 end,
+  SetMediaTrackInfo_Value=function(_,k,v) changes=changes+1; values[k]=v; return true end,
+  TrackList_AdjustWindows=function() end, UpdateArrange=function() end,
+  TrackFX_GetCount=function() return 3 end,
+  TrackFX_GetNumParams=function(_,i) assert(i>=0 and i<3); return ({2,0,1})[i+1] end,
+  TrackFX_GetFXGUID=function(_,i) return guid..i end, TrackFX_GetFXName=function(_,i) return true,"FX"..i end,
+  TrackFX_GetParamName=function(_,_,i) return true,"Param"..i end,
+  TrackFX_GetFormattedParamValue=function(_,i,j) return i~=2, "440 Hz" end,
+  TrackFX_GetParamNormalized=function() return .25 end
+}
+io.open=function() return nil end
+do
+""" + Path(reaper.__file__).with_name("reaper_bridge.lua").read_text() + r"""
+end
+local execute
+for i=1,20 do
+  local name,value=debug.getupvalue(deferred,i)
+  if name=="execute" then execute=value; break end
+end
+assert(execute)
+assert(execute("volume_up"):find("refused"))
+assert(execute("mixer"):find("0.0 decibels"))
+assert(execute("volume_up"):find("1.0 decibels"))
+assert(changes==1 and undo==1)
+assert(execute("volume_up"):find("refused"))
+execute("mixer"); selected="b"; assert(execute("pan_left"):find("refused")); selected="a"
+execute("mixer"); playing=1; assert(execute("volume_down"):find("refused")); playing=0
+execute("mixer"); now=22; assert(execute("pan_right"):find("refused"))
+execute("mixer"); values.D_VOL=.5; assert(execute("volume_up"):find("refused"))
+envelopes=1; assert(execute("mixer"):find("Read only")); envelopes=0
+count=2; assert(execute("mixer"):find("Read only")); count=1
+override=4; assert(execute("mixer"):find("Read only")); override=-1
+execute("mixer"); values.I_PANMODE=6; assert(execute("pan_left"):find("not supported")); values.I_PANMODE=3
+execute("mixer"); assert(execute("pan_right"):find("5 percent right"))
+assert(changes==2 and undo==2)
+assert(execute("param_first"):find("Param0, 440 Hz"))
+assert(execute("param_next"):find("Param1, 440 Hz"))
+assert(execute("param_next"):find("25.0 percent of parameter range"))
+assert(execute("param_next"):find("Last exposed"))
+assert(execute("param_prev"):find("Param1, 440 Hz"))
+guid="replacement"; assert(execute("param_read"):find("selection changed"))
+assert(changes==2 and undo==2)
+"""
+        state = lua.luaL_newstate()
+        self.assertTrue(state)
+        try:
+            lua.luaL_openlibs(state)
+            self.assertEqual(lua.luaL_loadstring(state, code.encode()), 0, lua.lua_tolstring(state, -1, None))
+            self.assertEqual(lua.lua_pcallk(state, 0, 0, 0, 0, None), 0, lua.lua_tolstring(state, -1, None))
         finally:
             lua.lua_close(state)

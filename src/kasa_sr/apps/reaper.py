@@ -18,12 +18,14 @@ HELP = ("REAPER commands. Modifier plus Tab reports the last touched track or ef
         "Modifier plus Page Down reports project and transport status. Modifier plus Z opens a layer. "
         "Then H reads help, T lists track bookmarks, Shift plus a number saves a bookmark, "
         "a number recalls it, V reads effect parameters, M toggles compressor monitoring, Shift M reports a single reading, L lists tracks, U reports undo and redo, "
-        "O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
+        "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
         "Control Tab and Control Shift Tab remain REAPER's native project or dialog shortcuts. "
         "In a supported dialog, Control Windows Tab saves a named control; Windows Tab returns to it. "
         "In the layer, Shift Home saves a monitor control, and Control Home reads it without moving focus.")
 LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "fx",
-         "shift+home": "monitor_save", "ctrl+home": "monitor_read", "m": "monitor", "shift+m": "compressor", "l": "tracks", "u": "undo_status", **{str(i): f"goto:{i}" for i in range(10)},
+         "shift+home": "monitor_save", "ctrl+home": "monitor_read", "m": "monitor", "shift+m": "compressor", "l": "tracks", "u": "undo_status", "b": "mixer", "ctrl+up": "volume_up", "ctrl+down": "volume_down",
+         "ctrl+left": "pan_left", "ctrl+right": "pan_right", "f": "param_first",
+         "left": "param_prev", "right": "param_next", "p": "param_read", **{str(i): f"goto:{i}" for i in range(10)},
          **{f"shift+{i}": f"save:{i}" for i in range(10)}}
 DIRECT = {"kasa+z": "layer", "kasa+tab": "last", "kasa+pagedown": "status",
           "alt+shift+home": "pass"}
@@ -90,7 +92,8 @@ class Bridge:
 
     def request(self, command: str, valid=lambda: True) -> str:
         """Never block the keyboard hook. Serialize requests and discard revoked replies."""
-        if command not in ("status", "last", "bookmarks", "fx", "compressor", "tracks", "undo_status") and not (
+        if command not in ("status", "last", "bookmarks", "fx", "compressor", "tracks", "undo_status", "mixer", "volume_up", "volume_down", "pan_left", "pan_right",
+                            "param_first", "param_prev", "param_next", "param_read") and not (
                 command.startswith(("save:", "goto:")) and command[-1:] in "0123456789"
                 and len(command) in (6,)):
             return "Unsupported REAPER command."

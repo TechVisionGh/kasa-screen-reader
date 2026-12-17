@@ -730,6 +730,12 @@ copy of REAPER, load the script from the location Kasa announces.
 | Modifier + Z then Shift + M | Read supported compressor gain reduction once |
 | Modifier + Z then L | Read the track list, including selected, muted, soloed and record-armed states |
 | Modifier + Z then U | Announce the available undo and redo actions without executing either |
+| Modifier + Z then B | Read selected track volume, pan, mute, solo and record-arm; permit one guarded mixer adjustment |
+| Modifier + Z then Ctrl + Up / Down | Adjust volume by 1 dB after reading mixer with B |
+| Modifier + Z then Ctrl + Left / Right | Adjust supported balance pan by 5 percentage points after reading mixer with B |
+| Modifier + Z then F | Start read-only review of the first exposed track FX parameter |
+| Modifier + Z then Left / Right | Review previous / next parameter, crossing effects without moving keyboard focus |
+| Modifier + Z then P | Repeat the current parameter's name and value |
 | Modifier + Z then O | Install companion and hear setup instructions |
 | Modifier + Z then Escape | Close the layer |
 | Shift + Alt + Home | Pass the next key through |
@@ -760,3 +766,14 @@ that exceeds either budget fails before publication, instead of silently
 growing. Large optional vision, offline voice and media packs remain separate,
 on-demand downloads. These budgets apply to the core installer, not to the
 space used by separately downloaded optional features.
+
+
+**REAPER mixer and parameter review:** The mixer permits one adjustment within
+20 seconds of a reading, only while stopped with exactly one selected track,
+trim/read automation and no track envelopes. If the project, selected track or
+values change, read the mixer again. Each accepted adjustment creates an undo
+point. Silent tracks, unsupported pan modes and out-of-range volume changes are
+not adjusted. Parameter review is read-only; it supports exposed top-level track
+FX, including supported instruments, not arbitrary plugin GUI controls or nested
+FX. Reinstall the companion through Modifier + Z then O and restart its action
+after updating Kasa to load the new commands.
