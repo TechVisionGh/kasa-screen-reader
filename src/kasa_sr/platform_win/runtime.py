@@ -2441,12 +2441,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
+        if action and action.startswith(("char:", "nav:", "edit:")):
+            self._pending_paste = None  # later typing or navigation makes a paste result ambiguous
+            if action.startswith(("char:", "edit:mutation", "nav:8", "nav:46", "nav:13")):
+                self._last_editor_change_key = self._last_key_time
+        if action == "paste":
+            self._pending_paste = None
         if action == "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
-            node = self._focus_node()
+            state = getattr(self, "_loop_state", None)
+            node = state.get("last_node") if state is not None else self._focus_node()
             if node is not None and node.role in (Role.EDIT, Role.COMBOBOX) and clipboard_has_text():
                 # Only text changes the field's text: a pasted picture or file becomes an attachment, and the app
                 # says so itself ("Pasted screenshot"); 'did not report a change' was wrong there (15 December).
-                self._pending_paste = (node.runtime_id, node.value, self._last_key_time)
+                # Rapid typing followed by paste may precede the next editor snapshot.
+                # Do not misreport the previous typing as paste success.
+                baseline = node.value
+                if getattr(self, "_last_editor_change_key", 0.0) > getattr(self, "_last_editor_read_at", 0.0):
+                    baseline = None
+                self._pending_paste = (node.runtime_id, baseline, self._last_key_time)
+            self._last_editor_change_key = self._last_key_time
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time
         if action and action.startswith("nav:"):
@@ -2469,6 +2482,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if gesture and gesture.startswith("browse:"):
                 from .winevents import foreground_window
                 action = ("browse_context", foreground_window(), self.buffer, self.mode)
+            elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
+                from .winevents import foreground_window
+                action = ("edit_context", action, foreground_window(), self._last_key_time)
             self._commands.put((gesture, action))
         self._wake.set()
 
@@ -2483,7 +2499,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     STATE_ROLES = (Role.CHECKBOX, Role.RADIO, Role.BUTTON, Role.TREE_ITEM, Role.MENU_ITEM, Role.LIST_ITEM,
                    Role.COMBOBOX, Role.TAB)
 
-    def _handle_typing(self, action: str) -> None:
+    def _handle_typing(self, action: str, *, key_context=None) -> None:
+        if action == "paste" or action.startswith("edit:"):
+            self.echo.reset()
+            self._last_edit_selection = None
+            self._char_before_caret = self._text_before_caret = None
+            self._backspace_unsaid = False
+            protected, editable = self._focus_state()
+            node = self._focus_node()
+            if not protected and editable and node is not None:
+                # Ctrl+A passes through to the editor and reads the actual resulting selection.
+                unit = UNIT_LINE if action == "edit:select_all" else None
+                self._caret_requests.append((node.runtime_id, unit, VK_END if unit is not None else 0,
+                                             True, unit is not None, key_context))
+                self._wake.set()
+            return
         if action == "nav:13" and getattr(self, "_read_more_button", None) is not None:
             self._read_more_pressed()
         protected, editable = self._focus_state()
@@ -2497,6 +2527,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return  # Space operates the control; it is not typed into an editor.
         if action.startswith("char:"):
             self._last_edit_selection = None
+            self._char_before_caret = self._text_before_caret = None
+            self._backspace_unsaid = False
             self._last_char_time = time.monotonic()
             if self.sr.settings.interrupt_on_typing:
                 self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
@@ -2505,11 +2537,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             _, key, *modifiers = action.split(":")
             vk = int(key)
             ctrl, shift = "ctrl" in modifiers, "shift" in modifiers
+            had_selection = bool(getattr(self, "_last_edit_selection", None))
             if not shift or protected:
                 self._last_edit_selection = None
+            if vk == VK_BACK and had_selection and not protected:
+                self.echo.reset()
             res = self.echo.on_nav(vk, ctrl=ctrl, protected=protected, editable=editable, shift=shift)
             if vk == VK_BACK and not protected and editable and node is not None:
-                if res.speak is None and not ctrl:
+                if had_selection:
+                    self._backspace_unsaid = False
+                    self._text_before_caret = None
+                    res.speak = None  # deletion of selected text is not a single character
+                elif res.speak is None and not ctrl and not shift:
                     # Text that was not typed just now: say the character Kasa saw before the caret, as NVDA
                     # does. If Kasa has not looked again since the last Backspace, say nothing rather than a
                     # wrong letter.
@@ -2518,11 +2557,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         res.speak = speakable_char(known[1])
                     else:
                         self._backspace_unsaid = True  # Kasa compares the text after the deletion instead
+                elif ctrl:
+                    self._backspace_unsaid = True
                 self._char_before_caret = None
-                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift))  # look again
+                self._caret_requests.append((node.runtime_id, None, vk, ctrl, shift, key_context))  # look again
                 self._wake.set()
             if res.caret_unit is not None and node is not None:
-                self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift))
+                self._char_before_caret = self._text_before_caret = None
+                self._backspace_unsaid = False
+                self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
         if res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
@@ -2540,29 +2583,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node = reader.focused_node()
         if node is None or node.runtime_id != runtime_id or node.is_protected or node.role == Role.PASSWORD_EDIT:
             return
+        from .winevents import foreground_window
+        hwnd, received = foreground_window(), getattr(self, "_last_key_time", 0.0)
+        events = getattr(reader, "focus_event_count", 0)
         selected = reader.read_selection()
+        if (hwnd != foreground_window() or received != getattr(self, "_last_key_time", 0.0)
+                or events != getattr(reader, "focus_event_count", 0) or self._focus_state()[0]):
+            return
         if not selected:
             self.say("Nothing selected." if selected == "" else "The editor did not expose its selection.")
             return
         from ..core.typing_echo import describe_selection
         self.say(describe_selection(None, selected, False))
 
+    def _editing_request_current(self, request) -> bool:
+        context = request[5] if len(request) > 5 else None
+        if len(request) > 7 and getattr(request[6], "focus_event_count", 0) != request[7]:
+            return False
+        if context is None:
+            return True
+        from .winevents import foreground_window
+        hwnd, received = context
+        return hwnd == foreground_window() and received >= getattr(self, "_last_key_time", 0.0)
+
     def _read_editing_key(self, reader, node, request) -> None:
-        runtime_id, unit, vk, ctrl, shift = request
-        if node is None or node.runtime_id != runtime_id or self._focus_state()[0]:
+        runtime_id, unit, vk, ctrl, shift = request[:5]
+        if (node is None or node.runtime_id != runtime_id or node.is_protected
+                or node.role == Role.PASSWORD_EDIT or self._focus_state()[0]
+                or not self._editing_request_current(request)):
             return
+        from .winevents import foreground_window
+        context = request[5] if len(request) > 5 else None
+        context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
+        request = (*request[:5], context, reader, getattr(reader, "focus_event_count", 0))
         if unit is None:  # only note the character before the caret (after Backspace)
             if getattr(self, "_backspace_unsaid", False) and vk == VK_BACK:
                 self._backspace_unsaid = False
-                self._say_deleted_by_comparing(reader, runtime_id)
-            self._remember_char_before_caret(reader, runtime_id)
+                self._say_deleted_by_comparing(reader, runtime_id, request)
+            if self._editing_request_current(request):
+                self._remember_char_before_caret(reader, runtime_id, request)
             return
         try:
             self._say_editing_key(reader, node, request)
         finally:
-            self._remember_char_before_caret(reader, runtime_id)
+            if self._editing_request_current(request):
+                self._remember_char_before_caret(reader, runtime_id, request)
 
-    def _remember_char_before_caret(self, reader, runtime_id) -> None:
+    def _remember_char_before_caret(self, reader, runtime_id, request=None) -> None:
         try:
             before = reader.char_before_caret()
         except Exception:
@@ -2573,8 +2640,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             tail = None
         self._text_before_caret = (runtime_id, tail) if tail is not None else None
+        if request is not None and not self._editing_request_current(request):
+            self._char_before_caret = self._text_before_caret = None
 
-    def _say_deleted_by_comparing(self, reader, runtime_id) -> None:
+    def _say_deleted_by_comparing(self, reader, runtime_id, request=None) -> None:
         """Backspace when Kasa had not seen the letter beforehand (text you did not type just now, or Backspace
         held down faster than Kasa looks): compare the text before the caret with what it was, and say what went
         (15 December: Backspace deleted in silence)."""
@@ -2592,19 +2661,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             gone = deleted_tail(old[1], new)
             if gone or new is None:
                 break
-        if not gone:
+        if not gone or (request is not None and not self._editing_request_current(request)):
             return
         text = speakable_char(gone) if len(gone) == 1 else (gone if len(gone) <= 12 else f"{len(gone)} characters")
         self.say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _say_editing_key(self, reader, node, request) -> None:
-        runtime_id, unit, vk, ctrl, shift = request
+        runtime_id, unit, vk, ctrl, shift = request[:5]
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
+            if not self._editing_request_current(request):
+                return
             if selection is None:
-                # The program does not tell screen readers what is selected: at least say what the caret moved
-                # over, instead of nothing.
-                text = speakable_text(reader.read_caret(unit))
+                # Do not imply a character is selected when the app exposed no selection.
+                text = "Selection unavailable."
             else:
                 text = describe_selection(getattr(self, "_last_edit_selection", None), selection,
                                           vk in (VK_LEFT, VK_UP, VK_HOME))
@@ -2615,14 +2685,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # The program gave no text at the caret. An empty box: say "blank", as NVDA does (Claude's
                 # message box was silent on every arrow). A short single line: say it, rather than nothing.
                 value = (node.value or "") if not node.is_protected else ""
-                if not value.strip():
+                if node.value == "":
                     text = "blank"
-                elif "\n" not in value and len(value) <= 300:
+                elif node.value is None:
+                    text = "Caret text unavailable."
+                elif unit == UNIT_LINE and "\n" not in value and len(value) <= 300:
                     text = speakable_text(value)
+                elif value.strip():
+                    text = "Caret text unavailable."
+                else:
+                    text = "blank"
             if text and vk in (VK_HOME, VK_END):
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
-        if text:
+        if text and self._editing_request_current(request):
             self.say(text, SpeechPriority.KEYBOARD_NAV)
             if not shift and unit == UNIT_LINE:
                 self._describe_caret_pictures(reader)
@@ -2674,6 +2750,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             and source_buffer is not self.buffer)):
                     continue
                 action = None
+            key_context = None
+            if isinstance(action, tuple) and action[0] == "edit_context":
+                _, action, hwnd, received = action
+                from .winevents import foreground_window
+                if hwnd != foreground_window() or not self._keyboard_focus_is_current():
+                    continue
+                if action.startswith("char:") and received < getattr(self, "_last_nav_key", 0.0):
+                    continue  # never echo old typing after moving to another control
+                key_context = (hwnd, received)
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 self.log(f"key gesture={gesture} action={action} mode={self.mode}")
             try:
@@ -2687,8 +2772,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.pause_or_resume()
                 elif action == "send_insert":
                     self.hook.send_key(VK_INSERT)
-                elif action and action.startswith(("char:", "nav:")):
-                    self._handle_typing(action)
+                elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
+                    self._handle_typing(action, key_context=key_context)
                 if gesture == "restart:shortcut":
                     threading.Thread(target=self._restart_speech, args=(True,), name="kasa-hotkey-restart",
                                      daemon=True).start()
@@ -5669,6 +5754,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._wa_composer = self._wa_active and node.role == Role.EDIT
                     self.echo.reset()
                     self._last_edit_selection = None
+                    self._char_before_caret = self._text_before_caret = None
+                    self._backspace_unsaid = False
                     def discard_if_stale():
                         if not stale_focus():
                             return False
@@ -5750,6 +5837,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     st["last_value"] = node.value
                     if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
+                # Keep snapshots current even when a text edit retains the same runtime ID.
+                if node.role in _TEXT_ROLES:
+                    self._last_editor_read_at = started
+                    previous = st.get("last_node")
+                    if previous is not None and previous.runtime_id == node.runtime_id:
+                        previous.value = node.value
+                    else:
+                        st["last_node"] = node
+                    self.sr.place_tracker.set_cursor(CursorKind.FOCUS, st["last_node"])
                 pipe.drain_ready(self._handle_event)
                 self._check_paste_feedback(node, previous_hwnd, hwnd)
                 if request is not None:
@@ -5763,7 +5859,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._drain_live_regions(reader)
             now = time.monotonic()
             pending_paste = getattr(self, "_pending_paste", None)
-            if node is None and pending_paste and now - pending_paste[2] >= 0.55:
+            if node is None and pending_paste and now - pending_paste[2] >= 1.5:
                 self._pending_paste = None
             last_node = st["last_node"]
             if last_node is not None and last_node.role == Role.TERMINAL and now >= st["next_terminal"]:
@@ -5782,9 +5878,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if before is not None and node.value is not None and node.value != before:
             self._pending_paste = None
             self.say("Pasted.", SpeechPriority.KEYBOARD_NAV)
-        elif time.monotonic() - received >= 0.55:
+        elif time.monotonic() - received >= 1.5:
             self._pending_paste = None
-            self.say("The field did not report a text change after paste.", SpeechPriority.KEYBOARD_NAV)
+            if before is None or node.value is None:
+                self.say("Paste sent. The editor does not expose its text.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                self.say("Paste sent. No text change was confirmed.", SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------ event sources
     @staticmethod
@@ -6338,11 +6437,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self.sr.settings.clipboard_history:
             return
         seq = clipboard_sequence()
+        if self._focus_state()[0]:
+            self._clip_seq = seq
+            return  # never retain a protected-field copy or private-mode clipboard
         if seq == getattr(self, "_clip_seq", None):
             return
+        text = get_clipboard_text(retry_busy=True)
+        if text is None or clipboard_sequence() != seq:
+            return  # another copy arrived while reading; retry the new one on the next pass
         self._clip_seq = seq
-        text = get_clipboard_text()
-        if text and text != getattr(self, "_clip_skip", None):
+        if text and not self._focus_state()[0] and text != getattr(self, "_clip_skip", None):
             self.clip_history.add(text)
         self._clip_skip = None
 
@@ -7508,7 +7612,7 @@ def clipboard_sequence() -> int:  # pragma: no cover - Windows only
     return int(ctypes.windll.user32.GetClipboardSequenceNumber())
 
 
-def get_clipboard_text() -> str:  # pragma: no cover - Windows only
+def get_clipboard_text(*, retry_busy: bool = False) -> Optional[str]:  # pragma: no cover - Windows only
     """The clipboard's text, or '' when it holds none or a password manager marked it private."""
     if sys.platform != "win32":
         return ""
@@ -7526,8 +7630,14 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
     private = [u32.RegisterClipboardFormatW(n) for n in (
         "ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")]
     can_keep = u32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")
-    if not u32.OpenClipboard(None):
-        return ""
+    for _ in range(5):
+        if u32.OpenClipboard(None):
+            break
+        time.sleep(0.025)
+    else:
+        return None if retry_busy else ""
+    k32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+    k32.GlobalSize.restype = ctypes.c_size_t
     try:
         if any(f and u32.IsClipboardFormatAvailable(f) for f in private):
             return ""  # password managers mark their copies like this: never keep them
@@ -7536,7 +7646,7 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
             pk = k32.GlobalLock(hk) if hk else None
             if pk:
                 try:
-                    if ctypes.c_uint32.from_address(pk).value == 0:
+                    if k32.GlobalSize(hk) >= 4 and ctypes.c_uint32.from_address(pk).value == 0:
                         return ""
                 finally:
                     k32.GlobalUnlock(hk)
@@ -7547,7 +7657,10 @@ def get_clipboard_text() -> str:  # pragma: no cover - Windows only
         if not p:
             return ""
         try:
-            return ctypes.wstring_at(p)[:100_000]
+            # Never search past the actual allocation if an application omitted the terminator.
+            size = min(int(k32.GlobalSize(h)), 200_000)
+            raw = ctypes.string_at(p, size - size % 2)
+            return raw.decode("utf-16-le", errors="replace").split("\0", 1)[0]
         finally:
             k32.GlobalUnlock(h)
     finally:

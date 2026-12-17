@@ -80,6 +80,7 @@ class TestTabFeedback(unittest.TestCase):
 
         runtime = WindowsRuntime.__new__(WindowsRuntime)
         runtime.say = Mock()
+        runtime._focus_state = Mock(return_value=(False, True))
         focus = AccessibleNode("other", "", Role.EDIT)
         reader = SimpleNamespace(focused_node=lambda: focus, read_selection=Mock(return_value="Selected text"))
         runtime._read_edit_selection_now(reader, "original")

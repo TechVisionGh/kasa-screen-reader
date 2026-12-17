@@ -104,6 +104,11 @@ class TypingEcho:
         if protected:
             return self._secret_nav(vk, ctrl)
         if vk == VK_BACK:
+            if ctrl or shift:
+                # The app can delete a word or a selection, not just the last typed character.
+                self._typed.clear()
+                self._word.clear()
+                return EchoResult()
             if self._typed:
                 gone = self._typed.pop()
                 if self._word:
@@ -166,7 +171,7 @@ class TypingEcho:
         return EchoResult()
 
 
-SELECTION_LIMIT = 160
+SELECTION_LIMIT = 2000
 
 
 def describe_selection(previous: Optional[str], current: Optional[str], moving_left: bool) -> str:
@@ -179,7 +184,9 @@ def describe_selection(previous: Optional[str], current: Optional[str], moving_l
             return f"{speakable_text(previous)} unselected"
         return "Selection cleared." if previous else "Nothing selected."
     if len(current) > SELECTION_LIMIT:
-        return "Selection extends past the first 160 characters."
+        # Read a useful excerpt even when a provider caps the returned selection.
+        # Never pretend the captured prefix is the entire selection.
+        return f"{speakable_text(current[:SELECTION_LIMIT])} selected. Selection continues."
     if previous and len(previous) <= SELECTION_LIMIT:
         growing = len(current) > len(previous)
         longer, shorter = (current, previous) if growing else (previous, current)

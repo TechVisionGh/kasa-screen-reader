@@ -244,8 +244,13 @@ class ChordTracker:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
         # A normal paste stays with the app. Kasa only observes the result.
-        if vk == 0x56 and mods == {"Ctrl"}:
+        if (vk == 0x56 and mods == {"Ctrl"}) or (vk == VK_INSERT and mods == {"Shift"}):
             return False, None, "paste"
+        if vk == 0x41 and mods == {"Ctrl"}:
+            return False, None, "edit:select_all"
+        if ((vk in (0x58, 0x59, 0x5A) and mods == {"Ctrl"})
+                or (vk == 0x5A and mods == {"Ctrl", "Shift"})):
+            return False, None, "edit:mutation"
         # Ordinary key: always reaches the app; report it for typing echo and caret reading.
         if vk in NAV_VKS and "Alt" not in mods:
             modifiers = "".join(f":{mod.lower()}" for mod in ("Ctrl", "Shift") if mod in mods)

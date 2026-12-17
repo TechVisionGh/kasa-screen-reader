@@ -1636,14 +1636,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             el = self.focused_element()
             if el is None or el.CurrentIsPassword:
                 return None
-            rng = self._active_caret_range(el)
-            if not rng:
-                from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
-                pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
-                if pat:
-                    selection = pat.QueryInterface(IUIAutomationTextPattern).GetSelection()
-                    if selection and selection.Length:
-                        rng = selection.GetElement(0).Clone()
+            rng = self._editing_caret_range(el)
             if not rng:
                 return None
             rng.ExpandToEnclosingUnit(unit)
@@ -1659,7 +1652,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             el = self.focused_element()
             if el is None or el.CurrentIsPassword:
                 return None
-            rng = self._active_caret_range(el)
+            rng = self._editing_caret_range(el)
             if not rng:
                 return None
             before = rng.Clone()
@@ -1855,7 +1848,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             el = self.focused_element()
             if el is None or el.CurrentIsPassword:
                 return None
-            rng = self._active_caret_range(el)
+            rng = self._editing_caret_range(el)
             if not rng:
                 return None
             before = rng.Clone()
@@ -1879,9 +1872,38 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             ranges = pat.QueryInterface(IUIAutomationTextPattern).GetSelection()
             if not ranges or not ranges.Length:
                 return ""
-            return ranges.GetElement(0).GetText(SELECTION_LIMIT + 1) or ""
+            # Some documents provide multiple disjoint ranges. Preserve separation and bound the read.
+            parts, remaining = [], SELECTION_LIMIT + 1
+            for i in range(min(ranges.Length, SELECTION_LIMIT + 1)):
+                if remaining <= 0:
+                    break
+                part = ranges.GetElement(i).GetText(remaining)
+                if part:
+                    parts.append(part)
+                    remaining -= len(part) + 1
+            return "\n".join(parts)[:SELECTION_LIMIT + 1]
         except Exception:
             return None
+
+    def _editing_caret_range(self, el: Any) -> Any:
+        """Use TextPattern2 first, then a collapsed TextPattern1 selection as the caret."""
+        if el is None or el.CurrentIsPassword:
+            return None
+        caret = self._active_caret_range(el)
+        if caret:
+            return caret
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern
+            pattern = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if pattern:
+                ranges = pattern.QueryInterface(IUIAutomationTextPattern).GetSelection()
+                if ranges and ranges.Length == 1:
+                    rng = ranges.GetElement(0)
+                    if rng.CompareEndpoints(0, rng, 1) == 0:
+                        return rng.Clone()
+        except Exception:
+            pass
+        return None
 
     @staticmethod
     def _active_caret_range(el: Any) -> Any:
