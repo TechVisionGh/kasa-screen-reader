@@ -1342,13 +1342,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def build_browse_buffer(self, doc: Any):
         """Read the whole document once (one cross-process call with a cache request)."""
         from ..reading.browse_buffer import (BrowseBuffer, BrowseItem, BUTTON, CHECKBOX, COMBO, EDIT, GRAPHIC,
-                                             HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, TABLE, TEXT,
-                                             wrap_line)
+                                             HEADING, LANDMARK, LINK, LIST, LIST_ITEM, RADIO, SEPARATOR, SLIDER, SPIN,
+                                             TABLE, TEXT, wrap_line)
         line_length = int(getattr(self, "line_length", 100) or 0)
         from ..core.names import fallback_name, generic_control_name
         type_kind = {50020: TEXT, 50005: LINK, 50000: BUTTON, 50031: BUTTON, 50004: EDIT, 50003: COMBO,
                      50002: CHECKBOX, 50013: RADIO, 50008: LIST, 50007: LIST_ITEM, 50006: GRAPHIC, 50036: TABLE,
-                     50028: TABLE, 50038: SEPARATOR, 50011: BUTTON, 50019: BUTTON}
+                     50028: TABLE, 50038: SEPARATOR, 50011: BUTTON, 50019: BUTTON,
+                     # <input type="number"> and type="range": left out until 18 December, so the Amount box on
+                     # billbenprimehub.com's Add Funds could not be found or typed into in browse mode
+                     50016: SPIN, 50015: SLIDER}
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
@@ -1521,7 +1524,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 item.cell, cell = cell, None  # the first item of each cell carries its position
             if kind == HEADING:
                 item.level = level - 80050
-            if kind in (EDIT, COMBO):
+            if kind in (EDIT, COMBO, SPIN, SLIDER):
                 item.protected = bool(cached(e, self._P_PASSWORD, (bool,)))
                 if not item.protected:
                     item.value = cached(e, self._P_VALUE, (str,))
@@ -1540,7 +1543,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                                       | (State.MIXED if flags.get("mixed") else State.NONE)
                                       | (State.CHECK_UNKNOWN if flags.get("check_unknown") else State.NONE))
                 item.states.append(node.check_state_word())
-            if kind in (EDIT, COMBO, CHECKBOX, RADIO, BUTTON, LINK) and cached(e, 30010, (bool,)) is False:
+            if kind in (EDIT, COMBO, SPIN, SLIDER, CHECKBOX, RADIO, BUTTON, LINK) and cached(e, 30010, (bool,)) is False:
                 item.states.append("disabled")
             if kind in (COMBO, BUTTON, LINK, LIST_ITEM):
                 expand = _state_property(e, True, self._P_EXPAND, (int,))

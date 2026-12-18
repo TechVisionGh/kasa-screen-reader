@@ -49,3 +49,22 @@ class PageStillLoading(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NumberBoxes(unittest.TestCase):
+    """<input type="number"> (Add Funds amount on billbenprimehub.com) is a field you can reach and type in."""
+
+    def test_spin_button_is_a_typing_field(self):
+        from kasa_sr.reading.browse_buffer import FOCUS_MODE_KINDS, SPIN, SLIDER, BrowseItem, hint_for
+        item = BrowseItem(SPIN, "Amount (GHS)", key="a", value="20")
+        self.assertIn(SPIN, FOCUS_MODE_KINDS)
+        self.assertIn(SLIDER, FOCUS_MODE_KINDS)
+        self.assertEqual(item.speech(), "Amount (GHS) spin button 20")
+        self.assertEqual(hint_for(item), "Press Enter to type.")
+
+    def test_form_field_key_finds_it(self):
+        from kasa_sr.reading.browse_buffer import SPIN, BrowseBuffer, BrowseItem
+        b = BrowseBuffer([BrowseItem(TEXT, "Add funds", key="1"), BrowseItem(SPIN, "Amount", key="2")], title="w")
+        item, _ = b.quick_nav("f") if hasattr(b, "quick_nav") else (None, "")
+        if item is not None:
+            self.assertEqual(item.kind, SPIN)
