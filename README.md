@@ -6,6 +6,8 @@ low-vision people at home and at work. *Kasa* means "speak" in Twi.
 ## Download
 **[Download the latest Kasa installer (Windows 64-bit)](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)**
 
+Guides, SHA-256 checksums and earlier versions are on the [Kasa Screen Reader page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader).
+
 Run it, then press **Ctrl+Alt+K** to start Kasa. Windows may say "Windows protected your PC" because the
 installer is not signed yet: choose **More info**, then **Run anyway**.
 
@@ -73,3 +75,7 @@ the installer. Tests run anywhere: `python -m pytest tests`.
 
 ## Licence
 MIT. Eloquence is not included; Kasa uses your own installed copy.
+
+---
+
+Kasa Screen Reader is made by [Tech Vision GH Digital Solution](https://techvisiongh.com), Accra, Ghana.
