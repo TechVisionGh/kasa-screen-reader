@@ -8,8 +8,16 @@ low-vision people at home and at work. *Kasa* means "speak" in Twi.
 
 Guides, SHA-256 checksums and earlier versions are on the [Kasa Screen Reader page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader).
 
-Run it, then press **Ctrl+Alt+K** to start Kasa. Windows may say "Windows protected your PC" because the
-installer is not signed yet: choose **More info**, then **Run anyway**.
+Before running it, check the download is the genuine file: in PowerShell run
+`Get-FileHash` followed by the path of the installer, and compare the result with the SHA-256 checksum on
+the [release page](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest) or the
+[Kasa page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader). If they do not match,
+do not run it and tell us.
+
+The installer is not code-signed yet, so Windows SmartScreen may show a warning that it cannot confirm the
+publisher. A matching checksum is how you confirm the file is the one we published. Code signing is planned.
+
+Then press **Ctrl+Alt+K** to start Kasa.
 
 Kasa updates itself: when a new version is published it tells you, and **Kasa+U** installs it over the old one
 (your settings are kept). The Kasa key is **CapsLock** or **Insert**.
