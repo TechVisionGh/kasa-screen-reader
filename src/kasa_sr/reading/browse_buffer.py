@@ -23,9 +23,12 @@ TEXT, HEADING, LINK, BUTTON, EDIT, COMBO, CHECKBOX, RADIO, LIST, LIST_ITEM, GRAP
     SEPARATOR, OTHER = ("text", "heading", "link", "button", "edit", "combo box", "checkbox", "radio button",
                         "list", "list item", "graphic", "table", "landmark", "separator", "other")
 
-FORM_FIELD_KINDS = {EDIT, COMBO, CHECKBOX, RADIO, BUTTON}
+# Number boxes (<input type="number">) and sliders (<input type="range">): typed into or moved with arrows.
+SPIN, SLIDER = "spin button", "slider"
+
+FORM_FIELD_KINDS = {EDIT, COMBO, CHECKBOX, RADIO, BUTTON, SPIN, SLIDER}
 # Kinds that need focus mode to be used (typing or opening). Enter switches; arrows never do.
-FOCUS_MODE_KINDS = {EDIT, COMBO}
+FOCUS_MODE_KINDS = {EDIT, COMBO, SPIN, SLIDER}
 
 QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {
     "h": (HEADING, None), "k": (LINK, None), "b": (BUTTON, None), "e": (EDIT, None), "f": ("form field", None),
@@ -44,6 +47,7 @@ CONTAINER_KINDS = {"article", "block quote", "frame", "embedded object", "tab co
 PROFILE_QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {}
 
 KIND_WORDS = {HEADING: "heading", LINK: "link", BUTTON: "button", EDIT: "edit", COMBO: "combo box",
+              SPIN: "spin button", SLIDER: "slider",
               CHECKBOX: "checkbox", RADIO: "radio button", LIST: "list", LIST_ITEM: "list item",
               GRAPHIC: "graphic", TABLE: "table", LANDMARK: "landmark", SEPARATOR: "separator", "form field": "form field",
               "text after links": "text after links", "unvisited link": "unvisited link", "visited link": "visited link",
@@ -537,8 +541,10 @@ def _same_row(a, b) -> bool:
 
 def hint_for(item: BrowseItem) -> str:
     """Tell the user how to use a field without entering it automatically."""
-    if item.kind == EDIT:
+    if item.kind in (EDIT, SPIN):
         return "Press Enter to type."
+    if item.kind == SLIDER:
+        return "Press Enter, then use the arrow keys."
     if item.kind == COMBO:
         return "Press Enter to choose."
     return ""

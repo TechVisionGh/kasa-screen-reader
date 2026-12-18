@@ -5098,8 +5098,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             before = b.index
             item, text = b.move({"down": 1, "up": -1, "pagedown": 10, "pageup": -10}[key])
             lo, hi = sorted((before, b.index))
-            passed = [b.items[j].kind for j in range(lo + 1, hi) if b.items[j].kind in ("edit", "combo box")]
-            if b.items and key in ("down", "up") and (passed or (item is not None and item.kind in ("edit", "combo box"))):
+            passed = [b.items[j].kind for j in range(lo + 1, hi) if b.items[j].kind in ("edit", "combo box", "spin button", "slider")]
+            if b.items and key in ("down", "up") and (passed or (item is not None and item.kind in ("edit", "combo box", "spin button", "slider"))):
                 self.log(f"browse move {key}: to {item.kind if item else '-'} line {b.items[b.index].line}, "
                          f"passed fields={passed}")
             if item is None and key in ("down", "pagedown") and self.mode == "browse":
@@ -5583,7 +5583,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             kinds[i.kind] = kinds.get(i.kind, 0) + 1
         if getattr(reader, "ads_skipped", 0):
             self.log(f"browse buffer: {reader.ads_skipped} sponsored posts left out")
-        fields = [i for i, it in enumerate(buffer.items) if it.kind in ("edit", "combo box")][:6]
+        fields = [i for i, it in enumerate(buffer.items) if it.kind in ("edit", "combo box", "spin button", "slider")][:6]
         for i in fields:
             # The kinds of the lines around each form field (no words from the page), to find fields that
             # cannot be reached or are read wrongly.
@@ -5770,7 +5770,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._building_key = doc_key
             self._building_token = object()
             self._building_hwnd = foreground_window()
-            editable = (node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT)
+            editable = (node.role in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT, Role.SLIDER)
                         and self.sr.settings.focus_mode_on_focus and self._consume_field_tab())
             threading.Thread(target=self._build_buffer_async, args=(reader, doc, doc_key, node.runtime_id, title,
                                                                     app, editable),
@@ -5778,7 +5778,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                              name="kasa-browse-build", daemon=True).start()
             return
         self._buffer_focus_key = node.runtime_id
-        editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT) or (node.role == Role.COMBOBOX and node.value is not None)
+        # Number boxes (<input type="number">, the Amount on billbenprimehub.com's Add Funds) are spin buttons,
+        # which Kasa calls sliders: typing digits there must go to the box, not to quick navigation.
+        editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT, Role.SLIDER) or (
+            node.role == Role.COMBOBOX and node.value is not None)
         if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
                 and self._consume_field_tab():
             # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
@@ -5798,7 +5801,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif time.monotonic() - self.buffer.built_at > 2 and not getattr(self, "_rebuilding", False):
                     self._rebuilding = True
                     self._request("refresh_bg")
-        elif self.mode == "focus" and not self._manual_focus_mode() and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT) \
+        elif self.mode == "focus" and not self._manual_focus_mode() and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT, Role.SLIDER) \
                 and self.sr.settings.auto_browse_when_leaving_field \
                 and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
             # Tab leaves the editing interaction. App-driven arrow movements can
