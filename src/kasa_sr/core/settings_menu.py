@@ -1,4 +1,4 @@
-"""Kasa settings (Kasa+Ctrl+S), and the first-run questions, as lists you move through with the arrows.
+"""Kasa settings (Kasa+K), and the first-run questions, as lists you move through with the arrows.
 
 Each line says a setting and its value ("Start Kasa when I sign in: on"); Enter changes it and the list comes
 back with your place kept; Escape closes. Pure logic here, tested without Windows; the boxes are the runtime's."""

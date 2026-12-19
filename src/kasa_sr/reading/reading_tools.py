@@ -1,7 +1,7 @@
 """NVDA-style reading tools (plain logic, tested on any computer).
 
 * Say all: read on item by item (browse mode) or sentence by sentence (documents) until a key is pressed.
-* Current line, word and letter (Kasa+L, Kasa+K, Kasa+Period); press twice to spell, or for a letter, hear it
+* Current line, word and letter (Kasa+L, Kasa+Comma, Kasa+Period); press twice to spell, or for a letter, hear it
   phonetically ("A, alpha").
 * Elements list (Kasa+F7): headings, links, landmarks, form fields, buttons, graphics of the page, read and chosen
   with arrows inside Kasa's own speech, so it works with any voice and never needs a separate window.

@@ -6,7 +6,7 @@ from pathlib import Path
 from kasa_sr.core.input_manager import InputManager
 
 GUIDE = Path(__file__).resolve().parents[1] / "docs" / "USER_GUIDE_AND_KEYMAP.md"
-SPOKEN = {".": "Period", "PageUp": "Page Up", "PageDown": "Page Down", "Up": "Up Arrow", "Down": "Down Arrow",
+SPOKEN = {".": "Period", ",": "Comma", "PageUp": "Page Up", "PageDown": "Page Down", "Up": "Up Arrow", "Down": "Down Arrow",
           "Left": "Left Arrow", "Right": "Right Arrow"}
 
 

@@ -446,7 +446,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         if not self.sr.settings.offline_assistant:
-            return "Enable the Kasa Assistant microphone in Kasa settings. Press Kasa plus Control plus S."
+            return "Enable the Kasa Assistant microphone in Kasa settings. Press Kasa plus K."
         from ..apps.whatsapp import is_whatsapp
         node = self._focus_node()
         if node is None or not is_whatsapp(node.app_name) or not self._keyboard_focus_is_current():
@@ -1787,7 +1787,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"whatsapp {op} failed:\n" + traceback.format_exc())
             self.say("That did not work in WhatsApp.", SpeechPriority.DIRECT_REQUEST)
 
-    # ------------------------------------------------------------------ settings (Kasa+Ctrl+S)
+    # ------------------------------------------------------------------ settings (Kasa+K)
     def _settings_menu(self, focus: str = "") -> None:
         from ..core.settings_menu import CATEGORIES, LAYOUTS, PUNCTUATION_LEVELS, layout_of
         from ..speech.drivers import NATURAL_LABEL, available_driver_names
@@ -6758,7 +6758,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=work, name="kasa-vdj", daemon=True).start()
 
     def _vdj_setup(self) -> None:
-        """Kasa+Ctrl+S, VirtualDJ connection: the plugin's port, and its password if you set one."""
+        """Kasa+K, VirtualDJ connection: the plugin's port, and its password if you set one."""
         st = self.sr.settings
         port = self._ask_user(f"VirtualDJ Network Control port. It is now {st.vdj_port}. Type the port shown in "
                               "the plugin's settings, then press Enter.", "VirtualDJ connection",

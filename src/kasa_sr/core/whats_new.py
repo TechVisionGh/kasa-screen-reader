@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.19": "Kasa settings now open with Kasa plus K, short and simple like NVDA plus N or JAWS Insert plus J. Reading the current word has moved to Kasa plus Comma, next to Kasa plus Period for the letter.",
     "0.55.18": "Number boxes on web pages, such as an amount to pay or add, are now read in browse mode as spin buttons. Press Enter to type in them, and Tab into one starts typing straight away, so digits are no longer taken as navigation keys.",
     "0.55.17": "Web pages that were still loading when you arrived are now read again as they load, so the arrows work without leaving and coming back. A closed drop-down on a web page is one line, as in NVDA, not a list of every choice. Busy pages are refreshed less often, so arrows stay quick.",
     "0.55.16": "Kasa can read back and verify a dictated WhatsApp Desktop draft before sending. Added clearer WhatsApp call labels, improved speech recovery at navigation boundaries, and prevented queued shortcuts from carrying over when you switch keyboard profiles.",

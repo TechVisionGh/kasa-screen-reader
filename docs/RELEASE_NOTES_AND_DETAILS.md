@@ -26,7 +26,7 @@ It listens for that shortcut while Kasa is closed. The separate **Start Kasa whe
 determines whether the screen reader itself opens automatically.
 
 ## 3. Voices, speed, pitch and volume
-Press **Kasa+Ctrl+S** for the native settings dialog. Tab and Shift+Tab move between the synthesizer,
+Press **Kasa+K** for the native settings dialog. Tab and Shift+Tab move between the synthesizer,
 voice, rate, volume, and other options. Use arrows in dropdowns and number fields, and Space for checkboxes.
 **Apply** saves changes and leaves the dialog open. **OK** saves and closes. **Cancel** discards changes
 made since the last Apply. If an engine fails at startup, Kasa keeps the preferred engine
@@ -307,7 +307,7 @@ Press **Kasa+Alt+F7** to search terminal output or review detected errors and pr
 | --- | --- |
 | Kasa+Down Arrow | Say all: read on from here to the end, moving your place with the voice. Any key stops it. Works on web pages (browse mode) and in documents and edit fields (from the cursor). |
 | Kasa+L | Read the current line. Press twice to spell it. |
-| Kasa+K | Read the current word. Press twice to spell it. |
+| Kasa+Comma | Read the current word. Press twice to spell it. |
 | Kasa+Period | Read the current letter. Press twice to hear it phonetically ("cap P, papa"). |
 | Kasa+F7 | Elements list on a web page. Up and Down move; H headings, K links, D landmarks, F form fields, B buttons, G graphics; Enter goes there; Escape closes. |
 | Kasa+Ctrl+F | Find text on the page. |
@@ -472,7 +472,7 @@ Kasa team at any time; Kasa then reads only the words in pictures, as before.
 
 ## Offline WhatsApp drafts
 
-Press **Kasa+Ctrl+S** and turn on **Allow microphone for Kasa Assistant on request**. Open WhatsApp Desktop
+Press **Kasa+K** and turn on **Allow microphone for Kasa Assistant on request**. Open WhatsApp Desktop
 and press **Kasa+Ctrl+F8**. Dictate one short message after the prompt. Kasa reads the draft back. Say
 **copy draft** to copy it, or **cancel** to discard it. Paste the draft into the intended chat and send it
 using WhatsApp's controls.
@@ -906,7 +906,7 @@ is read while you stay in the box.
 ### VirtualDJ
 VirtualDJ draws its own screen, so no screen reader can read it directly. Kasa reads it through VirtualDJ's own
 Network Control plugin (VirtualDJ Pro licence). In VirtualDJ open Settings, Extensions, Effects, Other, and
-install Network Control. If you set a port or password there, press Kasa+Ctrl+S and choose VirtualDJ connection.
+install Network Control. If you set a port or password there, press Kasa+K and choose VirtualDJ connection.
 
 These keys work while VirtualDJ is in front:
 

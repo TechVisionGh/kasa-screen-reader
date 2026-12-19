@@ -387,7 +387,7 @@ def install_message(result: str) -> str:
 
 def not_connected_message(error: str, port: int, bridge_state: str = "") -> str:
     if error == "password":
-        return ("VirtualDJ refused Kasa's password. Press Kasa plus Control plus S, choose VirtualDJ connection, "
+        return ("VirtualDJ refused Kasa's password. Press Kasa plus K, choose VirtualDJ connection, "
                 "and type the password you set in the Network Control plugin.")
     if bridge_state in ("not found", "missing", "failed", "close virtualdj", "full"):
         return "Kasa cannot reach VirtualDJ yet. " + install_message(bridge_state)

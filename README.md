@@ -51,7 +51,7 @@ your permission, and checked against fixed fingerprints:
 
 - **Natural voices** (offline neural voices that run on your computer, nothing is sent anywhere):
   - *Reading voice* (about 86 MB): "Natural Linda", a clear US English female voice, fast enough for everyday
-    screen reading. Choose **Natural voices** as the synthesizer in Kasa settings (Kasa+Ctrl+S); Kasa then
+    screen reading. Choose **Natural voices** as the synthesizer in Kasa settings (Kasa+K); Kasa then
     offers the download. Eloquence and Windows voices stay available.
   - *Assistant voices* (about 122 MB): Bella, Sarah, Nicole and Sky (US) and Emma and Isabella (British), plus
     four male voices. Turn on "Kasa Assistant speaks with a natural female voice" in Kasa settings and pick one.
