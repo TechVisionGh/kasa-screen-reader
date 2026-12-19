@@ -91,11 +91,11 @@ class TestRuntime(unittest.TestCase):
         self.addCleanup(lambda: setattr(runtime, "set_clipboard_text", old))
         return rt
 
-    def test_notifications_in_a_second_voice_and_muted_apps(self):
+    def test_notifications_in_your_own_voice_and_muted_apps(self):
         rt = self.make()
         toast = AccessibleNode(runtime_id="t", name="Kofi: call me", role=Role.WINDOW, app_name="WhatsApp")
         rt._read_notification(toast)
-        self.assertEqual(self.spoken[-1], ("Kofi: call me", 4))
+        self.assertEqual(self.spoken[-1], ("Kofi: call me", 0))  # one voice, unless you raise the pitch
         rt.notice_history.toggle_mute("WhatsApp")
         rt._read_notification(AccessibleNode(runtime_id="t2", name="Kofi: again", role=Role.WINDOW,
                                              app_name="WhatsApp"))

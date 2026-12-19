@@ -96,7 +96,19 @@ PROGRAM_EXTENSIONS = {".exe", ".msi", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".
 
 _OPEN = re.compile(r"^(?:open|launch|start|run|show me|show|bring up|take me to|go to|visit|browse to|navigate to)"
                    r"\s+(?:up\s+)?(.+)$")
-_TYPE = re.compile(r"^(?:type|write|enter|input|dictate)[\s,:;.-]+(?:this\s+|the words?\s+|in\s+)?(.+)$", re.S)
+_TYPE = re.compile(r"^(?:type|write|enter|input|dictate|key in|put)[\s,:;.-]+(.+)$", re.S)
+# Polite and filler words people say before the command ("hello assistant, can you please type ...").
+_TYPE_LEAD = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay|please|kindly|just|now|so|kasa|assistant|"
+    r"could you|can you|would you|will you|i want you to|i would like you to|i'd like you to|i need you to|"
+    r"help me|go ahead and|let's)[\s,.:;!]+)+", re.IGNORECASE)
+# Words between the command and the message ("type for me the following: ...").
+_TYPE_GAP = re.compile(
+    r"^(?:(?:for me|out|in|it|this|these|the following|following|the words?|the text|the message|the sentence|"
+    r"a message saying|a message that says|saying|that says|this message|these words|exactly)[\s,.:;-]+)+",
+    re.IGNORECASE)
+# Words after the message that belong to the request, not to the message ("... for me please").
+_TYPE_TAIL = re.compile(r"(?:[\s,]+(?:for me|please|thank you|thanks))+[\s.!]*$", re.IGNORECASE)
 _ADDRESS = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?$")
 
 
@@ -188,13 +200,19 @@ def close_target(text: str) -> Optional[str]:
 
 def typed_text(text: str) -> Optional[str]:
     """The words to type for "type ..." or "write ...", with spoken punctuation turned into marks."""
+    # Only the message is typed: the command and the polite words around it are left out (19 December, Kasa
+    # typed "for me hello how are you" when asked to "type for me hello how are you").
     raw = text.strip()
-    lowered = re.sub(r"^(?:(?:hey|ok|okay|please|kasa|assistant|could you|can you)[ ,]+)+", "", raw,
-                     flags=re.IGNORECASE)
+    lowered = _TYPE_LEAD.sub("", raw)
     match = _TYPE.match(lowered.casefold())
     if not match:
         return None
     words = lowered[len(lowered) - len(match[1]):].strip()
+    words = _TYPE_GAP.sub("", words).strip()
+    words = _TYPE_TAIL.sub("", words).strip() or words
+    words = words.strip("\"'“”‘’").strip()  # "type, quote, hello" is often heard with the quote marks
+    if not words or words.casefold().strip(" .!") in ("for me", "please", "for me please"):
+        return None  # "type it for me" names nothing to type
     if re.match(r"^(?:a |an )?(?:whatsapp|what's app)\b", words, re.IGNORECASE):
         return None  # "write a WhatsApp message" is the draft helper
     for pattern, mark in _SPOKEN_PUNCTUATION:

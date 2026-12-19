@@ -45,4 +45,5 @@ class TestSpeaksOnlyWhenAsked(unittest.TestCase):
         data = migrate({"version": 6, "usage_hints": True, "ai_auto_labels": True})
         self.assertFalse(data["usage_hints"])
         self.assertFalse(data["ai_auto_labels"])
-        self.assertEqual(data["version"], 8)
+        from kasa_sr.core.settings import SETTINGS_VERSION
+        self.assertEqual(data["version"], SETTINGS_VERSION)

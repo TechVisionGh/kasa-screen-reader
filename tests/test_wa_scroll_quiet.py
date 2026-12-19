@@ -66,6 +66,26 @@ class TestCalmerGroupReading(unittest.TestCase):
         self.assertEqual(tidy_row_for_speech(row), "Ama: Meeting at 5 12:37")
         self.assertTrue(hide_sender_number(row, hide=False).startswith("Maybe Ama +233"))
 
+    def test_every_way_whatsapp_writes_an_unsaved_sender(self):
+        from kasa_sr.apps.chat_rows import hide_sender_number as h
+        nb, mark_l, mark_r = "\u00a0", "\u202a", "\u202c"
+        self.assertEqual(h("Maybe Ama +233 24 448 1034 Meeting at 5", hide=True), "Ama: Meeting at 5")
+        self.assertEqual(h(f"Maybe Ama {mark_l}+233{nb}24{nb}448{nb}1034{mark_r} Meeting at 5", hide=True),
+                         "Ama: Meeting at 5")
+        self.assertEqual(h("~ Ama +233 24 448 1034: Meeting at 5", hide=True), "Ama: Meeting at 5")
+        self.assertEqual(h("+233 24 448 1034 ~Ama Meeting at 5", hide=True), "Ama Meeting at 5")
+        self.assertEqual(h("+233 24 448 1034 Maybe Ama Meeting at 5", hide=True), "Ama Meeting at 5")
+        self.assertEqual(h("Keyboardists GH, Maybe Kofi Mensah Junior Snr 🎹 +233 20 111 2233: hi, 12:37", hide=True),
+                         "Keyboardists GH, Kofi Mensah Junior Snr 🎹: hi, 12:37")
+        self.assertEqual(h("Maybe Ama +233 24 448 1034", hide=True), "Ama")
+
+    def test_numbers_that_are_not_a_sender_stay(self):
+        from kasa_sr.apps.chat_rows import hide_sender_number as h
+        for kept in ("+233 24 448 1034: hello", "+233 24 448 1034", "Please call +233 24 448 1034 now",
+                     "Pay to 0244481034 maybe tomorrow"):
+            self.assertEqual(h(kept, hide=True), kept)
+        self.assertEqual(h("Maybe Ama +233 24 448 1034 hi", hide=False), "Maybe Ama +233 24 448 1034 hi")
+
     def test_numbers_inside_messages_stay(self):
         from kasa_sr.apps.chat_rows import tidy_row_for_speech
         self.assertEqual(tidy_row_for_speech("Please call +233 24 448 1034 now 12:37"),

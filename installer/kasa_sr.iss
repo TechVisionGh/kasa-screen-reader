@@ -197,7 +197,25 @@ begin
   end;
 end;
 
-procedure SpeakSetupWithFlags(Message: String; Flags: Integer);
+function HasSwitch(SwitchName: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), SwitchName) = 0 then
+      Result := True;
+end;
+
+// /KASAQUIETUPDATE: the member's voice (Eloquence or a natural voice) cannot run here, so the installer stays
+// quiet instead of speaking in a second, different voice; Kasa says "updated" in its own voice when it starts.
+// Only the warning that an update did not finish is still spoken (it uses SpeakSetupAlways).
+function QuietUpdate(): Boolean;
+begin
+  Result := UpdateInProgress and HasSwitch('/KASAQUIETUPDATE');
+end;
+
+procedure SpeakSetupAlways(Message: String; Flags: Integer);
 begin
   if UpdateInProgress and (Message <> '') then
     Log('Kasa update speech: ' + Message);
@@ -210,20 +228,22 @@ begin
   end;
 end;
 
+procedure SpeakSetupWithFlags(Message: String; Flags: Integer);
+begin
+  if QuietUpdate() then
+  begin
+    Log('Kasa update (quiet): ' + Message);
+    Exit;
+  end;
+  SpeakSetupAlways(Message, Flags);
+end;
+
+
 procedure SpeakSetup(Message: String);
 begin
   SpeakSetupWithFlags(Message, 3);
 end;
 
-function HasSwitch(SwitchName: String): Boolean;
-var
-  I: Integer;
-begin
-  Result := False;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), SwitchName) = 0 then
-      Result := True;
-end;
 
 procedure PlayUpdateShutdownSound();
 begin
@@ -394,7 +414,7 @@ begin
   if UpdateInProgress and not UpdateFinished then
   begin
     // Setup has put the old files back. Never leave someone without their screen reader: start it again.
-    SpeakSetupWithFlags('The Kasa update did not finish. Starting your current Kasa again.', 2);
+    SpeakSetupAlways('The Kasa update did not finish. Starting your current Kasa again.', 2);
     if LaunchRequested() then
     try
       if FileExists(ExpandConstant('{app}\KasaScreenReader.exe')) then

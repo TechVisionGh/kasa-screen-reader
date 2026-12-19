@@ -2028,12 +2028,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return False
 
+    def _assistant_speak_and_wait(self, text: str, stop=lambda: False) -> bool:
+        """Say an assistant prompt in Kasa's own voice and return once it is said, so the microphone opens after
+        it. No second program and no second voice: speech starts at once (19 December: the assistant was silent
+        for seconds before talking, and talked in a different voice from Kasa)."""
+        engine = self.sr.speech
+        engine.speak(text, priority=SpeechPriority.DIRECT_REQUEST)
+        deadline = time.monotonic() + min(30.0, 3.0 + len(text) / 6.0)
+        time.sleep(0.08)  # let the voice take the words before asking whether it is done
+        while time.monotonic() < deadline:
+            if stop():
+                engine.stop()
+                return True
+            if engine.current_utterance is None and not engine.deferred_queue:
+                return True
+            time.sleep(0.03)
+        return True
+
     def _sync_assistant_voice(self) -> None:
         """The assistant speaks with its natural voice when that is switched on and downloaded."""
         from . import offline_dictation
         st = self.sr.settings
         on = st.natural_assistant_voice and self._natural_installed("assistant")
         offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
+        offline_dictation.SPEAK_PROMPT = self._assistant_speak_and_wait  # one voice: yours, at once
         offline_dictation.LOG = self.log
         listening = st.natural_listening and self._natural_installed("listening")
         offline_dictation.NATURAL_LISTEN = listening
@@ -2357,6 +2375,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 voice = getattr(engine, "system_voice_override", None) or self.sr.settings.system_voice
                 if voice:
                     args.append(f'/KASAVOICE={voice}')
+            else:
+                # Eloquence and natural voices cannot run inside the installer: rather than a second Windows
+                # voice, the installer stays quiet and Kasa says it is updated in your voice when it starts.
+                args.append("/KASAQUIETUPDATE")
             rate = round(max(-10, min(10, (getattr(engine, "rate_multiplier", 1.0) or 1.0) * 10 - 10)))
             args.append(f"/KASARATE={rate}")
             args.append(f"/KASAVOLUME={max(10, min(100, int(engine.volume)))}")
@@ -3030,6 +3052,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._backspace_unsaid = False
                     self._text_before_caret = None
                     res.speak = None  # deletion of selected text is not a single character
+                elif not self.echo.echo_characters:
+                    res.speak = None  # typed characters are off: Backspace is quiet, as the user chose
                 elif res.speak is None and not ctrl and not shift:
                     # Text that was not typed just now: say the character Kasa saw before the caret, as NVDA
                     # does. If Kasa has not looked again since the last Backspace, say nothing rather than a
@@ -3159,8 +3183,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 break
         if not gone or (request is not None and not self._editing_request_current(request)):
             return
+        from ..core.typing_echo import strip_placeholders
+        gone = strip_placeholders(gone)  # an emoji picture or blank line in a web editor is not read out by name
+        if not gone:
+            return
         text = speakable_char(gone) if len(gone) == 1 else (gone if len(gone) <= 12 else f"{len(gone)} characters")
-        self.say(text, SpeechPriority.KEYBOARD_NAV)
+        if text:
+            self.say(text, SpeechPriority.KEYBOARD_NAV)
 
     def _say_editing_key(self, reader, node, request) -> None:
         runtime_id, unit, vk, ctrl, shift = request[:5]

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 8
+SETTINGS_VERSION = 9
 
 
 def default_config_dir() -> Path:
@@ -120,7 +120,7 @@ class UserSettings:
     mouse_echo_unit: str = "line"       # character, word, line, or paragraph
     mouse_reading: bool = True          # read what is under the mouse as it moves, like touch on a phone (Kasa+Ctrl+M)
     muted_notification_apps: list = field(default_factory=list)  # apps whose notifications are kept, not read
-    notification_pitch: int = 4         # notifications in a higher voice, so they sound apart from your reading
+    notification_pitch: int = 0         # notifications in your own voice; raise it to make them sound apart
     clipboard_history: bool = True      # remember the last 30 copies in memory (never on disk)
     clipboard_favourites: list = field(default_factory=list)  # saved copies (Kasa+Alt+V, F)
     talking_clock_minutes: int = 0      # 0 off; or say the time every 15, 30 or 60 minutes (Kasa+Ctrl+T)
@@ -173,6 +173,12 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         # Users may still explicitly select one modifier in Keyboard settings.
         data["classic_modifier"] = data["navigator_modifier"] = "capslock,insert"
         data["version"] = 8
+    if int(data.get("version", 8)) < 9:
+        # v9: one voice. Notifications were read at a higher pitch, which members heard as a second voice
+        # (19 December). The old default goes back to your own voice; a pitch you picked yourself is kept.
+        if data.get("notification_pitch") == 4:
+            data["notification_pitch"] = 0
+        data["version"] = 9
     return data
 
 

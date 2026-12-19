@@ -314,20 +314,40 @@ def _row_message(key: str, label: str, classes: str, parent_classes: Iterable[st
 # "~ Ama"). Hearing the number before every message is tiring (15 December, from the Kasa community): Kasa says
 # "Ama" alone, unless you turn numbers back on (Kasa+Shift+U). A number with no name is kept: it is all there is.
 HIDE_SENDER_NUMBERS = True
+# WhatsApp writes these labels several ways, and every one has to lose the number:
+#   "Maybe Ama +233 24 448 1034 Meeting at 5"   (sender, then number: the desktop app)
+#   "~ Ama +233 24 448 1034: Meeting at 5"       (chat list preview)
+#   "+233 24 448 1034 ~Ama Meeting at 5"         (number first, as newer versions show it)
+#   "Group, Maybe Kofi Mensah 🎹 +233 ...: hi"   (after the group name, names of up to five words, emoji)
+# WhatsApp also puts no-break spaces and direction marks inside the number, which a plain space does not match.
+_ODD_SPACE = re.compile("[\u00a0\u2007\u2009\u202f]")
+_MARKS = "[\u200e\u200f\u202a-\u202e\u2066-\u2069]*"
+_PHONE = _MARKS + r"\+\d{1,3}(?:[ -]?\d){6,14}" + _MARKS
+_NAME = r"[^\r\n+:\d\s~,][^\r\n+:\s~,]*(?:[ \t][^\r\n+:\s~,]+){0,4}?"
+_START = r"(?:^|(?<=, ))"  # the start of the label, or of a part after the group or chat name
 _SENDER_NUMBER = re.compile(
-    r"^(?P<lead>maybe[ \t]+|~[ \t]*)(?P<name>[^\r\n+:\d\s][^\r\n+:\s]*(?:[ \t][^\r\n+:\s]+){0,2}?)[ \t,]*[\u202a-\u202e\u2066-\u2069]*"
-    r"\+\d{1,3}(?:[ -]?\d){6,14}[\u202a-\u202e\u2066-\u2069]*(?P<sep>[ \t,:]*)", re.IGNORECASE)
+    _START + r"(?P<lead>maybe[ \t]+|~[ \t]*)(?P<name>" + _NAME + r")[ \t,]*" + _PHONE + r"(?P<sep>[ \t,:]*)",
+    re.IGNORECASE)
+_NUMBER_THEN_NAME = re.compile(_START + _PHONE + r"[ \t,]*(?:maybe[ \t]+|~[ \t]*)(?=[^\s\d+])", re.IGNORECASE)
 
 
 def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
-    """'Maybe Ama +233 24 448 1034 See you at 5' -> 'Ama: See you at 5' (when numbers are hidden)."""
+    """'Maybe Ama +233 24 448 1034 See you at 5' -> 'Ama: See you at 5' (when numbers are hidden).
+
+    Only a number that sits beside a sender name (WhatsApp's "Maybe" or "~") goes; a number someone typed in a
+    message, or a sender with no name at all, stays.
+    """
     if not (HIDE_SENDER_NUMBERS if hide is None else hide) or not text:
         return text
-    m = _SENDER_NUMBER.match(text)
-    if not m:
-        return text
-    rest = text[m.end():]
-    return f"{m['name'].strip()}: {rest}" if rest else m["name"].strip()
+    plain = _ODD_SPACE.sub(" ", text)
+
+    def name_first(m: "re.Match[str]") -> str:
+        rest_follows = m.end() < len(plain)
+        return f"{m['name'].strip()}: " if rest_follows else m["name"].strip()
+
+    out = _SENDER_NUMBER.sub(name_first, plain)
+    out = _NUMBER_THEN_NAME.sub("", out)
+    return text if out == plain else out.rstrip()
 
 
 def tidy_row_for_speech(label: str) -> str:

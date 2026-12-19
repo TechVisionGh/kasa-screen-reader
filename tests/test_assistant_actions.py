@@ -76,6 +76,25 @@ class TestTyping(unittest.TestCase):
 
     def test_not_typing(self):
         self.assertIsNone(typed_text("Write a WhatsApp message"))
+
+    def test_only_the_message_is_typed_not_the_command(self):
+        from kasa_sr.speech.assistant_actions import typed_text
+        cases = {
+            "can you type for me hello": "hello",
+            "type for me hello how are you doing": "hello how are you doing",
+            "I want you to type good morning": "good morning",
+            "Hello assistant, type good morning": "good morning",
+            "kindly type I am coming": "I am coming",
+            "just type hello": "hello",
+            "type the following: see you at 5": "see you at 5",
+            "type a message saying I will call you back": "I will call you back",
+            "please type I am on my way for me please": "I am on my way",
+            "type thanks for coming": "thanks for coming",
+            "type outstanding work": "outstanding work",
+        }
+        for spoken, typed in cases.items():
+            self.assertEqual(typed_text(spoken), typed, spoken)
+        self.assertIsNone(typed_text("type it for me"))
         self.assertIsNone(typed_text("What time is it"))
 
 

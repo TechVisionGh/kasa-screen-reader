@@ -80,6 +80,9 @@ try {
             # The assistant has a female voice when Windows has one (Zira, or a natural voice).
             try { $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female) } catch { }
             $voice.Speak([string] $request.prompt)
+        } elseif ($request.ready_tone) {
+            # Kasa already said the prompt in its own voice: a short tone says the microphone is now open.
+            try { [Console]::Beep(880, 90) } catch { }
         }
         $stage = 'recognition'
         # Wake words need a sure match. Free dictation is confirmed by the member afterwards ("copy draft") and
@@ -113,6 +116,10 @@ try {
 
 # The assistant's natural voice (a Kasa setting, set by the runtime), or None for the Windows voice.
 NATURAL_VOICE: str | None = None
+# Set by the runtime: say a prompt in Kasa's own voice and wait until it is finished. With it the assistant has
+# one voice, the one you chose, and speaks at once (19 December: a second Windows voice in a separate program,
+# or a natural voice made first, kept the assistant silent for seconds before it talked).
+SPEAK_PROMPT: "Callable[[str, Callable[[], bool]], bool] | None" = None
 # The opening prompt: a tone instead of words, so the microphone opens at once. On 15 December the spoken
 # "Yes. How may I help you?" took seconds to start and people spoke before Kasa was listening (0 words heard).
 ATTENTION = "Yes. How may I help you?"
@@ -250,7 +257,17 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     if accurate and prompt == ATTENTION:
         prompt = ""  # the ready tone replaces the greeting only after the actual microphone opens
     prompt_spoken = False
-    if prompt and emulate is None and NATURAL_VOICE:
+    kasa_voice = SPEAK_PROMPT is not None and emulate is None
+    if prompt and kasa_voice:
+        try:
+            prompt_spoken = bool(SPEAK_PROMPT(prompt, stop))
+        except Exception:
+            prompt_spoken = False
+        if stop():
+            return ""
+        if prompt_spoken:
+            prompt = ""
+    if prompt and emulate is None and NATURAL_VOICE and not kasa_voice:
         from ..speech.natural_backend import say_and_wait
         try:
             prompt_spoken = say_and_wait(prompt, stop, NATURAL_VOICE)
@@ -262,6 +279,10 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             prompt = ""
             time.sleep(0.15)
     if accurate:
+        if prompt and kasa_voice:
+            prompt_spoken = bool(SPEAK_PROMPT(prompt, stop))
+            if prompt_spoken:
+                prompt = ""
         if prompt:
             prompt_spoken = _say_with_windows(prompt, canceled)
             if stop():
@@ -276,7 +297,14 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
                 return heard
         # A failed model/device must never silently drop the answer/prompt.
         prompt = "I'm listening." if prompt_spoken else original_prompt
-    if not accurate and prompt_spoken and not prompt and not wake:
+        if kasa_voice and prompt_spoken:
+            prompt = ""  # Kasa already spoke: the tone below says when Windows is listening
+    if prompt and kasa_voice and not wake:
+        if SPEAK_PROMPT(prompt, stop):
+            prompt_spoken, prompt = True, ""
+        if stop():
+            return ""
+    if not accurate and prompt_spoken and not prompt and not wake and not kasa_voice:
         prompt = "I'm listening."  # Windows speaks this after its endpoint is configured
     if stop():
         return ""
@@ -286,6 +314,8 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
     script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
     args = [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
     request = {"prompt": prompt, "confirm": confirm}
+    if kasa_voice and prompt_spoken and not prompt and not wake:
+        request["ready_tone"] = True
     if confirm and confirmation in ("yes_no", "send_message"):
         request["confirmation"] = confirmation
     if wake:

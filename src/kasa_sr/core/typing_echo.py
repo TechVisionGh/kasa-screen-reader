@@ -22,8 +22,23 @@ VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN = 0x25, 0x26, 0x27, 0x28
 _WORD_CHARS = set("'_-")
 
 
+# Marks that hold a place in the text but are not letters: U+FFFC stands for an embedded object (an emoji
+# picture, an image, or a blank line in a web editor such as WhatsApp or Gmail), and the rest are invisible
+# joiners and direction marks. Screen readers never name them: NVDA and JAWS say nothing for them, and Orca's
+# developers note that the object should be presented, not the character (19 December: Kasa said "object
+# replacement character" on every Backspace in WhatsApp).
+PLACEHOLDER_CHARS = frozenset("\ufffc\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\ufe0e\ufe0f"
+                              "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def strip_placeholders(text: str) -> str:
+    return "".join(ch for ch in text if ch not in PLACEHOLDER_CHARS)
+
+
 def speakable_char(c: str) -> str:
-    """How one character is spoken: 'space', 'comma', 'cap A' stays plain 'A'."""
+    """How one character is spoken: 'space', 'comma', 'cap A' stays plain 'A'. Placeholders say nothing."""
+    if c and all(ch in PLACEHOLDER_CHARS for ch in c):
+        return ""
     if c == " ":
         return "space"
     if c in ("\r", "\n", "\r\n", ""):
@@ -37,6 +52,9 @@ def speakable_char(c: str) -> str:
 def speakable_text(text: Optional[str]) -> Optional[str]:
     if text is None:
         return None
+    if text and all(ch in PLACEHOLDER_CHARS or ch in "\r\n" for ch in text):
+        return "blank"  # an embedded object or blank line in a web editor: what NVDA says on an empty line
+    text = strip_placeholders(text)
     if len(text) <= 2 and text.strip("\r\n") == "":
         return "blank"
     if len(text.strip("\r\n")) == 1:
@@ -104,6 +122,13 @@ class TypingEcho:
         if protected:
             return self._secret_nav(vk, ctrl)
         if vk == VK_BACK:
+            if not self.echo_characters:
+                # You chose not to hear typed characters: deletions stay quiet too, as with NVDA and JAWS.
+                if self._typed:
+                    self._typed.pop()
+                if self._word:
+                    self._word.pop()
+                return EchoResult()
             if ctrl or shift:
                 # The app can delete a word or a selection, not just the last typed character.
                 self._typed.clear()
