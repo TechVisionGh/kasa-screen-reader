@@ -243,6 +243,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._spawn()
 
     def _spawn(self) -> None:
+        old_err = getattr(self, "_err_file", None)
+        if old_err is not None:
+            try:
+                old_err.close()  # one log handle, not one more for every restart of the helper
+            except Exception:
+                pass
         self._err_file = open(self.cache_dir / "eci_host_errors.txt", "ab")
         self._proc = subprocess.Popen(
             self._cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err_file,
@@ -364,6 +370,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
+            self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))  # keep the chosen pitch after a restart
             self._speaking = True
             self._send("S", sanitize_for_eci(text))
 
@@ -375,16 +382,24 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         except (OSError, RuntimeError):
             self.speak(text, rate, pitch)
 
+    def _send_quietly(self, op: str, arg: str = "") -> None:
+        """Stop, pause and resume must never fail: if the helper has just died there is nothing to stop, and the
+        next phrase starts it again. Before, Control raised an error here and the whole voice had to restart."""
+        try:
+            if self._proc.poll() is None:
+                self._send(op, arg)
+        except (OSError, RuntimeError, ValueError):
+            pass
+
     def cancel(self) -> None:
         self._speaking = False
-        if self._proc.poll() is None:
-            self._send("X")
+        self._send_quietly("X")
 
     def pause(self) -> None:
-        self._send("U", "1")
+        self._send_quietly("U", "1")
 
     def resume(self) -> None:
-        self._send("U", "0")
+        self._send_quietly("U", "0")
 
     def is_speaking(self) -> bool:
         return self._speaking
@@ -416,3 +431,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self._proc.wait(timeout=2)
         except Exception:
             self._proc.kill()
+        try:
+            self._err_file.close()
+        except Exception:
+            pass

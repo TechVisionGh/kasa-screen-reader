@@ -224,6 +224,17 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
 
     # ------------------------------------------------------------------ thread
     def _run(self) -> None:
+        # At sign in Windows accessibility may not be ready yet and the first call fails with
+        # "Unspecified error". Try again a few times instead of leaving chats unread all session.
+        delays = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0)
+        for attempt in range(len(delays) + 1):
+            if self._start_uia():
+                break
+            if attempt == len(delays) or self._stop.wait(delays[attempt]):
+                return
+        self._loop()
+
+    def _start_uia(self) -> bool:
         try:
             import comtypes  # type: ignore
             import comtypes.client  # type: ignore
@@ -245,8 +256,16 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             cr.TreeScope = 7  # element, children and all descendants: the whole chat in ONE call
             self.cr = cr
         except Exception:
-            self.log("WhatsApp support could not start:\n" + traceback.format_exc())
-            return
+            err = traceback.format_exc()
+            if err != getattr(self, "_start_err", ""):
+                self._start_err = err
+                self.log("WhatsApp support could not start, trying again:\n" + err)
+            return False
+        if getattr(self, "_start_err", ""):
+            self.log("WhatsApp support started after retrying")
+        return True
+
+    def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self._apply_invalidation()

@@ -17,6 +17,15 @@ from . import natural_voices as nv
 from .backends import SpeechBackend
 
 
+def _call(out, name: str) -> None:
+    method = getattr(out, name, None)
+    if method is not None:
+        try:
+            method()
+        except Exception:
+            pass
+
+
 class NaturalSpeaker:
     """Speaks with one natural voice. Thread safe: speak, stop and busy may be called from any thread."""
 
@@ -32,6 +41,7 @@ class NaturalSpeaker:
         self._generation = 0
         self._pending = 0  # jobs queued or being made; counted under the lock, so busy() never blinks
         self._making: Optional[int] = None  # generation of the job being made
+        self._paused = False
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="kasa-natural-voice", daemon=True)
         self._thread.start()
@@ -44,6 +54,7 @@ class NaturalSpeaker:
                 self._drain()
                 for out in self._outputs.values():
                     out.stop()
+                self._resume_outputs()  # new speech is never left silent by an earlier pause
             generation = self._generation
             self._pending += 1
             self._jobs.put((generation, text, rate, self.voice))
@@ -55,6 +66,23 @@ class NaturalSpeaker:
             self._drain()
             for out in self._outputs.values():
                 out.stop()
+
+    def pause(self) -> None:
+        """Shift: hold the voice where it is. Sentences still being made wait behind it."""
+        with self._lock:
+            self._paused = True
+            for out in self._outputs.values():
+                _call(out, "pause")
+
+    def resume(self) -> None:
+        with self._lock:
+            self._resume_outputs()
+
+    def _resume_outputs(self) -> None:  # called with the lock held
+        if self._paused:
+            self._paused = False
+            for out in self._outputs.values():
+                _call(out, "resume")
 
     def busy(self) -> bool:
         with self._lock:
@@ -100,6 +128,8 @@ class NaturalSpeaker:
         out = self._outputs.get(rate)
         if out is None:
             out = self._outputs[rate] = self._open_output(rate)
+            if self._paused:
+                _call(out, "pause")
         return out
 
     def _run(self) -> None:
@@ -152,6 +182,13 @@ class NaturalVoiceBackend(SpeechBackend):
 
     def cancel(self) -> None:
         self._speaker.stop()
+        self._speaker.resume()
+
+    def pause(self) -> None:
+        self._speaker.pause()
+
+    def resume(self) -> None:
+        self._speaker.resume()
 
     def is_speaking(self) -> bool:
         return self._speaker.busy()

@@ -26,7 +26,7 @@ NO_TEXT_TERMINALS = {
 }
 
 # Engines that draw for another program: their reports belong to the program in front.
-HELPER_ENGINES = {"msedgewebview2", "chrome", "msedge", "firefox", "brave", "opera"}
+from .browser_tabs import WEB_ENGINES as HELPER_ENGINES  # every browser, and WebView2
 
 
 def no_text_terminal(app_name: str) -> Optional[str]:

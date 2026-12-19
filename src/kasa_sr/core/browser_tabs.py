@@ -1,4 +1,4 @@
-"""Browser tabs (Chrome, Edge, Firefox, Brave, Opera, Vivaldi), the way NVDA and JAWS users expect.
+"""Browser tabs (Chrome, Edge, Firefox, Brave, Opera, Vivaldi and the browsers built on them), the way NVDA and JAWS users expect.
 
 * Ctrl+T, Ctrl+N, Ctrl+L, Alt+D, F6, Ctrl+F, Ctrl+K, Ctrl+E, Ctrl+D: the cursor goes to a box you type in, so
   browse mode lets go at once. Before, the first letters you typed could be taken as browse mode quick keys
@@ -13,11 +13,19 @@ from __future__ import annotations
 import re
 from typing import FrozenSet, Optional, Tuple
 
-BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "arc", "kasabrowser"})
+#: Firefox and the browsers built on it (same keys, same accessibility).
+FIREFOX_FAMILY = frozenset({"firefox", "waterfox", "librewolf", "floorp", "zen", "palemoon", "mullvadbrowser"})
+#: Chrome and the browsers built on Chromium.
+CHROMIUM_FAMILY = frozenset({"chrome", "chromium", "msedge", "brave", "opera", "vivaldi", "arc", "thorium",
+                             "supermium", "whale", "maxthon", "slimjet", "kasabrowser"})
+#: The one list of web browsers every part of Kasa uses (by process name, without .exe).
+BROWSERS = FIREFOX_FAMILY | CHROMIUM_FAMILY | frozenset({"iexplore"})
+#: Processes that draw web pages, including WebView2 inside apps such as WhatsApp and Claude.
+WEB_ENGINES = BROWSERS | frozenset({"msedgewebview2"})
 
 _TITLE_TAIL = re.compile(
-    r"\s+[-–—]\s+(?:(?:Google Chrome|Microsoft​? Edge|Microsoft Edge|Mozilla Firefox|Firefox|Brave|"
-    r"Opera|Vivaldi|Arc)(?:\s+[-–—]\s+.*)?|(?:Personal|Work|Profile \d+)\s+[-–—]\s+.*)$")
+    r"\s+[-–—]\s+(?:(?:Google Chrome|Chromium|Microsoft​? Edge|Microsoft Edge|Mozilla Firefox|Firefox|Brave|"
+    r"Opera|Vivaldi|Arc|Waterfox|LibreWolf|Floorp|Zen Browser|Pale Moon|Mullvad Browser|Thorium|Supermium)(?:\s+[-–—]\s+.*)?|(?:Personal|Work|Profile \d+)\s+[-–—]\s+.*)$")
 
 #: (vk, modifiers) -> (what happened, the cursor goes to a typing box)
 TAB_KEYS = {
@@ -61,7 +69,7 @@ def classify(vk: int, mods, app: str = "") -> Optional[Tuple[str, bool]]:
     mods = frozenset(mods)
     if not mods <= {"Ctrl", "Shift", "Alt"}:
         return None
-    if app.lower().removesuffix(".exe") == "firefox" and mods == {"Ctrl", "Shift"}:
+    if app.lower().removesuffix(".exe") in FIREFOX_FAMILY and mods == {"Ctrl", "Shift"}:
         if vk == 0x50:
             return "new private window", True
         if vk == 0x4E:

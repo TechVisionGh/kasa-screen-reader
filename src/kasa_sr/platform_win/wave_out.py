@@ -19,19 +19,39 @@ class SilentOut:
     def __init__(self, rate: int) -> None:
         self.rate = rate
         self._until = 0.0
+        self._paused_left = None  # seconds of audio left while paused
         self._lock = threading.Lock()
 
     def play(self, pcm: bytes) -> None:
         with self._lock:
+            if self._paused_left is not None:
+                self._paused_left += len(pcm) / 2 / self.rate
+                return
             start = max(time.monotonic(), self._until)
             self._until = start + len(pcm) / 2 / self.rate
 
     def busy(self) -> bool:
-        return time.monotonic() < self._until
+        with self._lock:
+            if self._paused_left is not None:
+                return self._paused_left > 0
+            return time.monotonic() < self._until
+
+    def pause(self) -> None:
+        with self._lock:
+            if self._paused_left is None:
+                self._paused_left = max(0.0, self._until - time.monotonic())
+
+    def resume(self) -> None:
+        with self._lock:
+            if self._paused_left is not None:
+                self._until = time.monotonic() + self._paused_left
+                self._paused_left = None
 
     def stop(self) -> None:
         with self._lock:
             self._until = 0.0
+            if self._paused_left is not None:
+                self._paused_left = 0.0
 
     def close(self) -> None:
         self.stop()
@@ -66,6 +86,8 @@ class WaveOut:  # pragma: no cover - Windows only
         winmm.waveOutWrite.argtypes = args
         winmm.waveOutUnprepareHeader.argtypes = args
         winmm.waveOutReset.argtypes = [wintypes.HANDLE]
+        winmm.waveOutPause.argtypes = [wintypes.HANDLE]
+        winmm.waveOutRestart.argtypes = [wintypes.HANDLE]
         winmm.waveOutClose.argtypes = [wintypes.HANDLE]
         self._handle = wintypes.HANDLE()
         fmt = WaveFormat(1, 1, rate, rate * 2, 2, 16, 0)
@@ -103,6 +125,14 @@ class WaveOut:  # pragma: no cover - Windows only
         with self._lock:
             self._collect()
             return bool(self._queued)
+
+    def pause(self) -> None:
+        with self._lock:
+            self._winmm.waveOutPause(self._handle)
+
+    def resume(self) -> None:
+        with self._lock:
+            self._winmm.waveOutRestart(self._handle)
 
     def stop(self) -> None:
         with self._lock:

@@ -17,7 +17,7 @@ TITLES = (
     ("facebook", re.compile(r"\bfacebook\b", re.IGNORECASE)),
     ("x", re.compile(r"(?:^|\s)/ X$|\(\d+\) .* / X$")),
 )
-BROWSERS = {"chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "kasabrowser"}
+from ..core.browser_tabs import BROWSERS  # one shared list of browsers
 
 
 def which_app(process: str, title: str) -> Optional[str]:

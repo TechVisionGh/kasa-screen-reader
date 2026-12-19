@@ -120,6 +120,8 @@ def box_should_pull(recent_pulls, now: float, last_pull: float, gave_up: bool = 
     up until you return to the box yourself."""
     return not gave_up and now - last_pull > 1.0 and len(recent_pulls) < BOX_PULL_LIMIT
 
+_LISTEN_TURNS_LOCK = threading.Lock()  # guards the count of assistant listening turns
+
 class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def __init__(self, sr: "KasaScreenReader", log=None) -> None:
         self.sr = sr
@@ -708,8 +710,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             engine = getattr(getattr(self, "sr", None), "speech", None)
             if engine is None:
                 return listen(prompt, **kwargs)
-            old = getattr(engine, "assistant_listening", False)
-            engine.assistant_listening = True
+            # Count listening turns instead of saving and restoring the flag: two overlapping turns once could
+            # leave it on, and every navigation announcement stayed silent until Kasa restarted.
+            with _LISTEN_TURNS_LOCK:
+                self._listen_turns = getattr(self, "_listen_turns", 0) + 1
+                engine.assistant_listening = True
             try:
                 quiet = (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING, SpeechPriority.BACKGROUND)
                 for priority in quiet:
@@ -727,7 +732,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._alog("assistant retrying a fresh recognition session")
                     return listen(prompt if exc.stage == "microphone" else "I'm listening.", **kwargs)
             finally:
-                engine.assistant_listening = old
+                with _LISTEN_TURNS_LOCK:
+                    self._listen_turns = max(0, getattr(self, "_listen_turns", 1) - 1)
+                    engine.assistant_listening = self._listen_turns > 0
         return run
 
     def _assistant_target(self):
@@ -2246,7 +2253,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         diagnostics.send(self._diag_report("health"), __version__)
                         self.log("health summary sent")
                     except Exception as exc:
-                        self.log(f"health summary not sent: {type(exc).__name__}")
+                        self.log(f"health summary not sent: {type(exc).__name__} {getattr(exc, 'code', '')}".rstrip())
                 if self._stop.wait(900):
                     break
         threading.Thread(target=run, name="kasa-health", daemon=True).start()

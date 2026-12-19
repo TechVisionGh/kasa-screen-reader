@@ -3,7 +3,7 @@ import re
 
 
 COMMAND_PHRASES = {
-    "cancel": {"cancel that", "never mind that", "no", "no thank you", "that is all", "nothing else", "i am done", "goodbye", "bye", "exit", "quit", "stop listening", "cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
+    "cancel": {"thank you", "thanks", "no thank you kasa", "that will be all", "cancel that", "never mind that", "no", "no thank you", "that is all", "nothing else", "i am done", "goodbye", "bye", "exit", "quit", "stop listening", "cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
     "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say"},
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},
     "window": {"what app is open", "what app is this", "which app is this", "what program is this", "what app am i in", "which app am i in", "read the window title", "what window am i in", "what window is open", "read window title"},
@@ -68,20 +68,20 @@ COMMAND_PHRASES = {
     "edit_escape": {"press escape", "escape"},
     "edit_save": {"save", "save the file", "save this", "save my work", "save it"},
     # Everyday computer tasks: sound, music, windows, browser tabs and Windows settings.
-    "pc_volume_up": {"volume up a bit", "a bit louder", "little louder", "volume up", "turn up the volume", "louder", "increase the volume", "raise the volume",
+    "pc_volume_up": {"turn it up", "increase volume", "turn up", "volume higher", "volume up a bit", "a bit louder", "little louder", "volume up", "turn up the volume", "louder", "increase the volume", "raise the volume",
                      "make it louder", "turn the volume up"},
-    "pc_volume_down": {"volume down a bit", "a bit softer", "little softer", "volume down", "turn down the volume", "softer", "reduce the volume", "lower the volume",
+    "pc_volume_down": {"turn it down", "decrease volume", "reduce volume", "turn down", "volume lower", "volume down a bit", "a bit softer", "little softer", "volume down", "turn down the volume", "softer", "reduce the volume", "lower the volume",
                        "make it softer", "turn the volume down", "quieter"},
     "pc_mute": {"mute", "mute the sound", "unmute", "unmute the sound", "turn off the sound", "turn on the sound",
                 "mute the computer"},
-    "pc_play_pause": {"play the music", "pause the music", "resume the music", "stop the music", "pause the song",
+    "pc_play_pause": {"pause", "play", "resume", "pause it", "play it", "pause music", "play music", "stop playing", "play the music", "pause the music", "resume the music", "stop the music", "pause the song",
                       "play the song", "pause the video", "play the video", "resume playing", "pause playing"},
     "pc_next_track": {"next song", "next track", "skip this song", "play the next song", "skip the song"},
     "pc_previous_track": {"previous song", "previous track", "play the previous song", "last song",
                           "go back a song"},
-    "pc_minimize": {"minimize this window", "minimize the window", "minimise this window", "minimise the window",
+    "pc_minimize": {"minimize", "minimise", "minimize this window", "minimize the window", "minimise this window", "minimise the window",
                     "hide this window"},
-    "pc_maximize": {"maximize this window", "maximize the window", "maximise this window", "maximise the window",
+    "pc_maximize": {"maximize", "maximise", "maximize this window", "maximize the window", "maximise this window", "maximise the window",
                     "make this window bigger", "make the window full screen"},
     "pc_switch_window": {"switch window", "switch windows", "switch to the next window", "next window",
                          "go to the other window", "change window"},
@@ -98,18 +98,18 @@ COMMAND_PHRASES = {
     "pc_close_tab": {"close this tab", "close the tab", "close tab"},
     "pc_next_tab": {"next tab", "go to the next tab", "switch tab", "switch to the next tab"},
     "pc_previous_tab": {"previous tab", "go to the previous tab", "last tab"},
-    "pc_reload": {"reload the page", "refresh the page", "reload", "refresh this page", "reload this page"},
+    "pc_reload": {"refresh", "reload page", "reload the page", "refresh the page", "reload", "refresh this page", "reload this page"},
     "pc_back": {"go back", "go back a page", "previous page", "back to the last page"},
     "pc_forward": {"go forward", "go forward a page", "forward a page"},
     "pc_address_bar": {"go to the address bar", "address bar", "type an address", "type a website address"},
-    "pc_wifi_settings": {"open wifi settings", "wifi settings", "connect to wifi", "wi-fi settings",
+    "pc_wifi_settings": {"open wi fi settings", "wi fi settings", "connect to wi fi", "open wifi settings", "wifi settings", "connect to wifi", "wi-fi settings",
                          "connect to the internet"},
-    "pc_bluetooth_settings": {"open bluetooth settings", "bluetooth settings", "connect bluetooth",
+    "pc_bluetooth_settings": {"open bluetooth", "bluetooth", "open bluetooth settings", "bluetooth settings", "connect bluetooth",
                               "connect my headphones", "pair a bluetooth device"},
     "pc_sound_settings": {"open sound settings", "sound settings", "change my speakers", "choose my speakers"},
     "pc_display_settings": {"open display settings", "display settings", "screen settings"},
     "pc_windows_update": {"check for windows updates", "windows update", "update windows"},
-    "whatsapp_voice_send": {"send a whatsapp message", "dictate a whatsapp message"},
+    "whatsapp_voice_send": {"send whatsapp message", "send a message on whatsapp", "send message on whatsapp", "dictate whatsapp message", "dictate a message on whatsapp", "send a whatsapp message", "dictate a whatsapp message"},
     "draft": {"draft a whatsapp message", "write a whatsapp message", "reply on whatsapp",
               "help me reply on whatsapp", "help me write a whatsapp message"},
 }
@@ -136,7 +136,8 @@ _RISKY = {"delete", "remove", "erase", "format", "send", "pay", "buy", "uninstal
 # Commands that act at once need a closer match. Drafting is not one: it only prepares words that you hear and
 # confirm ("copy draft") before anything is used.
 _ACTING = {"activate_control", "download_media", "edit_delete_all", "edit_delete_line", "pc_close_window", "pc_lock",
-           "pc_mute"}
+           "pc_mute", "edit_paste", "edit_cut", "edit_copy", "edit_undo", "edit_redo", "edit_select_all",
+           "edit_delete_letter", "edit_delete_word", "edit_save"}
 _KEYWORD_RULES = (
     ("time", re.compile(r"^(?:what|tell me|say)\b.*\btime\b|^time$")),
     ("date", re.compile(r"\b(?:date|what day)\b")),

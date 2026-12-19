@@ -456,7 +456,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         self._taken_focus_at = ev[1]
         return ev[0]
 
-    WEB_HOST_PROCESSES = frozenset({"msedgewebview2", "chrome", "msedge", "firefox"})
+    from ..core.browser_tabs import WEB_ENGINES as WEB_HOST_PROCESSES  # every browser, and WebView2
 
     def _event_belongs_to_foreground(self, el: Any) -> bool:
         try:
