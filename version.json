@@ -1,6 +1,6 @@
 {
-  "version": "0.55.52",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.52/KasaSetup-0.55.52-x64.exe",
-  "sha256": "6a14191c6e4016516c883c3a7258de70be44525ac269df4f7cc4482c071a47cd",
-  "notes": "Bug fix. During WhatsApp and other calls, Windows lowered or muted every other sound, Kasa's voice too. Kasa now asks Windows to keep its voice at full volume during calls, as NVDA does."
+  "version": "0.55.53",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.53/KasaSetup-0.55.53-x64.exe",
+  "sha256": "8d805427e9d627567add7c0cc85fdc8cfdfe49aaa9fc9937c6a8911c542da168",
+  "notes": "Bug fix. Sometimes Kasa stopped reading as you moved, often in WhatsApp, and only quitting Kasa helped. Speech was fine: focus tracking had stuck. Kasa now notices within seconds and starts it afresh, and Ctrl plus Alt plus K restarts it too."
 }
