@@ -1,6 +1,6 @@
 {
-  "version": "0.55.39",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.39/KasaSetup-0.55.39-x64.exe",
-  "sha256": "d691ec2ff82c29ed4657582264d12a3cea20f7f9d6bf4cc091216a4e1593df7a",
-  "notes": "Kasa+K now opens the Kasa menu, like NVDA's Insert+N: Settings with every category, Tools, Help, Restart speech and Exit. It works in every profile. In Navigator, link destination moves to Kasa+Shift+K. Kasa+Alt+Shift+K still opens settings straight away."
+  "version": "0.55.40",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.40/KasaSetup-0.55.40-x64.exe",
+  "sha256": "c20e34aa0f10605e92d524f7afca7cea3ece1dbf98a53967ade5af1a442c9972",
+  "notes": "New: Kasa can read the Windows sign-in screen and administrator prompts. Open the Kasa menu with Kasa+K, then Tools, then Kasa on the sign-in screen and admin prompts. It asks Windows for permission once. On those screens Kasa only reads and moves, for safety."
 }
