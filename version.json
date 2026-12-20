@@ -1,6 +1,6 @@
 {
-  "version": "0.55.57",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.57/KasaSetup-0.55.57-x64.exe",
-  "sha256": "1e337c33ce4418701a819236cebb27ac39d31f5a002f048ecbe938f926d19a87",
-  "notes": "Bug fix. On websites Kasa read some things twice, such as Home, Home. Text inside a link, button, heading or list item that repeats it is now read once, even with different capitals, spaces or punctuation, or split in pieces, as NVDA and JAWS do."
+  "version": "0.55.58",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.58/KasaSetup-0.55.58-x64.exe",
+  "sha256": "33a574010d7ee3979b1114ca58f0b550368be1fc3d69df24c3ffc25fddd28b10",
+  "notes": "Faster and steadier. Pressing a web page button that needs Kasa to read the page again no longer holds up your keys for seconds. And just after Kasa starts, it follows focus fully in under a second instead of over a second."
 }
