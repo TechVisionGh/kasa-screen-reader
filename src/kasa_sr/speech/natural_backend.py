@@ -174,7 +174,10 @@ class NaturalSpeaker:
             with self._lock:
                 self._making = generation
             try:
-                for piece in nv.sentences(text):
+                pieces = nv.sentences(text)
+                if voice.model == "kokoro":
+                    pieces = nv.first_clause_apart(pieces)
+                for piece in pieces:
                     if generation != self._generation:
                         break
                     pcm, sample_rate = self._build(voice, piece, rate)
@@ -243,6 +246,8 @@ class NaturalVoiceBackend(SpeechBackend):
             if voice is not None and voice in self._voices:
                 self._speaker.stop()
                 self._speaker.voice = voice
+                # Load the voice now, not on its first phrase (Linda's first phrase took 1.8 s on 20 December).
+                threading.Thread(target=nv.engine, args=(voice.model,), name="kasa-voice-load", daemon=True).start()
                 return voice.name
         return None
 

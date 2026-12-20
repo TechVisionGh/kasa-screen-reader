@@ -220,6 +220,18 @@ def sentences(text: str, limit: int = 220) -> List[str]:
     return out
 
 
+def first_clause_apart(pieces: List[str], min_len: int = 20) -> List[str]:
+    """For slow voices (Kokoro takes one to three seconds to build a phrase on a laptop): say the first clause on
+    its own, so the first words are heard about twice as soon ("Natural Emma", then "British female, combo box"),
+    while the rest is built as it plays."""
+    if not pieces or len(pieces[0]) < min_len or ", " not in pieces[0]:
+        return pieces
+    head, rest = pieces[0].split(", ", 1)
+    if len(head) < 3 or not rest.strip():
+        return pieces
+    return [head, rest] + pieces[1:]
+
+
 def to_pcm16(samples, volume: int = 100) -> bytes:
     """Float samples (-1..1) to 16-bit little-endian PCM, scaled by Kasa's volume (0..100)."""
     import array

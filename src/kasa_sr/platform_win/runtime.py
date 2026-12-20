@@ -1884,8 +1884,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
         voice = draft["voice"]
         if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
+            changed_voice = voice != (engine.system_voice_override or "Default")
             engine.system_voice_override = None if voice == "Default" else voice
             engine._apply_voice_to_backend()
+            from ..speech.natural_voices import find_voice
+            chosen = find_voice(voice) if driver == "natural" and changed_voice else None
+            if chosen is not None and chosen.model == "kokoro":
+                # Measured on 20 December: Kokoro voices took 2 to 4 s to start each phrase on a Core i5 laptop.
+                result += (" This voice sounds rich but starts slowly on many computers. For moving around, the"
+                           " voices marked fast start at once.")
         if draft["rate"] != previous_rate:
             self.sr.__dict__.pop("_classic_temp_rate_base", None)
             engine.rate_multiplier = draft["rate"] / 100

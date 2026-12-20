@@ -112,3 +112,32 @@ class NaturalVoiceKeepsUp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlowVoicesStartSooner(unittest.TestCase):
+    """20 December: Kokoro voices took 2 to 4 s to start each phrase on the owner's laptop."""
+
+    def test_first_clause_is_said_on_its_own(self):
+        self.assertEqual(nv.first_clause_apart(["Natural Emma, British female, combo box, collapsed"]),
+                         ["Natural Emma", "British female, combo box, collapsed"])
+
+    def test_short_phrases_stay_whole(self):
+        self.assertEqual(nv.first_clause_apart(["Send, button"]), ["Send, button"])
+        self.assertEqual(nv.first_clause_apart(["A long phrase without any comma at all"]),
+                         ["A long phrase without any comma at all"])
+        self.assertEqual(nv.first_clause_apart([]), [])
+
+    def test_only_kokoro_voices_are_split(self):
+        from kasa_sr.platform_win.wave_out import SilentOut
+        from kasa_sr.speech.natural_backend import NaturalSpeaker
+        for model, expected in (("kokoro", ["Documents folder", "3 of 18 items"]),
+                                ("piper", ["Documents folder, 3 of 18 items"])):
+            built = []
+            voice = type("Voice", (), {"model": model, "speaker": 0, "name": model})()
+            sp = NaturalSpeaker(voice, output_factory=SilentOut,
+                                synthesize=lambda v, text, speed: (built.append(text), ([0.0] * 160, 16000))[1])
+            sp.speak("Documents folder, 3 of 18 items")
+            deadline = time.monotonic() + 2
+            while sp.busy() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(built, expected, model)
