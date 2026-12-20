@@ -1,6 +1,6 @@
 {
-  "version": "0.55.58",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.58/KasaSetup-0.55.58-x64.exe",
-  "sha256": "33a574010d7ee3979b1114ca58f0b550368be1fc3d69df24c3ffc25fddd28b10",
-  "notes": "Faster and steadier. Pressing a web page button that needs Kasa to read the page again no longer holds up your keys for seconds. And just after Kasa starts, it follows focus fully in under a second instead of over a second."
+  "version": "0.55.60",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.60/KasaSetup-0.55.60-x64.exe",
+  "sha256": "b3bc293c9f8d09d92c20a5506b5486a6e83fe37447131030e0417eade0e29473",
+  "notes": "Studio and video programs: Cubase, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve and CapCut. Kasa names them and Kasa plus J lists their main keys. In any program, Kasa now reads the words shown on buttons the program leaves unnamed."
 }
