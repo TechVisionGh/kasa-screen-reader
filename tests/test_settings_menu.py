@@ -97,6 +97,7 @@ class TestSettingsMenu(unittest.TestCase):
             "driver": "windows", "voice": "David", "rate": 120, "volume": 60,
             "switches": {"speak_emoji": False}, "punctuation": "most", "line_length": 100, "category": "Speech",
             "profile": "navigator", "profile_layout": "desktop", "modifier": "insert",
+            "duck_mode": None, "split_mode": None,  # no ducking choices in this data: nothing changes (0.55.32)
         })
 
     def test_close(self):

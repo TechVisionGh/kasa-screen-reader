@@ -36,12 +36,14 @@ QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {
     "g": (GRAPHIC, None), "t": (TABLE, None), "d": (LANDMARK, None),
     "n": ("text after links", None), "u": ("unvisited link", None), "v": ("visited link", None),
     "q": ("block quote", None), "s": (SEPARATOR, None), "m": ("frame", None), "o": ("embedded object", None),
-    "p": ("paragraph", None), ",": ("container", None),
+    "p": ("paragraph", None), ",": ("container", None), "w": ("spelling error", None),
+    "z": ("division", None), ";": ("mouse over", None),
     **{str(n): (HEADING, n) for n in range(1, 10)},
 }
 
 # Kinds found by what an item starts (a container that begins at it), not by the item's own role.
-CONTAINER_KINDS = {"article", "block quote", "frame", "embedded object", "tab control", "main", "paragraph"}
+CONTAINER_KINDS = {"article", "block quote", "frame", "embedded object", "tab control", "main", "paragraph",
+                   "division", "mouse over"}
 
 #: Letters the keyboard profile changes (Kasa Classic: A radio buttons, R regions), set when the profile changes.
 PROFILE_QUICK_NAV: Dict[str, Tuple[str, Optional[int]]] = {}
@@ -53,7 +55,8 @@ KIND_WORDS = {HEADING: "heading", LINK: "link", BUTTON: "button", EDIT: "edit", 
               "text after links": "text after links", "unvisited link": "unvisited link", "visited link": "visited link",
               "block quote": "block quote", "frame": "frame", "embedded object": "embedded object",
               "paragraph": "paragraph", "article": "article", "main": "main region", "tab control": "tab control",
-              "same": "element of the same kind", "different": "different element"}
+              "same": "element of the same kind", "different": "different element",
+              "spelling error": "spelling error", "division": "division", "mouse over": "mouse over element"}
 
 
 @dataclass
@@ -240,6 +243,8 @@ class BrowseBuffer:
         if kind == "clickable":
             return ("disabled" not in it.states and not it.protected and
                     ("clickable" in it.starts or it.kind in (LINK, BUTTON, CHECKBOX, RADIO)))
+        if kind == "spelling error":
+            return "spelling error" in it.starts or "grammar error" in it.starts
         if kind == "annotation":
             return "annotation" in it.starts and not it.protected
         if kind == "main":
@@ -302,6 +307,13 @@ class BrowseBuffer:
                     return self.current, self.line_speech(i + 1)  # a long item: read its first line
                 if kind in ("clickable", "annotation"):
                     return self.current, f"{kind.capitalize()}. {self.current.speech()}"
+                if kind == "spelling error":
+                    word = "Grammar error" if "grammar error" in self.current.starts else "Spelling error"
+                    return self.current, f"{word}. {self.current.speech()}"
+                if kind == "mouse over":
+                    return self.current, f"Mouse over element. {self.current.speech()}. Press Enter to open it."
+                if kind == "division":
+                    return self.current, self.line_speech()
                 return self.current, self.current.speech()
         word = f"heading level {level}" if level else KIND_WORDS.get(kind, kind)
         return None, f"No {'previous' if backwards else 'next'} {word}."

@@ -120,6 +120,7 @@ UIA_LOCALIZED_CONTROL_TYPE = 30004
 UIA_CLASS_NAME = 30012
 UIA_FRAMEWORK_ID = 30024
 UIA_ARIA_ROLE = 30101
+UIA_ARIA_PROPERTIES = 30102            # "haspopup=menu;invalid=spelling;..."
 
 def line_and_column(text_before: str) -> str:
     """'Line 3, column 5' for the text from the start of a document up to the caret."""
@@ -1399,7 +1400,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     30013, UIA_LEGACY_NAME, 30011, 30009, 30018,
                     UIA_SELECTION_ITEM_IS_SELECTED, 30010,
                     UIA_LEGACY_STATE,  # legacy state: "visited" links (u and v in browse mode)
-                    UIA_ARIA_ROLE):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
+                    UIA_ARIA_ROLE, UIA_ARIA_PROPERTIES):  # "article": the posts of a feed, so adverts can be left out  # is a grid item, its row and column (table navigation)
             cr.AddProperty(pid)
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
         items: List[BrowseItem] = []
@@ -1477,7 +1478,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 in_closed_combo = ""
             role = (cached(e, UIA_ARIA_ROLE, (str,)) or "").lower()
             start = _START_ROLES.get(role) or ("frame" if ctype == 50030 and i > 0 else
-                                               "tab control" if ctype == 50018 else "")
+                                               "tab control" if ctype == 50018 else
+                                               "division" if ctype == 50026 else "")  # a div or group (JAWS Z)
             if start:
                 markers.append((len(items), start))
             annotation = (cached(e, UIA_IS_ANNOTATION_PATTERN_AVAILABLE, (bool,)) is True
@@ -1488,7 +1490,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if not (name and (annotation or clickable)) or cached(e, self._P_PASSWORD, (bool,)) is True:
                     continue
                 kind = TEXT
-            flags = [label for label, enabled in (("annotation", annotation), ("clickable", clickable)) if enabled]
+            aria = (cached(e, UIA_ARIA_PROPERTIES, (str,)) or "").lower()
+            # Opens more when the mouse is over it or it is pressed (menus that drop down): JAWS's semicolon.
+            mouse_over = "haspopup=" in aria and "haspopup=false" not in aria
+            spelling = "invalid=spelling" in aria or "invalid=grammar" in aria
+            flags = [label for label, enabled in (("annotation", annotation), ("clickable", clickable),
+                                                   ("mouse over", mouse_over),
+                                                   ("spelling error" if "invalid=spelling" in aria else "grammar error",
+                                                    spelling)) if enabled]
             if whatsapp_web and kind == BUTTON:
                 name = call_control_label(name, cached(e, 30011, (str,)),
                                           cached(e, 30013, (str,)), cached(e, UIA_LEGACY_NAME, (str,)))
