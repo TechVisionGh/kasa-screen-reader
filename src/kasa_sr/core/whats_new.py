@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.49": "Bug fix. If Windows refuses Kasa's focus notifications when Kasa starts, as it did after the last update, Kasa now tries again instead of falling back to slower checking for the whole session. This prevents missed and late announcements.",
     "0.55.48": "WhatsApp: with phone numbers off, the sender of a quoted message loses the number too. When a message's menu or reaction panel opens and focus stays behind, Kasa says Menu or Reactions and moves you to its first item.",
     "0.55.47": "Bug fix. Enter on a WhatsApp message replies again in the newer WhatsApp. Kasa reaches the message's menu button with the arrow keys, as WhatsApp now asks, then chooses Reply. Also new: remote help with Kasa plus Alt plus Page Down, ready once its service is switched on.",
     "0.55.46": "Bug fix. In WhatsApp, leaving a chat with Escape now reads the chat you left in the chat list straight away. Before, Kasa stayed silent until you pressed an arrow key.",

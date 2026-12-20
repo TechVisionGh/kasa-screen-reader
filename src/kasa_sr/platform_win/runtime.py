@@ -6772,12 +6772,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("UIA init failed:\n" + traceback.format_exc())
             self.say(f"UI Automation is unavailable: {exc}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
             return
-        try:
-            events = reader.register_events(self._wake.set, self._on_uia_notification, self._on_live_region,
-                                            self._on_item_selected)
-            self.log(f"UIA events registered: {', '.join(events) or 'none'}")
-        except Exception:
-            self.log("UIA event registration failed:\n" + traceback.format_exc())
+        # Windows sometimes refuses right after sign in or an update ("Unspecified error", owner's log 20 December);
+        # without these events focus is only noticed by looking, which is slower. Try again a few times.
+        for attempt, pause in enumerate((0, 1, 2, 4, 8)):
+            if pause and self._stop.wait(pause):
+                return
+            try:
+                events = reader.register_events(self._wake.set, self._on_uia_notification, self._on_live_region,
+                                                self._on_item_selected)
+                self.log(f"UIA events registered: {', '.join(events) or 'none'}"
+                         + (f" (attempt {attempt + 1})" if attempt else ""))
+                break
+            except Exception:
+                if attempt == 0:
+                    self.log("UIA event registration failed, trying again:\n" + traceback.format_exc())
+                elif attempt == 4:
+                    self.log("UIA event registration failed after 5 attempts; focus is followed by looking.")
         winevents = None
         try:
             from .winevents import FocusWinEvents
