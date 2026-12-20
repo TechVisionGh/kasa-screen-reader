@@ -6244,7 +6244,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         before = None if checkable else self._button_state(item.handle)
         result = reader.activate(item)
         if result == "failed":
-            result = self._activate_harder(reader, item)
+            # Reading the page again and clicking can take seconds on a big page (owner's log, 20 December: 6 s).
+            # Done on the side, so keys and focus keep being read meanwhile.
+            def harder():
+                try:
+                    done = self._activate_harder(self.sr_reader(), item)
+                except Exception:
+                    self.log("activate harder:\n" + traceback.format_exc())
+                    done = "failed"
+                self._after_activate(self.sr_reader(), item, done, before, checkable)
+            threading.Thread(target=harder, name="kasa-activate", daemon=True).start()
+            return
+        self._after_activate(reader, item, result, before, checkable)
+
+    def _after_activate(self, reader, item, result, before, checkable) -> None:
         self._page_changed = time.monotonic()  # pressing things changes pages: read them fresh next key
         if item.kind not in ("checkbox", "radio button") and before is not None:
             threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
@@ -6867,7 +6880,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         # Windows sometimes refuses right after sign in or an update ("Unspecified error", owner's log 20 December);
         # without these events focus is only noticed by looking, which is slower. Try again a few times.
-        for attempt, pause in enumerate((0, 1, 2, 4, 8)):
+        for attempt, pause in enumerate((0, 0.3, 1, 2, 4, 8)):  # first retry soon: it is refused at almost every start
             if pause and self._stop.wait(pause):
                 return
             try:
@@ -6878,9 +6891,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 break
             except Exception:
                 if attempt == 0:
-                    self.log("UIA event registration failed, trying again:\n" + traceback.format_exc())
-                elif attempt == 4:
-                    self.log("UIA event registration failed after 5 attempts; focus is followed by looking.")
+                    self.log("UIA event registration refused at first, trying again in 0.3 s")
+                elif attempt == 5:
+                    self.log("UIA event registration failed after 6 attempts; focus is followed by looking.\n"
+                             + traceback.format_exc())
         winevents = None
         try:
             from .winevents import FocusWinEvents
