@@ -1,6 +1,6 @@
 {
-  "version": "0.55.37",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.37/KasaSetup-0.55.37-x64.exe",
-  "sha256": "04d0df89870aa4063308d05bd235e989826df2e2658e8330c0f204562330bdaa",
-  "notes": "Bug fix. In WhatsApp, Enter on a message replies again, including messages WhatsApp leaves unmarked, as in many groups. The context key or Shift F10 on a message opens its options, with Reply, Copy and Forward. Where WhatsApp ignores Enter, Kasa opens the options with a right-click."
+  "version": "0.55.38",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.38/KasaSetup-0.55.38-x64.exe",
+  "sha256": "96f600c7fe249837e70ee62691afaa17dfefa431967ae85645bc9ac36e549d69",
+  "notes": "Bug fix. In WhatsApp, Enter on a group or chat in the chat list opens it again. Since 0.55.37 it opened the chat's options, such as Mute and Leave group. Enter replies only to messages in the open conversation."
 }
