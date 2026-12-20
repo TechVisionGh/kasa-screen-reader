@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.31": "Settings can no longer leave you without speech: the silent console voice is gone, and Control Alt K brings a real voice back. Kasa settings now have Download natural voices on the Speech page and Restore default settings on the Advanced page.",
     "0.55.30": "Natural voices start sooner. A voice is ready as soon as you choose it, and the richer Kokoro voices say the first words of a phrase while they build the rest. For moving around, the voices marked fast start at once.",
     "0.55.29": "Bug fix. Pressing a link or button that changes something far down the page, such as Download on the Kasa website, keeps you where you were instead of jumping to the bottom.",
     "0.55.28": "Bug fix. Opening a WhatsApp group with Enter no longer says Reply was not found a moment later, and Kasa only presses Reply inside a message's own options.",

@@ -103,6 +103,9 @@ class KasaScreenReader:
     def start_speech(self, driver: Optional[str] = None) -> str:
         """Start the chosen speech driver (settings.speech_driver), falling back to Windows voices."""
         voice = self.settings.system_voice
+        healed = drivers.audible_driver(driver or self.settings.speech_driver, self.settings)
+        if healed != (driver or self.settings.speech_driver):
+            self.settings.speech_driver, driver = healed, healed  # a silent driver is replaced and saved
         started = self.speech.attach_backends(drivers.factories_for(self.settings, driver))
         if voice and voice in self.speech.installed_voice_names():
             self.speech.system_voice_override = voice
@@ -110,6 +113,7 @@ class KasaScreenReader:
         return started
 
     def switch_driver(self, name: str) -> str:
+        name = drivers.audible_driver(name, self.settings)
         voice = self.settings.system_voice if name == self.settings.speech_driver else None
         started = self.speech.switch_backends(drivers.factories_for(self.settings, name))
         self.settings.speech_driver = name

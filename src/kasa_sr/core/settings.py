@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import json
 import os
 import sys
@@ -180,6 +182,22 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
             data["notification_pitch"] = 0
         data["version"] = 9
     return data
+
+
+#: Kept by "Restore default settings": what you made or what describes this installation, not preferences.
+KEEP_ON_RESTORE = ("eloquence_dll", "setup_applied", "welcomed", "last_run_version", "diagnostics_id",
+                   "accessibility_profiles", "custom_labels", "clipboard_favourites", "reaper_dialog_bookmarks",
+                   "start_at_sign_in", "share_diagnostics", "skip_update_version")
+
+
+def restored_defaults(current: UserSettings, speech_driver: str = "sapi5") -> UserSettings:
+    """Default settings, keeping your own labels, favourites and the facts about this installation."""
+    fresh = UserSettings()
+    for name in KEEP_ON_RESTORE:
+        if hasattr(current, name):
+            setattr(fresh, name, copy.deepcopy(getattr(current, name)))
+    fresh.speech_driver = speech_driver
+    return fresh
 
 
 def load_settings(path: Optional[Path] = None) -> UserSettings:

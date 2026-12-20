@@ -60,8 +60,17 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
     elif shutil.which("espeak-ng") or shutil.which("espeak"):
         names.append("espeak-ng")
     names.extend(sorted((plugins if plugins is not None else load_plugins()).keys()))
-    names.append("console")
+    if sys.platform != "win32":
+        names.append("console")  # text only, no sound: for test machines, never offered on Windows
     return names
+
+
+def audible_driver(name: Optional[str], settings) -> str:
+    """The driver to really use. On Windows the silent console driver is never kept: choosing it in settings
+    left a blind user with no speech at all (owner, 20 December). Eloquence when present, else Windows voices."""
+    if sys.platform == "win32" and (not name or name == "console"):
+        return "eloquence" if find_eci_dll(getattr(settings, "eloquence_dll", None)) else "sapi5"
+    return name or "sapi5"
 
 
 def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) -> Optional[Factory]:
@@ -86,7 +95,7 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
 
 def factories_for(settings, name: Optional[str] = None, plugins: Optional[Dict[str, type]] = None) -> List[Factory]:
     """The chosen driver first, then safe fallbacks, ending with the console driver."""
-    chosen = name or getattr(settings, "speech_driver", "sapi5")
+    chosen = audible_driver(name or getattr(settings, "speech_driver", "sapi5"), settings)
     order = [chosen]
     for fallback in (["sapi5"] if sys.platform == "win32" else ["espeak-ng"]) + ["console"]:
         if fallback not in order:

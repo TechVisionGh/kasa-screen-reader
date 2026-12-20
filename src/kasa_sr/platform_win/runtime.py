@@ -1850,10 +1850,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._box_title = "Kasa settings"
         configure_virtualdj = False
+        after_dialog = None
         try:
             for draft in open_settings(data):
                 if draft.get("virtualdj"):
                     configure_virtualdj = True
+                    break
+                if draft.get("natural_download") or draft.get("restore_defaults"):
+                    after_dialog = "natural_download" if draft.get("natural_download") else "restore_defaults"
                     break
                 self._apply_settings_draft(draft, choices, rate)
                 rate = draft["rate"]
@@ -1865,6 +1869,68 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._box_pulls, self._box_left_said = [], ""  # the next box starts afresh
         if configure_virtualdj:
             self._vdj_setup()
+        elif after_dialog == "natural_download":
+            threading.Thread(target=self._natural_voices_menu, name="kasa-natural-download", daemon=True).start()
+        elif after_dialog == "restore_defaults":
+            threading.Thread(target=self._restore_defaults, name="kasa-restore-defaults", daemon=True).start()
+
+    def _natural_voices_menu(self) -> None:
+        """Settings, Speech, Download natural voices: choose a set, then the usual download question."""
+        from ..speech import natural_voices as nv
+        if not self._wait_for_boxes():
+            return
+        reason = nv.unsupported_reason()
+        if reason:
+            self.say(reason)
+            return
+        sets = [("more", "Quick voices: Grace, Ruth, Hannah, David, Samuel, Daniel and Cori", "More natural voices"),
+                ("reading", "Quick voice: Linda", "The natural reading voice"),
+                ("assistant", "Richer but slower voices: Bella, Sarah, Emma, Adam, George and five more",
+                 "The Kokoro natural voices")]
+        choices = [f"{label}{' (already downloaded)' if self._natural_installed(part) else ''}"
+                   for part, label, _ in sets]
+        answer = self._ask_user("Which natural voices do you want? The quick voices start at once; the richer ones "
+                                "take a second or more to start on many computers.", "Kasa natural voices",
+                                choices=choices)
+        if answer not in choices:
+            return
+        part, _, what = sets[choices.index(answer)]
+        if self._natural_installed(part):
+            self._say_after_box("These voices are already downloaded. Choose them under Synthesizer, natural voice, "
+                                "in Kasa settings.")
+            return
+        if self._offer_natural(part, what):
+            self.say("Done. To use them, open Kasa settings with Kasa plus K, choose the natural voice as the "
+                     "synthesizer, then choose a voice.")
+
+    def _restore_defaults(self) -> None:
+        """Settings, Advanced, Restore default settings: everything back as it was installed, after asking.
+        Your own labels, favourites and the setup of this computer are kept."""
+        from dataclasses import fields
+        from ..core import models
+        from ..core.settings import restored_defaults
+        from ..speech.drivers import audible_driver
+        if not self._wait_for_boxes():
+            return
+        yes, no = "Restore defaults", "Cancel"
+        answer = self._ask_user("Put every Kasa setting back to its default? Your voice, speed, keys and choices go "
+                                "back to how Kasa was installed. Your own labels and saved clipboard items are kept.",
+                                "Restore default settings", choices=[yes, no])
+        if answer != yes:
+            self._say_after_box("Nothing changed.")
+            return
+        st = self.sr.settings
+        fresh = restored_defaults(st, audible_driver(None, st))
+        for f in fields(fresh):
+            setattr(st, f.name, getattr(fresh, f.name))
+        self.sr._apply_settings()
+        self.sr.switch_driver(st.speech_driver)
+        self.echo.echo_characters, self.echo.echo_words = st.echo_characters, st.echo_words
+        models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
+        self._apply_keyboard_profile()
+        self._save_settings_soon()
+        self.log("settings restored to defaults")
+        self._say_after_box("Kasa settings are back to their defaults.")
 
     def _apply_settings_draft(self, draft: dict, choices: tuple, previous_rate: int) -> None:
         from ..core.settings_menu import LAYOUTS, SWITCHES
@@ -2841,7 +2907,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 play("start", wait=True)
             if self._stop.is_set():
                 return
-            name = speech.restart_speech()
+            from ..speech.drivers import audible_driver
+            driver = getattr(self.sr.settings, "speech_driver", None)
+            if driver is not None and audible_driver(driver, self.sr.settings) != driver:
+                # Set to a voice with no sound: Ctrl+Alt+K is the way back, so it brings a real voice.
+                name = self.sr.switch_driver(self.sr.settings.speech_driver)
+                self._save_settings_soon()
+            else:
+                name = speech.restart_speech()
             self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
             self._loading_said = time.monotonic()
             self._loading_rec = speech.speak("Loading Kasa Screen Reader, please wait.",

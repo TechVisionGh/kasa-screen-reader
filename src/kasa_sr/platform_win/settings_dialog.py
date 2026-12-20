@@ -98,6 +98,12 @@ foreach ($cat in $d.categories) {
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
+        $nv = New-Object Windows.Forms.Button
+        $nv.Text = 'Download &natural voices...'
+        $nv.AccessibleName = 'Download natural voices'
+        $nv.AutoSize = $true
+        $nv.Add_Click({ [Console]::WriteLine('{"natural_download":true}'); [Console]::Out.Flush(); $f.Close() })
+        $flow.Controls.Add($nv)
     }
     if ($cat.name -eq 'Keyboard') {
         # As in NVDA's settings: each choice takes effect as you arrow through it, Tab goes to the next one, and
@@ -116,6 +122,12 @@ foreach ($cat in $d.categories) {
         $vdj.AutoSize = $true
         $vdj.Add_Click({ [Console]::WriteLine('{"virtualdj":true}'); [Console]::Out.Flush(); $f.Close() })
         $flow.Controls.Add($vdj)
+        $reset = New-Object Windows.Forms.Button
+        $reset.Text = 'Restore &default settings...'
+        $reset.AccessibleName = 'Restore default settings'
+        $reset.AutoSize = $true
+        $reset.Add_Click({ [Console]::WriteLine('{"restore_defaults":true}'); [Console]::Out.Flush(); $f.Close() })
+        $flow.Controls.Add($reset)
     }
 }
 function Set-Voices {
