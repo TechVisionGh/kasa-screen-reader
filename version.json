@@ -1,6 +1,6 @@
 {
-  "version": "0.55.30",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.30/KasaSetup-0.55.30-x64.exe",
-  "sha256": "b329067ee6596dcd42452259c33568fb537f9ed1a52650557e246365d1a7db01",
-  "notes": "Natural voices start sooner. A voice is ready as soon as you choose it, and the richer Kokoro voices say the first words of a phrase while they build the rest. For moving around, the voices marked fast start at once."
+  "version": "0.55.31",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.31/KasaSetup-0.55.31-x64.exe",
+  "sha256": "a7d89209351ede28aea232ccfdf839e9354e27c7fb67b35cbc280cd74fdc5e17",
+  "notes": "Settings can no longer leave you without speech: the silent console voice is gone, and Control Alt K brings a real voice back. Kasa settings now have Download natural voices on the Speech page and Restore default settings on the Advanced page."
 }
