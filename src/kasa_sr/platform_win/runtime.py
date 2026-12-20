@@ -1809,8 +1809,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if name == "eloquence":
                 voices = ELOQUENCE_VOICES
             if name == "natural":
-                from ..speech.natural_voices import VOICES, voices_installed
-                voices = [v.name for v in (voices_installed() or VOICES)]
+                from ..speech.natural_voices import VOICES
+                voices = [v.name for v in VOICES]  # all of them: choosing one not downloaded yet offers it
             drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
@@ -1857,7 +1857,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         settings, engine = self.sr.settings, self.sr.speech
         driver = draft["driver"]
         result = "Settings applied."
-        if driver != settings.speech_driver and driver == "natural" and not self._natural_installed("reading"):
+        from ..speech.natural_voices import part_for
+        if driver == "natural" and not self._natural_installed(part_for(draft.get("voice", ""))):
             # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
             threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
                              name="kasa-natural-download", daemon=True).start()
@@ -2110,7 +2111,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _natural_driver_download(self, voice: str) -> None:
         if not self._wait_for_boxes():
             return
-        if not self._offer_natural("reading", "The natural reading voice"):
+        from ..speech import natural_voices as nv
+        part = nv.part_for(voice)
+        what = {"more": "More natural voices", "assistant": "The Kokoro natural voices"}.get(part, "The natural reading voice")
+        if not self._offer_natural(part, what):
             return
         if self.sr.switch_driver("natural") != "natural":
             self.say("The natural voice could not start. Kasa keeps your current voice.")

@@ -87,3 +87,16 @@ MIT. Eloquence is not included; Kasa uses your own installed copy.
 ---
 
 Kasa Screen Reader is made by [Tech Vision GH Digital Solution](https://techvisiongh.com), Accra, Ghana.
+
+## Natural voice credits
+
+Kasa's natural voices are downloaded only when you choose them, and run on your computer with
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
+
+* Natural Linda: Piper voice trained on LJSpeech (public domain recordings).
+* Natural Grace, Ruth, Hannah, David, Samuel and Daniel: speakers 234, 794, 96, 399, 569 and 855 of the
+  Piper LibriTTS R voice, trained on [LibriTTS R](https://www.openslr.org/141/) (CC BY 4.0), which is built
+  from LibriVox public domain audiobooks.
+* Natural Cori: Piper voice "cori" (public domain).
+* Natural Bella, Sarah, Nicole, Sky, Emma, Isabella, Adam, Michael, George and Lewis: Kokoro v0.19
+  (Apache 2.0).
