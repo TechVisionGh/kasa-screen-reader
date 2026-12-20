@@ -103,3 +103,12 @@ class Capture(unittest.TestCase):
         self.c.feed(0x14, 58, True, False)
         self.c.feed(0x14, 58, False, False)
         self.assertEqual(self.sent, [(0x14, True), (0x14, False)])
+
+
+class WhatsAppMenuButton(unittest.TestCase):
+    def test_menu_button_names(self):
+        from kasa_sr.apps.wa_actions import is_message_menu_button
+        for name in ("Context menu", "Menu", "Message options", "More options"):
+            self.assertTrue(is_message_menu_button(name), name)
+        for name in ("React", "Emoji reaction", "Forward", "", "Kofi: are you coming?"):
+            self.assertFalse(is_message_menu_button(name), name)

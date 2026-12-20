@@ -2942,6 +2942,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         opened = wait(0.8)
         if opened is not False:
             return bool(opened)
+        # Newer WhatsApp: "For more options, press left or right arrow key to access context menu". Right arrow
+        # walks the buttons inside the message; press the one that opens its menu (owner's log, 20 December).
+        from ..apps.wa_actions import is_message_menu_button
+        names = []
+        for _ in range(5):
+            self.hook.send_key(0x27)
+            if self._stop.wait(0.35):
+                return False
+            here = self._focus_node()
+            if here is None:
+                continue
+            names.append(f"{here.role.value}:{(here.name or '')[:30]}")
+            if here.role in (Role.BUTTON, Role.MENU_ITEM) and is_message_menu_button(here.name):
+                self.hook.send_key(0x0D)
+                opened = wait(1.2)
+                self.log(f"whatsapp: message menu button pressed, options opened={bool(opened)}")
+                if opened is not False:
+                    return bool(opened)
+                break
+        self.log("whatsapp: buttons passed on the way to the message menu: " + "; ".join(names))
         b = getattr(node, "bounds", None)
         if b is None or b.width < 2 or b.height < 2:
             return False

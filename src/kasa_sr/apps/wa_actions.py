@@ -168,3 +168,16 @@ def close_chat(still_here, modifiers_down, escape, in_message, in_chat, wait) ->
     # WhatsApp can dismiss a message's controls before leaving the conversation.
     if started_in_message and not wait(0.16) and still_here() and not modifiers_down() and in_chat():
         escape()
+
+
+_MENU_WORDS = ("context menu", "message options", "more options", "menu", "options", "more")
+_NOT_MENU = ("react", "emoji", "forward", "reaction")
+
+
+def is_message_menu_button(name: str) -> bool:
+    """The button inside a WhatsApp message that opens its menu (Reply, Copy, Forward...): named Context menu,
+    Menu or Message options in the versions seen; not the reaction or forward buttons beside it."""
+    n = " ".join((name or "").lower().split())
+    if not n or any(w in n for w in _NOT_MENU):
+        return False
+    return any(w in n for w in _MENU_WORDS)
