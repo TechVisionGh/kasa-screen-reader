@@ -113,6 +113,23 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
         self._hid = ctypes.WinDLL("hid")
         self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self._k32.CreateFileW.restype = wintypes.HANDLE
+        self._k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                          wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        self._k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        self._k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        self._k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        for name in ("HidP_GetCaps", "HidD_FreePreparsedData"):
+            getattr(self._hid, name).argtypes = [ctypes.c_void_p] + ([ctypes.c_void_p] if name == "HidP_GetCaps" else [])
+        self._hid.HidP_GetValueCaps.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        self._hid.HidP_GetButtonCaps.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        self._hid.HidP_MaxDataListLength.argtypes = [ctypes.c_int, ctypes.c_void_p]
+        self._hid.HidP_GetData.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                           ctypes.c_void_p, wintypes.ULONG]
+        self._hid.HidP_GetData.restype = ctypes.c_long
+        self._hid.HidP_SetUsageValueArray.argtypes = [ctypes.c_int, wintypes.USHORT, wintypes.USHORT, wintypes.USHORT,
+                                                      ctypes.c_void_p, wintypes.USHORT, ctypes.c_void_p,
+                                                      ctypes.c_void_p, wintypes.ULONG]
         self._write_handle = self._open()
         self._read_handle = self._open()
         self._pp = ctypes.c_void_p()
@@ -241,7 +258,15 @@ class SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
 def hid_paths() -> List[str]:  # pragma: no cover - Windows only
     """Device paths of every HID device present."""
     hid, setup = ctypes.WinDLL("hid"), ctypes.WinDLL("setupapi")
+    # 64-bit Windows: the device list handle does not fit a C int; say every argument's type (0.55.36 crashed
+    # here on the owner's computer: "int too long to convert").
     setup.SetupDiGetClassDevsW.restype = wintypes.HANDLE
+    setup.SetupDiGetClassDevsW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, wintypes.HWND, wintypes.DWORD]
+    setup.SetupDiEnumDeviceInterfaces.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+                                                  ctypes.c_void_p]
+    setup.SetupDiGetDeviceInterfaceDetailW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                                       wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    setup.SetupDiDestroyDeviceInfoList.argtypes = [wintypes.HANDLE]
     guid = GUID()
     hid.HidD_GetHidGuid(byref(guid))
     devs = setup.SetupDiGetClassDevsW(byref(guid), None, None, 0x12)  # DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
@@ -256,6 +281,8 @@ def hid_paths() -> List[str]:  # pragma: no cover - Windows only
             i += 1
             need = wintypes.DWORD()
             setup.SetupDiGetDeviceInterfaceDetailW(devs, byref(data), None, 0, byref(need), None)
+            if not need.value:
+                continue
             buf = ctypes.create_string_buffer(need.value)
             ctypes.cast(buf, POINTER(wintypes.DWORD))[0] = 8 if sizeof(ctypes.c_void_p) == 8 else 6
             if setup.SetupDiGetDeviceInterfaceDetailW(devs, byref(data), buf, need, None, None):
@@ -265,10 +292,38 @@ def hid_paths() -> List[str]:  # pragma: no cover - Windows only
     return paths
 
 
+def is_braille_device(path: str) -> bool:  # pragma: no cover - Windows only
+    """A look without opening the device for reading or writing: is it on the braille usage page?"""
+    hid, k32 = ctypes.WinDLL("hid"), ctypes.WinDLL("kernel32")
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
+    h = k32.CreateFileW(path, 0, 3, None, 3, 0, None)  # no access: enough to read its description
+    if not h or h == wintypes.HANDLE(-1).value:
+        return False
+    try:
+        pp = ctypes.c_void_p()
+        if not hid.HidD_GetPreparsedData(h, byref(pp)):
+            return False
+        try:
+            caps = HIDP_CAPS()
+            hid.HidP_GetCaps(pp, byref(caps))
+            return caps.UsagePage == BRAILLE_PAGE
+        finally:
+            hid.HidD_FreePreparsedData(pp)
+    finally:
+        k32.CloseHandle(h)
+
+
 def find_display(on_keys) -> Optional[HidBrailleDisplay]:  # pragma: no cover - Windows only
     for path in hid_paths():
         try:
-            return HidBrailleDisplay(path, on_keys)
+            if is_braille_device(path):
+                return HidBrailleDisplay(path, on_keys)
         except Exception:
             continue
     return None

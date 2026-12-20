@@ -70,3 +70,13 @@ class ScriptsParseOnWindows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(__import__("sys").platform == "win32", "HID")
+class BrailleSearchOnWindows(unittest.TestCase):
+    def test_search_runs_without_error(self):
+        from kasa_sr.braille_mag.hid_braille import find_display, hid_paths
+        self.assertIsInstance(hid_paths(), list)  # 0.55.36 crashed here on 64-bit Windows
+        display = find_display(lambda keys, routers: None)
+        if display is not None:
+            display.close()

@@ -25,6 +25,7 @@ function Add-Items($items, $entries) {
     foreach ($e in $entries) {
         $item = New-Object Windows.Forms.ToolStripMenuItem($e.label)
         $item.AccessibleName = $e.label.Replace('&', '')
+        if ($e.checked) { $item.Checked = $true }
         if ($e.children) {
             Add-Items $item.DropDownItems $e.children
         } else {
@@ -56,11 +57,12 @@ $f.Add_Shown({
 
 def _entries(entries) -> List[dict]:
     out = []
-    for label, action in entries:
+    for entry in entries:
+        label, action = entry[0], entry[1]
         if isinstance(action, list):
             out.append({"label": label, "children": _entries(action)})
         else:
-            out.append({"label": label, "action": action})
+            out.append({"label": label, "action": action, "checked": bool(entry[2]) if len(entry) > 2 else False})
     return out
 
 

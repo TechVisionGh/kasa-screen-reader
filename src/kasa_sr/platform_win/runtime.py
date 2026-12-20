@@ -1980,6 +1980,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Kasa no longer reads secure screens." if ok and not ss.is_registered() else
                  "Kasa could not be removed from secure screens.", SpeechPriority.DIRECT_REQUEST)
 
+    def _kasa_menu_choice(self, action: str) -> str:
+        """A choice in the Kasa menu's Preferences: takes effect at once, as NVDA's menu toggles do."""
+        from ..core.audio_mix import DUCK_WORDS, SPLIT_WORDS
+        st = self.sr.settings
+        kind, _, rest = action.partition(":")
+        if kind == "toggle" and rest in ("echo_characters", "echo_words"):
+            value = not getattr(self.echo, rest)
+            setattr(self.echo, rest, value)
+            setattr(st, rest, value)
+            what = "typed characters" if rest == "echo_characters" else "typed words"
+            return f"Speak {what} {'on' if value else 'off'}."
+        what, _, value = rest.partition(":")
+        if what == "profile":
+            if value == "standard":
+                draft = {"profile": "standard", "profile_layout": "desktop", "modifier": st.kasa_keys}
+            else:
+                from ..core.keyboard_profiles import DEFAULT_MODIFIER
+                layout = getattr(st, f"{value}_layout", "desktop") or "desktop"
+                modifier = getattr(st, f"{value}_modifier", "") or DEFAULT_MODIFIER.get((value, layout), "capslock,insert")
+                draft = {"profile": value, "profile_layout": layout, "modifier": modifier}
+            return self._apply_keyboard_draft(draft) or "That profile is already in use."
+        if what == "duck":
+            st.audio_ducking_mode = value
+            self._apply_audio_mix()
+            return DUCK_WORDS.get(value, "")
+        if what == "split":
+            st.sound_split = value
+            self._apply_audio_mix()
+            return SPLIT_WORDS.get(value, "")
+        if what == "punct":
+            from ..speech.ghana_lexicon import PunctuationLevel
+            self.sr.speech.punctuation = PunctuationLevel(value)
+            st.punctuation = value
+            return f"Punctuation {value}."
+        return ""
+
     def _kasa_menu(self) -> None:
         """Kasa+K: the Kasa menu, like NVDA's (NVDA+N): settings by category, tools, help, restart speech, exit."""
         from ..core.kasa_menu import menu_entries
@@ -1990,7 +2026,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._box_title = "Kasa menu"
         try:
             self.say("Kasa menu.", SpeechPriority.DIRECT_REQUEST)
-            action = open_menu(menu_entries())
+            st = self.sr.settings
+            state = {"profile": self._profile_choice()[0], "duck": getattr(st, "audio_ducking_mode", "off"),
+                     "split": getattr(st, "sound_split", "off"), "punct": self.sr.speech.punctuation.value,
+                     "echo_characters": self.echo.echo_characters, "echo_words": self.echo.echo_words}
+            action = open_menu(menu_entries(state))
         except Exception:
             self.log("kasa menu:\n" + traceback.format_exc())
             action = None
@@ -2010,6 +2050,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if action == "secure_screens":
             self._secure_screens_menu()
+            return
+        if action == "restore_defaults":
+            self._restore_defaults()
+            return
+        if action.startswith(("set:", "toggle:")):
+            words = self._kasa_menu_choice(action)
+            self._save_settings_soon()
+            if words:
+                self.say(words, SpeechPriority.DIRECT_REQUEST)
             return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
@@ -2943,6 +2992,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return (WindowsRuntime._focus_identity(node), node.name, node.states, node.set_size,
                 node.value if not node.is_protected and node.role not in _TEXT_ROLES | {Role.PASSWORD_EDIT} else None,
                 (b.left, b.top, b.width, b.height) if b else None)
+
+    def _list_edge_repeat(self, st, node) -> bool:
+        """An arrow, Home, End or Page key at the end of a list: Windows reports the same item again (under a new
+        id in Windows Forms boxes). NVDA says nothing there; Kasa read the whole item and "3 of 3" again on every
+        press (owner, 20 December)."""
+        if st.get("last_sig") is None or self._focus_signature(node) != st["last_sig"]:
+            return False
+        vk = getattr(self, "_last_nav_vk", 0)
+        return 33 <= vk <= 40 and getattr(self, "_last_nav_key", 0.0) >= getattr(self, "_last_move_key", 0.0) - 0.05
 
     def _same_focus_again(self, st, node) -> bool:
         """True when focus "moved" to an item identical to the one just read, and no key was pressed since."""
@@ -7613,9 +7671,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     st["same_wait"] = True
                     threading.Timer(0.12, self._wake.set).start()
                     return
+            waited = bool(st.get("same_wait"))
             if node is not None:
                 st["same_wait"] = False
-            if node is not None and node.runtime_id != st["last_id"] and self._same_focus_again(st, node):
+            if node is not None and node.runtime_id != st["last_id"] and (
+                    self._same_focus_again(st, node) or (waited and self._list_edge_repeat(st, node))):
                 # The same item reported again under a new id (WinForms and some list boxes do this on every
                 # look): it was read once already, and with no key pressed it is not read again.
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node

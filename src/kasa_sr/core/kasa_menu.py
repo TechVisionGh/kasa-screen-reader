@@ -1,24 +1,47 @@
-"""The Kasa menu (Kasa+K), like NVDA's menu (NVDA+N): settings, tools, help, restart speech and exit.
+"""The Kasa menu (Kasa+K), laid out like NVDA's menu (NVDA+N): Preferences, Tools, Help, then Restart speech and
+Exit. Under Preferences, the everyday choices take effect the moment you press Enter, with no Tab or OK (keyboard
+profile, audio ducking, sound split, punctuation, typing echo); the full settings window is there too, at any
+category.
 
-Each entry is (label, action) or (label, [entries]) for a submenu. An action is a Kasa command name, or
-"settings:<category>" to open Kasa settings at that category, or "natural_voices"."""
+Each entry is (label, action), (label, action, checked) or (label, [entries]) for a submenu. Actions are Kasa
+command names, "settings:<category>", "set:<what>:<value>", "toggle:<setting>", or a few named ones."""
 from __future__ import annotations
 
-from typing import List, Tuple, Union
+from typing import Dict, List, Tuple, Union
 
 from .settings_menu import CATEGORIES
 
-Entry = Tuple[str, Union[str, list]]
+Entry = Tuple
+
+PROFILES = (("standard", "Kasa &Standard (Kasa keys)"), ("navigator", "Kasa &Navigator (NVDA keys)"),
+            ("classic", "Kasa &Classic (JAWS keys)"))
+DUCKING = (("off", "&Off"), ("speech", "&While Kasa speaks"), ("always", "&Always while Kasa runs"))
+SPLIT = (("off", "&Off: both ears"), ("speech_left", "Kasa &left, other programs right"),
+         ("speech_right", "Kasa &right, other programs left"))
+PUNCTUATION = (("none", "&None"), ("some", "&Some"), ("most", "&Most"), ("all", "&All"))
 
 
-def menu_entries() -> List[Entry]:
-    settings: List[Entry] = [("&All settings...", "settings:")]
-    settings += [(name + "...", f"settings:{name}") for name, _ in CATEGORIES]
-    settings += [("&Keyboard profile...", "keyboard_profile_chooser")]
+def _radio(prefix: str, options, current: str) -> List[Entry]:
+    return [(label, f"set:{prefix}:{value}", value == current) for value, label in options]
+
+
+def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
+    s = state or {}
+    preferences: List[Entry] = [
+        ("&Settings...", "settings:"),
+        ("Settings &category", [(name + "...", f"settings:{name}") for name, _ in CATEGORIES]),
+        ("&Keyboard profile", _radio("profile", PROFILES, str(s.get("profile", "standard")))),
+        ("Audio &ducking", _radio("duck", DUCKING, str(s.get("duck", "off")))),
+        ("Sound s&plit", _radio("split", SPLIT, str(s.get("split", "off")))),
+        ("P&unctuation", _radio("punct", PUNCTUATION, str(s.get("punct", "some")))),
+        ("Speak typed &characters", "toggle:echo_characters", bool(s.get("echo_characters"))),
+        ("Speak typed &words", "toggle:echo_words", bool(s.get("echo_words"))),
+        ("Download &natural voices...", "natural_voices"),
+        ("&Restore default settings...", "restore_defaults"),
+    ]
     tools: List[Entry] = [
         ("Speech &history", "open_speech_history"),
         ("Speech &viewer on or off", "speech_viewer"),
-        ("Download &natural voices...", "natural_voices"),
         ("&Braille display: find it again", "braille_reconnect"),
         ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"),
         ("&Windows list", "window_list"),
@@ -30,13 +53,14 @@ def menu_entries() -> List[Entry]:
         ("&Keyboard help on or off", "toggle_keyboard_help"),
         ("Kasa &version", "app_version"),
     ]
-    return [("&Settings", settings), ("&Tools", tools), ("&Help", help_),
+    return [("&Preferences", preferences), ("&Tools", tools), ("&Help", help_),
             ("&Restart speech", "restart_speech"), ("E&xit Kasa", "quit")]
 
 
 def flatten(entries: List[Entry], out=None) -> List[str]:
     out = [] if out is None else out
-    for _, action in entries:
+    for entry in entries:
+        action = entry[1]
         if isinstance(action, list):
             flatten(action, out)
         else:

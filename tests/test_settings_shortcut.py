@@ -21,8 +21,17 @@ class SettingsShortcutTests(unittest.TestCase):
     def test_menu_holds_settings_tools_help_and_exit(self):
         from kasa_sr.core.kasa_menu import flatten, menu_entries
         actions = flatten(menu_entries())
-        for action in ("settings:", "settings:Speech", "natural_voices", "restart_speech", "quit", "open_help_search"):
+        for action in ("settings:", "settings:Speech", "natural_voices", "restart_speech", "quit", "open_help_search",
+                       "set:profile:navigator", "set:duck:speech", "set:split:speech_left", "set:punct:most",
+                       "toggle:echo_words", "restore_defaults"):
             self.assertIn(action, actions)
+
+    def test_current_choices_are_ticked(self):
+        from kasa_sr.core.kasa_menu import menu_entries
+        prefs = dict((e[0], e[1]) for e in menu_entries({"profile": "navigator", "duck": "always"})[0][1])
+        ticked = [e[1] for e in prefs["&Keyboard profile"] if e[2]]
+        self.assertEqual(ticked, ["set:profile:navigator"])
+        self.assertEqual([e[1] for e in prefs["Audio &ducking"] if e[2]], ["set:duck:always"])
 
     def test_read_word_moved_to_comma(self):
         im = InputManager()
