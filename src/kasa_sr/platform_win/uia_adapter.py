@@ -1879,6 +1879,43 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def wa_chat_list_row(self, title: str = "") -> Any:
+        """The row in WhatsApp's chat list to put focus on after leaving a chat: the chat that is selected (the
+        one you left), else the one named like it, else the first chat in the list."""
+        from ..apps.chat_rows import in_conversation_pane
+        try:
+            root = self.foreground_root()
+            if root is None:
+                return None
+            r = root.CurrentBoundingRectangle
+            left, width = r.left, r.right - r.left
+            focusable = self._uia.CreatePropertyCondition(30009, True)
+            found = root.FindAll(4, focusable)
+            rows = []
+            for i in range(min(found.Length if found else 0, 400)):
+                e = found.GetElement(i)
+                name = (e.CurrentName or "").strip()
+                b = e.CurrentBoundingRectangle
+                if (not name or e.CurrentControlType not in (50026, 50007, 50029, 50025)
+                        or in_conversation_pane(b.left, left, width) or b.bottom - b.top < 30):
+                    continue
+                rows.append((e, name, b.top))
+            if not rows:
+                return None
+            for e, name, _ in rows:
+                try:
+                    if e.GetCurrentPropertyValue(30079):  # SelectionItem.IsSelected: the chat you were in
+                        return e
+                except Exception:
+                    pass
+            if title:
+                for e, name, _ in rows:
+                    if name.lower().startswith(title.lower()):
+                        return e
+            return min(rows, key=lambda x: x[2])[0]
+        except Exception:
+            return None
+
     def select_native(self, start_el: Any, end_el: Any) -> bool:
         """Select on the page itself from the start of one element to the end of another (UIA text ranges)."""
         try:

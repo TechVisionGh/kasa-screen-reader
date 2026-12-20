@@ -1727,6 +1727,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._wa_close_lock.release()
 
+    def _wa_after_escape(self, hwnd: int, pressed_at: float, title: str = "") -> None:
+        """Back from a chat to the chat list: WhatsApp leaves focus on an unnamed part of the window, so nothing
+        was said until an arrow key (owner, 20 December: "a blind person will feel the speech has stopped").
+        If focus is still on nothing readable a moment later, Kasa puts it on the chat you left and reads it."""
+        from .winevents import foreground_window
+        if self._stop.wait(0.9):
+            return
+        if hwnd != foreground_window() or getattr(self, "_last_move_key", 0.0) > pressed_at + 0.05:
+            return  # you have moved on yourself
+        node = self._focus_node()
+        if node is not None and (node.name or "").strip() and node.role != Role.UNKNOWN:
+            return  # focus is on something that was read
+        self._request("wa_list_focus", hwnd, title, pressed_at)
+
     def _wa_action(self, op: str, context=None) -> None:
         from ..apps import wa_actions as wa
         try:
@@ -3657,8 +3671,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     from .winevents import foreground_window
                     if action[1] == foreground_window():
                         chat = getattr(self, "chat", None)
+                        title = getattr(chat, "title", "") if chat is not None else ""
                         if chat is not None:
                             threading.Thread(target=chat.invalidate, name="kasa-chat-reset", daemon=True).start()
+                        threading.Thread(target=self._wa_after_escape,
+                                         args=(action[1], getattr(self, "_last_move_key", 0.0), title),
+                                         name="kasa-wa-back-to-list", daemon=True).start()
                 elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif action == "stop_speech":
@@ -5881,6 +5899,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             text = reader.describe(el)
                         threading.Thread(target=self._say_all_pieces, args=(req[1], text),
                                          name="kasa-say-all-review", daemon=True).start()
+                elif op == "wa_list_focus":
+                    from .winevents import foreground_window
+                    if req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= req[3] + 0.05:
+                        row = reader.wa_chat_list_row(req[2])
+                        if row is not None:
+                            try:
+                                row.SetFocus()  # the focus announcement reads the chat, as an arrow key would
+                            except Exception:
+                                row = None
+                        if row is None:
+                            self.say("Chat list. Use the arrow keys to move through your chats.",
+                                     SpeechPriority.KEYBOARD_NAV)
                 elif op == "native_select":
                     ok = reader.select_native(req[1], req[2])
                     if not ok:
