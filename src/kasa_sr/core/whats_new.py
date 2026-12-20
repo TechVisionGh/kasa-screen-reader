@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.56": "Bug fix. After playing or stopping a voice note, or closing a group, Kasa went silent for several seconds while it searched all of WhatsApp for a menu. That search now runs on the side, only after buttons that open menus, so arrows and Tab are read at once.",
     "0.55.55": "Kasa no longer asks, after every update, to update its copy for the sign-in screen and admin prompts, with Windows asking permission each time. The copy you set up keeps working. To update it yourself, open the Kasa menu, Tools, Kasa on secure screens.",
     "0.55.54": "Bug fix. Enter on a WhatsApp message sometimes opened a send dialog, and Kasa kept pressing keys and right-clicking inside it, leaving WhatsApp where no key did anything, so Kasa seemed silent. Kasa now stops the moment anything other than the message options opens.",
     "0.55.53": "Bug fix. Sometimes Kasa stopped reading as you moved, often in WhatsApp, and only quitting Kasa helped. Speech was fine: focus tracking had stuck. Kasa now notices within seconds and starts it afresh, and Ctrl plus Alt plus K restarts it too.",

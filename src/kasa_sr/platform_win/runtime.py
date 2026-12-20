@@ -1739,6 +1739,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return  # focus went into it: it was read
         self._request("wa_popup", hwnd, pressed_at)
 
+    def _wa_look_later(self, req) -> None:
+        if getattr(self, "_wa_look_busy", False):
+            return  # one search at a time: a new key press makes the old one pointless anyway
+        self._wa_look_busy = True
+        threading.Thread(target=self._wa_look, args=(req,), name="kasa-wa-look", daemon=True).start()
+
+    def _wa_look(self, req) -> None:
+        from .winevents import foreground_window
+        op = req[0]
+        try:
+            reader = self.sr_reader()
+            pressed_at = req[2] if op == "wa_popup" else req[3]
+
+            def still_here():
+                return req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= pressed_at + 0.05
+
+            if not still_here():
+                return
+            if op == "wa_popup":
+                found = reader.wa_open_popup()
+                if found is None or not still_here():
+                    return
+                kind, first = found
+                # The reaction row goes left and right (Up and Down did nothing, owner 20 December).
+                self.say("Reactions. Left and Right arrows choose, Enter reacts, Escape closes."
+                         if kind == "Reactions" else "Menu. Up and Down arrows choose, Enter selects.",
+                         SpeechPriority.KEYBOARD_NAV)
+                try:
+                    first.SetFocus()  # its focus announcement reads the first item
+                except Exception:
+                    self.say("Use the arrow keys to choose.", SpeechPriority.KEYBOARD_NAV)
+            else:
+                row = reader.wa_chat_list_row(req[2])
+                if not still_here():
+                    return
+                if row is not None:
+                    try:
+                        row.SetFocus()  # the focus announcement reads the chat, as an arrow key would
+                    except Exception:
+                        row = None
+                if row is None:
+                    self.say("Chat list. Use the arrow keys to move through your chats.", SpeechPriority.KEYBOARD_NAV)
+        except Exception:
+            self.log("whatsapp look:\n" + traceback.format_exc())
+        finally:
+            self._wa_look_busy = False
+
     def _wa_after_escape(self, hwnd: int, pressed_at: float, title: str = "") -> None:
         """Back from a chat to the chat list: WhatsApp leaves focus on an unnamed part of the window, so nothing
         was said until an arrow key (owner, 20 December: "a blind person will feel the speech has stopped").
@@ -2878,9 +2925,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return "wa:home" if vk == 0x24 else "wa:end"
         if vk in (0x0D, 0x20) and not mods and not getattr(self, "_wa_composer", False):
             node = self._focus_node()
-            if node is not None and node.role == Role.BUTTON:
+            from ..apps.wa_actions import opens_popup
+            if node is not None and node.role == Role.BUTTON and opens_popup(node.name):
                 # A button inside a message (React, its menu): WhatsApp opens a menu or panel but leaves focus on
                 # the button, so nothing was said (owner, 20 December). Look a moment later and go into it.
+                # Not after Play, Pause, Download or Close: no popup comes, and the search is slow.
                 threading.Thread(target=self._wa_popup_check, args=(getattr(self, "_focused_hwnd", 0),
                                  time.monotonic()), name="kasa-wa-popup", daemon=True).start()
         if not getattr(self, "_wa_composer", False) and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"}):
@@ -6112,32 +6161,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             text = reader.describe(el)
                         threading.Thread(target=self._say_all_pieces, args=(req[1], text),
                                          name="kasa-say-all-review", daemon=True).start()
-                elif op == "wa_popup":
-                    from .winevents import foreground_window
-                    if req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= req[2] + 0.05:
-                        found = reader.wa_open_popup()
-                        if found is not None:
-                            kind, first = found
-                            # The reaction row goes left and right (Up and Down did nothing, owner 20 December).
-                            self.say("Reactions. Left and Right arrows choose, Enter reacts, Escape closes."
-                                     if kind == "Reactions" else "Menu. Up and Down arrows choose, Enter selects.",
-                                     SpeechPriority.KEYBOARD_NAV)
-                            try:
-                                first.SetFocus()  # its focus announcement reads the first item
-                            except Exception:
-                                self.say("Use the arrow keys to choose.", SpeechPriority.KEYBOARD_NAV)
-                elif op == "wa_list_focus":
-                    from .winevents import foreground_window
-                    if req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= req[3] + 0.05:
-                        row = reader.wa_chat_list_row(req[2])
-                        if row is not None:
-                            try:
-                                row.SetFocus()  # the focus announcement reads the chat, as an arrow key would
-                            except Exception:
-                                row = None
-                        if row is None:
-                            self.say("Chat list. Use the arrow keys to move through your chats.",
-                                     SpeechPriority.KEYBOARD_NAV)
+                elif op in ("wa_popup", "wa_list_focus"):
+                    # 20 December: these searches walk all of WhatsApp and took over 5 s in a busy chat. Done here
+                    # they held up the focus thread, so arrows and Tab read nothing after playing a voice note or
+                    # closing a group. They run on their own thread now; focus keeps being read meanwhile.
+                    self._wa_look_later(req)
                 elif op == "native_select":
                     ok = reader.select_native(req[1], req[2])
                     if not ok:

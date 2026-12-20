@@ -204,3 +204,18 @@ def step_outcome(node, original, walking: bool = False) -> str:
             return "elsewhere"  # Cancel and Send belong to a dialog, never to a message
         return "wait" if walking else "open"  # some versions show the options as a row of buttons
     return "elsewhere"
+
+
+_POPUP_WORDS = ("react", "emoji", "menu", "more", "option", "context", "attach", "sticker", "gif")
+_NO_POPUP_WORDS = ("play", "pause", "download", "close", "cancel", "send", "voice", "audio", "record", "mute",
+                   "unmute", "speed", "seek", "back")
+
+
+def opens_popup(name: str) -> bool:
+    """A WhatsApp button whose Enter or Space opens a menu or panel without moving focus into it (React, the
+    message menu, More options). Play, Pause, Download and Close never do: looking for a popup after them took
+    over 5 s in a busy chat and Kasa read nothing meanwhile (owner, 20 December)."""
+    n = " ".join((name or "").lower().split())
+    if not n or any(w in n for w in _NO_POPUP_WORDS):
+        return False
+    return any(w in n for w in _POPUP_WORDS)
