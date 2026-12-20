@@ -1917,6 +1917,24 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return "math"
 
+    def _count_position(self, el: Any):
+        """(position, count) among the items of the same kind in the item's own list, as NVDA works it out when a
+        program does not say. None, None for lists over 500 items (no slow announcements in big folders)."""
+        try:
+            parent = self._uia.ControlViewWalker.GetParentElement(el)
+            if not parent:
+                return None, None
+            items = parent.FindAll(2, self._uia.CreatePropertyCondition(30003, el.CurrentControlType))
+            n = items.Length if items else 0
+            if n < 2 or n > 500:
+                return None, None
+            for i in range(n):
+                if self._uia.CompareElements(items.GetElement(i), el):
+                    return i + 1, n
+        except Exception:
+            pass
+        return None, None
+
     def list_view_columns(self, el: Any) -> List[Tuple[str, str]]:
         """(header, text) of each column of a list view row (File Explorer details, Outlook, Task Manager)."""
         from ..core.list_columns import pair_columns
@@ -2759,6 +2777,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             raw["role"] = Role.HEADING.value
             raw["heading_level"] = level - 80050
         pos, size = prop(UIA_POSITION_IN_SET, (int,)), prop(UIA_SIZE_OF_SET, (int,))
+        if not (pos and size) and prop(30003, (int,)) in (50007, 50011):  # a list or menu item with no position
+            pos, size = self._count_position(el)  # Kasa's own lists (Windows Forms) say none: "Speech, 2 of 14"
         if pos and size:
             raw["position_in_set"], raw["set_size"] = pos, size
         # Unsupported numeric UIA properties default to zero; zero is also a real

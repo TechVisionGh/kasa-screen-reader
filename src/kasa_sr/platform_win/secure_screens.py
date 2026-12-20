@@ -49,8 +49,25 @@ def installed_version() -> str:  # pragma: no cover - Windows only
 
 
 def notify(signal: int) -> None:  # pragma: no cover - Windows only
-    """Tell Ease of Access that Kasa started (3) or stopped (2), as Microsoft documents for registered screen
-    readers: a value under AccessibilityTemp, then Windows+U. Only once Kasa is set up for secure screens."""
+    """Deliberately does nothing (0.55.43). Microsoft's start signal (a value under AccessibilityTemp, then
+    Windows+U) made Windows start every registered screen reader on the normal screen: on the owner's computer the
+    Program Files copy of Kasa and NVDA started beside his own Kasa, three voices at once (20 December). Windows
+    already sees that Kasa is running from its program name (ATExe), which is what admin prompts need."""
+    return
+
+
+def clear_start_flag() -> None:  # pragma: no cover - Windows only
+    """Remove the start flag 0.55.40 and 0.55.41 left under AccessibilityTemp, so Windows never acts on it."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\AccessibilityTemp",
+                            0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, KEY_NAME)
+    except OSError:
+        pass
+
+
+def _old_notify(signal: int) -> None:  # pragma: no cover - kept for reference, never called
     if not is_registered():
         return
     import winreg

@@ -1858,6 +1858,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 "punctuation_levels": PUNCTUATION_LEVELS, "punctuation": engine.punctuation.value,
                 "line_length": int(getattr(settings, "browse_line_length", 100) or 0),
                 **self._audio_mix_choices(),
+                **self._menu_buttons(),
                 "category": getattr(self, "_settings_category", "General")}
         if getattr(self, "_box_title", ""):
             self.say("Close the current Kasa dialog first.")
@@ -1873,6 +1874,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if draft.get("natural_download") or draft.get("restore_defaults"):
                     after_dialog = "natural_download" if draft.get("natural_download") else "restore_defaults"
                     break
+                if draft.get("action"):
+                    after_dialog = "action:" + str(draft["action"])  # a Tools or Help button
+                    break
                 self._apply_settings_draft(draft, choices, rate)
                 rate = draft["rate"]
         except (OSError, ValueError) as exc:
@@ -1887,6 +1891,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._natural_voices_menu, name="kasa-natural-download", daemon=True).start()
         elif after_dialog == "restore_defaults":
             threading.Thread(target=self._restore_defaults, name="kasa-restore-defaults", daemon=True).start()
+        elif after_dialog and after_dialog.startswith("action:"):
+            threading.Thread(target=self._kasa_menu_action, args=(after_dialog[7:],), name="kasa-menu-action",
+                             daemon=True).start()
 
     # ------------------------------------------------------------------ secure screens (sign-in, admin prompts)
     def _lock_down(self) -> None:
@@ -1904,9 +1911,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .. import __version__
         from . import secure_screens as ss
         try:
+            ss.clear_start_flag()
             if not ss.is_registered():
                 return
-            ss.notify(3)
             old = ss.installed_version()
             st = self.sr.settings
             if old and old != __version__ and getattr(st, "secure_update_asked", "") != __version__:
@@ -1961,7 +1968,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._uac_hint()
         ok = ss.run_elevated(script)
         if ok and ss.is_registered() and ss.installed_version() == __version__:
-            ss.notify(3)
             where = "the sign-in screen and admin prompts" if logon else "admin prompts"
             self.log(f"secure screens set up: logon={logon}")
             self.say(f"Done. Kasa will now read {where}. On those screens Kasa only reads and moves; its tools stay "
@@ -1975,7 +1981,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core.secure_screens import remove_script
         from . import secure_screens as ss
         self._uac_hint()
-        ss.notify(2)
         ok = ss.run_elevated(remove_script())
         self.say("Kasa no longer reads secure screens." if ok and not ss.is_registered() else
                  "Kasa could not be removed from secure screens.", SpeechPriority.DIRECT_REQUEST)
@@ -2016,49 +2021,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return f"Punctuation {value}."
         return ""
 
+    def _menu_buttons(self) -> dict:
+        from ..core.kasa_menu import help_buttons, tool_buttons
+        return {"tool_buttons": [{"label": l, "action": a} for l, a in tool_buttons()],
+                "help_buttons": [{"label": l, "action": a} for l, a in help_buttons()]}
+
     def _kasa_menu(self) -> None:
-        """Kasa+K: the Kasa menu, like NVDA's (NVDA+N): settings by category, tools, help, restart speech, exit."""
-        from ..core.kasa_menu import menu_entries
-        from .kasa_menu_win import open_menu
-        if getattr(self, "_box_title", ""):
-            self.say("Close the current Kasa dialog first.")
-            return
-        self._box_title = "Kasa menu"
-        try:
-            self.say("Kasa menu.", SpeechPriority.DIRECT_REQUEST)
-            st = self.sr.settings
-            state = {"profile": self._profile_choice()[0], "duck": getattr(st, "audio_ducking_mode", "off"),
-                     "split": getattr(st, "sound_split", "off"), "punct": self.sr.speech.punctuation.value,
-                     "echo_characters": self.echo.echo_characters, "echo_words": self.echo.echo_words}
-            action = open_menu(menu_entries(state))
-        except Exception:
-            self.log("kasa menu:\n" + traceback.format_exc())
-            action = None
-        finally:
-            self._box_title = ""
-        if not action:
-            return
+        """Kasa+K: one Kasa window, as the owner asked (20 December). Categories on the left, each with its
+        position ("Speech, 2 of 14"); Tab and Shift+Tab move through the page's settings to OK, Cancel and Apply;
+        the last two pages, Tools and Help, hold buttons that do things at once (restart speech, exit and more)."""
+        self._settings_menu()
+
+    def _kasa_menu_action(self, action: str) -> None:
         self.log(f"kasa menu: {action}")
-        if action.startswith("settings:"):
-            category = action.split(":", 1)[1]
-            if category:
-                self._settings_category = category
-            self._settings_menu()
-            return
         if action == "natural_voices":
             self._natural_voices_menu()
             return
         if action == "secure_screens":
             self._secure_screens_menu()
-            return
-        if action == "restore_defaults":
-            self._restore_defaults()
-            return
-        if action.startswith(("set:", "toggle:")):
-            words = self._kasa_menu_choice(action)
-            self._save_settings_soon()
-            if words:
-                self.say(words, SpeechPriority.DIRECT_REQUEST)
             return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
@@ -10728,12 +10708,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except Exception:
                     pass
             self._release_mouse_buttons()  # never leave a mouse button held down
-            if not secure:
-                try:
-                    from .secure_screens import notify
-                    notify(2)  # Kasa stopped: Windows stops starting it on administrator prompts
-                except Exception:
-                    pass
             self._stop.set()
             self._audio_awake.stop()
             if getattr(self, "_braille_display", None) is not None:

@@ -97,3 +97,26 @@ class UsageHintMemory(unittest.TestCase):
         m.said(*open_file)
         t[0] = 70
         self.assertTrue(m.should_say(*open_file))         # a minute later
+
+
+class SecureCopyStaysOffYourScreen(unittest.TestCase):
+    def test_only_on_the_winlogon_desktop(self):
+        self.assertTrue(ss.on_secure_desktop("Winlogon"))
+        self.assertFalse(ss.on_secure_desktop("Default"))
+        self.assertFalse(ss.on_secure_desktop(""))
+
+
+class CountedPositions(unittest.TestCase):
+    def test_position_counted_among_siblings(self):
+        from unittest.mock import Mock
+        from kasa_sr.platform_win.uia_adapter import UIAReader
+        items = [Mock(name=f"i{i}") for i in range(4)]
+        found = Mock(Length=4, GetElement=lambda i: items[i])
+        parent = Mock(FindAll=Mock(return_value=found))
+        reader = UIAReader.__new__(UIAReader)
+        reader._uia = Mock()
+        reader._uia.ControlViewWalker.GetParentElement.return_value = parent
+        reader._uia.CompareElements.side_effect = lambda a, b: a is b
+        self.assertEqual(reader._count_position(items[2]), (3, 4))
+        found.Length = 900
+        self.assertEqual(reader._count_position(items[2]), (None, None))

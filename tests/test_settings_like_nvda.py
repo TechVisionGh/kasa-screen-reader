@@ -56,6 +56,36 @@ class TestSettingsWindow(unittest.TestCase):
                 self.assertEqual(c["name"], c["text"])  # every check box has its label as its name
 
 
+@unittest.skipUnless(sys.platform == "win32", "the settings window is Windows Forms")
+class TestTabOrder(unittest.TestCase):
+    """Kasa+K window (owner, 20 December): Tab goes from the category list through every setting of the page to
+    OK, Cancel and Apply; Shift+Tab goes back."""
+
+    def stops(self, page):
+        from kasa_sr.core.kasa_menu import help_buttons, tool_buttons
+        from kasa_sr.platform_win.settings_dialog import open_settings
+        data = sample_data()
+        data["tool_buttons"] = [{"label": l, "action": a} for l, a in tool_buttons()]
+        data["help_buttons"] = [{"label": l, "action": a} for l, a in help_buttons()]
+        data["taborder"] = page
+        return list(open_settings(data))[0]["taborder"]
+
+    def test_speech_page(self):
+        stops = self.stops("Speech")
+        names = [s.split("|")[0] for s in stops]
+        for name in ("Synthesizer", "Voice", "Rate, percent", "Punctuation level"):
+            self.assertIn(name, [n.replace("&", "") for n in names])
+        self.assertEqual([s.split("|")[1] for s in stops[-4:-1]], ["&OK", "&Cancel", "&Apply"])
+        self.assertEqual(stops[-1], "back:&Cancel")
+
+    def test_tools_page_buttons(self):
+        stops = self.stops("Tools")
+        names = [s.split("|")[0] for s in stops]
+        self.assertIn("Restart speech", names)
+        self.assertIn("Exit Kasa", names)
+        self.assertIn("Download natural voices", names)
+
+
 class TestKeyboardPage(unittest.TestCase):
     """Kasa+Ctrl+Shift+K and the Keyboard page: one window, arrows choose, Tab moves, OK saves (like NVDA)."""
 

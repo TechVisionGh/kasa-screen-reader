@@ -132,6 +132,21 @@ foreach ($cat in $d.categories) {
         $flow.Controls.Add($reset)
     }
 }
+# Tools and Help, as pages of buttons (the Kasa menu, Kasa+K): a button closes the window and Kasa does it.
+foreach ($section in @(@{ name = 'Tools'; buttons = $d.tool_buttons }, @{ name = 'Help'; buttons = $d.help_buttons })) {
+    if (-not $section.buttons) { continue }
+    $flow = New-Page $section.name
+    foreach ($b in $section.buttons) {
+        $btn = New-Object Windows.Forms.Button
+        $btn.Text = $b.label
+        $btn.AccessibleName = $b.label.Replace('&', '').TrimEnd('.')
+        $btn.AutoSize = $true
+        $id = $b.action
+        $btn.Add_Click({ [Console]::WriteLine((ConvertTo-Json -InputObject @{ action = $id } -Compress))
+                         [Console]::Out.Flush(); $f.Close() }.GetNewClosure())
+        $flow.Controls.Add($btn)
+    }
+}
 function Set-Voices {
     $driver = $d.drivers[$synth.SelectedIndex]
     $voice.Items.Clear()
@@ -227,6 +242,28 @@ $f.Add_Shown({
     $f.Activate()
     if ($d.focus -eq 'profile') { $kbProfile.Focus() } else { $list.Focus() }
 })
+if ($d.taborder) {
+    # Tests only: on the chosen page, Tab from the category list through every setting to the buttons, as a user
+    # would, and report each stop's name; then Shift+Tab back once.
+    $f.Add_Shown({
+        $list.SelectedIndex = [Math]::Max(0, $list.Items.IndexOf([string] $d.taborder))
+        [Windows.Forms.Application]::DoEvents()
+        $list.Focus()
+        $stops = @()
+        for ($k = 0; $k -lt 40; $k++) {
+            [void] $f.SelectNextControl($f.ActiveControl, $true, $true, $true, $true)
+            [Windows.Forms.Application]::DoEvents()
+            $c = $f.ActiveControl
+            $stops += [string] $c.AccessibleName + '|' + [string] $c.Text
+            if ($c -eq $apply) { break }
+        }
+        [void] $f.SelectNextControl($f.ActiveControl, $false, $true, $true, $true)
+        $stops += 'back:' + [string] $f.ActiveControl.Text
+        [Console]::WriteLine((ConvertTo-Json -InputObject @{ taborder = $stops } -Compress))
+        [Console]::Out.Flush()
+        $f.Close()
+    })
+}
 if ($d.selftest) {
     # Tests only: walk every category as a user would and report what each page holds, then close.
     $f.Add_Shown({

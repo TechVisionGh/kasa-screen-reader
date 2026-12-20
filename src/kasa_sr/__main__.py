@@ -476,6 +476,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     secure = bool(args.secure_desktop and sys.platform == "win32" and getattr(sys, "frozen", False))
+    if args.secure_desktop and sys.platform == "win32":
+        from .core.secure_screens import on_secure_desktop
+        from .platform_win.secure_screens import input_desktop_name
+        if not on_secure_desktop(input_desktop_name()):
+            return 0  # never a second voice on your own screen: your own Kasa is reading it
     if secure:
         # The copy in Program Files, started by Windows on the sign-in screen or an admin prompt: its own settings
         # (written there by setup, only administrators can change them), never your folder's.

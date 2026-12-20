@@ -123,3 +123,12 @@ def secure_driver(settings, exe_dir: str) -> None:
         settings.speech_driver = "sapi5"
         if not inside:
             settings.eloquence_dll = None
+
+
+SECURE_DESKTOPS = ("winlogon",)
+
+
+def on_secure_desktop(desktop_name: str) -> bool:
+    """The copy in Program Files speaks only where it is meant to: the Winlogon desktop (sign-in, lock and admin
+    prompts). Started anywhere else (Windows started it on the normal screen on 20 December), it quits at once."""
+    return (desktop_name or "").strip().lower() in SECURE_DESKTOPS
