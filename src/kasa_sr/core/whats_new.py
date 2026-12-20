@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.38": "Bug fix. In WhatsApp, Enter on a group or chat in the chat list opens it again. Since 0.55.37 it opened the chat's options, such as Mute and Leave group. Enter replies only to messages in the open conversation.",
     "0.55.37": "Bug fix. In WhatsApp, Enter on a message replies again, including messages WhatsApp leaves unmarked, as in many groups. The context key or Shift F10 on a message opens its options, with Reply, Copy and Forward. Where WhatsApp ignores Enter, Kasa opens the options with a right-click.",
     "0.55.36": "Braille displays: Kasa now works with displays that follow the HID braille standard, over USB or Bluetooth, such as Focus, Brailliant, Mantis, Chameleon and Orbit Reader. The display shows what Kasa says, pans with its thumb keys, and types with its braille keys. Kasa+Control+Alt+B finds it again.",
     "0.55.35": "Magnifier keys in every profile, plus Kasa+M to bring the magnifier to where Kasa is reading. Equations on web pages are read in words. New picture tools: describe a selected picture file, describe a camera picture, and open a picture's text in Word.",

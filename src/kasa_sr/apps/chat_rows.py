@@ -420,3 +420,11 @@ def rest_after_expand(short: str, full: str) -> str:
         if len(rest) >= 3:
             return rest
     return full
+
+
+def in_conversation_pane(row_left: int, window_left: int, window_width: int) -> bool:
+    """A row in WhatsApp's right pane (the open chat), not the chat list on the left: it starts past the first
+    quarter of a window wide enough for two panes."""
+    if window_width < 900:
+        return False  # one pane at a time: cannot tell, so only marked messages count
+    return row_left - window_left > window_width * 0.25

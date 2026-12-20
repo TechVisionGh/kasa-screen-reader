@@ -229,6 +229,13 @@ class WhatsAppClasslessRows(unittest.TestCase):
         msg = NS(class_name="", role=Role.REGION, name="Kofi: Are we meeting at the chapel tomorrow? 9:41 AM")
         listing = NS(class_name="", role=Role.REGION, name="a 9:01 AM b 9:02 AM c 9:03 AM d 9:04 AM")
         edit = NS(class_name="", role=Role.EDIT, name="Type a message")
-        self.assertTrue(WindowsRuntime._is_wa_message(msg))
-        self.assertFalse(WindowsRuntime._is_wa_message(listing))
-        self.assertFalse(WindowsRuntime._is_wa_message(edit))
+        self.assertTrue(WindowsRuntime._is_wa_message(msg, True))
+        self.assertFalse(WindowsRuntime._is_wa_message(msg, False))   # a chat list row: Enter opens the group
+        self.assertFalse(WindowsRuntime._is_wa_message(listing, True))
+        self.assertFalse(WindowsRuntime._is_wa_message(edit, True))
+
+    def test_conversation_pane(self):
+        from kasa_sr.apps.chat_rows import in_conversation_pane
+        self.assertFalse(in_conversation_pane(97, 0, 1920))    # chat list (owner's log: left 97)
+        self.assertTrue(in_conversation_pane(666, 0, 1920))    # message (owner's log: left 666)
+        self.assertFalse(in_conversation_pane(600, 0, 800))    # one pane: unknown, so not

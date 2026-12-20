@@ -1743,7 +1743,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             node = self._focus_node()
             if op == "copy":
-                if node is not None and self._is_wa_message(node) and not self._focus_state()[0]:
+                if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)) and not self._focus_state()[0]:
                     self._copy_text(wa.message_text(node.name))
                 return
             reader = self.sr_reader()
@@ -2680,11 +2680,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return "wa:home" if vk == 0x24 else "wa:end"
         if not getattr(self, "_wa_composer", False) and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"}):
             node = self._focus_node()
-            if node is not None and self._is_wa_message(node):
+            if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)):
                 return "wa:menu"  # the context key or Shift+F10 on a message: its options (Reply, Copy, Forward...)
         if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
             node = self._focus_node()
-            if node is not None and self._is_wa_message(node):
+            if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)):
                 if vk == 0x43 and mods == {"Ctrl"}:
                     return "wa:copy"       # Ctrl+C on a message: the whole message, however long
                 if vk == 0x0D and not mods and self.sr.settings.whatsapp_enter_replies:
@@ -2765,14 +2765,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return bool(opened)
 
     @staticmethod
-    def _is_wa_message(node) -> bool:
-        # Also rows without class names (most long messages and many group messages): before, Enter and the
-        # context key on those went straight to WhatsApp, which does nothing with them (owner, 20 December).
+    def _is_wa_message(node, in_conversation: bool = False) -> bool:
+        """A message row. Rows without class names count only when they are in the conversation on the right
+        (``in_conversation``): the chat list's rows have none either, and in 0.55.37 Enter on a group there opened
+        its options (Mute, Leave group) instead of the group (owner, 20 December)."""
         from ..apps.chat_rows import is_marked_row, is_message_row
         from ..apps.wa_actions import is_message_label
+        if is_marked_row(node.class_name) or is_message_label(node.name):
+            return True
+        if not in_conversation:
+            return False
         role = getattr(getattr(node, "role", None), "value", "") or ""
-        return (is_marked_row(node.class_name) or is_message_label(node.name)
-                or (bool((node.name or "").strip()) and is_message_row(node.class_name, role, node.name)))
+        return bool((node.name or "").strip()) and is_message_row(node.class_name, role, node.name)
+
+    def _wa_in_conversation(self, node) -> bool:
+        """True when the row sits in the conversation pane: WhatsApp shows the chat list on the left and the open
+        chat on the right. In a narrow window with one pane, no: then only marked messages count, as before."""
+        b = getattr(node, "bounds", None)
+        hwnd = getattr(self, "_focused_hwnd", 0)
+        if b is None or not hwnd:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r)):
+                return False
+        except Exception:
+            return False
+        from ..apps.chat_rows import in_conversation_pane
+        return in_conversation_pane(b.left, r.left, r.right - r.left)
 
     @staticmethod
     def _focus_identity(node):
