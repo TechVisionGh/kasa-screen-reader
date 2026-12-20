@@ -1,6 +1,6 @@
 {
-  "version": "0.55.42",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.42/KasaSetup-0.55.42-x64.exe",
-  "sha256": "576c2af796e63237ccd1c98333eec6c30538789859c660e001efce61db7ae69c",
-  "notes": "Usage hints behave like JAWS's tutor messages. A hint waits until the voice has really finished and stayed quiet, and any key cancels it. It is not repeated on every item of a list. Text boxes in browse mode no longer get it twice."
+  "version": "0.55.43",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.43/KasaSetup-0.55.43-x64.exe",
+  "sha256": "61e92f25824c242b8a55489d8421d7d5fa33da29819233197d32ef012bb47a9c",
+  "notes": "Fixed: a second Kasa from the sign-in screen setup no longer runs beside yours, and Kasa closes it if it does. That second copy caused NVDA starting and WhatsApp's wrong End of messages. Kasa+K opens one Kasa window: categories with positions, Tab to OK, Cancel and Apply, plus Tools and Help."
 }
