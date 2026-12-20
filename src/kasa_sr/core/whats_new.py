@@ -2,7 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
-    "0.55.44": "Bug fix. In Kasa settings, fields such as Synthesizer, Voice and Rate are read by their name alone. Kasa no longer says \"and\" before them.",
+    "0.55.44": "Bug fix. In Kasa settings, fields such as Synthesizer and Rate are read by their name alone, with no \"and\" before them. At the end of a drop-down list, Up and Down say nothing, as in NVDA and JAWS, instead of repeating the choice.",
     "0.55.43": "Fixed: a second Kasa from the sign-in screen setup no longer runs beside yours, and Kasa closes it if it does. That second copy caused NVDA starting and WhatsApp's wrong End of messages. Kasa+K opens one Kasa window: categories with positions, Tab to OK, Cancel and Apply, plus Tools and Help.",
     "0.55.42": "Usage hints behave like JAWS's tutor messages. A hint waits until the voice has really finished and stayed quiet, and any key cancels it. It is not repeated on every item of a list. Text boxes in browse mode no longer get it twice.",
     "0.55.41": "The Kasa menu is laid out like NVDA's: Preferences, Tools, Help, Restart speech, Exit. Profile, ducking, sound split, punctuation and typing echo change at once, no Tab or OK. Lists stay quiet at their ends instead of repeating the last item. Fixed: braille displays were not found on 64-bit Windows.",

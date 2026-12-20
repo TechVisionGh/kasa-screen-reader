@@ -186,7 +186,7 @@ def _rows() -> List[Row]:
     add("navigator", "both", "Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word.", "kasa", "Kasa features")
     for profile in ("classic", "navigator"):
         add(profile, "both", "Kasa+Ctrl+Alt+B", "braille_reconnect",
-            "Braille display: look for it again (after turning it on).", "kasa", "Kasa features")
+            "Connect a braille display you have just turned on or plugged in.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
         "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
     # The Kasa menu on Kasa+K in every profile (owner's request, 20 December), as well as on NVDA's Kasa+N and

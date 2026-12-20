@@ -120,3 +120,13 @@ class CountedPositions(unittest.TestCase):
         self.assertEqual(reader._count_position(items[2]), (3, 4))
         found.Length = 900
         self.assertEqual(reader._count_position(items[2]), (None, None))
+
+
+class DropDownEnds(unittest.TestCase):
+    def test_same_choice_after_down_is_silent(self):
+        from kasa_sr.core.list_edges import same_choice_again
+        self.assertTrue(same_choice_again(("c1", "Eloquence"), "c1", "Eloquence", 0x28))
+        self.assertFalse(same_choice_again(("c1", "Eloquence"), "c1", "Windows voices", 0x28))  # it moved
+        self.assertFalse(same_choice_again(("c2", "Eloquence"), "c1", "Eloquence", 0x28))       # another box
+        self.assertFalse(same_choice_again(("c1", "Eloquence"), "c1", "Eloquence", 0x41))       # a letter
+        self.assertFalse(same_choice_again(None, "c1", "Eloquence", 0x28))

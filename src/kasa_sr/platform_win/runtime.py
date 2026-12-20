@@ -3616,9 +3616,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = "Caret text unavailable."
                 else:
                     text = "blank"
-            if text and vk in (VK_HOME, VK_END):
+            if text and vk in (VK_HOME, VK_END) and node.role != Role.COMBOBOX:
                 edge = "Start" if vk == VK_HOME else "End"
                 text = f"{edge} of {'text' if ctrl else 'line'}. {text}"
+            if node.role == Role.COMBOBOX and not shift:
+                from ..core.list_edges import same_choice_again
+                last = getattr(self, "_combo_said", None)
+                self._combo_said = (runtime_id, text)
+                if same_choice_again(last, runtime_id, text, vk):
+                    return  # the end of a drop-down list: NVDA and JAWS say nothing (owner, 20 December)
         if text and self._editing_request_current(request):
             if not shift and node.app_name.casefold().removesuffix(".exe") == "winword":
                 from .winevents import foreground_window
