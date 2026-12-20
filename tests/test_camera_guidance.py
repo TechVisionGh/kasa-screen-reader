@@ -93,6 +93,9 @@ class TestFullScreenCameraBox(unittest.TestCase):
         with patch("subprocess.Popen", popen), patch("ctypes.windll", create=True):
             answer = rt._ask_user("Camera on", "Kasa camera", choices=["Capture", "Cancel"],
                                   preview=r"C:\Temp\kasa-camera-1.jpg", restore=False)
+            import time
+            time.sleep(0.2)  # the spare started in the background is a fake too: drop it
+        ps_spare.SPARE = None
         return answer, seen["script"]
 
     def test_box_is_full_screen_with_the_live_picture(self):

@@ -333,13 +333,13 @@ def open_settings(data: dict):
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     import threading
-    threading.Thread(target=lambda: proc.stderr.read(), daemon=True).start()  # never fills up and blocks
-    with proc:
-        proc.stdin.write(json.dumps(data, ensure_ascii=True).encode("ascii") + b"\n")
-        proc.stdin.close()
-        for line in proc.stdout:
-            line = line.decode("utf-8-sig").strip()
-            if line:
-                yield json.loads(line)
-        if proc.wait() != 0:
-            raise OSError("Windows settings dialog failed")
+    if getattr(proc, "stderr", None) is not None:
+        threading.Thread(target=proc.stderr.read, daemon=True).start()  # never fills up and blocks
+    proc.stdin.write(json.dumps(data, ensure_ascii=True).encode("ascii") + b"\n")
+    proc.stdin.close()
+    for line in proc.stdout:
+        line = line.decode("utf-8-sig").strip()
+        if line:
+            yield json.loads(line)
+    if proc.wait() != 0:
+        raise OSError("Windows settings dialog failed")
