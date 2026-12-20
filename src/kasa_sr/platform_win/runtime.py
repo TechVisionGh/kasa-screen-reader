@@ -8447,10 +8447,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True)
                     self.say(switching_name, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
                 return
-            from ..apps.chat_rows import is_marked_row, tidy_row_for_speech
+            from ..apps.chat_rows import is_marked_row, is_message_row, tidy_row_for_speech
             from ..apps.whatsapp import is_whatsapp
             wa = is_whatsapp(node.app_name)
-            row = wa and is_marked_row(node.class_name)
+            row = wa and is_message_row(node.class_name, node.role.value, node.name)
             if wa and node.name:
                 tidy = tidy_row_for_speech(node.name)
                 if row and sr.settings.whatsapp_auto_read_more:
@@ -8477,7 +8477,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and len(node.name or "") > 300):
                 # A container whose name is the text of everything inside it (WhatsApp's message list, page
                 # sections). Reading it all is a wall of speech; say where you are. Kasa+Up reads it in full.
-                came_from_row = wa and prev is not None and is_marked_row(prev.class_name)
+                came_from_row = wa and prev is not None and is_message_row(prev.class_name, prev.role.value, prev.name)
                 vk = getattr(self, "_last_nav_vk", 0)
                 if came_from_row and vk == 0x28:
                     text = "End of messages."
@@ -8517,7 +8517,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
                 return  # an empty Office pane, or Excel's typing box: nothing worth saying
-            if not self._repeat.allow(text, node.runtime_id) and not event.is_meaningful_repeat:
+            # A page that just loaded is reported twice with two different ids (a focus event, then the next
+            # check): the title was read twice (owner's log, 19 December). For pages, the same title in the same
+            # program is the same page.
+            source = (("document", node.app_name, node.name) if node.role == Role.DOCUMENT else node.runtime_id)
+            if not self._repeat.allow(text, source) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True)
             if dropped and sr.settings.debug_log:

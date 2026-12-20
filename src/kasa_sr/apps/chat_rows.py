@@ -64,6 +64,22 @@ def is_marked_row(classes: str) -> bool:
     return "focusable-list-item" in (classes or "").split()
 
 
+_MESSAGE_TIME = re.compile(r"\b[0-2]?\d:[0-5]\d\b")
+
+
+def is_message_row(classes: str, role: str, label: str) -> bool:
+    """A WhatsApp message you arrow to. WhatsApp often leaves the row's class names off (15 December: 70 of 85
+    long messages had none), so a nameless-class region is a message too, unless it is the message list itself,
+    whose label holds every message and so many times. A message has one time, two when it quotes a reply.
+    Before, a long message without class names was taken for the list: Down said "End of messages" in the
+    middle of a chat, or only its first sentence was read (owner, 20 December)."""
+    if is_marked_row(classes):
+        return True
+    if (classes or "").strip() or (role or "").casefold() != "region":
+        return False
+    return len(_MESSAGE_TIME.findall(label or "")) <= 2
+
+
 def exposed_media(value: str, controls: Iterable[str], text: Iterable[str]) -> Tuple[str, str]:
     match = MEDIA_LABEL.fullmatch(value) or NAMED_MEDIA.fullmatch(value)
     if match:
