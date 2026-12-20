@@ -1946,18 +1946,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             threading.Thread(target=self._watch_stray_copies, name="kasa-stray-copies", daemon=True).start()
             old = ss.installed_version()
-            st = self.sr.settings
-            if old and old != __version__ and getattr(st, "secure_update_asked", "") != __version__:
-                st.secure_update_asked = __version__
-                self._save_settings_soon()
-                if self._stop.wait(6):
-                    return
-                answer = self._ask_user(
-                    f"Kasa on the sign-in screen and admin prompts is still version {old}. Update it to {__version__} "
-                    "now? Windows will ask for permission.", "Kasa on secure screens",
-                    choices=["Update now", "Not now"], selected=0)
-                if answer == "Update now":
-                    self._secure_screens_setup(ss.logon_enabled())
+            if old and old != __version__:
+                # No question after every update (owner, 20 December: asked each time, then Windows' Alt+Y prompt).
+                # The older copy keeps working on those screens; Kasa+K, Tools, Kasa on secure screens updates it.
+                self.log(f"secure screens: copy is {old}, Kasa is {__version__}; update it from the Kasa menu")
         except Exception:
             self.log("secure screens:\n" + traceback.format_exc())
 
