@@ -233,6 +233,12 @@ foreach ($button in @($ok, $cancel, $apply)) {
     $i++
 }
 $apply.Add_Click({ Save-Changes })
+# The window ends at Apply and begins at the category list: Tab there stays put instead of going round again
+# (owner, 20 December: "when it ends, it should end"). Ctrl+Tab still moves between categories.
+$apply.Add_PreviewKeyDown({ param($s, $e) if ($e.KeyCode -eq 'Tab' -and -not $e.Shift -and -not $e.Control) { $e.IsInputKey = $true } })
+$apply.Add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Tab' -and -not $e.Shift -and -not $e.Control) { $e.Handled = $true; $e.SuppressKeyPress = $true } })
+$list.Add_PreviewKeyDown({ param($s, $e) if ($e.KeyCode -eq 'Tab' -and $e.Shift -and -not $e.Control) { $e.IsInputKey = $true } })
+$list.Add_KeyDown({ param($s, $e) if ($e.KeyCode -eq 'Tab' -and $e.Shift -and -not $e.Control) { $e.Handled = $true; $e.SuppressKeyPress = $true } })
 $ok.Add_Click({ Save-Changes; $f.Close() })
 $cancel.DialogResult = 'Cancel'
 $f.AcceptButton = $ok
