@@ -8396,7 +8396,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sr.navigator.auto_switch_for_node(node)
             sr.braille.render_node(node)
             sr.magnifier.track_node(node)
-            text = node.to_summary()
+            text = node.to_summary(focus=True)
             from ..core.focus_context import is_task_switcher_label, task_switcher_item_name
             switching_name = task_switcher_item_name(node)
             if switching_name is not None:
@@ -8633,6 +8633,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "_reaper_router", None) is not None:
             self._reaper_router.window = None
         self.sr.input_manager.apply_profile(profile, layout)
+        from ..core import models as _profile_models
+        _profile_models.set_profile_words(profile)  # "unavailable" for NVDA and JAWS users, as they expect
         browse_buffer.PROFILE_QUICK_NAV.clear()
         browse_buffer.PROFILE_QUICK_NAV.update(QUICK_NAV_CHANGES.get(profile, {}))
         keys = {KASA_KEY_CHOICES[k.strip()] for k in modifier.split(",") if k.strip() in KASA_KEY_CHOICES} \

@@ -23,6 +23,34 @@ REPORT_TABLE_COORDINATES = True  # only validated table cells
 SUMMARY_SEPARATOR = ", "  # set from settings.speech_gaps by the runtime
 
 
+#: State words that differ by keyboard profile, so NVDA and JAWS users hear the words they know. NVDA
+#: (controlTypes/state.py) and JAWS both say "unavailable" and "read only"; NVDA says "half checked".
+PROFILE_STATE_WORDS = {
+    "navigator": {"disabled": "unavailable", "read-only": "read only", "mixed selection": "half checked",
+                  "invalid": "invalid entry"},
+    "classic": {"disabled": "unavailable", "read-only": "read only"},
+}
+STATE_WORDS: dict = {}  # set by the runtime from the chosen profile; empty means Kasa's own words
+
+
+def set_profile_words(profile: str) -> None:
+    STATE_WORDS.clear()
+    STATE_WORDS.update(PROFILE_STATE_WORDS.get((profile or "").lower(), {}))
+
+
+#: How a role is spoken when it differs from its name in code. NVDA and JAWS say "radio button" and
+#: "combo box", and so does Kasa's own web page reader; focus speech said "radio" and "combobox".
+ROLE_WORDS = {"radio": "radio button", "combobox": "combo box"}
+
+
+def _quiet_roles() -> "frozenset":
+    # NVDA's silentRolesOnFocus (controlTypes/role.py): when you move to one of these and it has a name or
+    # value, the role adds nothing ("Documents, 3 of 18", not "Documents, list item, 3 of 18"). JAWS does the
+    # same for list, menu and tree items. Asking where you are (Kasa+Tab) still says the role.
+    return frozenset({Role.LIST_ITEM, Role.MENU_ITEM, Role.TREE_ITEM, Role.CELL, Role.FRAME, Role.APPLICATION,
+                      Role.UNKNOWN, Role.TEXT})
+
+
 class Role(str, Enum):
     APPLICATION = "application"
     WINDOW = "window"
@@ -226,24 +254,30 @@ class AccessibleNode:
             labels.append("protected input")
         if self.states & State.MODAL:
             labels.append("modal")
-        return labels
+        return [STATE_WORDS.get(label, label) for label in labels]
 
-    def to_summary(self, include_origin: bool = False) -> str:
+    def to_summary(self, include_origin: bool = False, focus: bool = False) -> str:
+        """What Kasa says for this item. focus=True is for moving to it: like NVDA, roles that add nothing
+        once the item has a name (list item, menu item, tree item, cell...) are left out."""
         parts: List[str] = []
         display_name = "[Protected]" if (self.is_protected or self.states & State.PASSWORD) else self.name
         if display_name:
             parts.append(display_name)
+        # NVDA's silentValuesForRoles: a link's value is its address, and check boxes, radio buttons and menu
+        # items carry their state elsewhere, so their value is never read (16 December: every link in Kasa
+        # Browser carried about 90 letters of address). The link destination key still says where it goes.
+        value_ok = (self.value is not None and self.role not in (Role.LINK, Role.CHECKBOX, Role.RADIO, Role.MENU_ITEM)
+                    and not (self.is_protected or self.states & State.PASSWORD)
+                    and self.value != display_name and self.value != "")
+        quiet_role = focus and self.role in _quiet_roles() and bool(display_name or value_ok)
         if self.role == Role.HEADING and self.heading_level:
             parts.append(f"heading level {self.heading_level}")
         elif self.role == Role.UNKNOWN and self.localized_role:
-            parts.append(self.localized_role)
-        elif self.role not in (Role.UNKNOWN, Role.TEXT):
-            parts.append(self.role.value)
-        # A web link's value is its address: NVDA does not read it on focus (16 December: every link in Kasa
-        # Browser carried about 90 letters of address). The link destination key still says where it goes.
-        if self.value is not None and self.role != Role.LINK and not (self.is_protected or self.states & State.PASSWORD):
-            if self.value != display_name and self.value != "":
-                parts.append(str(self.value))
+            parts.append(self.localized_role)  # the program's own role words, as NVDA's roleText, are kept
+        elif self.role not in (Role.UNKNOWN, Role.TEXT) and not quiet_role:
+            parts.append(ROLE_WORDS.get(self.role.value, self.role.value))
+        if value_ok:
+            parts.append(str(self.value))
         state_strs = self.describe_states()
         if state_strs:
             parts.append(" ".join(state_strs))

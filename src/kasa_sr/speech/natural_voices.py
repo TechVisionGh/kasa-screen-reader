@@ -137,6 +137,14 @@ _engines: Dict[str, object] = {}
 _engine_lock = threading.Lock()
 
 
+def engine_threads(cpu_count: Optional[int] = None) -> int:
+    """Threads for building speech: half the logical processors, between 2 and 4. A 4 core laptop with 8
+    threads (such as an Intel Core i5 8365U) gets 4, which makes each phrase noticeably quicker to start."""
+    import os
+    count = cpu_count if cpu_count is not None else (os.cpu_count() or 2)
+    return max(2, min(4, count // 2))
+
+
 def engine(model: str):
     """A loaded sherpa-onnx voice model (kept for the session; loading takes about a second)."""
     with _engine_lock:
@@ -153,14 +161,14 @@ def engine(model: str):
                 vits=sherpa_onnx.OfflineTtsVitsModelConfig(
                     model=str(d / "en_US-ljspeech-medium.onnx"), tokens=str(d / "tokens.txt"),
                     data_dir=str(d / "espeak-ng-data")),
-                num_threads=2)
+                num_threads=engine_threads())
         else:
             d = root / KOKORO_DIR
             config = sherpa_onnx.OfflineTtsModelConfig(
                 kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
                     model=str(d / "model.int8.onnx"), voices=str(d / "voices.bin"), tokens=str(d / "tokens.txt"),
                     data_dir=str(d / "espeak-ng-data")),
-                num_threads=2)
+                num_threads=engine_threads())
         tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=config, max_num_sentences=1))
         _engines[model] = tts
         return tts

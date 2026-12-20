@@ -94,7 +94,8 @@ class BrowseItem:
             parts = [name, KIND_WORDS.get(self.kind, "")]
         if self.value and not self.protected and self.value != name:
             parts.append(self.value)
-        parts.extend(self.states)
+        from ..core.models import STATE_WORDS
+        parts.extend(STATE_WORDS.get(state, state) for state in self.states)  # the profile's words when spoken
         return " ".join(p for p in parts if p) or KIND_WORDS.get(self.kind, "blank")
 
 

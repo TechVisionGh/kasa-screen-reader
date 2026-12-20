@@ -11,6 +11,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections import OrderedDict
 from typing import Callable, List, Optional, Sequence
 
 from . import natural_voices as nv
@@ -42,6 +43,10 @@ class NaturalSpeaker:
         self._pending = 0  # jobs queued or being made; counted under the lock, so busy() never blinks
         self._making: Optional[int] = None  # generation of the job being made
         self._paused = False
+        # Short phrases already built, so arrowing back and forth through a menu is heard at once.
+        self._cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+        self._cache_bytes = 0
+        self._last_slow_note = 0.0
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="kasa-natural-voice", daemon=True)
         self._thread.start()
@@ -132,6 +137,34 @@ class NaturalSpeaker:
                 _call(out, "pause")
         return out
 
+    CACHE_MAX_LETTERS = 80
+    CACHE_MAX_BYTES = 24 * 1024 * 1024
+
+    def _build(self, voice: nv.Voice, piece: str, rate: int):
+        """16 bit audio for one sentence: from the cache when this exact phrase was built before."""
+        key = (voice.name, rate, self.volume, piece)
+        hit = self._cache.get(key)
+        if hit is not None:
+            self._cache.move_to_end(key)
+            return hit
+        started = time.monotonic()
+        samples, sample_rate = self._synthesize(voice, piece, nv.rate_to_speed(rate))
+        pcm = nv.to_pcm16(samples, self.volume)
+        took = time.monotonic() - started
+        if took > 0.6 and time.monotonic() - self._last_slow_note > 30:
+            self._last_slow_note = time.monotonic()
+            from .backends import _trace
+            audio = len(pcm) / 2 / max(1, sample_rate)
+            _trace(f"natural voice: {voice.name} took {took:.1f}s to build {len(piece)} letters "
+                   f"({audio:.1f}s of speech)")
+        if len(piece) <= self.CACHE_MAX_LETTERS:
+            self._cache[key] = (pcm, sample_rate)
+            self._cache_bytes += len(pcm)
+            while self._cache_bytes > self.CACHE_MAX_BYTES and self._cache:
+                _, (old, _) = self._cache.popitem(last=False)
+                self._cache_bytes -= len(old)
+        return pcm, sample_rate
+
     def _run(self) -> None:
         while True:
             job = self._jobs.get()
@@ -144,10 +177,9 @@ class NaturalSpeaker:
                 for piece in nv.sentences(text):
                     if generation != self._generation:
                         break
-                    samples, sample_rate = self._synthesize(voice, piece, nv.rate_to_speed(rate))
+                    pcm, sample_rate = self._build(voice, piece, rate)
                     if generation != self._generation:
                         break  # stopped while this sentence was being made: never play it late
-                    pcm = nv.to_pcm16(samples, self.volume)
                     with self._lock:
                         if generation == self._generation:
                             self._output(sample_rate).play(pcm)
@@ -173,6 +205,12 @@ class NaturalVoiceBackend(SpeechBackend):
         self._speaker = NaturalSpeaker(voices[0])
         # Load the model now, not on the first key press.
         nv.engine(voices[0].model)
+
+    @property
+    def build_seconds_per_char(self) -> float:
+        """How long this voice may take to build each letter before playing (used for the stuck check).
+        Kokoro voices take about a second for a short phrase on a laptop; the Piper voice is quick."""
+        return 0.15 if self._speaker.voice.model == "kokoro" else 0.03
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
         self._speaker.speak(text, rate)

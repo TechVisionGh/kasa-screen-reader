@@ -443,8 +443,11 @@ class BackendWorker:
             # No phrase can take longer than this, even at the slowest rate: past it, the engine's "still
             # speaking" is wrong and Kasa moves on, so queued speech is never held up for ever.
             slow_rate_factor = max(1.0, 3 ** (-cmd[2] / 10.0))
+            # Voices that build the audio first (natural voices) get the time they need to build it too.
+            build_s = getattr(b, "build_seconds_per_char", 0.0)
+            build_s = float(build_s) if isinstance(build_s, (int, float)) else 0.0
             self._speak_deadline = (time.monotonic() + self.max_extra_s
-                                    + len(cmd[1] or "") * self.max_s_per_char * slow_rate_factor)
+                                    + len(cmd[1] or "") * (self.max_s_per_char * slow_rate_factor + build_s))
             self._speak_started = time.monotonic()
             if dispatch_at is not None:
                 elapsed = (dispatch_at - self._speech_submitted_at) * 1000
