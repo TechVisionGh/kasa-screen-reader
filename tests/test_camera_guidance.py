@@ -72,10 +72,24 @@ class TestFullScreenCameraBox(unittest.TestCase):
         rt.say, rt.log, rt._bring_to_front, rt._front_hwnd = Mock(), Mock(), Mock(), Mock()
         seen = {}
 
+        import base64
+        from kasa_sr.platform_win import ps_spare
+        ps_spare.SPARE = None
+
+        class Stdin:
+            def write(self, b):
+                if b.strip():
+                    seen["script"] = base64.b64decode(b.strip()).decode("utf-8")
+            def flush(self):
+                pass
+            def close(self):
+                pass
+
         def popen(args, **kw):
-            seen["script"] = args[-1]
-            return SimpleNamespace(stdout=io.BytesIO(b"TEXT Capture\n"), stderr=None, returncode=0,
-                                   wait=lambda timeout=None: 0, kill=lambda: None)
+            if args[-1] != ps_spare.BOOT:
+                seen["script"] = args[-1]
+            return SimpleNamespace(stdout=io.BytesIO(b"TEXT Capture\n"), stderr=None, returncode=0, stdin=Stdin(),
+                                   wait=lambda timeout=None: 0, kill=lambda: None, poll=lambda: None)
         with patch("subprocess.Popen", popen), patch("ctypes.windll", create=True):
             answer = rt._ask_user("Camera on", "Kasa camera", choices=["Capture", "Cancel"],
                                   preview=r"C:\Temp\kasa-camera-1.jpg", restore=False)

@@ -5109,9 +5109,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             self.sr.speech.stop()
             self.say(intro if intro is not None else box_intro(title, message, choices), SpeechPriority.DIRECT_REQUEST)
-            proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
-                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if secret else subprocess.PIPE,
-                                    creationflags=0x08000000)
+            if secret:  # a hidden box keeps its own PowerShell: nothing of it can reach the log
+                proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+            else:
+                from .ps_spare import spare
+                proc = spare().run(script)  # ready and waiting: the box opens without PowerShell's start-up wait
+                proc.stdin.close()
             threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-ask-front", daemon=True).start()
             deadline = time.monotonic() + 600
             for raw in iter(proc.stdout.readline, b""):
@@ -10914,6 +10918,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading import browse_buffer as _bb
         _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
         backend = sr.start_speech()
+        if not secure:
+            from .ps_spare import spare
+            threading.Thread(target=spare().warm, name="kasa-ps-spare", daemon=True).start()
         sr.speech.on_spoken = self._on_spoken  # braille and remote help follow what Kasa says
         if not secure:
             self._start_audio_mix()
@@ -11011,6 +11018,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._braille_display.close()
             if getattr(self, "_remote", None) is not None:
                 self._remote.stop()  # closing Kasa ends remote help at once
+            try:
+                from .ps_spare import SPARE
+                if SPARE is not None:
+                    SPARE.close()
+            except Exception:
+                pass
             if getattr(self, "_audio_mix", None) is not None:
                 self._audio_mix.stop()  # every program back to its own volume and both ears
             self._remember_place()
@@ -11189,7 +11202,7 @@ def get_clipboard_text(*, retry_busy: bool = False) -> Optional[str]:  # pragma:
             # Never search past the actual allocation if an application omitted the terminator.
             size = min(int(k32.GlobalSize(h)), 200_000)
             raw = ctypes.string_at(p, size - size % 2)
-            return raw.decode("utf-16-le", errors="replace").split("\0", 1)[0]
+            return ctypes.wstring_at(ctypes.create_string_buffer(raw + b"\0\0"))  # no codec needed
         finally:
             k32.GlobalUnlock(h)
     finally:

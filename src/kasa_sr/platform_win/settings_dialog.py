@@ -325,12 +325,21 @@ def powershell_file_command(path: str) -> list:
 def open_settings(data: dict):
     """Yield only snapshots explicitly applied by the user."""
     data = {**KEYBOARD_DEFAULTS, **data}  # older callers: the Keyboard page still opens
-    with subprocess.Popen(powershell_file_command(script_file(_SCRIPT)),
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+    try:
+        from .ps_spare import spare
+        proc = spare().run(_SCRIPT)  # the PowerShell kept ready: the window opens without the start-up wait
+    except Exception:
+        proc = subprocess.Popen(powershell_file_command(script_file(_SCRIPT)),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    import threading
+    threading.Thread(target=lambda: proc.stderr.read(), daemon=True).start()  # never fills up and blocks
+    with proc:
         proc.stdin.write(json.dumps(data, ensure_ascii=True).encode("ascii") + b"\n")
         proc.stdin.close()
         for line in proc.stdout:
-            yield json.loads(line.decode("utf-8-sig"))
+            line = line.decode("utf-8-sig").strip()
+            if line:
+                yield json.loads(line)
         if proc.wait() != 0:
             raise OSError("Windows settings dialog failed")

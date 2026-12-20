@@ -80,7 +80,7 @@ $dst = Join-Path $env:ProgramFiles {ps_quote(FOLDER_NAME)}
 Get-Process KasaScreenReader -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith($dst) }} |
     Stop-Process -Force -ErrorAction SilentlyContinue  # a running copy cannot be replaced
 Start-Sleep -Milliseconds 500
-robocopy $src $dst /MIR /R:2 /W:1 /XD __pycache__ systemConfig eloquence /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $src $dst /MIR /R:2 /W:1 /XD systemConfig eloquence /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {{ throw "copy failed: $LASTEXITCODE" }}
 if ($eci) {{ robocopy $eci (Join-Path $dst 'eloquence') /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null }}
 $cfg = Join-Path $dst 'systemConfig'

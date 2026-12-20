@@ -131,3 +131,31 @@ class StickerSizes(unittest.TestCase):
         self.assertTrue(may_hide_picture("Sticker", (666, 296, 1239, 496)))   # the owner's sticker message
         self.assertFalse(may_hide_picture("Sticker", (97, 287, 554, 109)))    # a chat list row
         self.assertFalse(may_hide_picture("", (666, 296, 1239, 496)))         # not a picture message
+
+
+class SparePowerShellTests(unittest.TestCase):
+    def test_spare_is_used_once_and_replaced(self):
+        import base64
+        from kasa_sr.platform_win.ps_spare import SparePowerShell
+
+        class P:
+            def __init__(self):
+                self.written = b""
+                self.stdin = self
+            def write(self, b):
+                self.written += b
+            def flush(self):
+                pass
+            def poll(self):
+                return None
+            def kill(self):
+                pass
+        made = []
+        sp = SparePowerShell(start=lambda: made.append(P()) or made[-1])
+        sp.warm()
+        proc = sp.run("Write-Output hi")
+        self.assertIs(proc, made[0])
+        self.assertEqual(base64.b64decode(proc.written.strip()).decode(), "Write-Output hi")
+        import time
+        time.sleep(0.2)
+        self.assertEqual(len(made), 2)  # the next one is ready
