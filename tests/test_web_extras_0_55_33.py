@@ -219,3 +219,16 @@ class BrailleKeys(unittest.TestCase):
         self.assertEqual(braille_action(["space", "dot4"], []), ("keys", [0x28]))
         self.assertEqual(braille_action(["joystickCenter"], []), ("keys", [0x0D]))
         self.assertEqual(word_at("open the door", 6), "the")
+
+
+class WhatsAppClasslessRows(unittest.TestCase):
+    def test_classless_message_row_is_a_message(self):
+        from types import SimpleNamespace as NS
+        from kasa_sr.core.models import Role
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        msg = NS(class_name="", role=Role.REGION, name="Kofi: Are we meeting at the chapel tomorrow? 9:41 AM")
+        listing = NS(class_name="", role=Role.REGION, name="a 9:01 AM b 9:02 AM c 9:03 AM d 9:04 AM")
+        edit = NS(class_name="", role=Role.EDIT, name="Type a message")
+        self.assertTrue(WindowsRuntime._is_wa_message(msg))
+        self.assertFalse(WindowsRuntime._is_wa_message(listing))
+        self.assertFalse(WindowsRuntime._is_wa_message(edit))

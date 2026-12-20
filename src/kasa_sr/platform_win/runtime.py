@@ -1756,15 +1756,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     target.SetFocus()  # the focus announcement reads the chat
                 return
-            if op == "menu":
+            if op in ("menu", "reply"):
                 if not still_here():
                     return
-                self.hook.send_key(0x0D)  # WhatsApp's own Enter: the message's options
-                return
+                if not self._wa_open_options(node, context):
+                    self.say("This message's options did not open.", SpeechPriority.DIRECT_REQUEST)
+                    return
+                if op == "menu":
+                    return  # the options are open: WhatsApp reads them as you arrow
             if op == "reply":
-                if not still_here():
-                    return
-                self.hook.send_key(0x0D)  # opens the message's options; Kasa then chooses Reply for you
                 deadline = time.monotonic() + 2.0
                 hwnd = foreground_window()
                 while time.monotonic() < deadline:
@@ -2678,6 +2678,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # WhatsApp does not move along its chat or message list with Home and End (focus went to the
                 # page itself on 15 December): Kasa goes to the first or last row, as NVDA users expect.
                 return "wa:home" if vk == 0x24 else "wa:end"
+        if not getattr(self, "_wa_composer", False) and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"}):
+            node = self._focus_node()
+            if node is not None and self._is_wa_message(node):
+                return "wa:menu"  # the context key or Shift+F10 on a message: its options (Reply, Copy, Forward...)
         if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node):
@@ -2728,11 +2732,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return is_composer(node.name, node.automation_id)
         return self._is_wa_message(node) or bool(getattr(getattr(self, "chat", None), "title", ""))
 
+    def _wa_open_options(self, node, context) -> bool:
+        """Open a message's options (Reply, Copy, Forward...): WhatsApp's own Enter first; where WhatsApp ignores
+        Enter on the message (rows without class names, 20 December), a right-click on it, which always works."""
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+
+        def wait(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                time.sleep(0.08)
+                if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
+                    return None  # you moved on
+                if wa_options_open(self._focus_node()):
+                    return True
+            return False
+
+        self.hook.send_key(0x0D)
+        opened = wait(0.8)
+        if opened is not False:
+            return bool(opened)
+        b = getattr(node, "bounds", None)
+        if b is None or b.width < 2 or b.height < 2:
+            return False
+        from . import mouse
+        before = mouse.position()
+        x, y = b.left + min(b.width // 2, 200), b.top + b.height // 2  # inside the bubble, away from links at its end
+        mouse.click(x, y, button="right")
+        opened = wait(1.2)
+        mouse.move(*before)
+        self.log(f"whatsapp: options opened by right-click={bool(opened)}")
+        return bool(opened)
+
     @staticmethod
     def _is_wa_message(node) -> bool:
-        from ..apps.chat_rows import is_marked_row
+        # Also rows without class names (most long messages and many group messages): before, Enter and the
+        # context key on those went straight to WhatsApp, which does nothing with them (owner, 20 December).
+        from ..apps.chat_rows import is_marked_row, is_message_row
         from ..apps.wa_actions import is_message_label
-        return is_marked_row(node.class_name) or is_message_label(node.name)
+        role = getattr(getattr(node, "role", None), "value", "") or ""
+        return (is_marked_row(node.class_name) or is_message_label(node.name)
+                or (bool((node.name or "").strip()) and is_message_row(node.class_name, role, node.name)))
 
     @staticmethod
     def _focus_identity(node):
