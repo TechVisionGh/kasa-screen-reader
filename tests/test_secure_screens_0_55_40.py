@@ -80,3 +80,20 @@ class BrailleSearchOnWindows(unittest.TestCase):
         display = find_display(lambda keys, routers: None)
         if display is not None:
             display.close()
+
+
+class UsageHintMemory(unittest.TestCase):
+    def test_same_hint_once_per_run_of_items(self):
+        from kasa_sr.core.usage_hints import HintMemory
+        t = [0.0]
+        m = HintMemory(clock=lambda: t[0])
+        open_file = ("Press Enter to open.", "list item", "explorer")
+        self.assertTrue(m.should_say(*open_file))
+        m.said(*open_file)
+        t[0] = 2
+        self.assertFalse(m.should_say(*open_file))       # the next file in the list: not again
+        self.assertTrue(m.should_say("Press Enter or Space to activate.", "button", "explorer"))
+        self.assertTrue(m.should_say(*open_file))         # back after another kind of item
+        m.said(*open_file)
+        t[0] = 70
+        self.assertTrue(m.should_say(*open_file))         # a minute later

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.42": "Usage hints behave like JAWS's tutor messages. A hint waits until the voice has really finished and stayed quiet, and any key cancels it. It is not repeated on every item of a list. Text boxes in browse mode no longer get it twice.",
     "0.55.41": "The Kasa menu is laid out like NVDA's: Preferences, Tools, Help, Restart speech, Exit. Profile, ducking, sound split, punctuation and typing echo change at once, no Tab or OK. Lists stay quiet at their ends instead of repeating the last item. Fixed: braille displays were not found on 64-bit Windows.",
     "0.55.40": "New: Kasa can read the Windows sign-in screen and administrator prompts. Open the Kasa menu with Kasa+K, then Tools, then Kasa on the sign-in screen and admin prompts. It asks Windows for permission once. On those screens Kasa only reads and moves, for safety.",
     "0.55.39": "Kasa+K now opens the Kasa menu, like NVDA's Insert+N: Settings with every category, Tools, Help, Restart speech and Exit. It works in every profile. In Navigator, link destination moves to Kasa+Shift+K. Kasa+Alt+Shift+K still opens settings straight away.",

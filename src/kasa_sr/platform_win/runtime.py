@@ -9234,10 +9234,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _usage_hint_later(self, node) -> None:
         """After the item is read and a short quiet moment, say how to use it, unless you have moved on."""
         from ..core.usage_hints import hint
-        words = hint(node.role, node.app_name, node.name, node.states, browse_mode=(self.mode == "browse"))
-        if not words:
-            return
-        self._hint_gen = getattr(self, "_hint_gen", 0) + 1
+        from ..core.usage_hints import HintMemory
+        browse = self.mode == "browse"
+        words = hint(node.role, node.app_name, node.name, node.states, browse_mode=browse)
+        self._hint_gen = getattr(self, "_hint_gen", 0) + 1  # any new item cancels a hint still waiting
+        if not words or (browse and node.role in (Role.EDIT, Role.COMBOBOX)):
+            return  # browse mode text boxes already say "Press Enter to type" with the item
+        memory = self.__dict__.setdefault("_hint_memory", HintMemory())
+        if not memory.should_say(words, node.role.value, node.app_name):
+            return  # the same hint was just said on an item of this kind: not on every row of a list
         from .winevents import foreground_window
         gen, rid = self._hint_gen, node.runtime_id
         identity = self._focus_identity(node)
@@ -9248,19 +9253,31 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return (gen == self._hint_gen and sequence == getattr(self, "_key_event_sequence", 0)
                     and hwnd == foreground_window() and self.sr.settings.usage_hints)
 
+        def quiet() -> bool:
+            # Nothing queued and no sound coming out: a phrase can be "done" while the voice is still playing it,
+            # and the hint used to start before the item's name had finished (owner, 20 December).
+            worker = self.sr.speech.worker
+            return self.sr.speech.current_utterance is None and not getattr(worker, "speaking_now", False)
+
         def run():
-            deadline = time.monotonic() + 8
+            from ..core.usage_hints import HINT_PAUSE_S
+            deadline = time.monotonic() + 10
+            quiet_since = None
             while time.monotonic() < deadline:
-                if self._stop.wait(0.15) or not still_current():
-                    return
-                if self.sr.speech.current_utterance is None:
-                    if self._stop.wait(0.5):  # a short pause, as JAWS and NVDA leave before a hint
-                        return
-                    last = self._loop_state.get("last_node")
-                    if (still_current() and last is not None and last.runtime_id == rid
-                            and self._focus_identity(last) == identity):
-                        self.sr.speech.speak_if_idle(words, app_name=node.app_name)
-                    return
+                if self._stop.wait(0.1) or not still_current():
+                    return  # you pressed a key or moved on: no hint, as in JAWS
+                if not quiet():
+                    quiet_since = None
+                    continue
+                quiet_since = quiet_since or time.monotonic()
+                if time.monotonic() - quiet_since < HINT_PAUSE_S:
+                    continue  # JAWS waits for a real pause before a tutor message
+                last = self._loop_state.get("last_node")
+                if (still_current() and last is not None and last.runtime_id == rid
+                        and self._focus_identity(last) == identity):
+                    memory.said(words, node.role.value, node.app_name)
+                    self.sr.speech.speak_if_idle(words, app_name=node.app_name)
+                return
         threading.Thread(target=run, name="kasa-hint", daemon=True).start()
 
     def _whatsapp_numbers_toggle(self) -> str:

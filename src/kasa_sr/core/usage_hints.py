@@ -10,6 +10,29 @@ from typing import Optional
 
 from .models import Role, State
 
+HINT_PAUSE_S = 0.9  # quiet this long after the item is read before its hint (JAWS's tutor message delay)
+
+
+class HintMemory:
+    """A hint is not said again on the next item of the same kind: moving down a list of files says "Press Enter
+    to open" once, not on every file. It comes back after another kind of item, or after a minute."""
+
+    def __init__(self, clock=None, forget_s: float = 60.0) -> None:
+        import time
+        self._clock = clock or time.monotonic
+        self._last = None
+        self._at = -1e9
+        self.forget_s = forget_s
+
+    def should_say(self, words: str, role: str, app: str) -> bool:
+        key = (words, role, (app or "").lower())
+        if self._last is not None and self._last != key:
+            self._last = None  # another kind of item: its hints are new again
+        return not (self._last == key and self._clock() - self._at < self.forget_s)
+
+    def said(self, words: str, role: str, app: str) -> None:
+        self._last, self._at = (words, role, (app or "").lower()), self._clock()
+
 PICTURES = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff"}
 DOCUMENTS = {".doc", ".docx", ".pdf", ".txt", ".rtf", ".odt", ".xls", ".xlsx", ".csv", ".ppt", ".pptx", ".md"}
 MEDIA = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm"}
