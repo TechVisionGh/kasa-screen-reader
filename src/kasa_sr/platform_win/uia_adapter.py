@@ -1405,6 +1405,18 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         elements = doc.FindAllBuildCache(4, self._uia.ContentViewCondition, cr)  # 4 = TreeScope_Descendants
         items: List[BrowseItem] = []
         container_text = ""
+        container_rect = None
+        from ..reading.repeat_text import norm, repeats_container, same_as_before
+
+        def _rect(el):
+            if el is None:
+                return None
+            try:
+                r = el.GetCachedPropertyValue(30001)
+                return (float(r[0]), float(r[1]), float(r[2]), float(r[3])) if r and len(r) == 4 else None
+            except Exception:
+                return None
+
         controls: dict[str, BrowseItem] = {}
         ancestry_budget = 128
         container_heading = False
@@ -1558,9 +1570,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 # Skip text that repeats its link/button/heading/list item ("Home link" then "Home"), or a part of
                 # it that the page styles separately ("lowest prices" inside the heading "Buy data at the lowest
                 # prices in Ghana", netwavesolution.net): it was read twice.
-                if not name or name == container_text or (container_heading and len(name) < len(container_text)
-                                                          and name in container_text):
+                if not name or repeats_container(name, container_text, _rect(e), container_rect, container_heading):
                     continue
+                if items and items[-1].kind == TEXT and same_as_before(name, _rect(e), items[-1].name,
+                                                                       _rect(items[-1].handle)):
+                    continue  # the same words at the same place, reported twice by the page
             if kind == LIST_ITEM and len(name) > 150:
                 # A long list item (a whole chat answer, a post) names itself with all its text. Read its own
                 # paragraphs and lines one by one instead of one long block.
@@ -1588,6 +1602,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if kind == LINK and name:
                 from ..core.names import link_name
                 name = link_name(name)
+            if (kind in (LINK, BUTTON, HEADING) and name and items and items[-1].kind == LIST_ITEM
+                    and norm(items[-1].name) == norm(name)):
+                items[-1].name = ""  # "Home" list item holding the "Home" link: the link says it, once
             item = BrowseItem(kind, name, key=self.runtime_key(e), handle=e)
             item.starts.extend(flags)
             if cell is not None and kind not in (TABLE,):
@@ -1632,6 +1649,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if toggle in (0, 1):
                     item.states.append("pressed" if toggle == 1 else "not pressed")
             container_text = name if kind in (LINK, BUTTON, HEADING, LIST_ITEM) and len(name) < 600 else ""
+            container_rect = _rect(e) if container_text else None
             container_heading = kind == HEADING
             in_closed_combo = item.key if kind == COMBO and "expanded" not in item.states else ""
             items.append(item)
