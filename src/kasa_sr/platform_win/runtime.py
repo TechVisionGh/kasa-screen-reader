@@ -1727,6 +1727,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._wa_close_lock.release()
 
+    def _wa_popup_check(self, hwnd: int, pressed_at: float) -> None:
+        from .winevents import foreground_window
+        if self._stop.wait(0.7):
+            return
+        if hwnd != foreground_window() or getattr(self, "_last_move_key", 0.0) > pressed_at + 0.05:
+            return
+        node = self._focus_node()
+        if node is not None and (node.role in (Role.MENU, Role.MENU_ITEM) or wa_options_open(node) and
+                                 node.role != Role.BUTTON):
+            return  # focus went into it: it was read
+        self._request("wa_popup", hwnd, pressed_at)
+
     def _wa_after_escape(self, hwnd: int, pressed_at: float, title: str = "") -> None:
         """Back from a chat to the chat list: WhatsApp leaves focus on an unnamed part of the window, so nothing
         was said until an arrow key (owner, 20 December: "a blind person will feel the speech has stopped").
@@ -2868,6 +2880,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # WhatsApp does not move along its chat or message list with Home and End (focus went to the
                 # page itself on 15 December): Kasa goes to the first or last row, as NVDA users expect.
                 return "wa:home" if vk == 0x24 else "wa:end"
+        if vk in (0x0D, 0x20) and not mods and not getattr(self, "_wa_composer", False):
+            node = self._focus_node()
+            if node is not None and node.role == Role.BUTTON:
+                # A button inside a message (React, its menu): WhatsApp opens a menu or panel but leaves focus on
+                # the button, so nothing was said (owner, 20 December). Look a moment later and go into it.
+                threading.Thread(target=self._wa_popup_check, args=(getattr(self, "_focused_hwnd", 0),
+                                 time.monotonic()), name="kasa-wa-popup", daemon=True).start()
         if not getattr(self, "_wa_composer", False) and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"}):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)):
@@ -6034,6 +6053,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             text = reader.describe(el)
                         threading.Thread(target=self._say_all_pieces, args=(req[1], text),
                                          name="kasa-say-all-review", daemon=True).start()
+                elif op == "wa_popup":
+                    from .winevents import foreground_window
+                    if req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= req[2] + 0.05:
+                        found = reader.wa_open_popup()
+                        if found is not None:
+                            kind, first = found
+                            self.say(kind, SpeechPriority.KEYBOARD_NAV)
+                            try:
+                                first.SetFocus()  # its focus announcement reads the first item
+                            except Exception:
+                                self.say("Use the arrow keys to choose.", SpeechPriority.KEYBOARD_NAV)
                 elif op == "wa_list_focus":
                     from .winevents import foreground_window
                     if req[1] == foreground_window() and getattr(self, "_last_move_key", 0.0) <= req[3] + 0.05:
@@ -9107,7 +9137,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 pass
         else:  # Kasa pressed it as you arrived: the start was just read, so continue with the rest
-            text = rest_after_expand(short_label, full)
+            from ..apps.chat_rows import hide_sender_number
+            text = hide_sender_number(rest_after_expand(short_label, full))  # numbers off means off here too
         if self.sr.settings.debug_log:
             self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
         if text:

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.48": "WhatsApp: with phone numbers off, the sender of a quoted message loses the number too. When a message's menu or reaction panel opens and focus stays behind, Kasa says Menu or Reactions and moves you to its first item.",
     "0.55.47": "Bug fix. Enter on a WhatsApp message replies again in the newer WhatsApp. Kasa reaches the message's menu button with the arrow keys, as WhatsApp now asks, then chooses Reply. Also new: remote help with Kasa plus Alt plus Page Down, ready once its service is switched on.",
     "0.55.46": "Bug fix. In WhatsApp, leaving a chat with Escape now reads the chat you left in the chat list straight away. Before, Kasa stayed silent until you pressed an arrow key.",
     "0.55.45": "New: native selection mode, as in NVDA. Press Kasa+Shift+F10 in browse mode, then Shift and the arrows select on the web page itself, so Control C copies with links and formatting. Navigator also has NVDA's own key for it.",

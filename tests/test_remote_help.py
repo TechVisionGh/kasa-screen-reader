@@ -112,3 +112,14 @@ class WhatsAppMenuButton(unittest.TestCase):
             self.assertTrue(is_message_menu_button(name), name)
         for name in ("React", "Emoji reaction", "Forward", "", "Kofi: are you coming?"):
             self.assertFalse(is_message_menu_button(name), name)
+
+
+class QuotedNumbersHidden(unittest.TestCase):
+    def test_quoted_sender_loses_the_number(self):
+        from kasa_sr.apps.chat_rows import hide_sender_number as h
+        self.assertEqual(h("Maybe Kofi +233 24 448 1034 Thanks, to quoted message from Maybe Ama +233 20 111 2222, "
+                           "Meeting at 5", True), "Kofi: Thanks, to quoted message from Ama, Meeting at 5")
+        self.assertEqual(h("Good idea, to quoted message from +233 20 111 2222, see you", True),
+                         "Good idea, to quoted message from an unsaved number, see you")
+        self.assertEqual(h("Call me on +233 20 111 2222 tomorrow", True), "Call me on +233 20 111 2222 tomorrow")
+        self.assertIn("+233", h("ok, to quoted message from +233 20 111 2222", False))  # numbers on: kept

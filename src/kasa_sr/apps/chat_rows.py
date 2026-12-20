@@ -345,6 +345,13 @@ _SENDER_NUMBER = re.compile(
     _START + r"(?P<lead>maybe[ \t]+|~[ \t]*)(?P<name>" + _NAME + r")[ \t,]*" + _PHONE + r"(?P<sep>[ \t,:]*)",
     re.IGNORECASE)
 _NUMBER_THEN_NAME = re.compile(_START + _PHONE + r"[ \t,]*(?:maybe[ \t]+|~[ \t]*)(?=[^\s\d+])", re.IGNORECASE)
+# The message a reply quotes: "... to quoted message from Maybe Ama +233 24 448 1034, Meeting at 5" or "from
+# +233 24 448 1034". With numbers off, the quoted sender loses the number too (owner, 20 December); a quoted
+# sender with no name becomes "an unsaved number".
+_QUOTED_SENDER = re.compile(
+    r"(?P<lead>\b(?:quoted message from|replying to|reply to)[ \t]+)(?:maybe[ \t]+|~[ \t]*)?"
+    r"(?:(?P<name>" + _NAME + r")[ \t,]*)?" + _PHONE + r"(?:[ \t,]*(?:maybe[ \t]+|~[ \t]*)(?P<after>" + _NAME + r"))?",
+    re.IGNORECASE)
 
 
 def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
@@ -363,6 +370,12 @@ def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
 
     out = _SENDER_NUMBER.sub(name_first, plain)
     out = _NUMBER_THEN_NAME.sub("", out)
+
+    def quoted(m: "re.Match[str]") -> str:
+        who = (m["name"] or m["after"] or "").strip() or "an unsaved number"
+        return f"{m['lead']}{who}"
+
+    out = _QUOTED_SENDER.sub(quoted, out)
     return text if out == plain else out.rstrip()
 
 

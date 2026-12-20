@@ -1879,6 +1879,39 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def wa_open_popup(self) -> Any:
+        """A menu or panel WhatsApp just opened without moving focus into it: ("Menu" or "Reactions", its first
+        item), or None. Menus are found by type or ARIA role; the reaction panel by its emoji buttons."""
+        try:
+            root = self.foreground_root()
+            if root is None:
+                return None
+            uia = self._uia
+            menus = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50009),  # menu
+                                                          uia.CreatePropertyCondition(UIA_ARIA_ROLE, "menu")))
+            for i in range(menus.Length if menus else 0):
+                m = menus.GetElement(i)
+                if m.CurrentIsOffscreen:
+                    continue
+                items = m.FindAll(4, uia.CreatePropertyCondition(30003, 50011))  # menu items
+                if items and items.Length:
+                    return "Menu", items.GetElement(0)
+            dialogs = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(UIA_ARIA_ROLE, "dialog"),
+                                                            uia.CreatePropertyCondition(30003, 50033)))  # pane
+            for i in range(dialogs.Length if dialogs else 0):
+                d = dialogs.GetElement(i)
+                name = (d.CurrentName or "").lower()
+                if d.CurrentIsOffscreen:
+                    continue
+                buttons = d.FindAll(4, uia.CreateAndCondition(uia.CreatePropertyCondition(30003, 50000),
+                                                              uia.CreatePropertyCondition(30009, True)))
+                n = buttons.Length if buttons else 0
+                if 3 <= n <= 60 and ("react" in name or "emoji" in name or n <= 12):
+                    return ("Reactions" if "react" in name or "emoji" in name else "Menu"), buttons.GetElement(0)
+        except Exception:
+            return None
+        return None
+
     def wa_chat_list_row(self, title: str = "") -> Any:
         """The row in WhatsApp's chat list to put focus on after leaving a chat: the chat that is selected (the
         one you left), else the one named like it, else the first chat in the list."""
