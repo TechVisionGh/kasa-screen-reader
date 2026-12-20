@@ -1,6 +1,6 @@
 {
-  "version": "0.55.54",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.54/KasaSetup-0.55.54-x64.exe",
-  "sha256": "0fe9d23fb1a67a84f92b810d00e2f0e8c28e0eeafceb2357b4d79781e409e6b0",
-  "notes": "Bug fix. Enter on a WhatsApp message sometimes opened a send dialog, and Kasa kept pressing keys and right-clicking inside it, leaving WhatsApp where no key did anything, so Kasa seemed silent. Kasa now stops the moment anything other than the message options opens."
+  "version": "0.55.55",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.55/KasaSetup-0.55.55-x64.exe",
+  "sha256": "fc51349e9d020b3bb37bc10421a90eea3bf7055d08f0a4eaacca0e030a9c6cdb",
+  "notes": "Kasa no longer asks, after every update, to update its copy for the sign-in screen and admin prompts, with Windows asking permission each time. The copy you set up keeps working. To update it yourself, open the Kasa menu, Tools, Kasa on secure screens."
 }
