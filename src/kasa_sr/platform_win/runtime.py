@@ -2949,22 +2949,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Open a message's options (Reply, Copy, Forward...): WhatsApp's own Enter first; where WhatsApp ignores
         Enter on the message (rows without class names, 20 December), a right-click on it, which always works."""
         from .winevents import foreground_window
+        from ..apps.wa_actions import step_outcome
         hwnd = foreground_window()
+        original = self._focus_node()
 
-        def wait(seconds):
+        def wait(seconds, walking=False):
             end = time.monotonic() + seconds
             while time.monotonic() < end:
                 time.sleep(0.08)
                 if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
                     return None  # you moved on
-                if wa_options_open(self._focus_node()):
+                outcome = step_outcome(self._focus_node(), original, walking)
+                if outcome == "open":
                     return True
+                if outcome == "elsewhere":
+                    # Something else opened (a forward or send dialog, a voice note, a picture): it is yours now.
+                    # 20 December: Kasa went on pressing Right Arrow and right-clicking inside such a dialog, and
+                    # WhatsApp was left where no key moved anything, so Kasa seemed to have gone silent.
+                    self.log("whatsapp: Enter opened something else; Kasa stops trying to open the options")
+                    return None
             return False
+
+        def still_on_message() -> bool:
+            return (hwnd == foreground_window() and self._focus_node() is original
+                    and not (context and getattr(self, "_last_move_key", 0.0) > context[2]))
 
         self.hook.send_key(0x0D)
         opened = wait(0.8)
         if opened is not False:
             return bool(opened)
+        if not still_on_message():
+            return False
         # The message's own menu button, found inside the message and pressed directly.
         try:
             reader = self.sr_reader()
@@ -2983,6 +2998,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         # walks the buttons inside the message; press the one that opens its menu (owner's log, 20 December).
         from ..apps.wa_actions import is_message_menu_button
         names = []
+        if not still_on_message():
+            return False
         for _ in range(5):
             self.hook.send_key(0x27)
             if self._stop.wait(0.35):
@@ -2991,6 +3008,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if here is None:
                 continue
             names.append(f"{here.role.value}:{(here.name or '')[:30]}")
+            if step_outcome(here, original, walking=True) == "elsewhere":
+                self.log("whatsapp: Right Arrow left the message; stopped: " + "; ".join(names))
+                return False
             if here.role in (Role.BUTTON, Role.MENU_ITEM) and is_message_menu_button(here.name):
                 self.hook.send_key(0x0D)
                 opened = wait(1.2)
@@ -3002,6 +3022,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         b = getattr(node, "bounds", None)
         if b is None or b.width < 2 or b.height < 2:
             return False
+        if hwnd != foreground_window() or step_outcome(self._focus_node(), original, walking=True) == "elsewhere":
+            return False  # never right-click behind a dialog or after you moved on
         from . import mouse
         before = mouse.position()
         x, y = b.left + min(b.width // 2, 200), b.top + b.height // 2  # inside the bubble, away from links at its end

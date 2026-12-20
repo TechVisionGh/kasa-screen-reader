@@ -181,3 +181,26 @@ def is_message_menu_button(name: str) -> bool:
     if not n or any(w in n for w in _NOT_MENU):
         return False
     return any(w in n for w in _MENU_WORDS)
+
+
+_DIALOG_BUTTONS = ("send", "cancel", "recent messages", "close")
+
+
+def step_outcome(node, original, walking: bool = False) -> str:
+    """Where focus is while Kasa opens a message's options: "open" (a menu or its items), "wait" (still on the
+    message, or on a button inside it while Kasa walks there with Right Arrow), or "elsewhere" (a dialog, the page,
+    another message or chat). On "elsewhere" Kasa stops at once: 20 December, it went on pressing keys and
+    right-clicking inside a send dialog, and WhatsApp was left where no key moved anything."""
+    if node is None or node is original:
+        return "wait"
+    role = getattr(getattr(node, "role", None), "value", "") or ""
+    name = " ".join((getattr(node, "name", "") or "").lower().split())
+    if role in ("menu", "menu item"):
+        return "open"
+    if role in ("dialog", "document") or getattr(node, "dialog_title", ""):
+        return "elsewhere"
+    if role == "button":
+        if name in _DIALOG_BUTTONS:
+            return "elsewhere"  # Cancel and Send belong to a dialog, never to a message
+        return "wait" if walking else "open"  # some versions show the options as a row of buttons
+    return "elsewhere"
