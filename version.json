@@ -1,6 +1,6 @@
 {
-  "version": "0.55.33",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.33/KasaSetup-0.55.33-x64.exe",
-  "sha256": "263fd816b2a5a798e7a16ad7c97903ffc3ed7ac6c5b7ee3da4007f45b201e64c",
-  "notes": "In browse mode, W moves to the next spelling or grammar error, Z to the next division, and semicolon to the next item that opens a menu. Navigator has W; Classic has Z and semicolon, as in JAWS."
+  "version": "0.55.34",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.34/KasaSetup-0.55.34-x64.exe",
+  "sha256": "fbfc9271b9362b5b8945845a52c5dc4859cd123fda8aba6ad35024e8375cd7ec",
+  "notes": "New: Kasa+Control plus a number reads a list view column, as in JAWS. Left and Right steer say all. Kasa+Control+P now saves volume, voice, typing echo and ducking for a program. Also a live region filter, smart navigation, drag and drop, and F8 select element in Classic."
 }
