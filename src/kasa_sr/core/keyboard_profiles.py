@@ -189,6 +189,16 @@ def _rows() -> List[Row]:
             "Braille display: look for it again (after turning it on).", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
         "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
+    # The Kasa menu on Kasa+K in every profile (owner's request, 20 December), as well as on NVDA's Kasa+N and
+    # JAWS's Kasa+J. Navigator's link destination (NVDA's own Kasa+K) moves to Kasa+Shift+K; Classic laptop keeps
+    # JAWS's Kasa+K (read word) and opens the menu with Kasa+Ctrl+Shift+J, as JAWS does.
+    for layout in LAYOUTS:
+        add("navigator", layout, "Kasa+K", "kasa_menu", "Kasa menu: settings, tools, help, restart speech and exit.",
+            "kasa", "Kasa features")
+        add("navigator", layout, "Kasa+Shift+K", "link_destination", "Say where the link you are on goes.",
+            "kasa", "Kasa features")
+    add("classic", "desktop", "Kasa+K", "kasa_menu", "Kasa menu: settings, tools, help, restart speech and exit.",
+        "kasa", "Kasa features")
     # NVDA's sound split, which JAWS has no key for: Classic keeps it on Kasa's own key.
     add("classic", "both", "Kasa+Alt+Shift+S", "cycle_sound_split",
         "Sound split: Kasa in one ear and other programs in the other, or off.", "kasa", "Kasa features")

@@ -237,6 +237,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
         im.register_handler("open_settings", lambda: (threading.Thread(
             target=self._settings_menu, name="kasa-settings", daemon=True).start(), "")[1])
+        im.register_handler("kasa_menu", lambda: (threading.Thread(
+            target=self._kasa_menu, name="kasa-menu", daemon=True).start(), "")[1])
         im.register_handler("describe_scene", lambda: self._ai_start(self._describe_scene, "Looking at the video."))
         im.register_handler("toggle_share_diagnostics", self._share_diagnostics_toggle)
         im.register_handler("read_pdf", self._read_pdf_request)
@@ -1885,6 +1887,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._natural_voices_menu, name="kasa-natural-download", daemon=True).start()
         elif after_dialog == "restore_defaults":
             threading.Thread(target=self._restore_defaults, name="kasa-restore-defaults", daemon=True).start()
+
+    def _kasa_menu(self) -> None:
+        """Kasa+K: the Kasa menu, like NVDA's (NVDA+N): settings by category, tools, help, restart speech, exit."""
+        from ..core.kasa_menu import menu_entries
+        from .kasa_menu_win import open_menu
+        if getattr(self, "_box_title", ""):
+            self.say("Close the current Kasa dialog first.")
+            return
+        self._box_title = "Kasa menu"
+        try:
+            self.say("Kasa menu.", SpeechPriority.DIRECT_REQUEST)
+            action = open_menu(menu_entries())
+        except Exception:
+            self.log("kasa menu:\n" + traceback.format_exc())
+            action = None
+        finally:
+            self._box_title = ""
+        if not action:
+            return
+        self.log(f"kasa menu: {action}")
+        if action.startswith("settings:"):
+            category = action.split(":", 1)[1]
+            if category:
+                self._settings_category = category
+            self._settings_menu()
+            return
+        if action == "natural_voices":
+            self._natural_voices_menu()
+            return
+        handler = self.sr.input_manager._handlers.get(action)
+        if handler is not None:
+            words = handler()
+            if words:
+                self.say(words, SpeechPriority.DIRECT_REQUEST)
 
     def _natural_voices_menu(self) -> None:
         """Settings, Speech, Download natural voices: choose a set, then the usual download question."""

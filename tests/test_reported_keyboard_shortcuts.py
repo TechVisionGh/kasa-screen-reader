@@ -53,7 +53,7 @@ class ReportedShortcuts(unittest.TestCase):
                         chord(0x56, VK_CONTROL)
                         for key in (0x44, 0x42, 0x4D, 0x4F):
                             chord(key, VK_CONTROL)
-                        expected = ["open_settings", "profile_keyboard_settings", "profile_general_settings",
+                        expected = ["kasa_menu", "profile_keyboard_settings", "profile_general_settings",
                                     "profile_speech_settings", "profile_document_settings", "profile_browse_settings",
                                     "profile_mouse_settings", "profile_object_settings"]
                     self.assertEqual(calls, ["profile_battery", "profile_time_date", "keyboard_profile_chooser"] + expected)
