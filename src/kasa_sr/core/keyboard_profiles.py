@@ -187,6 +187,11 @@ def _rows() -> List[Row]:
     for profile in ("classic", "navigator"):
         add(profile, "both", "Kasa+Ctrl+Alt+B", "braille_reconnect",
             "Connect a braille display you have just turned on or plugged in.", "kasa", "Kasa features")
+    for profile in ("classic", "navigator"):
+        add(profile, "both", "Kasa+Alt+PageDown", "remote_menu",
+            "Remote help: get help from someone, help someone, or end the session.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Alt+PageUp", "remote_toggle_control",
+        "Remote help: control the other computer (Kasa key and F11 comes back).", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Shift+F10", "toggle_native_selection",
         "Native selection mode: select on the web page itself, so Ctrl+C copies with formatting.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",

@@ -4680,9 +4680,124 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             old.close()
         self._braille_display = display
         self._braille_view = BrailleView(display.cells)
-        self.sr.speech.on_spoken = self._braille_follow
         self.log(f"braille display: {display.cells} cells")
         self.say(f"Braille display connected, {display.cells} cells.", SpeechPriority.DIRECT_REQUEST)
+
+    def _on_spoken(self, text: str) -> None:
+        self._braille_follow(text)
+        remote = getattr(self, "_remote", None)
+        if remote is not None and getattr(self, "_remote_role", "") == "controlled":
+            from ..remote.session import speak_message
+            remote.send(speak_message(text))
+
+    # ------------------------------------------------------------------ remote help (as NVDA Remote)
+    def _remote_menu(self) -> str:
+        threading.Thread(target=self._remote_menu_box, name="kasa-remote-menu", daemon=True).start()
+        return ""
+
+    def _remote_menu_box(self) -> None:
+        if getattr(self, "_remote", None) is not None:
+            answer = self._ask_user("A remote help session is on. End it now?", "Kasa remote help",
+                                    choices=["End the session", "Keep it"], selected=0)
+            if answer == "End the session":
+                self._remote_end("Remote session ended.")
+            return
+        get, give = ("Get help: let a helper hear and control this computer",
+                     "Help someone: hear and control their computer")
+        answer = self._ask_user("Kasa remote help connects two computers with Kasa over the internet, as NVDA "
+                                "Remote does.", "Kasa remote help", choices=[get, give], selected=0)
+        if answer == get:
+            self._remote_get_help()
+        elif answer == give:
+            self._remote_give_help()
+
+    def _remote_open(self, role: str, key: str) -> bool:
+        from ..remote.session import RemoteSession
+        session = RemoteSession(role, key, self._remote_message, self._remote_ended)
+        try:
+            session.start()
+        except Exception as exc:
+            text = str(exc)
+            self.log(f"remote help: could not connect ({text})")
+            self.say("No session with that key. Check the key with the person you help, and that they started "
+                     "Get help." if text == "404" else "Kasa could not reach the remote help service. Check the "
+                     "internet connection and try again.", SpeechPriority.DIRECT_REQUEST)
+            return False
+        self._remote, self._remote_role = session, role
+        self.log(f"remote help: {role} session started")
+        return True
+
+    def _remote_get_help(self) -> None:
+        from ..remote.session import new_key, spoken_key
+        key = new_key()
+        if not self._remote_open("controlled", key):
+            return
+        set_clipboard_text(key)
+        self.say(f"Your key is {spoken_key(key)}. It is copied: send it to your helper. When they join they can "
+                 "hear and control this computer, until you end it with Kasa, Alt and Page Down.",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _remote_give_help(self) -> None:
+        from ..remote.session import clean_key
+        typed = self._ask_user("Type or paste the ten digit key the person you help gave you, then press Enter.",
+                               "Kasa remote help")
+        key = clean_key(typed or "")
+        if key is None:
+            if typed:
+                self.say("That is not a ten digit key.", SpeechPriority.DIRECT_REQUEST)
+            return
+        if self._remote_open("controller", key):
+            self.say("Connected. You hear their computer now. Press Kasa, Alt and Page Up to control it; Kasa key "
+                     "and F11 brings you back to your own computer.", SpeechPriority.DIRECT_REQUEST)
+
+    def _remote_toggle_control(self) -> str:
+        if getattr(self, "_remote", None) is None or getattr(self, "_remote_role", "") != "controller":
+            return "Not helping anyone. Start remote help with Kasa, Alt and Page Down."
+        self._remote_control_on()
+        return "Controlling the other computer. Kasa key and F11 comes back."
+
+    def _remote_control_on(self) -> None:
+        from ..remote.capture import KeyCapture
+        from ..remote.session import key_message
+        remote = self._remote
+        capture = KeyCapture(lambda vk, sc, d, e: remote.send(key_message(vk, sc, d, e)), self._remote_control_off)
+        if self.hook is not None:
+            self.hook.remote_capture = capture.feed
+
+    def _remote_control_off(self) -> None:
+        if self.hook is not None:
+            self.hook.remote_capture = None
+        threading.Thread(target=lambda: self.say("Back on your own computer.", SpeechPriority.DIRECT_REQUEST),
+                         daemon=True).start()
+
+    def _remote_message(self, data: dict) -> None:
+        kind = data.get("t")
+        role = getattr(self, "_remote_role", "")
+        if kind == "peer":
+            if data.get("joined"):
+                self.say("Your helper has joined. They can hear and control this computer." if role == "controlled"
+                         else "The other computer is connected.", SpeechPriority.DIRECT_REQUEST)
+            else:
+                if self.hook is not None:
+                    self.hook.remote_capture = None
+                self.say("The other person left the session." if role == "controlled"
+                         else "The other computer left the session.", SpeechPriority.DIRECT_REQUEST)
+        elif kind == "speak" and role == "controller":
+            self.sr.speech.speak(data["text"], priority=SpeechPriority.KEYBOARD_NAV, app_name="Remote")
+        elif kind == "key" and role == "controlled" and self.hook is not None:
+            self.hook.send_remote_key(data["vk"], data["scan"], data["down"], data["ext"])
+
+    def _remote_ended(self, reason: str) -> None:
+        self._remote_end(reason)
+
+    def _remote_end(self, reason: str) -> None:
+        remote, self._remote = getattr(self, "_remote", None), None
+        if self.hook is not None:
+            self.hook.remote_capture = None
+        if remote is not None:
+            remote.stop()
+            self.log("remote help: session ended")
+            self.say(reason, SpeechPriority.DIRECT_REQUEST)
 
     def _braille_reconnect(self) -> str:
         threading.Thread(target=self._start_braille, args=(True,), name="kasa-braille-start", daemon=True).start()
@@ -9510,6 +9625,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("review_location", self._review_location)
         im.register_handler("math_interact", self._math_interact)
         im.register_handler("toggle_native_selection", self._toggle_native_selection)
+        im.register_handler("remote_menu", self._remote_menu)
+        im.register_handler("remote_toggle_control", self._remote_toggle_control)
         im.register_handler("braille_reconnect", self._braille_reconnect)
         im.register_handler("describe_picture_file", lambda: self._ai_start(self._describe_picture_file, "Describing."))
         im.register_handler("describe_camera_picture", lambda: self._ai_start(self._describe_camera_picture, ""))
@@ -10688,6 +10805,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading import browse_buffer as _bb
         _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
         backend = sr.start_speech()
+        sr.speech.on_spoken = self._on_spoken  # braille and remote help follow what Kasa says
         if not secure:
             self._start_audio_mix()
         if getattr(sr.settings, "braille", True):
@@ -10782,6 +10900,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._audio_awake.stop()
             if getattr(self, "_braille_display", None) is not None:
                 self._braille_display.close()
+            if getattr(self, "_remote", None) is not None:
+                self._remote.stop()  # closing Kasa ends remote help at once
             if getattr(self, "_audio_mix", None) is not None:
                 self._audio_mix.stop()  # every program back to its own volume and both ears
             self._remember_place()

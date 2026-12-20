@@ -75,3 +75,31 @@ class Session(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Capture(unittest.TestCase):
+    def setUp(self):
+        from kasa_sr.remote.capture import KeyCapture
+        self.sent, self.home = [], []
+        self.c = KeyCapture(lambda vk, sc, d, e: self.sent.append((vk, d)), lambda: self.home.append(1))
+
+    def test_keys_are_sent(self):
+        self.assertTrue(self.c.feed(0x41, 30, True, False))
+        self.c.feed(0x41, 30, False, False)
+        self.assertEqual(self.sent, [(0x41, True), (0x41, False)])
+
+    def test_kasa_key_with_another_key_is_sent_together(self):
+        for key in ((0x2D, True), (0x54, True), (0x54, False), (0x2D, False)):
+            self.c.feed(key[0], 0, key[1], False)
+        self.assertEqual(self.sent, [(0x2D, True), (0x54, True), (0x54, False), (0x2D, False)])
+
+    def test_kasa_key_f11_comes_home_and_is_never_sent(self):
+        for key in ((0x2D, True), (0x7A, True), (0x7A, False), (0x2D, False)):
+            self.c.feed(key[0], 0, key[1], False)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.home, [1])
+
+    def test_kasa_key_tapped_alone_is_sent(self):
+        self.c.feed(0x14, 58, True, False)
+        self.c.feed(0x14, 58, False, False)
+        self.assertEqual(self.sent, [(0x14, True), (0x14, False)])

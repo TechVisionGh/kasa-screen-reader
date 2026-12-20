@@ -62,7 +62,7 @@ def tool_buttons() -> List[Tuple[str, str]]:
     return [("Speech &history", "open_speech_history"), ("Speech &viewer on or off", "speech_viewer"),
             ("Download &natural voices...", "natural_voices"), ("Connect &braille display", "braille_reconnect"),
             ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"), ("&Windows list", "window_list"),
-            ("Check for &updates", "check_update"), ("Send a &problem report...", "send_problem_report"),
+            ("Remote &help...", "remote_menu"), ("Check for &updates", "check_update"), ("Send a &problem report...", "send_problem_report"),
             ("&Restart speech", "restart_speech"), ("E&xit Kasa", "quit")]
 
 

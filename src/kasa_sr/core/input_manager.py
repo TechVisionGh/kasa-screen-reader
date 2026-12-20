@@ -97,6 +97,8 @@ class InputManager:
             GestureBinding("Kasa+Alt+Shift+C", "describe_camera_picture", "Take a picture with the camera and describe it"),
             GestureBinding("Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word"),
             GestureBinding("Kasa+Ctrl+Alt+B", "braille_reconnect", "Connect a braille display you have just turned on or plugged in"),
+            GestureBinding("Kasa+Alt+PageDown", "remote_menu", "Remote help: get help from someone, help someone, or end the session"),
+            GestureBinding("Kasa+Alt+PageUp", "remote_toggle_control", "Remote help: control the other computer (Kasa key and F11 comes back)"),
             GestureBinding("Kasa+Shift+F10", "toggle_native_selection", "Native selection mode: select on the web page itself, so Ctrl+C copies with formatting"),
             GestureBinding("Kasa+Ctrl+Alt+M", "math_interact", "Equation on a page: open it to read word by word"),
             GestureBinding("Kasa+Alt+Shift+S", "cycle_sound_split", "Sound split: Kasa in one ear and other programs in the other, or off"),

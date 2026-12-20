@@ -517,6 +517,11 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 self._last_stamp = stamp
                 down = w_param in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN)
                 injected = bool(kb.flags & self.LLKHF_INJECTED)
+                capture = getattr(self, "remote_capture", None)
+                if capture is not None and not injected:
+                    # Remote help, controlling the other computer: the key goes there, not here.
+                    if capture(int(kb.vkCode), int(kb.scanCode), down, bool(kb.flags & 0x01)):
+                        return 1
                 from_kasa = injected and int(kb.dwExtraInfo or 0) == KASA_KEY_MARK
                 mods = frozenset()
                 if injected and not from_kasa:
@@ -579,6 +584,11 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             self.u32.keybd_event(vk, 0, 0x0001 if vk in extended else 0, KASA_KEY_MARK)
         for vk in reversed(vks):
             self.u32.keybd_event(vk, 0, 0x0002 | (0x0001 if vk in extended else 0), KASA_KEY_MARK)
+
+    def send_remote_key(self, vk: int, scan: int, down: bool, extended: bool) -> None:
+        """A key from the helper in a remote session: as if typed here, so Kasa's own commands work too."""
+        flags = (0x0001 if extended else 0) | (0 if down else 0x0002)
+        self.u32.keybd_event(vk & 0xFF, scan & 0xFF, flags, 0)
 
     def send_text(self, text: str) -> bool:
         """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press
