@@ -41,6 +41,14 @@ def read_battery() -> Optional[Battery]:
         return None
 
 
+MULTI_PRESS_S = 0.5  # NVDA's default multiPressTimeout (500 ms); JAWS uses about the same
+
+
+def clock_press_is_repeat(previous: "float | None", now: float) -> bool:
+    """True when this time key press follows the previous one within half a second (it then says the date)."""
+    return previous is not None and 0 <= now - previous <= MULTI_PRESS_S
+
+
 def describe_time(now: datetime) -> str:
     hour = now.hour % 12 or 12
     part = "in the morning" if now.hour < 12 else "in the afternoon" if now.hour < 17 else (

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.26": "Bug fixes. Kasa plus F12 says the time, and every quick press after it says the date, as NVDA and JAWS do. WhatsApp Read more is found and opened more reliably, so long messages are read to the end, and Enter on Read more reads on.",
     "0.55.25": "Bug fixes. In WhatsApp, long messages are read in full when you arrow to them, and End of messages is only said at the real end. A web page that has just loaded is announced once, not twice.",
     "0.55.24": "Bug fixes. Web pages no longer say list item on every line; entering a list says how many items it has. Amount boxes are spin buttons you can type in. Start search reads suggestions such as This PC, and the address bar reads what it fills in as you type.",
     "0.55.23": "Seven more natural voices that start as quickly as Linda: Grace, Ruth and Hannah, David, Samuel and Daniel from the United States, and Cori from Britain. Choose one in Kasa settings under the natural voice, and Kasa offers the download.",

@@ -2988,9 +2988,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from .winevents import foreground_window
                 action = ("edit_context", action, foreground_window(), self._last_key_time)
             if gesture == "kasa+f12":
+                from ..core.status import clock_press_is_repeat
                 previous = getattr(self, "_profile_clock_at", None)
-                double = previous is not None and 0 <= self._last_key_time - previous <= 0.5
-                self._profile_clock_at = None if double else self._last_key_time
+                double = clock_press_is_repeat(previous, self._last_key_time)
+                # Every press within half a second of the one before says the date, as NVDA's repeat count does
+                # (globalCommands.script_dateTime). Kasa used to forget after two presses, so quick presses went
+                # time, date, time, date (owner, 20 December).
+                self._profile_clock_at = self._last_key_time
                 action = ("clock_context", double)
             elif gesture or action:
                 self._profile_clock_at = None
@@ -8233,6 +8237,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             row = reader.message_row_of(button)
             if row is None:
+                try:  # Read more outside a recognised row: its parent holds the message text
+                    row = reader._uia.RawViewWalker.GetParentElement(button) or None
+                except Exception:
+                    row = None
+            if row is None:
+                self.say("Kasa could not find the message for this Read more.", SpeechPriority.DIRECT_REQUEST)
                 return
             try:
                 short = row.CurrentName or ""
@@ -8252,8 +8262,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if guard is not None and not guard():
             return
         if not full and self.sr.settings.debug_log:
+            from ..apps.chat_rows import has_read_more
             self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
-                     f"label chars={len(short_label or '')}")
+                     f"label chars={len(short_label or '')}, label says read more={has_read_more(short_label)}")
         if not full:
             if focus_row:
                 self.say("The message did not open. Press Enter on Read more again.", SpeechPriority.DIRECT_REQUEST)

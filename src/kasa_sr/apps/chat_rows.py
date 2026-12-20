@@ -393,7 +393,8 @@ def may_be_shortened(classes: str, role: str, label: str) -> bool:
 
 
 def is_read_more_button(name: str) -> bool:
-    return bool(re.fullmatch(r"\s*read more\s*", name or "", re.IGNORECASE))
+    """WhatsApp's Read more, also written "Read more…", "Read more..." or "Read more ›"."""
+    return bool(re.fullmatch(r"\s*read\s+more\s*[.…›>]*\s*", name or "", re.IGNORECASE))
 
 
 def has_read_more(label: str, controls: Iterable[str] = ()) -> bool:

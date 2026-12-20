@@ -43,3 +43,25 @@ class OnePageOneAnnouncement(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadMoreFound(unittest.TestCase):
+    def test_read_more_spellings(self):
+        from kasa_sr.apps.chat_rows import is_read_more_button
+        for name in ("Read more", "read more", "Read more…", "Read more...", "Read more ›", " Read  more "):
+            self.assertTrue(is_read_more_button(name), name)
+        for name in ("Read more about it", "Ready", "more"):
+            self.assertFalse(is_read_more_button(name), name)
+
+
+class TimeThenDate(unittest.TestCase):
+    """Quick presses of Kasa+F12 went time, date, time, date. NVDA: the first says the time, every quick
+    repeat says the date."""
+
+    def test_quick_presses(self):
+        from kasa_sr.core.status import clock_press_is_repeat
+        said, prev = [], None
+        for t in (0.0, 0.3, 0.52, 0.72, 2.0, 2.3):
+            said.append("date" if clock_press_is_repeat(prev, t) else "time")
+            prev = t
+        self.assertEqual(said, ["time", "date", "date", "date", "time", "date"])

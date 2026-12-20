@@ -106,6 +106,7 @@ class ReadMoreInRow(unittest.TestCase):
 
         class Uia:
             ControlViewWalker = Walker()
+            RawViewWalker = ControlViewWalker  # Read more is looked for in the raw view (20 December)
 
         reader._uia = Uia()
         return reader, el

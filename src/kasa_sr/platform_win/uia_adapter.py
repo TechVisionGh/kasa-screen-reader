@@ -1054,7 +1054,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
     def _read_more_under(self, top: Any, limit: int = 150):
         """(the Read more button inside ``top`` or None, how many parts were looked at)."""
         from ..apps.chat_rows import is_read_more_button
-        walker = self._uia.ControlViewWalker
+        # The raw view: WhatsApp sometimes draws Read more as plain text inside the message, which the control
+        # view leaves out (owner, 20 December: long messages stopped where WhatsApp cut them).
+        walker = self._uia.RawViewWalker
         queue_, seen = [top], 0
         while queue_ and seen < limit:  # the button sits after the text spans
             cur = queue_.pop(0)
@@ -1066,6 +1068,48 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 queue_.append(child)
                 child = walker.GetNextSiblingElement(child)
         return None, seen
+
+    def _press_read_more(self, button: Any, guard=None) -> bool:
+        """Press Read more however WhatsApp lets it be pressed: Invoke, the older default action, the same on
+        its parent (when Read more is text inside a clickable span), and last a click at its centre."""
+        from comtypes.gen.UIAutomationClient import (  # type: ignore
+            IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern)
+        targets = [button]
+        try:
+            parent = self._uia.RawViewWalker.GetParentElement(button)
+            if parent:
+                targets.append(parent)
+        except Exception:
+            pass
+        for target in targets:
+            if guard is not None and not guard():
+                return False
+            try:
+                pattern = target.GetCurrentPattern(10000)
+                if pattern:
+                    pattern.QueryInterface(IUIAutomationInvokePattern).Invoke()
+                    return True
+            except Exception:
+                pass
+            try:
+                pattern = target.GetCurrentPattern(10018)
+                if pattern:
+                    pattern.QueryInterface(IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+                    return True
+            except Exception:
+                pass
+        try:
+            from . import mouse
+            r = button.CurrentBoundingRectangle
+            point = mouse.centre((r.left, r.top, r.right, r.bottom))
+            if point is not None and mouse.on_screen(point) and (guard is None or guard()):
+                here = mouse.position()
+                mouse.click(*point)
+                mouse.move(*here)  # the pointer goes back where it was
+                return True
+        except Exception:
+            pass
+        return False
 
     def expand_read_more(self, row: Any, press: bool = True, timeout: float = 1.5, guard=None) -> Optional[str]:
         """Press the Read more button inside a message row (unless it was already pressed) and wait for the row
@@ -1090,15 +1134,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     return None  # not a shortened message
                 if guard is not None and not guard():
                     return None
-                try:
-                    from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
-                    button.GetCurrentPattern(10000).QueryInterface(IUIAutomationInvokePattern).Invoke()
-                except Exception:
-                    if guard is not None and not guard():
-                        return None
-                    from comtypes.gen.UIAutomationClient import IUIAutomationLegacyIAccessiblePattern  # type: ignore
-                    button.GetCurrentPattern(10018).QueryInterface(
-                        IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+                if not self._press_read_more(button, guard):
+                    self.last_read_more = "Read more found but could not be pressed"
+                    return None
             end = _time.monotonic() + timeout
             while _time.monotonic() < end:
                 _time.sleep(0.06)
