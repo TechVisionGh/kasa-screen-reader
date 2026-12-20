@@ -1,6 +1,6 @@
 {
-  "version": "0.55.31",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.31/KasaSetup-0.55.31-x64.exe",
-  "sha256": "a7d89209351ede28aea232ccfdf839e9354e27c7fb67b35cbc280cd74fdc5e17",
-  "notes": "Settings can no longer leave you without speech: the silent console voice is gone, and Control Alt K brings a real voice back. Kasa settings now have Download natural voices on the Speech page and Restore default settings on the Advanced page."
+  "version": "0.55.33",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.33/KasaSetup-0.55.33-x64.exe",
+  "sha256": "263fd816b2a5a798e7a16ad7c97903ffc3ed7ac6c5b7ee3da4007f45b201e64c",
+  "notes": "In browse mode, W moves to the next spelling or grammar error, Z to the next division, and semicolon to the next item that opens a menu. Navigator has W; Classic has Z and semicolon, as in JAWS."
 }
