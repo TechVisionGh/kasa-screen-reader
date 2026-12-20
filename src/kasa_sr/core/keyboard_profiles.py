@@ -149,6 +149,9 @@ def _rows() -> List[Row]:
     add("classic", "both", "Kasa+Ctrl+Alt+Shift+W", "chat_focus_messages", "WhatsApp: move focus to the newest message.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Alt+Shift+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
     add("navigator", "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
+    # NVDA's sound split, which JAWS has no key for: Classic keeps it on Kasa's own key.
+    add("classic", "both", "Kasa+Alt+Shift+S", "cycle_sound_split",
+        "Sound split: Kasa in one ear and other programs in the other, or off.", "kasa", "Kasa features")
     for layout in LAYOUTS:
         add("classic", layout, "Kasa+Space C", "read_clipboard", "Read clipboard text.", J, "Layered commands")
         add("classic", layout, "Kasa+Space T", "classic_table_layer", "Open the table navigation layer.", J, "Tables")

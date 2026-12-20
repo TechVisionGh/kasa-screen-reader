@@ -13,6 +13,7 @@ from typing import Dict, Optional
 #: ini key -> (settings field, how to read the value)
 FIELDS = {
     "kasa_keys": ("kasa_keys", str),
+    "keyboard_profile": ("keyboard_profile", str),
     "check_updates": ("check_updates", lambda v: v == "1"),
     "community_ai": ("community_ai", lambda v: v == "1"),
     "describe_pictures": ("auto_describe_images", lambda v: v == "1"),
@@ -21,6 +22,7 @@ FIELDS = {
     "share_diagnostics": ("share_diagnostics", lambda v: v == "1"),
 }
 KEY_CHOICES = {"capslock", "insert", "capslock,insert"}
+PROFILE_CHOICES = {"standard", "classic", "navigator"}
 
 
 def read(path: Path) -> Dict[str, str]:
@@ -43,6 +45,8 @@ def apply(settings, choices: Dict[str, str]) -> Dict[str, object]:
             continue  # the same as last install: keep whatever you set inside Kasa since
         field, convert = FIELDS[key]
         if key == "kasa_keys" and raw not in KEY_CHOICES:
+            continue
+        if key == "keyboard_profile" and raw not in PROFILE_CHOICES:
             continue
         value = convert(raw)
         setattr(settings, field, value)

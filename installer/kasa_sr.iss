@@ -59,6 +59,7 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription
 ; Kasa reads these when it starts (src/kasa_sr/core/setup_choices.py).
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "start_at_sign_in"; String: "{code:Chosen|autostart}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "kasa_keys"; String: "{code:KasaKeys}"; Check: WriteSetupChoices
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "keyboard_profile"; String: "{code:KeyboardProfile}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "check_updates"; String: "{code:Chosen|updates}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "describe_pictures"; String: "{code:Chosen|pictures}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "community_ai"; String: "{code:Chosen|pictureservice}"; Check: WriteSetupChoices
@@ -112,8 +113,10 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM KasaHotkey.exe"; Flags: runh
 
 [Code]
 var
-  ListenPage: TWizardPage;
+  ListenPage, ProfilePage: TWizardPage;
   QuickSetup, GuidedSetup: TNewRadioButton;
+  ProfileStandard, ProfileNavigator, ProfileClassic: TNewRadioButton;
+  SpokeProfileQuestion: Boolean;
   SetupVoice: Variant;
   PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished: Boolean;
   LastSpokenProgress: Integer;
@@ -307,12 +310,47 @@ begin
   GuidedSetup.Parent := ListenPage.Surface;
   GuidedSetup.SetBounds(0, ScaleY(121), ListenPage.SurfaceWidth, ScaleY(24));
   GuidedSetup.Caption := '&Choose my keyboard and preferences';
+
+  // Asked on every first install, quick or guided: which keyboard commands you already know.
+  ProfilePage := CreateCustomPage(ListenPage.ID, 'Keyboard commands',
+    'Which screen reader keyboard commands do you want to use?');
+  Intro := TNewStaticText.Create(ProfilePage);
+  Intro.Parent := ProfilePage.Surface;
+  Intro.Top := ScaleY(4);
+  Intro.WordWrap := True;
+  Intro.AutoSize := False;
+  Intro.Width := ProfilePage.SurfaceWidth;
+  Intro.Height := ScaleY(34);
+  Intro.Caption := 'You can change this later in Kasa settings, or with Kasa key, Control, Shift and K.';
+
+  ProfileStandard := TNewRadioButton.Create(ProfilePage);
+  ProfileStandard.Parent := ProfilePage.Surface;
+  ProfileStandard.SetBounds(0, ScaleY(44), ProfilePage.SurfaceWidth, ScaleY(24));
+  ProfileStandard.Caption := 'Kasa &Standard: I am new to screen readers, or I want Kasa''s own keys';
+  ProfileStandard.Checked := True;
+
+  ProfileNavigator := TNewRadioButton.Create(ProfilePage);
+  ProfileNavigator.Parent := ProfilePage.Surface;
+  ProfileNavigator.SetBounds(0, ScaleY(73), ProfilePage.SurfaceWidth, ScaleY(24));
+  ProfileNavigator.Caption := 'Kasa &Navigator: I know NVDA keyboard commands';
+
+  ProfileClassic := TNewRadioButton.Create(ProfilePage);
+  ProfileClassic.Parent := ProfilePage.Surface;
+  ProfileClassic.SetBounds(0, ScaleY(102), ProfilePage.SurfaceWidth, ScaleY(24));
+  ProfileClassic.Caption := 'Kasa &Classic: I know JAWS keyboard commands';
+end;
+
+function KeyboardProfile(Param: String): String;
+begin
+  if ProfileNavigator.Checked then Result := 'navigator'
+  else if ProfileClassic.Checked then Result := 'classic'
+  else Result := 'standard';
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
-  if PageID = ListenPage.ID then
+  if (PageID = ListenPage.ID) or (PageID = ProfilePage.ID) then
     Result := ExistingInstall()
   else if PageID = wpSelectTasks then
     Result := ExistingInstall() or QuickSetup.Checked;
@@ -325,6 +363,13 @@ begin
     PlayedIntroduction := True;
     SpeakSetup('Welcome to Kasa. Your sound is working. Choose recommended settings for a quick install, ' +
       'or choose your keyboard and preferences. Press Alt H to hear the preview. Press Alt T to stop speech.');
+  end
+  else if (CurPageID = ProfilePage.ID) and not WizardSilent() and not SpokeProfileQuestion then
+  begin
+    SpokeProfileQuestion := True;
+    SpeakSetup('Keyboard commands. Choose Kasa Standard if you are new to screen readers. ' +
+      'Choose Kasa Navigator if you know NVDA. Choose Kasa Classic if you know JAWS. ' +
+      'Use the arrow keys to choose, then press Enter.');
   end
   else if CurPageID <> ListenPage.ID then
     StopPreview(nil);

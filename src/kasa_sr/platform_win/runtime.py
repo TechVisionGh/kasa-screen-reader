@@ -320,6 +320,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                                          "WhatsApp reading in the background"))
         im.register_handler("describe_chat_media", lambda: self._ai_start(self._ai_describe, "Describing."))
         im.register_handler("toggle_screen_curtain", self._screen_curtain_toggle)
+        im.register_handler("cycle_audio_ducking", self._cycle_audio_ducking)
+        im.register_handler("cycle_sound_split", self._cycle_sound_split)
         self._register_profile_commands(im)
         not_yet = {
             "sync_view_braille_speech": "Braille and magnifier are not connected in this build yet.",
@@ -1844,6 +1846,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                for name, pairs in CATEGORIES],
                 "punctuation_levels": PUNCTUATION_LEVELS, "punctuation": engine.punctuation.value,
                 "line_length": int(getattr(settings, "browse_line_length", 100) or 0),
+                **self._audio_mix_choices(),
                 "category": getattr(self, "_settings_category", "General")}
         if getattr(self, "_box_title", ""):
             self.say("Close the current Kasa dialog first.")
@@ -1928,6 +1931,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.echo.echo_characters, self.echo.echo_words = st.echo_characters, st.echo_words
         models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
         self._apply_keyboard_profile()
+        self._apply_audio_mix()
         self._save_settings_soon()
         self.log("settings restored to defaults")
         self._say_after_box("Kasa settings are back to their defaults.")
@@ -1973,6 +1977,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from ..speech.ghana_lexicon import PunctuationLevel
             engine.punctuation = PunctuationLevel(punctuation)
             settings.punctuation = punctuation
+        mix_words = self._apply_audio_mix_draft(draft)
+        if mix_words:
+            result = f"{result} {mix_words}".strip()
         if "line_length" in draft and draft["line_length"] != settings.browse_line_length:
             settings.browse_line_length = max(0, int(draft["line_length"]))
             self._page_changed = time.monotonic()  # pages are laid out again with the new line length
@@ -2259,8 +2266,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                    "Kasa Navigator: I know NVDA keyboard commands"]
         ids = ["standard", "classic", "navigator"]
         current = self._profile_choice()[0]
-        answer = self._ask_user("Which screen reader's keyboard commands are familiar to you? Choose a profile.",
-                                "Kasa first-start keyboard setup", choices=choices, selected=ids.index(current))
+        if (getattr(st, "setup_applied", {}) or {}).get("keyboard_profile"):
+            answer = None  # already chosen on the installer's Keyboard commands page: never asked twice
+            self._say_after_box(announcement(*self._profile_choice()))
+        else:
+            answer = self._ask_user("Which screen reader's keyboard commands are familiar to you? Choose a profile.",
+                                    "Kasa first-start keyboard setup", choices=choices, selected=ids.index(current))
         if answer in choices:
             profile = ids[choices.index(answer)]
             layouts = ["Desktop keyboard with a number pad", "Laptop keyboard or no number pad"]
@@ -9317,6 +9328,75 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("screen curtain failed:\n" + traceback.format_exc())
             return "Screen curtain could not start on this computer."
 
+    # ------------------------------------------------------------------ audio ducking and sound split
+    def _start_audio_mix(self) -> None:
+        """Lower other programs while Kasa speaks, and put Kasa in one ear, through the Windows volume mixer."""
+        try:
+            from .audio_sessions import AudioThread
+            worker = lambda: getattr(self.sr.speech.worker, "speaking_now", False)
+            self._audio_mix = AudioThread(worker, self.log)
+            self._apply_audio_mix()
+            self._audio_mix.start()
+        except Exception:
+            self._audio_mix = None
+            self.log("audio mix:\n" + traceback.format_exc())
+
+    def _apply_audio_mix(self) -> None:
+        mix = getattr(self, "_audio_mix", None)
+        if mix is not None:
+            mix.mixer.set_duck_mode(getattr(self.sr.settings, "audio_ducking_mode", "off"))
+            mix.mixer.set_split_mode(getattr(self.sr.settings, "sound_split", "off"))
+
+    DUCK_LABELS = ("Off", "While Kasa speaks", "Always while Kasa runs")
+    SPLIT_LABELS = ("Off", "Kasa on the left, other programs on the right",
+                    "Kasa on the right, other programs on the left")
+
+    def _audio_mix_choices(self) -> dict:
+        from ..core.audio_mix import DUCK_MODES, SPLIT_MODES
+        st = self.sr.settings
+        duck = getattr(st, "audio_ducking_mode", "off")
+        split = getattr(st, "sound_split", "off")
+        return {"duck_labels": list(self.DUCK_LABELS), "duck_ids": list(DUCK_MODES),
+                "duck": self.DUCK_LABELS[DUCK_MODES.index(duck) if duck in DUCK_MODES else 0],
+                "split_labels": list(self.SPLIT_LABELS), "split_ids": list(SPLIT_MODES),
+                "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0]}
+
+    def _apply_audio_mix_draft(self, draft: dict) -> str:
+        from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, SPLIT_MODES, SPLIT_WORDS
+        st = self.sr.settings
+        words = []
+        duck = draft.get("duck_mode")
+        if duck in DUCK_MODES and duck != getattr(st, "audio_ducking_mode", "off"):
+            st.audio_ducking_mode = duck
+            words.append(DUCK_WORDS[duck])
+        split = draft.get("split_mode")
+        if split in SPLIT_MODES and split != getattr(st, "sound_split", "off"):
+            st.sound_split = split
+            words.append(SPLIT_WORDS[split])
+        if words:
+            self._apply_audio_mix()
+        return " ".join(words)
+
+    def _cycle_audio_ducking(self) -> str:
+        from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, next_mode
+        st = self.sr.settings
+        st.audio_ducking_mode = next_mode(DUCK_MODES, getattr(st, "audio_ducking_mode", "off"))
+        self._apply_audio_mix()
+        self._save_settings_soon()
+        if getattr(self, "_audio_mix", None) is None:
+            return "Audio ducking is not available on this computer."
+        return DUCK_WORDS[st.audio_ducking_mode]
+
+    def _cycle_sound_split(self) -> str:
+        from ..core.audio_mix import SPLIT_MODES, SPLIT_WORDS, next_mode
+        st = self.sr.settings
+        st.sound_split = next_mode(SPLIT_MODES, getattr(st, "sound_split", "off"))
+        self._apply_audio_mix()
+        self._save_settings_soon()
+        if getattr(self, "_audio_mix", None) is None:
+            return "Sound split is not available on this computer."
+        return SPLIT_WORDS[st.sound_split]
+
     def _cycle_speech_mode(self) -> str:
         mode = self.sr.speech.cycle_speech_mode()
         words = {"talk": "Speech mode talk.", "on demand": "Speech mode on demand: Kasa speaks only when you ask.",
@@ -9942,6 +10022,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         _models.SUMMARY_SEPARATOR = ", " if sr.settings.speech_gaps else " "
         _models.REPORT_TABLE_COORDINATES = sr.settings.report_table_coordinates
         backend = sr.start_speech()
+        self._start_audio_mix()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
         if sr.settings.debug_log:
             from ..speech import backends as _backends
@@ -10024,6 +10105,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._release_mouse_buttons()  # never leave a mouse button held down
             self._stop.set()
             self._audio_awake.stop()
+            if getattr(self, "_audio_mix", None) is not None:
+                self._audio_mix.stop()  # every program back to its own volume and both ears
             self._remember_place()
             self.places.save()
             if getattr(self, "chat", None) is not None:

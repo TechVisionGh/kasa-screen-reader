@@ -319,6 +319,11 @@ class BackendWorker:
         busy = self._busy_since
         return busy is None or (time.monotonic() - busy) < self.hang_timeout_s
 
+    @property
+    def speaking_now(self) -> bool:
+        """Sound is coming out now (used by audio ducking)."""
+        return self._speaking and not self._paused
+
     def close(self) -> None:
         with self._submit_lock:
             self._stop.set()

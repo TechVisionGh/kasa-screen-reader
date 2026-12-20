@@ -485,7 +485,9 @@ it closes a window or locks the computer.
 | Kasa+Ctrl+M | Mouse reading on or off: Kasa reads what is under the mouse pointer. |
 | Classic: Kasa+Space then E then C | Cycle mouse echo unit: character, word, line, paragraph. If the application does not supply UIA text at the pointer, Kasa reads the object instead. |
 | Kasa+M | Bring speech, braille and the magnifier to the same place. (Not ready yet: braille and the magnifier are still being built.) |
-| Kasa+Alt+C | Screen curtain: blacks out the screen for privacy while Kasa keeps working. (Not ready yet: Kasa says so and the screen stays visible.) |
+| Kasa+Alt+C | Screen curtain: blacks out the screen for privacy while Kasa keeps working. Press again to see the screen. Navigator: Kasa+Ctrl+Escape. |
+| Kasa+Ctrl+Shift+D | Audio ducking: lower other programs while Kasa speaks, keep them low always, or off. Navigator: Kasa+Shift+D. Classic: Kasa+Space D. Also in Kasa settings, Speech. |
+| Kasa+Alt+Shift+S | Sound split: Kasa in your left ear and other programs in your right, the other way round, or off. Navigator: Kasa+Alt+S. Also in Kasa settings, Speech. |
 
 ---
 

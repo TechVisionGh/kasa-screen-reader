@@ -98,6 +98,8 @@ foreach ($cat in $d.categories) {
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
+        $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
+        $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
         $nv = New-Object Windows.Forms.Button
         $nv.Text = 'Download &natural voices...'
         $nv.AccessibleName = 'Download natural voices'
@@ -194,6 +196,7 @@ function Save-Changes {
                profile_layout = $d.layout_ids[$kbLayout.SelectedIndex];
                modifier = $d.key_ids[$kasaKey.SelectedIndex];
                punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
+               duck_mode = $d.duck_ids[$duck.SelectedIndex]; split_mode = $d.split_ids[$split.SelectedIndex];
                category = [string] $list.SelectedItem }
     [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
     [Console]::Out.Flush()

@@ -35,6 +35,8 @@ class UserSettings:
     rate_multiplier: Optional[float] = None
     punctuation: str = "some"
     kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
+    audio_ducking_mode: str = "off"     # off, speech (while Kasa speaks) or always (as NVDA's ducking modes)
+    sound_split: str = "off"            # off, speech_left or speech_right (as NVDA's sound split)
     keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
     classic_layout: str = "desktop"     # each profile keeps its own layout and modifier
     classic_modifier: str = "capslock,insert"
