@@ -1914,12 +1914,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             ss.clear_start_flag()
             if not ss.is_registered():
                 return
+            threading.Thread(target=self._watch_stray_copies, name="kasa-stray-copies", daemon=True).start()
             old = ss.installed_version()
             st = self.sr.settings
             if old and old != __version__ and getattr(st, "secure_update_asked", "") != __version__:
                 st.secure_update_asked = __version__
                 self._save_settings_soon()
-                if self._stop.wait(20):
+                if self._stop.wait(6):
                     return
                 answer = self._ask_user(
                     f"Kasa on the sign-in screen and admin prompts is still version {old}. Update it to {__version__} "
@@ -1929,6 +1930,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._secure_screens_setup(ss.logon_enabled())
         except Exception:
             self.log("secure screens:\n" + traceback.format_exc())
+
+    def _watch_stray_copies(self) -> None:
+        from . import secure_screens as ss
+        while True:
+            try:
+                n = ss.stop_stray_copies()
+                if n:
+                    self.log(f"secure screens: closed {n} copy started on your own screen")
+            except Exception:
+                self.log("secure screens watch:\n" + traceback.format_exc())
+                return
+            if self._stop.wait(20):
+                return
 
     def _secure_screens_menu(self) -> None:
         from . import secure_screens as ss

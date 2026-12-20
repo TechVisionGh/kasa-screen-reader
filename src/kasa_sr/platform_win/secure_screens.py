@@ -124,3 +124,45 @@ def input_desktop_name() -> str:  # pragma: no cover - Windows only
         return buf.value
     finally:
         u32.CloseDesktop(h)
+
+
+def stop_stray_copies() -> int:  # pragma: no cover - Windows only
+    """Close any copy of Kasa from its Program Files folder running in this session (your own screen). That copy
+    belongs on the sign-in screen and admin prompts only; on 20 December Windows started 0.55.41's copy beside the
+    owner's Kasa and both read WhatsApp at once. Returns how many were closed."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                               ctypes.POINTER(wintypes.DWORD)]
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    from .audio_sessions import _PROCESSENTRY32W
+    target = os.path.normcase(os.path.join(secure_dir(), ""))
+    me = os.getpid()
+    closed = 0
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return 0
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            if entry.szExeFile.lower() == "kasascreenreader.exe" and entry.th32ProcessID != me:
+                h = k32.OpenProcess(0x1001, False, entry.th32ProcessID)  # terminate + query limited information
+                if h:
+                    try:
+                        buf = ctypes.create_unicode_buffer(1024)
+                        size = wintypes.DWORD(1024)
+                        if (k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))
+                                and os.path.normcase(buf.value).startswith(target)):
+                            if k32.TerminateProcess(h, 0):
+                                closed += 1
+                    finally:
+                        k32.CloseHandle(h)
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return closed
