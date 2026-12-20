@@ -1856,6 +1856,44 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def list_view_columns(self, el: Any) -> List[Tuple[str, str]]:
+        """(header, text) of each column of a list view row (File Explorer details, Outlook, Task Manager)."""
+        from ..core.list_columns import pair_columns
+        if el is None:
+            return []
+        row = el
+        try:
+            walker = self._uia.ControlViewWalker
+            # Focus can be on a cell inside the row: the row is the list item that holds it.
+            for _ in range(3):
+                if row.CurrentControlType in (50007, 50029):  # list item, data item
+                    break
+                parent = walker.GetParentElement(row)
+                if not parent:
+                    row = el
+                    break
+                row = parent
+            cells, child = [], walker.GetFirstChildElement(row)
+            while child and len(cells) < 20:
+                headers = self._table_headers(child).get("column_header", "")
+                text = (child.CurrentName or "").strip()
+                if not text:
+                    try:
+                        text = (child.GetCurrentPropertyValue(self._P_VALUE) or "").strip()
+                    except Exception:
+                        text = ""
+                cells.append((headers, text))
+                child = walker.GetNextSiblingElement(child)
+            header_names: List[str] = []
+            if not any(h for h, _ in cells):
+                lst = walker.GetParentElement(row)
+                header = lst.FindFirst(4, self._uia.CreatePropertyCondition(30003, 50034)) if lst else None  # Header
+                items = header.FindAll(2, self._uia.CreatePropertyCondition(30003, 50035)) if header else None
+                header_names = [items.GetElement(i).CurrentName or "" for i in range(items.Length)] if items else []
+            return pair_columns(cells, header_names, (row.CurrentName or "").strip())
+        except Exception:
+            return []
+
     def recorder_controls(self, root, control_types) -> dict:
         """Return a bounded, focusable list; no invocation, OCR guesses or off-screen controls."""
         conditions = [self._uia.CreatePropertyCondition(30003, kind) for kind in control_types]

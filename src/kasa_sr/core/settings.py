@@ -36,6 +36,8 @@ class UserSettings:
     punctuation: str = "some"
     kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
     audio_ducking_mode: str = "off"     # off, speech (while Kasa speaks) or always (as NVDA's ducking modes)
+    live_regions: str = "all"           # all, alerts (urgent ones only) or off: web page announcements
+    smart_navigation: str = "text"      # text, controls or off (JAWS's smart navigation, Insert+X)
     sound_split: str = "off"            # off, speech_left or speech_right (as NVDA's sound split)
     keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
     classic_layout: str = "desktop"     # each profile keeps its own layout and modifier

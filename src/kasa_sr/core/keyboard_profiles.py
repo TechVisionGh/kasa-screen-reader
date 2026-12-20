@@ -149,6 +149,22 @@ def _rows() -> List[Row]:
     add("classic", "both", "Kasa+Ctrl+Alt+Shift+W", "chat_focus_messages", "WhatsApp: move focus to the newest message.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Alt+Shift+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
     add("navigator", "laptop", "Kasa+Ctrl+A", "assistant_summon", "Call Kasa Assistant.", "kasa", "Kasa features")
+    # JAWS's list view columns, which NVDA has no key for: Navigator gets them on the same keys.
+    for n, d in enumerate("1234567890", 1):
+        add("navigator", "both", f"Kasa+Ctrl+{d}", f"list_column_{n}",
+            f"List view: read column {n} of the item you are on.", "kasa", "Kasa features")
+    # Settings for the program in front (JAWS's application settings, NVDA's configuration profiles).
+    add("classic", "both", "Kasa+Ctrl+P", "app_profile",
+        "Save or remove this program's own settings: rate, punctuation, volume, voice, typing echo, ducking.",
+        "kasa", "Kasa features")
+    # JAWS web tools whose own keys use the Windows key (Kasa never takes those): one Kasa key in every profile.
+    for profile in ("classic", "navigator"):
+        add(profile, "both", "Kasa+Ctrl+Shift+L", "cycle_live_regions",
+            "Live regions: read all page announcements, only urgent ones, or none.", "kasa", "Kasa features")
+        add(profile, "both", "Kasa+Ctrl+Shift+G", "drag_and_drop",
+            "Drag and drop: press on an item to pick it up, then on another to drop it there.", "kasa", "Kasa features")
+    add("navigator", "both", "Kasa+Alt+Shift+X", "cycle_smart_navigation",
+        "Smart navigation: how much of a row is read as one line.", "kasa", "Kasa features")
     # NVDA's sound split, which JAWS has no key for: Classic keeps it on Kasa's own key.
     add("classic", "both", "Kasa+Alt+Shift+S", "cycle_sound_split",
         "Sound split: Kasa in one ear and other programs in the other, or off.", "kasa", "Kasa features")
@@ -191,7 +207,10 @@ _BUILTIN_WORDS = {"classic_table": "Classic table command (in browser tables or 
                   "stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
                   "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
                   "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",
-                  "leave_focus_mode": "Leave focus mode and go back to browsing."}
+                  "leave_focus_mode": "Leave focus mode and go back to browsing.",
+                  "select_element": "Select element: copy the whole element you are on in browse mode.",
+                  "say_all_steer": "During say all on a page: Left and Right go back or forward a paragraph, "
+                                   "Up and Down make the voice faster or slower; reading carries on."}
 
 
 def bindable(gesture: str) -> bool:
@@ -296,7 +315,7 @@ QUICK_NAV_CHANGES: Dict[str, Dict[str, Tuple[str, Optional[int]]]] = {
                 "j": ("jump to line", None), "z": ("division", None),
                 "/": ("clickable", None), ";": ("mouse over", None),
                 ",": ("unsupported Container quick key", None), "shift+,": ("element", None),
-                "shift+.": ("element", None),
+                "shift+.": ("element", None), "f8": ("select element", None),
                 **{str(n): ("session PlaceMarker", None) for n in (7, 8, 9, 0)}},
     "navigator": {"a": ("annotation", None), "w": ("spelling error", None)},
 }

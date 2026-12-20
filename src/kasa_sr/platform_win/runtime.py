@@ -322,6 +322,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("toggle_screen_curtain", self._screen_curtain_toggle)
         im.register_handler("cycle_audio_ducking", self._cycle_audio_ducking)
         im.register_handler("cycle_sound_split", self._cycle_sound_split)
+        im.register_handler("cycle_live_regions", self._cycle_live_regions)
+        im.register_handler("cycle_smart_navigation", self._cycle_smart_navigation)
+        im.register_handler("drag_and_drop", self._drag_and_drop)
+        im.register_handler("list_column_1", lambda: (self._request("list_column", 1), "")[1])
+        im.register_handler("list_column_2", lambda: (self._request("list_column", 2), "")[1])
+        im.register_handler("list_column_3", lambda: (self._request("list_column", 3), "")[1])
+        im.register_handler("list_column_4", lambda: (self._request("list_column", 4), "")[1])
+        im.register_handler("list_column_5", lambda: (self._request("list_column", 5), "")[1])
+        im.register_handler("list_column_6", lambda: (self._request("list_column", 6), "")[1])
+        im.register_handler("list_column_7", lambda: (self._request("list_column", 7), "")[1])
+        im.register_handler("list_column_8", lambda: (self._request("list_column", 8), "")[1])
+        im.register_handler("list_column_9", lambda: (self._request("list_column", 9), "")[1])
+        im.register_handler("list_column_10", lambda: (self._request("list_column", 10), "")[1])
         self._register_profile_commands(im)
         not_yet = {
             "sync_view_braille_speech": "Braille and magnifier are not connected in this build yet.",
@@ -3020,6 +3033,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._screen_review = self._screen_review_token = None  # underlying app navigation invalidates snapshot
         if feedback or gesture or (action and action not in URGENT_ACTIONS):
             self._last_move_key = self._last_key_time  # not Ctrl or Shift alone: those only stop or pause speech
+        steer = getattr(self, "_say_all_skip_key", None)
+        if steer is not None and steer(gesture):
+            return  # rewind, fast forward or speed during say all (JAWS); say all carries on
         self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
         if action and action.startswith(("char:", "nav:", "edit:")):
             self._pending_paste = None  # later typing or navigation makes a paste result ambiguous
@@ -5293,6 +5309,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif key in ("enter", "space"):
             self._request("activate", b.line_action_item())  # on a line with one link: that link
             return
+        elif key == "f8":
+            # JAWS's Select element: the whole element you are on, ready to paste (Kasa copies it).
+            current = b.current
+            self._copy_text((current.name or current.value or "") if current is not None else "")
+            return
         elif len(key) == 1:
             item, text = b.quick_nav(key, backwards=shift)
         if item is not None:
@@ -5461,6 +5482,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             text = reader.describe(el)
                         threading.Thread(target=self._say_all_pieces, args=(req[1], text),
                                          name="kasa-say-all-review", daemon=True).start()
+                elif op == "list_column":
+                    from ..core.list_columns import column_words
+                    try:
+                        el = reader.focused_element()
+                    except Exception:
+                        el = None
+                    self.say(column_words(reader.list_view_columns(el), req[1]), SpeechPriority.DIRECT_REQUEST)
                 elif op == "say_all_document":
                     text = reader.text_from_caret()
                     threading.Thread(target=self._say_all_pieces, args=(req[1], text), name="kasa-say-all",
@@ -7509,6 +7537,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if last[0] == identity and created - last[1] < 2:
                 continue
             self._last_live = identity, created
+            filter_mode = getattr(getattr(self.sr, "settings", None), "live_regions", "all")
+            if filter_mode == "off" or (filter_mode == "alerts" and not alert):
+                continue  # filtered with Kasa's live region key (JAWS: Windows+Ctrl+Dash)
             source = f"Browser live region: {document}" if document else ""
             priority = SpeechPriority.DIRECT_REQUEST if alert else SpeechPriority.KEYBOARD_NAV
             self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert)
@@ -7681,8 +7712,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             time.sleep(0.04)
         return getattr(self, "_say_all_run", 0) == run
 
+    def _say_all_skip_key(self, gesture: Optional[str]) -> bool:
+        """During say all on a page: Left and Right go back or forward a paragraph and keep reading (JAWS and Kasa
+        Standard); in Kasa Classic, Up and Down also make the voice faster or slower. Kasa Navigator keeps NVDA's
+        behaviour: any key stops say all."""
+        live = getattr(self, "_say_all_browse_live", None)
+        if gesture not in ("browse:left", "browse:right", "browse:up", "browse:down"):
+            return False
+        if live is None or live != getattr(self, "_say_all_run", 0):
+            return False
+        from ..core.say_all_keys import skip_action
+        what = skip_action(self._profile_choice()[0], gesture)
+        if what is None:
+            return False
+        self._say_all_run = live + 1
+        self._urgent.put(("nav_stop", time.perf_counter()))
+        threading.Thread(target=self._say_all_skip, args=(what, live + 1), name="kasa-say-all-skip",
+                         daemon=True).start()
+        return True
+
+    def _say_all_skip(self, what: str, run: int) -> None:
+        b = self.buffer
+        if b is None or not b.items:
+            return
+        if what in ("back", "forward"):
+            from ..core.say_all_keys import paragraph_step
+            b.index = paragraph_step(b.items, b.index, -1 if what == "back" else 1)
+            self._char_pos = -1
+            self._request("scroll", b.current)
+        else:
+            self.sr.speech.adjust_rate(0.1 if what == "faster" else -0.1)
+        time.sleep(0.05)
+        if getattr(self, "_say_all_run", 0) == run:
+            self._say_all_browse(run)
+
     def _say_all_browse(self, run: int) -> None:
         """Read on item by item, moving the browse cursor with the voice; any key stops at the item being read."""
+        self._say_all_browse_live = run
+        try:
+            self._say_all_browse_items(run)
+        finally:
+            if getattr(self, "_say_all_browse_live", None) == run:
+                self._say_all_browse_live = None
+
+    def _say_all_browse_items(self, run: int) -> None:
         b = self.buffer
         while b is self.buffer and getattr(self, "_say_all_run", 0) == run:
             item = b.current
@@ -8268,8 +8341,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             result = f"Speech profile removed for {node.app_name}."
         else:
             speech = self.sr.speech
-            profiles[app] = {"rate": speech.rate_multiplier, "punctuation": speech.punctuation.value}
-            result = f"Speech rate and punctuation saved for {node.app_name}."
+            mix = getattr(self, "_audio_mix", None)
+            profiles[app] = {"rate": speech.rate_multiplier, "punctuation": speech.punctuation.value,
+                             "volume": speech.volume, "voice": speech.system_voice_override,
+                             "echo_characters": self.echo.echo_characters, "echo_words": self.echo.echo_words,
+                             "audio_ducking_mode": mix.mixer.duck_mode if mix is not None else
+                             getattr(self.sr.settings, "audio_ducking_mode", "off")}
+            result = (f"Saved for {node.app_name}: speech rate, punctuation, volume, voice, typing echo and audio "
+                      "ducking. Kasa uses them whenever this program is in front. Press again to remove them.")
         self._apply_app_profile(node.app_name, force=True)
         self._save_settings_soon()
         return result
@@ -8288,6 +8367,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if base is not None:
                 speech.rate_multiplier, speech.punctuation = base
                 self.sr._speech_profile_base = None
+            self._apply_app_extras(None)
             return
         if base is None:
             base = speech.rate_multiplier, speech.punctuation
@@ -8297,6 +8377,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             speech.punctuation = PunctuationLevel(profile.get("punctuation", base[1]))
         except ValueError:
             speech.punctuation = base[1]
+        self._apply_app_extras(profile)
+
+    def _apply_app_extras(self, profile: Optional[dict]) -> None:
+        """Volume, voice, typing echo and audio ducking of a program's profile (NVDA's configuration profiles).
+        With no profile, everything goes back to your own settings."""
+        from ..core.app_profiles import extras_to_apply
+        speech, st = self.sr.speech, self.sr.settings
+        base = self.__dict__.setdefault("_app_extras_base", None)
+        if profile is None and base is None:
+            return
+        if base is None:
+            base = self._app_extras_base = {
+                "volume": speech.volume, "voice": speech.system_voice_override,
+                "echo_characters": self.echo.echo_characters, "echo_words": self.echo.echo_words,
+                "audio_ducking_mode": getattr(st, "audio_ducking_mode", "off")}
+        want = extras_to_apply(profile, base)
+        if profile is None:
+            self._app_extras_base = None
+        try:
+            if want["volume"] != speech.volume:
+                speech.adjust_volume(int(want["volume"]) - speech.volume)
+            if want["voice"] != speech.system_voice_override:
+                speech.system_voice_override = want["voice"]
+                speech._apply_voice_to_backend()
+        except Exception:
+            self.log("app profile voice:\n" + traceback.format_exc())
+        self.echo.echo_characters, self.echo.echo_words = want["echo_characters"], want["echo_words"]
+        mix = getattr(self, "_audio_mix", None)
+        if mix is not None:
+            mix.mixer.set_duck_mode(want["audio_ducking_mode"])
 
     def _record_social_layout(self, reader, node) -> None:
         """In Telegram, Messenger, Facebook, Instagram, X or TikTok: save the layout of the screen (no words, no
@@ -9397,6 +9507,67 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Sound split is not available on this computer."
         return SPLIT_WORDS[st.sound_split]
 
+    # ------------------------------------------------------------------ web: live regions, lines, drag and drop
+    def _cycle_live_regions(self) -> str:
+        from ..core.web_tools import LIVE_MODES, LIVE_WORDS
+        from ..core.audio_mix import next_mode
+        st = self.sr.settings
+        st.live_regions = next_mode(LIVE_MODES, getattr(st, "live_regions", "all"))
+        self._save_settings_soon()
+        return LIVE_WORDS[st.live_regions]
+
+    def _cycle_smart_navigation(self) -> str:
+        from ..reading import browse_buffer
+        from ..core.audio_mix import next_mode
+        st = self.sr.settings
+        st.smart_navigation = next_mode(browse_buffer.SMART_NAV_MODES, getattr(st, "smart_navigation", "text"))
+        browse_buffer.SMART_NAV["mode"] = st.smart_navigation
+        self._save_settings_soon()
+        b = self.buffer
+        if b is not None and b.items:
+            browse_buffer.group_lines(b.items, int(getattr(st, "browse_line_length", 100) or 0))
+        return browse_buffer.SMART_NAV_WORDS[st.smart_navigation]
+
+    def _drag_and_drop(self) -> str:
+        """JAWS's drag and drop (Windows+Ctrl+Equals): the first press picks up the item you are on, the second
+        drops it on the item you are on then, with a real mouse drag, which web pages and apps all understand."""
+        from ..core.web_tools import item_point
+        target = None
+        if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
+            target = (self.buffer.current.speech(), item_point(self.buffer.current.rect))
+        else:
+            node = self._focus_node()
+            if node is not None and node.bounds is not None and node.bounds.width > 0:
+                target = (node.to_summary(), node.bounds.center)
+        picked = getattr(self, "_drag_source", None)
+        if target is None or target[1] is None:
+            return "Nothing here to drag or drop on. Move to an item on screen first."
+        if picked is None or picked[1] == target[1]:
+            self._drag_source = target
+            return f"Picked up {target[0]}. Move to where it should go and press again to drop it there."
+        self._drag_source = None
+        threading.Thread(target=self._drag_now, args=(picked[1], target[1]), name="kasa-drag", daemon=True).start()
+        return f"Dropped {picked[0]} on {target[0]}."
+
+    def _drag_now(self, start, end) -> None:
+        import ctypes
+        from . import mouse
+        try:
+            u32 = ctypes.WinDLL("user32")
+            mouse.move(*start)
+            time.sleep(0.05)
+            u32.mouse_event(0x0002, 0, 0, 0, 0)  # left button down
+            for step in range(1, 13):  # small moves: browsers start a drag only after the pointer travels
+                x = start[0] + (end[0] - start[0]) * step // 12
+                y = start[1] + (end[1] - start[1]) * step // 12
+                mouse.move(x, y)
+                time.sleep(0.025)
+            time.sleep(0.08)
+            u32.mouse_event(0x0004, 0, 0, 0, 0)  # left button up
+        except Exception:
+            self._release_mouse_buttons()
+            self.log("drag and drop:\n" + traceback.format_exc())
+
     def _cycle_speech_mode(self) -> str:
         mode = self.sr.speech.cycle_speech_mode()
         words = {"talk": "Speech mode talk.", "on demand": "Speech mode on demand: Kasa speaks only when you ask.",
@@ -10021,6 +10192,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..core import models as _models
         _models.SUMMARY_SEPARATOR = ", " if sr.settings.speech_gaps else " "
         _models.REPORT_TABLE_COORDINATES = sr.settings.report_table_coordinates
+        from ..reading import browse_buffer as _bb
+        _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
         backend = sr.start_speech()
         self._start_audio_mix()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")

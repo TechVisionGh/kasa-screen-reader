@@ -386,6 +386,10 @@ class ChordTracker:
                   0x21: "pageup", 0x22: "pagedown", VK_RETURN: "enter", VK_SPACE: "space"}
         if ctrl and not shift and vk == 0x41:
             return "browse:select_all"
+        if vk == 0x77 and not ctrl and not shift:
+            from ..reading.browse_buffer import PROFILE_QUICK_NAV
+            if "f8" in PROFILE_QUICK_NAV:
+                return "browse:f8"  # Kasa Classic: JAWS's Select element
         if ctrl and not shift and vk in (0x24, 0x23):
             return {0x24: "browse:top", 0x23: "browse:bottom"}[vk]
         if (ctrl or shift) and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23):

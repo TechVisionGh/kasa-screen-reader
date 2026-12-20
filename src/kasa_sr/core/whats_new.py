@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.34": "New: Kasa+Control plus a number reads a list view column, as in JAWS. Left and Right steer say all. Kasa+Control+P now saves volume, voice, typing echo and ducking for a program. Also a live region filter, smart navigation, drag and drop, and F8 select element in Classic.",
     "0.55.33": "In browse mode, W moves to the next spelling or grammar error, Z to the next division, and semicolon to the next item that opens a menu. Navigator has W; Classic has Z and semicolon, as in JAWS.",
     "0.55.32": "Setup now asks which keyboard commands you know: Kasa Standard, Navigator for NVDA users, or Classic for JAWS users. New audio ducking lowers other sounds while Kasa speaks, and sound split puts Kasa in one ear. Both are in Kasa settings, Speech, with keys in every profile. Screen curtain works.",
     "0.55.31": "Settings can no longer leave you without speech: the silent console voice is gone, and Control Alt K brings a real voice back. Kasa settings now have Download natural voices on the Speech page and Restore default settings on the Advanced page.",

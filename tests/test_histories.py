@@ -128,7 +128,7 @@ class TestRuntime(unittest.TestCase):
         eng.rate_multiplier = 1.0
         rt._focus_node = lambda: AccessibleNode(runtime_id="w", name="", role=Role.EDIT, app_name="WhatsApp")
         eng.rate_multiplier = 2.0
-        self.assertIn("saved for WhatsApp", rt._app_profile_toggle())
+        self.assertIn("Saved for WhatsApp", rt._app_profile_toggle())
         rt._apply_app_profile("notepad")
         eng.rate_multiplier  # back to normal when leaving
         rt._apply_app_profile("WhatsApp")

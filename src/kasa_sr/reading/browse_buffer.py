@@ -548,14 +548,26 @@ def drop_sponsored(items: List[BrowseItem], posts) -> int:
     return len(ads)
 
 
-def group_lines(items: List[BrowseItem], line_length: int = 100) -> None:
+#: JAWS's smart navigation (Insert+X): "off" one element per line; "text" text and links on one row read together
+#: (as NVDA forms lines, Kasa's default); "controls" buttons and fields on the same row join that line too.
+SMART_NAV_MODES = ("text", "controls", "off")
+SMART_NAV_WORDS = {"off": "Smart navigation off: one element per line.",
+                   "text": "Smart navigation: text and links on the same row are read as one line.",
+                   "controls": "Smart navigation with controls: buttons and fields on the same row join the line too."}
+SMART_NAV = {"mode": "text"}
+
+
+def group_lines(items: List[BrowseItem], line_length: int = 100, mode: Optional[str] = None) -> None:
     """Number the lines of a page as NVDA forms them: text and the links inside it that sit on the same row of
     the page make one line ("Read the docs at example.com link for more"), up to ``line_length`` characters.
     Headings, buttons, fields, list items and table cells stay lines of their own. Items without a position on
     screen are never joined."""
+    mode = mode or SMART_NAV.get("mode", "text")
+    inline = INLINE_KINDS + tuple(FORM_FIELD_KINDS) if mode == "controls" else INLINE_KINDS
     line, length, prev = 0, 0, None
     for item in items:
-        joins = (prev is not None and item.kind in INLINE_KINDS and prev.kind in INLINE_KINDS and item.cell is None
+        joins = (mode != "off" and prev is not None and item.kind in inline and prev.kind in inline
+                 and item.cell is None
                  and _same_row(prev.rect, item.rect)
                  and (line_length <= 0 or length + 1 + len(item.speech()) <= line_length))
         if joins:

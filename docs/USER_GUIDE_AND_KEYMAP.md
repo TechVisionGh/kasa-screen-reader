@@ -487,6 +487,10 @@ it closes a window or locks the computer.
 | Kasa+M | Bring speech, braille and the magnifier to the same place. (Not ready yet: braille and the magnifier are still being built.) |
 | Kasa+Alt+C | Screen curtain: blacks out the screen for privacy while Kasa keeps working. Press again to see the screen. Navigator: Kasa+Ctrl+Escape. |
 | Kasa+Ctrl+Shift+D | Audio ducking: lower other programs while Kasa speaks, keep them low always, or off. Navigator: Kasa+Shift+D. Classic: Kasa+Space D. Also in Kasa settings, Speech. |
+| Kasa+Ctrl+1, Kasa+Ctrl+2, Kasa+Ctrl+3, Kasa+Ctrl+4, Kasa+Ctrl+5, Kasa+Ctrl+6, Kasa+Ctrl+7, Kasa+Ctrl+8, Kasa+Ctrl+9, Kasa+Ctrl+0 | List view columns: read column 1 to 10 of the item you are on, with its header, as in JAWS (File Explorer details view, Outlook, Task Manager). Same keys in every profile. |
+| Kasa+Ctrl+Shift+L | Live regions: read all announcements a page makes, only urgent ones, or none (JAWS's live region filter). Same key in every profile. |
+| Kasa+Alt+Shift+X | Smart navigation: text and links on one row read as a line (normal), buttons and fields joined too, or one element per line. Classic: Kasa+X, as in JAWS. |
+| Kasa+Ctrl+Shift+G | Drag and drop: press on the item to pick it up, move to where it should go, press again to drop it. Works on web pages and in apps. Same key in every profile. |
 | Kasa+Alt+Shift+S | Sound split: Kasa in your left ear and other programs in your right, the other way round, or off. Navigator: Kasa+Alt+S. Also in Kasa settings, Speech. |
 
 ---
