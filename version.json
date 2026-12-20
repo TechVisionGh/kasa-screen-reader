@@ -1,6 +1,6 @@
 {
-  "version": "0.55.48",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.48/KasaSetup-0.55.48-x64.exe",
-  "sha256": "56e214f5fac071e7893a5469bb89afe5759787e200b2822b98bafc7599b74832",
-  "notes": "WhatsApp: with phone numbers off, the sender of a quoted message loses the number too. When a message's menu or reaction panel opens and focus stays behind, Kasa says Menu or Reactions and moves you to its first item."
+  "version": "0.55.49",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.49/KasaSetup-0.55.49-x64.exe",
+  "sha256": "27c9fbb211dab7de5a837c19ca6753f01dea93c0ed8b6fedb8ebc0d51d1e8a66",
+  "notes": "Bug fix. If Windows refuses Kasa's focus notifications when Kasa starts, as it did after the last update, Kasa now tries again instead of falling back to slower checking for the whole session. This prevents missed and late announcements."
 }
