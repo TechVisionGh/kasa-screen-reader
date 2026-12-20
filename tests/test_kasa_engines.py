@@ -2,6 +2,7 @@ import os
 import struct
 import tempfile
 import time
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -71,7 +72,10 @@ class TestDriversAndPlugins(unittest.TestCase):
             self.assertIn("demo", plugins)
             names = drivers.available_driver_names(UserSettings(), plugins)
             self.assertIn("demo", names)
-            self.assertEqual(names[-1], "console")
+            if sys.platform == "win32":
+                self.assertNotIn("console", names)  # no sound: never offered on Windows (0.55.31)
+            else:
+                self.assertEqual(names[-1], "console")
             factories = drivers.factories_for(UserSettings(speech_driver="demo"), plugins=plugins)
             self.assertIs(factories[0], plugins["demo"])
 
