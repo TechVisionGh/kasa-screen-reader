@@ -503,6 +503,7 @@ it closes a window or locks the computer.
 | Kasa+Alt+Shift+F | Describe the picture file selected in File Explorer. Classic: Kasa+Space P F, P A and O R, as in JAWS. |
 | Kasa+Alt+Shift+C | Take a picture with the camera and describe it. Classic: Kasa+Space P F, P A and O R, as in JAWS. |
 | Kasa+Alt+Shift+R | Recognize the text of the selected picture file and open it in Word. Classic: Kasa+Space P F, P A and O R, as in JAWS. |
+| Kasa+Ctrl+Alt+B | Braille display: Kasa finds displays that follow the HID braille standard (USB or Bluetooth) when it starts; press this after turning one on. The display shows what Kasa says. Thumb keys pan, routing keys activate (on a page) or say the word, the joystick moves, and the braille keys type (dot 7 Backspace, dot 8 Enter). Same key in every profile. |
 | Kasa+Ctrl+Alt+M | Equations on web pages are read in words in browse mode (fraction, a plus 1 over 2, end fraction). This opens the one you are on to read word by word. Navigator: Kasa+Alt+M, as in NVDA. |
 | Kasa+Alt+Shift+S | Sound split: Kasa in your left ear and other programs in your right, the other way round, or off. Navigator: Kasa+Alt+S. Also in Kasa settings, Speech. |
 

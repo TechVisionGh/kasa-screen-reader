@@ -77,6 +77,7 @@ class SpeechEngine:
         self.deferred_queue: Deque[UtteranceRecord] = deque(maxlen=100)
         self._lock = threading.RLock()
         self._viewer_path: Optional[Path] = None
+        self.on_spoken = None  # called with the text of each phrase as it starts (the braille display follows)
 
         self.current_utterance: Optional[UtteranceRecord] = None
         self.last_spoken: Optional[UtteranceRecord] = None
@@ -352,6 +353,11 @@ class SpeechEngine:
         self.history_review_index = None
         self._emit(rec, rec.pitch_delta, after)
         self._write_speech_viewer(rec.spoken_text)
+        if self.on_spoken is not None:
+            try:
+                self.on_spoken(rec.original_text)
+            except Exception:
+                pass
 
     def speak(
         self,

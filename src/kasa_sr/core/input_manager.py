@@ -96,6 +96,7 @@ class InputManager:
             GestureBinding("Kasa+Alt+Shift+F", "describe_picture_file", "Describe the picture file selected in File Explorer"),
             GestureBinding("Kasa+Alt+Shift+C", "describe_camera_picture", "Take a picture with the camera and describe it"),
             GestureBinding("Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word"),
+            GestureBinding("Kasa+Ctrl+Alt+B", "braille_reconnect", "Braille display: look for it again (after turning it on)"),
             GestureBinding("Kasa+Ctrl+Alt+M", "math_interact", "Equation on a page: open it to read word by word"),
             GestureBinding("Kasa+Alt+Shift+S", "cycle_sound_split", "Sound split: Kasa in one ear and other programs in the other, or off"),
             GestureBinding("Kasa+Shift+W", "review_chat_messages", "WhatsApp: inbox of messages received in this chat"),

@@ -4385,6 +4385,67 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         answer = provider.ask(PROMPT_DESCRIBE, png)
         self._show_text_for_review("Description", f"{answer} (from {provider.name})")
 
+    # ------------------------------------------------------------------ braille display
+    def _start_braille(self, announce: bool = False) -> None:
+        from ..braille_mag.hid_braille import find_display
+        from ..core.braille_view import BrailleView
+        try:
+            display = find_display(self._braille_keys)
+        except Exception:
+            display = None
+            self.log("braille:\n" + traceback.format_exc())
+        if display is None:
+            if announce:
+                self.say("No braille display found. Kasa uses displays that follow the HID braille standard, "
+                         "over USB or Bluetooth. Turn the display on and press this key again.",
+                         SpeechPriority.DIRECT_REQUEST)
+            return
+        old = getattr(self, "_braille_display", None)
+        if old is not None:
+            old.close()
+        self._braille_display = display
+        self._braille_view = BrailleView(display.cells)
+        self.sr.speech.on_spoken = self._braille_follow
+        self.log(f"braille display: {display.cells} cells")
+        self.say(f"Braille display connected, {display.cells} cells.", SpeechPriority.DIRECT_REQUEST)
+
+    def _braille_reconnect(self) -> str:
+        threading.Thread(target=self._start_braille, args=(True,), name="kasa-braille-start", daemon=True).start()
+        return "Looking for a braille display."
+
+    def _braille_follow(self, text: str, cursor: Optional[int] = None) -> None:
+        display, view = getattr(self, "_braille_display", None), getattr(self, "_braille_view", None)
+        if display is None or view is None or not text:
+            return
+        try:
+            display.write(view.show(text, cursor))
+        except Exception:
+            self.log("braille write:\n" + traceback.format_exc())
+
+    def _braille_keys(self, keys, routers) -> None:
+        """Keys on the display, as NVDA maps the HID standard: thumb keys pan, routing keys act, the joystick and
+        rocker move, and the braille keyboard types (dot 7 Backspace, dot 8 Enter)."""
+        from ..core.braille_keys import braille_action
+        view, display = getattr(self, "_braille_view", None), getattr(self, "_braille_display", None)
+        if view is None or display is None:
+            return
+        what, value = braille_action(keys, routers)
+        if what == "pan":
+            cells = view.pan(value)
+            if cells is not None:
+                display.write(cells)
+        elif what == "route":
+            pos = view.route(value)
+            if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
+                self._request("activate", self.buffer.line_action_item())
+            elif pos is not None and pos < len(view.text):
+                from ..core.braille_keys import word_at
+                self.say(word_at(view.text, pos), SpeechPriority.DIRECT_REQUEST)
+        elif what == "keys" and self.hook is not None:
+            self.hook.send_chord(value)
+        elif what == "type" and self.hook is not None:
+            self.hook.send_text(value)
+
     def _math_interact(self) -> str:
         """NVDA's interact with math: the equation you are on, in a window to read word by word."""
         b = self.buffer
@@ -9127,6 +9188,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("caret_location", lambda: self._reader_info("caret"))
         im.register_handler("review_location", self._review_location)
         im.register_handler("math_interact", self._math_interact)
+        im.register_handler("braille_reconnect", self._braille_reconnect)
         im.register_handler("describe_picture_file", lambda: self._ai_start(self._describe_picture_file, "Describing."))
         im.register_handler("describe_camera_picture", lambda: self._ai_start(self._describe_camera_picture, ""))
         im.register_handler("picture_to_word", lambda: self._ai_start(self._picture_to_word, "Recognizing."))
@@ -9712,9 +9774,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             node = self._focus_node()
             if node is not None and node.bounds is not None and node.bounds.width > 0:
                 point, words = node.bounds.center, node.to_summary()
-        braille = getattr(self, "_braille", None)
-        if braille is not None and words:
-            braille.show(words)
+        if words:
+            self._braille_follow(words)
         if point is None:
             return "Nothing on screen to show."
         from . import mouse
@@ -10303,6 +10364,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
         backend = sr.start_speech()
         self._start_audio_mix()
+        if getattr(sr.settings, "braille", True):
+            threading.Thread(target=self._start_braille, name="kasa-braille-start", daemon=True).start()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
         if sr.settings.debug_log:
             from ..speech import backends as _backends
@@ -10385,6 +10448,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._release_mouse_buttons()  # never leave a mouse button held down
             self._stop.set()
             self._audio_awake.stop()
+            if getattr(self, "_braille_display", None) is not None:
+                self._braille_display.close()
             if getattr(self, "_audio_mix", None) is not None:
                 self._audio_mix.stop()  # every program back to its own volume and both ears
             self._remember_place()

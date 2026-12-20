@@ -167,3 +167,55 @@ class MathSpeech(unittest.TestCase):
                          "math, x squared equals fraction, a plus 1 over 2, end fraction minus square root of 9")
         self.assertEqual(equation_words(M("math", children=[M("msub", children=[M("mi", "x"), M("mi", "i")])])),
                          "math, x sub i")
+
+
+class Braille(unittest.TestCase):
+    def test_computer_braille(self):
+        from kasa_sr.core.braille_table import CURSOR, char_for_dots, translate
+        cells = translate("Ab 1", cursor=1)
+        self.assertEqual(cells[0], 0b1000001)            # A: dots 1 and 7
+        self.assertEqual(cells[1], 0b11 | CURSOR)        # b with the cursor (dots 7 and 8)
+        self.assertEqual(cells[2], 0)
+        self.assertEqual(cells[3], 0b10)                 # 1: dot 2
+        self.assertEqual(char_for_dots(0b1011), "f")              # dots 1 2 4
+        self.assertEqual(char_for_dots(0b11101), "n")    # dots 1 3 4 5
+        self.assertEqual(translate("é"), translate("e"))
+
+    def test_view_pans_and_routes(self):
+        from kasa_sr.core.braille_view import BrailleView
+        v = BrailleView(10)
+        v.show("Kasa reads everything you need", cursor=None)
+        self.assertEqual(len(v.cells()), 10)
+        self.assertIsNone(v.pan(-1))
+        self.assertIsNotNone(v.pan(1))
+        self.assertEqual(v.route(3), 13)
+        v.show("abcdefghijklmnop", cursor=12)
+        self.assertEqual(v.offset, 10)
+
+
+class HidBraille(unittest.TestCase):
+    def test_button_map_and_dots(self):
+        from kasa_sr.braille_mag.hid_braille import button_map, dots_of
+        caps = [(0x41, 0xFA, True, 0x100, 0x100, 10, 49),          # 40 routing keys
+                (0x41, 0x01, True, 0x201, 0x208, 50, 57),          # dots 1 to 8
+                (0x41, 0x01, False, 0x21A, 0x21A, 58, 58),          # pan left
+                (0x09, 0x01, False, 0x01, 0x01, 60, 60)]            # another page: ignored
+        m = button_map(caps)
+        self.assertEqual(m[10], ("router", 0))
+        self.assertEqual(m[49], ("router", 39))
+        self.assertEqual(m[52], ("dot3", 0))
+        self.assertEqual(m[58], ("panLeft", 0))
+        self.assertNotIn(60, m)
+        self.assertEqual(dots_of(["dot1", "dot4", "space"]), 0b1001)
+
+
+class BrailleKeys(unittest.TestCase):
+    def test_chords(self):
+        from kasa_sr.core.braille_keys import braille_action, word_at
+        self.assertEqual(braille_action(["panRight"], []), ("pan", 1))
+        self.assertEqual(braille_action([], [5]), ("route", 5))
+        self.assertEqual(braille_action(["dot1", "dot2"], []), ("type", "b"))
+        self.assertEqual(braille_action(["dot7"], []), ("keys", [0x08]))
+        self.assertEqual(braille_action(["space", "dot4"], []), ("keys", [0x28]))
+        self.assertEqual(braille_action(["joystickCenter"], []), ("keys", [0x0D]))
+        self.assertEqual(word_at("open the door", 6), "the")

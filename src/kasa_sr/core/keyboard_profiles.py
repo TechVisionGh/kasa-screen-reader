@@ -184,6 +184,9 @@ def _rows() -> List[Row]:
     add("navigator", "both", "Kasa+Alt+Shift+F", "describe_picture_file", "Describe the picture file selected in File Explorer.", "kasa", "Kasa features")
     add("navigator", "both", "Kasa+Alt+Shift+C", "describe_camera_picture", "Take a picture with the camera and describe it.", "kasa", "Kasa features")
     add("navigator", "both", "Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word.", "kasa", "Kasa features")
+    for profile in ("classic", "navigator"):
+        add(profile, "both", "Kasa+Ctrl+Alt+B", "braille_reconnect",
+            "Braille display: look for it again (after turning it on).", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
         "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
     # NVDA's sound split, which JAWS has no key for: Classic keeps it on Kasa's own key.

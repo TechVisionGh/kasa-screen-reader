@@ -36,6 +36,7 @@ class UserSettings:
     punctuation: str = "some"
     kasa_keys: str = "capslock,insert"  # which keys act as the Kasa modifier (Kasa Standard)
     audio_ducking_mode: str = "off"     # off, speech (while Kasa speaks) or always (as NVDA's ducking modes)
+    braille: bool = True                # use a connected braille display (USB or Bluetooth HID braille)
     live_regions: str = "all"           # all, alerts (urgent ones only) or off: web page announcements
     smart_navigation: str = "text"      # text, controls or off (JAWS's smart navigation, Insert+X)
     sound_split: str = "off"            # off, speech_left or speech_right (as NVDA's sound split)
