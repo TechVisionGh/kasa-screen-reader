@@ -1,6 +1,6 @@
 {
-  "version": "0.55.29",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.29/KasaSetup-0.55.29-x64.exe",
-  "sha256": "8aa356f72de69976dbde54b64a4ab3a28012b4e8fae059d7dcba747a18dd50a9",
-  "notes": "Bug fix. Pressing a link or button that changes something far down the page, such as Download on the Kasa website, keeps you where you were instead of jumping to the bottom."
+  "version": "0.55.30",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.30/KasaSetup-0.55.30-x64.exe",
+  "sha256": "b329067ee6596dcd42452259c33568fb537f9ed1a52650557e246365d1a7db01",
+  "notes": "Natural voices start sooner. A voice is ready as soon as you choose it, and the richer Kokoro voices say the first words of a phrase while they build the rest. For moving around, the voices marked fast start at once."
 }
