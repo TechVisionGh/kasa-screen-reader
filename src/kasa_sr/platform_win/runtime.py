@@ -3264,6 +3264,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             else:
                 name = speech.restart_speech()
             self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
+            busy = getattr(self, "_focus_busy_since", None)
+            if busy is not None and time.monotonic() - busy > 1.5:
+                self._restart_focus("Ctrl+Alt+K")  # silence can be focus tracking stuck, not the voice
             self._loading_said = time.monotonic()
             self._loading_rec = speech.speak("Loading Kasa Screen Reader, please wait.",
                                               priority=SpeechPriority.URGENT_ALERT)
@@ -4522,9 +4525,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if hit:
             self.sr.speech.speak(hit, priority=SpeechPriority.KEYBOARD_NAV, app_name=app, defer_if_busy=True)
             return
-        if getattr(self, "_img_busy", False):
+        if getattr(self, "_img_busy", False) and time.monotonic() - getattr(self, "_img_busy_at", 0.0) < 20.0:
             return  # one picture at a time; moving on cancels interest in the old one
         self._img_busy = True
+        self._img_busy_at = time.monotonic()  # a picture lookup that never returns stops blocking the next one
         threading.Thread(target=self._describe_image, args=(key, bounds, app, element, delay, cache, inside, kind),
                          name="kasa-image", daemon=True).start()
 
@@ -6808,6 +6812,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------- focus
     def _focus_watcher(self) -> None:
+        gen = getattr(self, "_focus_gen", 0)
+        self._focus_thread_id = threading.get_ident()
+        self._focus_busy_since = None
         try:
             from .uia_adapter import UIAReader
             reader = UIAReader()
@@ -6843,6 +6850,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("focus WinEvent setup failed:\n" + traceback.format_exc())
         try:
             from .winevents import SelectionWinEvents
+            old_sel = getattr(self, "_sel_winevents", None)
+            if old_sel is not None:
+                try:
+                    old_sel.stop()  # a restarted focus thread: one set of selection events, not two
+                except Exception:
+                    pass
             self._sel_winevents = SelectionWinEvents(self._on_selection_winevent, log=self.log)
             if self._sel_winevents.start():
                 self.log("selection WinEvents registered")
@@ -6859,7 +6872,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         reader._event_el = None
         self._last_window = ""  # the first announcement always names the place: Desktop, Taskbar, a window
         errors = 0
-        while not self._stop.is_set():
+        while not self._stop.is_set() and gen == getattr(self, "_focus_gen", 0):
+            self._focus_busy_since = time.monotonic()  # the watchdog restarts a focus thread stuck here
             try:
                 if getattr(self, "_sel_pending", None) is not None:
                     self._check_selection(reader)
@@ -6873,6 +6887,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if errors <= 5 or errors % 100 == 0:
                     self.log(f"focus loop error #{errors}:\n" + traceback.format_exc())
                 time.sleep(0.2)
+            if gen != getattr(self, "_focus_gen", 0):
+                break  # a fresh focus thread took over while this one was stuck: leave quietly
+            self._focus_busy_since = None
             self._wake.wait(self._idle_wait())
         reader.unregister_events()
         if winevents is not None:
@@ -10856,6 +10873,31 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return bool(prev.value)
 
     # ---------------------------------------------------------------- watchdog
+    def _check_focus_thread(self) -> None:
+        from ..core.focus_watch import focus_stuck
+        if focus_stuck(getattr(self, "_focus_busy_since", None), getattr(self, "_last_key_time", 0.0),
+                       time.monotonic(), getattr(self, "_focus_restarted_at", 0.0)):
+            self._restart_focus("stuck while keys were pressed")
+
+    def _restart_focus(self, reason: str) -> None:
+        """Start a fresh focus thread; the old one leaves when (if ever) its stuck call returns."""
+        from ..core.focus_watch import thread_stack
+        lock = self.__dict__.setdefault("_focus_restart_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return
+        try:
+            busy = getattr(self, "_focus_busy_since", None)
+            stuck_s = time.monotonic() - busy if busy is not None else 0.0
+            self.log(f"focus tracking restarted ({reason}; step running {stuck_s:.1f}s). The old thread was at:\n"
+                     + thread_stack(getattr(self, "_focus_thread_id", None)))
+            self._focus_restarted_at = time.monotonic()
+            self._focus_gen = getattr(self, "_focus_gen", 0) + 1
+            self._focus_busy_since = None
+            self._wake.set()  # a healthy old thread notices at once and leaves
+            threading.Thread(target=self._focus_watcher, name="kasa-focus", daemon=True).start()
+        finally:
+            lock.release()
+
     def _watchdog(self) -> None:
         while not self._stop.wait(1.0):
             try:
@@ -10863,6 +10905,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if hook is not None and hook.check_alive():
                     self.log(f"keyboard hook was not hearing keys: reinstalled (repair {hook.repairs}, "
                              f"check by {'keys' if getattr(hook, 'raw_ok', False) else 'any input'})")
+                self._check_focus_thread()
                 msg = self.sr.speech.check_health()
                 if msg:
                     self.log(msg)
