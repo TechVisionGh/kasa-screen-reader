@@ -1,6 +1,6 @@
 {
-  "version": "0.55.34",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.34/KasaSetup-0.55.34-x64.exe",
-  "sha256": "fbfc9271b9362b5b8945845a52c5dc4859cd123fda8aba6ad35024e8375cd7ec",
-  "notes": "New: Kasa+Control plus a number reads a list view column, as in JAWS. Left and Right steer say all. Kasa+Control+P now saves volume, voice, typing echo and ducking for a program. Also a live region filter, smart navigation, drag and drop, and F8 select element in Classic."
+  "version": "0.55.36",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.36/KasaSetup-0.55.36-x64.exe",
+  "sha256": "2274ab4c2dff33b134ffb06e115a0ca0a2d236a5e8b2d4bd6d2b1eeeb94c21e2",
+  "notes": "Braille displays: Kasa now works with displays that follow the HID braille standard, over USB or Bluetooth, such as Focus, Brailliant, Mantis, Chameleon and Orbit Reader. The display shows what Kasa says, pans with its thumb keys, and types with its braille keys. Kasa+Control+Alt+B finds it again."
 }
