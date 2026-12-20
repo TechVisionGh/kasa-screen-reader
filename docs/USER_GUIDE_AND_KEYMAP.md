@@ -567,6 +567,15 @@ loads Kasa Bridge; after that Kasa reads VirtualDJ every time. These keys work w
 
 Reading never changes what the audience hears.
 
+**Studio and video programs: Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve, CapCut**
+
+The first time you reach one of these programs, Kasa names it. While it is in front, Kasa+J lists its main
+default keys (playing, recording, the mixer and the main windows). Many of these programs draw buttons without a
+name; when focus lands on one, Kasa reads the words shown on it from the screen, just after the item itself. This
+works in any program, banking software too, and can be turned off in Settings, Object presentation, "Read the
+words on buttons a program leaves unnamed". Ableton Live 12 and Cubase 12 and later are built to work with screen
+readers: in Live's preferences, turn on Use Tab to Move Focus.
+
 **vMix (live video production and streaming)**
 
 vMix draws its inputs and its preview and live pictures itself, so screen readers cannot read them. Kasa asks

@@ -46,6 +46,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("announce_window_changes", "Say the window title when you switch windows"),
         ("announce_focus_context", "Say the dialog, group or list that focus moves into"),
         ("usage_hints", "Usage hints, like Press Enter to open"),
+        ("read_unlabelled_controls", "Read the words on buttons a program leaves unnamed"),
         ("progress_beeps", "Beep for progress bars"),
         ("read_notifications", "Read notifications"),
         ("battery_alerts", "Say when the charger or battery changes"),

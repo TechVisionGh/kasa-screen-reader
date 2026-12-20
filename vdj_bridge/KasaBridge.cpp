@@ -19,6 +19,7 @@
 #include <thread>
 #include <atomic>
 #include <cstring>
+#include <cstdio>
 #include <mutex>
 #include <vector>
 #include <algorithm>
@@ -145,8 +146,8 @@ static void Log(const std::string &line)
     SYSTEMTIME t;
     GetLocalTime(&t);
     char stamp[64];
-    wsprintfA(stamp, "%04d-%02d-%02d %02d:%02d:%02d pid %lu: ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
-              t.wSecond, GetCurrentProcessId());
+    snprintf(stamp, sizeof(stamp), "%04d-%02d-%02d %02d:%02d:%02d pid %lu: ", t.wYear, t.wMonth, t.wDay, t.wHour,
+             t.wMinute, t.wSecond, (unsigned long)GetCurrentProcessId());
     std::string text = std::string(stamp) + line + "\r\n";
     DWORD written = 0;
     WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
@@ -156,7 +157,8 @@ static void Log(const std::string &line)
 static std::string GuidText(const GUID &g)
 {
     char buf[64];
-    wsprintfA(buf, "%08lx-%04x-%04x-%02x%02x", g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[1]);
+    snprintf(buf, sizeof(buf), "%08lx-%04x-%04x-%02x%02x", (unsigned long)g.Data1, g.Data2, g.Data3, g.Data4[0],
+             g.Data4[1]);
     return buf;
 }
 

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.60": "Studio and video programs: Cubase, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve and CapCut. Kasa names them and Kasa plus J lists their main keys. In any program, Kasa now reads the words shown on buttons the program leaves unnamed.",
     "0.55.59": "VirtualDJ: Kasa Bridge 1.2 is now named exactly as VirtualDJ lists it, connects to VirtualDJ directly even with a proxy or VPN, and records what VirtualDJ does with it, so Kasa can tell why it cannot reach VirtualDJ. Close VirtualDJ and open it again once after updating.",
     "0.55.58": "Faster and steadier. Pressing a web page button that needs Kasa to read the page again no longer holds up your keys for seconds. And just after Kasa starts, it follows focus fully in under a second instead of over a second.",
     "0.55.57": "Bug fix. On websites Kasa read some things twice, such as Home, Home. Text inside a link, button, heading or list item that repeats it is now read once, even with different capitals, spaces or punctuation, or split in pieces, as NVDA and JAWS do.",

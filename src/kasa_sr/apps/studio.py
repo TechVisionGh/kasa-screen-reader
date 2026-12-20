@@ -1,0 +1,82 @@
+"""Studio and video programs: Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve,
+CapCut. Kasa names the program the first time you reach it and Kasa+J lists its main keys, as for VirtualDJ.
+
+Only default keys checked against the makers' manuals or several independent key lists (20 December 2026) are
+listed: a wrong key read to a blind user is worse than none. Buttons these programs draw without a name are read by
+Kasa from the screen (see core/unlabelled.py).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+
+@dataclass(frozen=True)
+class StudioProgram:
+    key: str
+    name: str
+    matches: Callable[[str], bool]
+    keys: str
+    tip: str = ""
+
+    def greeting(self) -> str:
+        return f"{self.name}. Kasa plus J lists its main keys."
+
+    def help(self) -> str:
+        return f"{self.name} keys. {self.keys}" + (f" {self.tip}" if self.tip else "")
+
+
+def _base(app_name: str) -> str:
+    return " ".join((app_name or "").casefold().removesuffix(".exe").split())
+
+
+PROGRAMS = (
+    StudioProgram(
+        "cubase", "Cubase", lambda n: n.startswith(("cubase", "nuendo")),
+        "Space starts and stops. Number pad Enter starts, number pad 0 stops, number pad star records. "
+        "Number pad slash turns cycle on or off. Number pad 1 and 2 go to the left and right locators. "
+        "C turns the metronome on or off. R record enables the track, M mutes, S solos. "
+        "F2 shows the transport panel, F3 the MixConsole, F4 VST Connections, F11 VST Instruments. "
+        "T adds a track. Control S saves.",
+        "Cubase 12 and later work with screen readers: buttons Cubase does not name, Kasa reads from the screen."),
+    StudioProgram(
+        "fl", "FL Studio", lambda n: n in ("fl", "fl64") or n.startswith("fl studio"),
+        "Space plays and stops. R turns recording on or off. L switches between pattern and song. "
+        "F5 is the playlist, F6 the channel rack, F7 the piano roll, F8 the plugin picker, F9 the mixer. "
+        "Control S saves."),
+    StudioProgram(
+        "ableton", "Ableton Live", lambda n: n.startswith("ableton live"),
+        "Space plays and stops. F9 records. Alt 0 goes to the control bar, Alt 1 Session View, "
+        "Alt 2 Arrangement View, Alt 3 Clip View. Control T adds an audio track, Control Shift T a MIDI track. "
+        "Tab and Shift Tab move between controls, Control Tab to the next control in the same row. "
+        "Control S saves.",
+        "Live 12 and later are made for screen readers: in Live's preferences, turn on Use Tab to Move Focus."),
+    StudioProgram(
+        "protools", "Pro Tools", lambda n: n.startswith(("protools", "pro tools")),
+        "Space plays and stops. Control Space records. Control equals switches between the Edit and Mix windows. "
+        "Control Shift N adds new tracks. Control S saves."),
+    StudioProgram(
+        "studioone", "Studio One", lambda n: n.startswith(("studio one", "studioone", "studio pro")),
+        "Space plays and stops. Number pad star records. F3 shows the console. T adds tracks. Control S saves."),
+    StudioProgram(
+        "resolve", "DaVinci Resolve", lambda n: n == "resolve" or n.startswith("davinci resolve"),
+        "Space plays and pauses. J plays backwards, K stops, L plays forwards: press J or L again to go faster. "
+        "I and O mark in and out. Control B splits the clip at the playhead. Shift 2 is the Media page, "
+        "Shift 3 Cut, Shift 4 Edit, Shift 5 Fusion, Shift 6 Color, Shift 7 Fairlight, Shift 8 Deliver. "
+        "Control E is quick export. Control S saves. Control Alt K opens keyboard customization."),
+    StudioProgram(
+        "capcut", "CapCut", lambda n: n.startswith("capcut"),
+        "Space plays and pauses. Control B splits the clip at the playhead. Control E exports. Control Z undoes."),
+)
+
+
+def studio_program(app_name: str) -> Optional[StudioProgram]:
+    """The studio or video program in front, or None."""
+    base = _base(app_name)
+    if not base:
+        return None
+    for program in PROGRAMS:
+        if program.matches(base):
+            return program
+    return None

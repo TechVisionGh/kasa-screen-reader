@@ -137,6 +137,7 @@ class UserSettings:
     speak_on_unlock: bool = True        # after you unlock the computer: speech restarted, "Kasa ready"
     vdj_port: int = 80                  # VirtualDJ Network Control plugin port (password kept in Credential Manager)
     usage_hints: bool = False           # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
+    read_unlabelled_controls: bool = True  # studio, video and banking programs: words on unnamed buttons, by OCR
     keep_audio_awake: bool = True       # a silent stream keeps the sound device from sleeping between phrases
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True

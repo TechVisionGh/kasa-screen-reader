@@ -3903,6 +3903,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._handle_browse(gesture[7:], sequence=browse_seq)
                 elif gesture and not self._profile_owns(gesture) and getattr(self, "_vdj_active", False) and self._vdj_key_of(gesture):
                     self._vdj_command(self._vdj_key_of(gesture))
+                elif (gesture and getattr(self, "_studio", None) is not None and not self._profile_owns(gesture)
+                      and self._is_kasa_j(gesture)):
+                    self.say(self._studio.help(), SpeechPriority.DIRECT_REQUEST)
                 elif gesture and not self._profile_owns(gesture) and getattr(self, "_vmix_active", False) and self._vmix_key_of(gesture):
                     self._vmix_command(self._vmix_key_of(gesture))
                 elif gesture and not self._profile_owns(gesture) and getattr(self, "_premiere_active", False) and self._premiere_key_of(gesture):
@@ -7641,6 +7644,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             on_line(line)
         vmix.watch(refresh_names, self._stop)
 
+    @staticmethod
+    def _is_kasa_j(gesture: str) -> bool:
+        from ..core.input_manager import canonical_gesture
+        return canonical_gesture(gesture) == canonical_gesture("Kasa+J")
+
+    def _read_unlabelled_later(self, node) -> None:
+        """A control the program drew without a name: read the words shown on it, after the item itself."""
+        from ..core.unlabelled import worth_reading
+        if not getattr(self.sr.settings, "read_unlabelled_controls", True):
+            return
+        b = node.bounds
+        rect = (b.left, b.top, b.width, b.height) if b else None
+        browser = self.mode in ("browse", "focus") or (node.framework_id or "") == "Chrome" and \
+            (node.app_name or "").casefold() in ("chrome", "msedge", "firefox", "brave", "opera")
+        if not worth_reading(node.role.value, node.name, rect, node.is_protected, browser):
+            return
+        target = node.runtime_id
+        threading.Thread(target=self._read_unlabelled, args=(target, rect, node.app_name),
+                         name="kasa-unlabelled", daemon=True).start()
+
+    def _read_unlabelled(self, target, rect, app) -> None:
+        from ..core.unlabelled import words_on_it
+        try:
+            if self._stop.wait(0.3):
+                return
+            here = self._focus_node()
+            if here is None or here.runtime_id != target:
+                return  # you moved on
+            cache = self.__dict__.setdefault("_unlabelled_cache", {})
+            key = (app, tuple(int(v) for v in rect))
+            text = cache.get(key)
+            if text is None:
+                x, y, w, h = (int(v) for v in rect)
+                text = words_on_it(ln.text for ln in self._get_ocr().recognize(x, y, w, h, timeout=4.0))
+                if len(cache) > 300:
+                    cache.clear()
+                cache[key] = text
+            here = self._focus_node()
+            if text and here is not None and here.runtime_id == target:
+                self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=app or "",
+                                     defer_if_busy=True)
+        except Exception:
+            self.log("unlabelled control:\n" + traceback.format_exc())
+
     def _vdj_key_of(self, gesture: str):
         from ..apps.virtualdj import KEYS
         from ..core.input_manager import canonical_gesture
@@ -8053,6 +8100,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._vmix_active = is_vmix(node.app_name)
                     from ..apps.app_link import is_premiere
                     self._premiere_active = is_premiere(node.app_name)
+                    from ..apps.studio import studio_program
+                    self._studio = studio_program(node.app_name)
+                    greeted = self.__dict__.setdefault("_studio_greeted", set())
+                    if self._studio is not None and self._studio.key not in greeted:
+                        greeted.add(self._studio.key)  # once a session: you know where you are after that
+                        self.sr.speech.speak(self._studio.greeting(), priority=SpeechPriority.BACKGROUND,
+                                             defer_if_busy=True)
                     if self._vdj_active and not getattr(self, "_vdj_greeted", False):
                         self._vdj_greeted = True
                         threading.Thread(target=self._vdj_greet, name="kasa-vdj", daemon=True).start()
@@ -8138,6 +8192,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                        node.app_name, node.is_protected)
                         else:
                             self._pictures_in_focus(reader, node)
+                        self._read_unlabelled_later(node)
                     self._record_social_layout(reader, node)
                     if self._wa_active:
                         if chat is not None:

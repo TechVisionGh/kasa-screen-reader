@@ -1,3 +1,3 @@
-LIBRARY KasaBridge
+LIBRARY "Kasa Bridge"
 EXPORTS
     DllGetClassObject PRIVATE
