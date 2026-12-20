@@ -1,6 +1,6 @@
 {
-  "version": "0.55.47",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.47/KasaSetup-0.55.47-x64.exe",
-  "sha256": "efe48ffe4f4749a085a50273bb2a84ef6a9a7a77b9ba8a8a8a6683e58d52fb80",
-  "notes": "Bug fix. Enter on a WhatsApp message replies again in the newer WhatsApp. Kasa reaches the message's menu button with the arrow keys, as WhatsApp now asks, then chooses Reply. Also new: remote help with Kasa plus Alt plus Page Down, ready once its service is switched on."
+  "version": "0.55.48",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.48/KasaSetup-0.55.48-x64.exe",
+  "sha256": "56e214f5fac071e7893a5469bb89afe5759787e200b2822b98bafc7599b74832",
+  "notes": "WhatsApp: with phone numbers off, the sender of a quoted message loses the number too. When a message's menu or reaction panel opens and focus stays behind, Kasa says Menu or Reactions and moves you to its first item."
 }
