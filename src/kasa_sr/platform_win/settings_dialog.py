@@ -66,7 +66,7 @@ function Add-Combo($flow, $label, $choices, $value) {
     $c = New-Object Windows.Forms.ComboBox
     $c.DropDownStyle = 'DropDownList'
     foreach ($item in $choices) { [void] $c.Items.Add([string] $item) }
-    $c.SelectedIndex = [Math]::Max(0, $c.Items.IndexOf([string] $value))
+    if ($c.Items.Count -gt 0) { $c.SelectedIndex = [Math]::Max(0, $c.Items.IndexOf([string] $value)) }
     Add-Field $flow $label $c
     return $c
 }
@@ -196,7 +196,8 @@ function Save-Changes {
                profile_layout = $d.layout_ids[$kbLayout.SelectedIndex];
                modifier = $d.key_ids[$kasaKey.SelectedIndex];
                punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
-               duck_mode = $d.duck_ids[$duck.SelectedIndex]; split_mode = $d.split_ids[$split.SelectedIndex];
+               duck_mode = $(if ($duck.SelectedIndex -ge 0) { $d.duck_ids[$duck.SelectedIndex] } else { $null });
+               split_mode = $(if ($split.SelectedIndex -ge 0) { $d.split_ids[$split.SelectedIndex] } else { $null });
                category = [string] $list.SelectedItem }
     [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
     [Console]::Out.Flush()
