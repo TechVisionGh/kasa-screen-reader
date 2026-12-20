@@ -1,6 +1,6 @@
 {
-  "version": "0.55.43",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.43/KasaSetup-0.55.43-x64.exe",
-  "sha256": "61e92f25824c242b8a55489d8421d7d5fa33da29819233197d32ef012bb47a9c",
-  "notes": "Fixed: a second Kasa from the sign-in screen setup no longer runs beside yours, and Kasa closes it if it does. That second copy caused NVDA starting and WhatsApp's wrong End of messages. Kasa+K opens one Kasa window: categories with positions, Tab to OK, Cancel and Apply, plus Tools and Help."
+  "version": "0.55.44",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.44/KasaSetup-0.55.44-x64.exe",
+  "sha256": "42f7a76c3f7d6f1f97ea8cb611a38fa641ade3371d5e5905b470b228bd806ba3",
+  "notes": "Bug fix. In Kasa settings, fields such as Synthesizer and Rate are read by their name alone, with no \"and\" before them. Drop-down lists stay quiet at their ends, and Tab stops at Apply instead of going round again. Braille's button is now Connect braille display."
 }
