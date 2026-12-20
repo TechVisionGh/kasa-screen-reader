@@ -1,6 +1,6 @@
 {
-  "version": "0.55.55",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.55/KasaSetup-0.55.55-x64.exe",
-  "sha256": "fc51349e9d020b3bb37bc10421a90eea3bf7055d08f0a4eaacca0e030a9c6cdb",
-  "notes": "Kasa no longer asks, after every update, to update its copy for the sign-in screen and admin prompts, with Windows asking permission each time. The copy you set up keeps working. To update it yourself, open the Kasa menu, Tools, Kasa on secure screens."
+  "version": "0.55.57",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.57/KasaSetup-0.55.57-x64.exe",
+  "sha256": "1e337c33ce4418701a819236cebb27ac39d31f5a002f048ecbe938f926d19a87",
+  "notes": "Bug fix. On websites Kasa read some things twice, such as Home, Home. Text inside a link, button, heading or list item that repeats it is now read once, even with different capitals, spaces or punctuation, or split in pieces, as NVDA and JAWS do."
 }
