@@ -130,3 +130,13 @@ class DropDownEnds(unittest.TestCase):
         self.assertFalse(same_choice_again(("c2", "Eloquence"), "c1", "Eloquence", 0x28))       # another box
         self.assertFalse(same_choice_again(("c1", "Eloquence"), "c1", "Eloquence", 0x41))       # a letter
         self.assertFalse(same_choice_again(None, "c1", "Eloquence", 0x28))
+
+
+class NativeSelectionKeys(unittest.TestCase):
+    def test_key_in_every_profile(self):
+        from kasa_sr.core.input_manager import InputManager
+        from kasa_sr.core.keyboard_profiles import ROWS
+        self.assertEqual(InputManager().bindings["kasa+shift+f10"].command, "toggle_native_selection")
+        for profile in ("classic", "navigator"):
+            self.assertTrue([r for r in ROWS if r.profile == profile and r.command == "toggle_native_selection"
+                             and r.status == "implemented"], profile)

@@ -1879,6 +1879,22 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def select_native(self, start_el: Any, end_el: Any) -> bool:
+        """Select on the page itself from the start of one element to the end of another (UIA text ranges)."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            doc, _ = self.web_document_for_focus()
+            if doc is None or start_el is None or end_el is None:
+                return False
+            tp = doc.GetCurrentPattern(10014).QueryInterface(IUIAutomationTextPattern)  # TextPattern
+            rng = tp.RangeFromChild(start_el)
+            end = tp.RangeFromChild(end_el)
+            rng.MoveEndpointByRange(1, end, 1)  # End to End
+            rng.Select()
+            return True
+        except Exception:
+            return False
+
     def math_words(self, el: Any) -> str:
         """An equation in words, from the parts the browser exposes (see core/math_speech.py)."""
         from ..core.math_speech import MathNode, equation_words

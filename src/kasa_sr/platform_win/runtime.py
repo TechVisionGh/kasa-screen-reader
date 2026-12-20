@@ -2829,6 +2829,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if (vk == 0x43 and mods == {"Ctrl"} and self.mode in ("browse", "ocr") and caret is not None
                 and not self._browser_transition_active()
                 and getattr(self, "_caret_buffer", None) is self.buffer and caret.selecting):
+            if getattr(self, "_native_selection", False) and self.mode == "browse":
+                return None  # native selection: the page's own Ctrl+C copies it, with links and formatting
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
         if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
             return None
@@ -4165,6 +4167,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._char_pos = caret.pos[1]
         if shift:
             said = caret.selection_words(previous)
+            if getattr(self, "_native_selection", False) and self.mode == "browse" and caret.anchor is not None:
+                lo, hi = sorted((caret.anchor[0], caret.pos[0]))
+                if 0 <= lo < len(b.items) and hi < len(b.items):
+                    self._request("native_select", b.items[lo].handle, b.items[hi].handle)
         (announce or self.say)(said or "blank", SpeechPriority.KEYBOARD_NAV)
 
     def _leave_ocr(self) -> None:
@@ -4696,6 +4702,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.hook.send_chord(value)
         elif what == "type" and self.hook is not None:
             self.hook.send_text(value)
+
+    def _toggle_native_selection(self) -> str:
+        """NVDA's native selection mode: selecting in browse mode selects on the page itself, so Ctrl+C copies
+        with links and formatting and a sighted helper sees the selection."""
+        self._native_selection = not getattr(self, "_native_selection", False)
+        return ("Native selection mode on: Shift and the arrows select on the page itself; Control C copies it "
+                "with formatting." if self._native_selection else "Native selection mode off.")
 
     def _math_interact(self) -> str:
         """NVDA's interact with math: the equation you are on, in a window to read word by word."""
@@ -5868,6 +5881,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             text = reader.describe(el)
                         threading.Thread(target=self._say_all_pieces, args=(req[1], text),
                                          name="kasa-say-all-review", daemon=True).start()
+                elif op == "native_select":
+                    ok = reader.select_native(req[1], req[2])
+                    if not ok:
+                        self.say("The page did not take the selection; Kasa's own copy still works.",
+                                 SpeechPriority.BACKGROUND)
+                        self._native_selection = False
                 elif op == "list_column":
                     from ..core.list_columns import column_words
                     try:
@@ -9460,6 +9479,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("caret_location", lambda: self._reader_info("caret"))
         im.register_handler("review_location", self._review_location)
         im.register_handler("math_interact", self._math_interact)
+        im.register_handler("toggle_native_selection", self._toggle_native_selection)
         im.register_handler("braille_reconnect", self._braille_reconnect)
         im.register_handler("describe_picture_file", lambda: self._ai_start(self._describe_picture_file, "Describing."))
         im.register_handler("describe_camera_picture", lambda: self._ai_start(self._describe_camera_picture, ""))

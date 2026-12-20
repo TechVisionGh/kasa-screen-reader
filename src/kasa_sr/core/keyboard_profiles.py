@@ -187,6 +187,8 @@ def _rows() -> List[Row]:
     for profile in ("classic", "navigator"):
         add(profile, "both", "Kasa+Ctrl+Alt+B", "braille_reconnect",
             "Connect a braille display you have just turned on or plugged in.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Shift+F10", "toggle_native_selection",
+        "Native selection mode: select on the web page itself, so Ctrl+C copies with formatting.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
         "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
     # The Kasa menu on Kasa+K in every profile (owner's request, 20 December), as well as on NVDA's Kasa+N and

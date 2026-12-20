@@ -130,7 +130,7 @@ NVDA: List[Entry] = [
     ("Browse mode", "Find previous", "NVDA+shift+f3", "NVDA+shift+f3", "find_previous"),
     ("Browse mode", "Elements list", "NVDA+f7", "NVDA+f7", "elements_list"),
     ("Browse mode", "Containing document", "NVDA+control+space", "NVDA+control+space", "navigator_containing_document"),
-    ("Browse mode", "Native selection mode", "NVDA+shift+f10", "NVDA+shift+f10", "todo"),
+    ("Browse mode", "Native selection mode", "NVDA+shift+f10", "NVDA+shift+f10", "toggle_native_selection"),
     ("Browse mode", "Start of container", "shift+comma", "shift+comma", "builtin:quick_nav"),
     ("Browse mode", "Past end of container", "comma", "comma", "builtin:quick_nav"),
     ("Single letters", "Heading", "h", "h", "builtin:quick_nav"),
