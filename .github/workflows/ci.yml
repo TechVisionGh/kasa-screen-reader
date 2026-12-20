@@ -111,11 +111,17 @@ jobs:
           tag = os.environ["KASA_RELEASE_TAG"]
           asset = os.environ["KASA_RELEASE_ASSET"]
           base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
+          # The spoken "what is new" text: Kasa reads it in the update question and the website shows it
+          # (before, both read a web address).
+          import sys
+          sys.path.insert(0, "src")
+          from kasa_sr.core.whats_new import summary
+          notes = summary(version) or f"Kasa Screen Reader {version}."
           manifest = {
               "version": version,
               "url": f"{base}/download/{tag}/{asset}",
               "sha256": os.environ["KASA_RELEASE_HASH"],
-              "notes": f"Kasa Screen Reader {version}. Release notes: {base}/tag/{tag}",
+              "notes": notes,
           }
           Path("version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY

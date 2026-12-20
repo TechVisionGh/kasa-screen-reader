@@ -2,40 +2,60 @@
 and /download, which streams the newest installer (from the pinned GitHub commit) under this address."""
 import html, json, pathlib
 
-KEYS = [
- ("Basics", [("Control","Stop speech"),("Shift","Pause or resume speech"),
-   ("Ctrl+Alt+K","Start Kasa (if Kasa is on, restart the speech)"),("Kasa+Q","Turn Kasa off (press twice to confirm)"),
-   ("Kasa+F1","Keyboard help"),("Kasa+1","Keyboard help mode: press keys to hear what they do"),
-   ("Kasa+U","Check for updates"),("Kasa+Alt+S","Start Kasa by itself when you sign in to Windows (on or off)"),("Kasa+Ctrl+K","Restart speech"),("Kasa+Ctrl+S","Kasa settings: keyboard layout, start at sign in, mouse, hints and more"),("Kasa+Alt+J","Join the Kasa testers community on WhatsApp"),("Kasa+Shift+H","Usage hints on or off, for example Press Enter to open"),("Kasa+Ctrl+F12","Send a problem report to the maker (asks you first, nothing you read is sent)"),("Kasa+Alt+F12","Share a small daily health summary (on or off, off unless you turn it on)")]),
- ("Reading", [("Kasa+Up","Read the focused item again"),("Kasa+Down","Say all: read on until you press a key"),
-   ("Kasa+L","Current line (twice: spell it)"),("Kasa+K","Current word (twice: spell it)"),
-   ("Kasa+Full stop","Current letter (twice: phonetic, as in alpha)"),("Kasa+Tab","Where am I"),
-   ("Kasa+T","Window title"),("Kasa+Shift+T","Time, date and battery"),("Kasa+R","Repeat the last thing said"),
-   ("Kasa+Ctrl+R","Repeat what was interrupted"),("Kasa+H","Speech history"),
-   ("Kasa+Shift+Up, Kasa+Shift+Down","Step through recent speech"),("Kasa+F","Formatting at the cursor")]),
- ("Speech and voice", [("Kasa+Page Up, Kasa+Page Down","Faster or slower"),
-   ("Kasa+Ctrl+Left, Kasa+Ctrl+Right","Choose a voice setting"),("Kasa+Ctrl+Up, Kasa+Ctrl+Down","Change that setting"),
-   ("Kasa+Shift+V","Choose another voice"),("Kasa+P","Punctuation level"),("Kasa+2","Echo each character on or off"),
-   ("Kasa+3","Echo each word on or off"),("Kasa+Ctrl+P","Keep the current speech rate for this program"),
-   ("Kasa+Shift+D","Pronunciation dictionary: teach Kasa how a word should sound, hear it, keep it")]),
- ("Web pages (browse mode)", [("Kasa+Space","Switch between browse mode and focus mode"),
-   ("Enter on a text box","Start typing there; Escape goes back to browse mode"),
-   ("H, K, F, B, T, L, G, D","Next heading, link, form field, button, table, list, graphic, landmark (add Shift to go back)"),
-   ("Ctrl+Left, Ctrl+Right","Move by word"),("Ctrl+Up, Ctrl+Down","Move by paragraph"),
-   ("Shift with the arrows","Select text"),("Ctrl+C","Copy the selection"),("Ctrl+Alt+arrows","Move around a table"),
-   ("Kasa+F7","List of headings, links and fields"),("Kasa+Ctrl+F, Kasa+F3","Find, find next"),
-   ("Kasa+F11","List of browser tabs"),("Kasa+F9, Kasa+F10","Mark the start of text, copy from the mark to here")]),
- ("WhatsApp", [("Kasa+Alt+W","Newest message received"),("Kasa+Shift+W","Messages received in this chat"),
-   ("Kasa+Alt+H","Recent announcements from all chats"),("Kasa+Ctrl+W","Automatic chat reading on or off"),
-   ("Ctrl+W","Close the chat"),("Ctrl+C on a message","Copy the whole message"),("Enter on a message","Reply to it (Shift+Enter: its options)"),("Kasa+Alt+A, Kasa+Alt+E","Answer a call, end or decline a call"),("Kasa+Alt+Space","Play or pause a voice message"),("Kasa+Alt+M, Kasa+Alt+Enter","Record a voice message, send it"),("Kasa+Shift+U","Say or hide the phone numbers of group senders not in your contacts")]),
- ("Pictures and text recognition", [("Automatic","Pictures, stickers and GIFs are described when you reach them"),
-   ("Kasa+Shift+I","Describe the picture you are on"),("Kasa+O","Read the words in a picture or control"),
-   ("Kasa+Alt+P","Read a scanned PDF, every page"),("Kasa+Alt+D","Describe the scene of the video you are watching"),("Kasa+Shift+O","Keep reading new text in this window")]),
- ("Exploring", [("Kasa+N","Explore the screen without moving focus"),("Kasa+Ctrl+M","Read what is under the mouse"),
-   ("Kasa+Ctrl+L","Give a button your own name")]),
- ("History and tools", [("Kasa+Shift+N","Notification history"),("Kasa+Alt+V","Clipboard history"),
-   ("Kasa+Ctrl+T","Talking clock"),("Kasa+4","Check an amount in words and digits"),
-   ("Kasa+F12","Save a note of a problem at the exact place it happens")]),
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "src"))
+from kasa_sr.core.input_manager import InputManager  # noqa: E402  the keys Kasa really uses, never a copy
+
+# Groups for the keys page, by command. Anything not listed goes under "More tools".
+GROUPS = [
+    ("Basics", {"stop_speech", "pause_resume_speech", "restart_speech", "reset_speech", "quit", "open_settings",
+                "open_help_search", "toggle_keyboard_help", "check_update", "toggle_start_at_sign_in",
+                "keyboard_profile_chooser", "kasa_modifier_settings", "pass_through_next", "open_community",
+                "send_problem_report", "toggle_share_diagnostics", "toggle_usage_hints"}),
+    ("Reading", {"say_focus", "say_all", "read_line", "read_word", "read_char", "where_am_i", "read_window_title",
+                 "time_and_battery", "say_time", "repeat_last_spoken", "repeat_interrupted", "open_speech_history",
+                 "speech_history_older", "speech_history_newer", "report_formatting", "what_changed",
+                 "return_to_last_place", "read_edit_selection"}),
+    ("Speech and voice", {"speech_rate_up", "speech_rate_down", "cycle_punctuation", "cycle_studio_voice",
+                          "cycle_system_voice", "toggle_echo_characters", "toggle_echo_words", "app_profile",
+                          "open_dictionary", "settings_ring_next", "settings_ring_previous", "settings_ring_increase",
+                          "settings_ring_decrease", "toggle_private_mode"}),
+    ("Web pages", {"toggle_browse_focus", "elements_list", "find_text", "find_next", "find_previous", "tab_list",
+                   "copy_mark", "copy_to_here", "remember_app_mode"}),
+    ("WhatsApp", None),  # every description that starts with "WhatsApp:"
+    ("Kasa Assistant (voice commands)", {"assistant_summon", "assistant_wake_phrase", "offline_assistant"}),
+    ("Pictures and text recognition", {"ocr_focused", "ocr_watch", "read_pdf", "read_paper", "describe_scene",
+                                       "ai_describe", "ai_recognize", "ai_ask", "ai_accept_label", "ai_cloud_toggle",
+                                       "ai_set_key", "name_control"}),
+]
+
+
+def key_groups():
+    im = InputManager()
+    groups = {name: [] for name, _ in GROUPS}
+    groups["More tools"] = []
+    for b in im.bindings.values():
+        if "not ready yet" in b.description:
+            continue
+        where = "More tools"
+        for name, commands in GROUPS:
+            if (commands is None and b.description.startswith("WhatsApp")) or (commands and b.command in commands):
+                where = name
+                break
+        groups[where].append((b.gesture.replace("Kasa+,", "Kasa+Comma").replace("Kasa+.", "Kasa+Full stop"),
+                              b.description.removeprefix("WhatsApp: ")))
+    return [(name, rows) for name, rows in groups.items() if rows]
+
+
+BROWSE_KEYS = [
+    ("Down and Up arrows", "Next or previous line"), ("Ctrl+Left, Ctrl+Right", "Move by word"),
+    ("Ctrl+Up, Ctrl+Down", "Move by paragraph"),
+    ("H, K, F, B, T, L, I, G, D, E, X, C, R", "Next heading, link, form field, button, table, list, list item, "
+     "graphic, landmark, edit box, check box, combo box, radio button. Add Shift to go back"),
+    ("1 to 6", "Next heading at that level"), ("Enter or Space", "Press a link or button; on a text box, start typing"),
+    ("Escape", "Leave a text box and go back to reading"), ("Shift with the arrows", "Select text"),
+    ("Ctrl+C", "Copy the selection"), ("Ctrl+Alt with the arrows", "Move around a table"),
 ]
 
 CSS = """
@@ -79,66 +99,76 @@ No tracking, no cookies, no adverts on this site.</p></footer></body></html>"""
 
 home = page("/", "Kasa Screen Reader: free screen reader for Windows", """
 <h1>Kasa Screen Reader</h1>
-<p>A free screen reader for Windows 10 and 11, built in Ghana for our community. Kasa speaks what is on the screen
-with the Eloquence voice, reads websites, WhatsApp, Word and scanned PDFs, and describes pictures.</p>
+<p>A free screen reader for Windows 10 and 11, built in Ghana for our community. Kasa reads the screen aloud with
+Eloquence, Windows voices or natural voices that run on your own computer. It reads websites, WhatsApp, Word,
+scanned PDFs and coding tools, describes pictures, and understands spoken requests.</p>
 {{NOTICE}}
 <div class="card"><h2 id="get">Get Kasa</h2>
-<p>Version <strong>{{VERSION}}</strong>. About 13 MB. Windows 10 or 11.</p>
+<p>Version <strong>{{VERSION}}</strong>. About 14 MB. Windows 10 or 11.</p>
 <p><a class="button" href="/download">Download Kasa {{VERSION}}</a></p>
 <p>What is new: {{NOTES}}</p>
 <details><summary>Check that your download is genuine</summary>
 <p>The SHA-256 fingerprint of this version is <span class="mono">{{SHA}}</span>. Kasa's own updater checks it for you.</p></details></div>
 <div class="card note"><h2>Please read: Kasa is still being tested</h2>
 <p>Kasa is young. It is not yet as complete or as polished as NVDA or JAWS, and you will meet things that do not
-work well. Keep your main screen reader installed and switch to Kasa when you want to test. Your feedback decides
-what is fixed and built next.</p></div>
+work well. Keep your main screen reader installed and switch to Kasa when you want to test. Kasa updates often,
+and your feedback decides what is fixed next.</p></div>
 <h2>Install</h2>
-<ol><li>Download Kasa and open the file.</li>
+<ol><li>Close NVDA or JAWS first: they use the same keys.</li>
+<li>Download Kasa and open the file.</li>
 <li>Windows may say it does not recognise the app, because Kasa is not signed yet. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-<li>The setup asks a few questions, as NVDA and JAWS do: start Kasa by itself when you sign in to Windows,
-which Kasa key to use, updates and pictures. Choose with Space and the arrows, then press Enter.</li>
-<li>Close NVDA or JAWS first: they use the same keys.</li>
+<li>The setup asks a few questions: start Kasa by itself when you sign in, which Kasa key to use, updates and
+pictures. Choose with Space and the arrows, then press Enter.</li>
 <li>Press <strong>Ctrl+Alt+K</strong> to start Kasa. You hear a chime, then Kasa speaks.</li>
-<li>From then on Kasa starts by itself when you sign in. When an update is ready, Kasa asks before installing it.
-Kasa+U checks any time. The Kasa key is CapsLock or Insert.</li>
-<li>Join the Kasa testers community on WhatsApp and tell us what works and what does not.</li></ol>
-<div class="card note"><h2>Join the testers community</h2>
-<p>After installing, please join our WhatsApp community and send your issues and ideas there. Tell us what you
-expected, what Kasa did instead, and which program you were in. In Kasa, Kasa+Alt+J opens the community, and
-Kasa+Ctrl+F12 sends a problem report straight to the maker.</p>
-<p><a href="https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w" rel="noopener">Join the Kasa testers community on WhatsApp</a></p></div>
+<li>Kasa then asks which keys are familiar to you: Kasa Standard (Kasa's own keys), Kasa Navigator (NVDA keys)
+or Kasa Classic (JAWS keys). You can change it later with Kasa+Ctrl+Shift+K.</li>
+<li>When an update is ready, Kasa tells you what is new and asks before installing it. Kasa+U checks any time.</li></ol>
+<h2>Coming from NVDA or JAWS</h2>
+<p>Choose Kasa Navigator for NVDA keys or Kasa Classic for JAWS keys, and the keys you know work as you expect: Insert+F12 says the time
+and, pressed twice quickly, the date; Insert+N or Insert+J opens the settings; Insert+T reads the title. Kasa then
+also uses the words those screen readers use, such as "unavailable" and "read only". Kasa reads web pages in browse
+mode and lists, menus and tree items without repeating their role, as NVDA and JAWS do.</p>
 <h2>What Kasa does today</h2>
-<ul><li>Speaks with the Eloquence voice, dictionaries included</li>
-<li>Browse mode for websites, with quick keys for headings, links and fields, word and paragraph moves, selecting and copying</li>
-<li>WhatsApp: new messages, Read more, stickers and emoji, Ctrl+W closes chats</li>
+<ul><li>Speaks with Eloquence (with pronunciation dictionaries), Windows voices, or natural voices that work offline: Linda, Grace, Ruth, Hannah, David, Samuel, Daniel and Cori start quickly; ten more natural voices sound richer but start more slowly on older computers</li>
+<li>Browse mode for websites in Chrome, Edge, Firefox, Brave, Opera, Vivaldi and others, with quick keys, word and paragraph moves, selecting and copying</li>
+<li>Reads search suggestions as you type: Windows Start search and the browser address bar</li>
+<li>WhatsApp: new messages, long messages read in full with Read more opened for you, replies, calls, voice messages and stickers</li>
+<li>Kasa Assistant (Kasa+A): say a request such as "what time is it", "read the latest message", "turn it up" or "send a WhatsApp message"</li>
 <li>Emoji read by name, for example "face with tears of joy" or "Ghana flag"</li>
 <li>Pictures, stickers and GIFs described out loud, and words in pictures read</li>
-<li>Pictures and text boxes in Word documents</li>
 <li>Scanned PDFs read page by page, offline</li>
+<li>Number and amount boxes, with Kasa+4 to check an amount in words and digits</li>
 <li>Terminals and coding tools</li>
 <li>Notification and clipboard history, talking clock, battery alerts</li>
-<li>Notifications read in a different voice without moving you</li>
 <li>Remembers your place on pages you visit again</li></ul>
 <p><a href="/keys">See every key</a>.</p>
 <h2>Picture descriptions</h2>
 <p>For this testing period, pictures are described through a free online service. Only the picture is sent,
 never your whole screen or a password field, and it is not stored. It may be busy at times or switched off later.
 You can add your own free Gemini key with Kasa+Shift+K.</p>
-<h2 id="feedback">Send feedback</h2>
+<div class="card note"><h2 id="feedback">Join the testers community</h2>
 <p>Use Kasa for a few days, then tell us what works, what failed (where you were and what you pressed), and
-<strong>what you rely on in NVDA, JAWS, Narrator or TalkBack that you miss in Kasa</strong>. Press <strong>Kasa+F12</strong>
-at the place a problem happens to save a note. Send feedback in the community group, or open an issue on
-<a href="https://github.com/TechVisionGh/kasa-screen-reader/issues">the project page</a>.</p>
+<strong>what you rely on in NVDA, JAWS, Narrator or TalkBack that you miss in Kasa</strong>. In Kasa, Kasa+Alt+J
+opens the community, and Kasa+Ctrl+F12 sends a problem report straight to the maker (it asks first, and nothing
+you read is sent).</p>
+<p><a href="https://chat.whatsapp.com/BhE5xVMjQtr3GaxWLgdz4w" rel="noopener">Join the Kasa testers community on WhatsApp</a></p></div>
 """)
 
-rows = []
-for cat, keys in KEYS:
-    trs = "".join(f'<tr><th scope="row">{html.escape(k)}</th><td>{html.escape(d)}</td></tr>' for k, d in keys)
-    rows.append(f'<table><caption>{html.escape(cat)}</caption><thead><tr><th scope="col">Keys</th>'
-                f'<th scope="col">What it does</th></tr></thead><tbody>{trs}</tbody></table>')
-keys = page("/keys", "Kasa keys", "<h1>Kasa keys</h1><p>The Kasa key is <strong>CapsLock</strong> or <strong>Insert</strong>: "
-            "hold it and press the other key. Press CapsLock twice quickly for real Caps Lock. In Kasa, press "
-            "Kasa+F1 to search these keys, or Kasa+1 to hear what any key does.</p>" + "".join(rows))
+def key_table(caption, pairs):
+    trs = "".join(f'<tr><th scope="row">{html.escape(k)}</th><td>{html.escape(d)}</td></tr>' for k, d in pairs)
+    return (f'<table><caption>{html.escape(caption)}</caption><thead><tr><th scope="col">Keys</th>'
+            f'<th scope="col">What it does</th></tr></thead><tbody>{trs}</tbody></table>')
+
+
+rows = [key_table(cat, pairs) for cat, pairs in key_groups()]
+names = [cat for cat, _ in key_groups()]
+rows.insert(names.index("Web pages") + 1 if "Web pages" in names else len(rows),
+            key_table("Keys inside a web page (browse mode)", BROWSE_KEYS))
+keys = page("/keys", "Kasa keys", "<h1>Kasa keys</h1><p>These are the keys of Kasa's own keyboard style. The Kasa key "
+            "is <strong>CapsLock</strong> or <strong>Insert</strong>: hold it and press the other key. Press CapsLock "
+            "twice quickly for real Caps Lock. If you chose Kasa Navigator (NVDA keys) or Kasa Classic (JAWS keys), "
+            "the keys you know from those screen readers work instead. In Kasa, press Kasa+F1 to search the keys of the style you use, or Kasa+1 to "
+            "hear what any key does.</p>" + "".join(rows))
 
 about = page("/about", "About Kasa and its maker", """
 <h1>About Kasa</h1>

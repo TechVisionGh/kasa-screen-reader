@@ -2,5 +2,5 @@
   "version": "0.55.28",
   "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.28/KasaSetup-0.55.28-x64.exe",
   "sha256": "8ae04282fb3635875c0b933501aa2d9e9971d31aac9a427ed0c55a539b1213e7",
-  "notes": "Kasa Screen Reader 0.55.28. Release notes: https://github.com/TechVisionGh/kasa-screen-reader/releases/tag/v0.55.28"
+  "notes": "Bug fix. Opening a WhatsApp group with Enter no longer says Reply was not found a moment later, and Kasa only presses Reply inside a message's own options."
 }
