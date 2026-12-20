@@ -328,9 +328,16 @@ def _close_log() -> None:
         _LOG.close()
 
 
-def _single_instance() -> bool:
+def _single_instance(secure: bool = False) -> bool:
     if sys.platform != "win32":
         return True
+    if secure:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        # Its own lock: your own Kasa keeps running in your session while the prompt is up.
+        _single_instance.handle = k32.CreateMutexW(None, False, "Local\\KasaScreenReaderSecureScreen")
+        return ctypes.get_last_error() != 183
     if os.environ.get("KASA_INSTANCE_HELD") == "1":
         return True  # the launcher already took the lock before loading anything (packaging/kasa_launcher.py)
     import ctypes
@@ -387,6 +394,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--export-scorecard", action="store_true", help="Print logged barriers as the 9.1 scorecard")
     parser.add_argument("--no-run", action="store_true", help="Do not start the live screen reader")
     parser.add_argument("--driver", help="Speech driver for --say/--list-voices: sapi5, eloquence, or a plug-in")
+    parser.add_argument("--secure-desktop", action="store_true", help=argparse.SUPPRESS)  # started by Windows there
     args = parser.parse_args(argv)
 
     if args.natural_voice_self_test:
@@ -467,10 +475,19 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(line)
         return 0
 
-    settings = load_settings()
+    secure = bool(args.secure_desktop and sys.platform == "win32" and getattr(sys, "frozen", False))
+    if secure:
+        # The copy in Program Files, started by Windows on the sign-in screen or an admin prompt: its own settings
+        # (written there by setup, only administrators can change them), never your folder's.
+        from pathlib import Path as _Path
+        from .core.secure_screens import secure_driver
+        settings = load_settings(_Path(sys.executable).parent / "systemConfig" / "settings.json")
+        secure_driver(settings, str(_Path(sys.executable).parent))
+    else:
+        settings = load_settings()
     barrier_path = default_config_dir() / "barriers.csv"
     sr = KasaScreenReader(
-        safe_mode=args.safe_mode, settings=settings,
+        safe_mode=args.safe_mode or secure, settings=settings,
         barrier_log=BarrierLog(barrier_path, settings.record_control_names_in_barrier_log),
     )
     try:
@@ -546,7 +563,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
 
         if sys.platform == "win32" and not args.no_run:
-            if not _single_instance():
+            if not _single_instance(secure):
                 _fallback_say("Kasa Screen Reader is already running.")
                 return 0
             from .platform_win.runtime import WindowsRuntime
@@ -556,6 +573,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                        + (f" (last run did not close: {previous})" if previous else ""))
             try:
                 runtime = WindowsRuntime(sr, log=_write_log)
+                runtime.secure = secure
                 runtime.startup_notice = run_marker.notice(previous)
                 code = runtime.run()
                 run_marker.end(default_config_dir())  # closed normally
@@ -566,7 +584,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                               "from the Start menu. Details are in the Kasa log file.")
                 return 1
             finally:
-                save_settings(sr.capture_settings())
+                if not secure:
+                    save_settings(sr.capture_settings())
                 _close_log()
 
         print(sr.startup())

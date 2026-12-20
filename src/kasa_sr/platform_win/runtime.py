@@ -1888,6 +1888,98 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif after_dialog == "restore_defaults":
             threading.Thread(target=self._restore_defaults, name="kasa-restore-defaults", daemon=True).start()
 
+    # ------------------------------------------------------------------ secure screens (sign-in, admin prompts)
+    def _lock_down(self) -> None:
+        """On a secure screen Kasa runs with system rights: only reading and moving work (NVDA's secure mode)."""
+        from ..core.secure_screens import LOCKED_WORDS, SECURE_COMMANDS
+        handlers = self.sr.input_manager._handlers
+        for command in list(handlers):
+            if command not in SECURE_COMMANDS:
+                handlers[command] = lambda: LOCKED_WORDS
+        self.log("secure screen: locked down")
+
+    def _secure_screens_started(self) -> None:
+        """Tell Windows Kasa is running (so admin prompts get the secure copy), and offer to update that copy
+        when Kasa itself was updated since."""
+        from .. import __version__
+        from . import secure_screens as ss
+        try:
+            if not ss.is_registered():
+                return
+            ss.notify(3)
+            old = ss.installed_version()
+            st = self.sr.settings
+            if old and old != __version__ and getattr(st, "secure_update_asked", "") != __version__:
+                st.secure_update_asked = __version__
+                self._save_settings_soon()
+                if self._stop.wait(20):
+                    return
+                answer = self._ask_user(
+                    f"Kasa on the sign-in screen and admin prompts is still version {old}. Update it to {__version__} "
+                    "now? Windows will ask for permission.", "Kasa on secure screens",
+                    choices=["Update now", "Not now"], selected=0)
+                if answer == "Update now":
+                    self._secure_screens_setup(ss.logon_enabled())
+        except Exception:
+            self.log("secure screens:\n" + traceback.format_exc())
+
+    def _secure_screens_menu(self) -> None:
+        from . import secure_screens as ss
+        registered = ss.is_registered()
+        choices = ["Sign-in screen and admin prompts", "Admin prompts only"]
+        if registered:
+            choices.append("Stop using Kasa on these screens")
+        answer = self._ask_user(
+            "Kasa can read the Windows sign-in screen and the prompts that ask for administrator permission. "
+            "This copies Kasa to Program Files once. Where should Kasa read?", "Kasa on secure screens",
+            choices=choices, selected=0)
+        if answer == choices[0] or answer == choices[1]:
+            self._secure_screens_setup(answer == choices[0])
+        elif registered and answer == choices[-1]:
+            self._secure_screens_remove()
+
+    def _uac_hint(self) -> None:
+        self.sr.speech.speak("Windows will now ask for permission on a secure screen, which Kasa cannot read yet. "
+                             "Press Alt Y to allow. Press Escape to refuse.", priority=SpeechPriority.URGENT_ALERT)
+        time.sleep(5.5)  # let it finish before Windows switches screens and the sound stops
+
+    def _secure_screens_setup(self, logon: bool) -> None:
+        import json as _json
+        from dataclasses import asdict
+        from .. import __version__
+        from ..core.secure_screens import secure_settings, setup_script
+        from ..speech.eloquence import find_eci_dll
+        from . import secure_screens as ss
+        if not getattr(sys, "frozen", False):
+            self.say("Secure screens work with installed Kasa only.", SpeechPriority.DIRECT_REQUEST)
+            return
+        source = os.path.dirname(sys.executable)
+        eci = find_eci_dll(getattr(self.sr.settings, "eloquence_dll", None) or None)
+        settings = secure_settings(asdict(self.sr.capture_settings()), ss.secure_dir(),
+                                   os.path.basename(eci) if eci else None)
+        script = setup_script(source, __version__, _json.dumps(settings), os.path.dirname(eci) if eci else None, logon)
+        self._uac_hint()
+        ok = ss.run_elevated(script)
+        if ok and ss.is_registered() and ss.installed_version() == __version__:
+            ss.notify(3)
+            where = "the sign-in screen and admin prompts" if logon else "admin prompts"
+            self.log(f"secure screens set up: logon={logon}")
+            self.say(f"Done. Kasa will now read {where}. On those screens Kasa only reads and moves; its tools stay "
+                     "off for safety.", SpeechPriority.DIRECT_REQUEST)
+        else:
+            self.log("secure screens setup did not finish")
+            self.say("Kasa was not set up for secure screens. Windows permission was refused or the copy did not "
+                     "finish. You can try again from the Kasa menu, Tools.", SpeechPriority.DIRECT_REQUEST)
+
+    def _secure_screens_remove(self) -> None:
+        from ..core.secure_screens import remove_script
+        from . import secure_screens as ss
+        self._uac_hint()
+        ss.notify(2)
+        ok = ss.run_elevated(remove_script())
+        self.say("Kasa no longer reads secure screens." if ok and not ss.is_registered() else
+                 "Kasa could not be removed from secure screens.", SpeechPriority.DIRECT_REQUEST)
+
     def _kasa_menu(self) -> None:
         """Kasa+K: the Kasa menu, like NVDA's (NVDA+N): settings by category, tools, help, restart speech, exit."""
         from ..core.kasa_menu import menu_entries
@@ -1915,6 +2007,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         if action == "natural_voices":
             self._natural_voices_menu()
+            return
+        if action == "secure_screens":
+            self._secure_screens_menu()
             return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
@@ -5118,6 +5213,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _save_settings_soon(self) -> None:
         """Write the settings now (in the background), so a crash or power cut never loses what you saved."""
+        if getattr(self, "secure", False):
+            return  # on a secure screen Kasa never writes anything
         def save():
             try:
                 from ..core.settings import save_settings
@@ -10445,7 +10542,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .awake import KeepAudioAwake, stay_responsive
         stay_responsive(log=self.log)  # never in Windows 11's efficiency mode: keys answered at once after idle
         self._audio_awake = KeepAudioAwake(self.log)
-        installed_setup = self._apply_setup_choices()
+        secure = getattr(self, "secure", False)
+        installed_setup = self._apply_setup_choices() if not secure else False
+        if secure:
+            self._lock_down()
         sr.speech.speak_emoji = sr.settings.speak_emoji
         from ..apps import chat_rows as _chat_rows
         _chat_rows.HIDE_SENDER_NUMBERS = getattr(sr.settings, "whatsapp_hide_numbers", True)
@@ -10461,7 +10561,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading import browse_buffer as _bb
         _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
         backend = sr.start_speech()
-        self._start_audio_mix()
+        if not secure:
+            self._start_audio_mix()
         if getattr(sr.settings, "braille", True):
             threading.Thread(target=self._start_braille, name="kasa-braille-start", daemon=True).start()
         self.log(f"speech backend: {backend}; voices: {sr.speech.worker.voice_names if sr.speech.worker else []}")
@@ -10492,6 +10593,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             self.log("focus restore failed:\n" + traceback.format_exc())
         try:
+            if secure:
+                raise RuntimeError("secure screen")  # no WhatsApp there
             from ..apps.whatsapp import WhatsAppMonitor
             from .uia_adapter import foreground_process_id, process_name
             from .winevents import foreground_window
@@ -10504,11 +10607,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             self.chat = None
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
-        threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in (
-            (self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
-            (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
-            (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
-            (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"))]
+        workers = [(self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
+                   (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
+                   (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
+                   (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock")]
+        if secure:  # no listening for the assistant and no restart signal from another program on a secure screen
+            workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]
+        threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in workers]
         for t in threads:
             t.start()
         if self._mouse_on():
@@ -10521,15 +10626,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._startup_done.set()  # the focus thread now says where you are, after this message
         self._sync_assistant_voice()
         self._ready_on_time()
-        self._welcome_after_setup(installed_setup)
-        if not sr.security.safe_mode:
-            self._health_report_later()
-        if sr.settings.check_updates and not getattr(self, "safe_mode", False):
-            self._update_check_later()
-        # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
-        threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
-        threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
-        self._start_app_link()
+        if not secure:
+            self._welcome_after_setup(installed_setup)
+            if not sr.security.safe_mode:
+                self._health_report_later()
+            if sr.settings.check_updates and not getattr(self, "safe_mode", False):
+                self._update_check_later()
+            # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
+            threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
+            threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
+            self._start_app_link()
+            threading.Thread(target=self._secure_screens_started, name="kasa-secure-notify", daemon=True).start()
         if not boundary.has_ui_access:
             self.log(boundary.note)
         previous_flag = self._set_screen_reader_flag(True)
@@ -10544,6 +10651,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except Exception:
                     pass
             self._release_mouse_buttons()  # never leave a mouse button held down
+            if not secure:
+                try:
+                    from .secure_screens import notify
+                    notify(2)  # Kasa stopped: Windows stops starting it on administrator prompts
+                except Exception:
+                    pass
             self._stop.set()
             self._audio_awake.stop()
             if getattr(self, "_braille_display", None) is not None:

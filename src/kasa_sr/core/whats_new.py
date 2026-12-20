@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.40": "New: Kasa can read the Windows sign-in screen and administrator prompts. Open the Kasa menu with Kasa+K, then Tools, then Kasa on the sign-in screen and admin prompts. It asks Windows for permission once. On those screens Kasa only reads and moves, for safety.",
     "0.55.39": "Kasa+K now opens the Kasa menu, like NVDA's Insert+N: Settings with every category, Tools, Help, Restart speech and Exit. It works in every profile. In Navigator, link destination moves to Kasa+Shift+K. Kasa+Alt+Shift+K still opens settings straight away.",
     "0.55.38": "Bug fix. In WhatsApp, Enter on a group or chat in the chat list opens it again. Since 0.55.37 it opened the chat's options, such as Mute and Leave group. Enter replies only to messages in the open conversation.",
     "0.55.37": "Bug fix. In WhatsApp, Enter on a message replies again, including messages WhatsApp leaves unmarked, as in many groups. The context key or Shift F10 on a message opens its options, with Reply, Copy and Forward. Where WhatsApp ignores Enter, Kasa opens the options with a right-click.",
