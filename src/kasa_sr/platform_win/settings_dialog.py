@@ -58,7 +58,8 @@ function Add-Field($flow, $label, $control) {
     $caption.Text = $label
     $caption.AutoSize = $true
     $flow.Controls.Add($caption)
-    $control.AccessibleName = $label
+    # The & only marks the Alt letter on screen; in the name Kasa read it aloud ("and Synthesizer", 20 December).
+    $control.AccessibleName = $label.Replace('&&', [char]1).Replace('&', '').Replace([string][char]1, '&')
     $control.Width = 480
     $flow.Controls.Add($control)
 }

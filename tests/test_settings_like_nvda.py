@@ -74,7 +74,8 @@ class TestTabOrder(unittest.TestCase):
         stops = self.stops("Speech")
         names = [s.split("|")[0] for s in stops]
         for name in ("Synthesizer", "Voice", "Rate, percent", "Punctuation level"):
-            self.assertIn(name, [n.replace("&", "") for n in names])
+            self.assertIn(name, names)  # the name alone: no & read aloud before it (owner, 20 December)
+        self.assertFalse([n for n in names if "&" in n and not n.startswith(("&OK", "&Cancel", "&Apply"))], names)
         self.assertEqual([s.split("|")[1] for s in stops[-4:-1]], ["&OK", "&Cancel", "&Apply"])
         self.assertEqual(stops[-1], "back:&Cancel")
 
