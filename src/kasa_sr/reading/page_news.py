@@ -58,3 +58,12 @@ def news_speech(items: Sequence) -> str:
     if more > 0:
         text += f". And {more} more"
     return text
+
+
+NEAR_PRESS_ITEMS = 20
+
+
+def near_press(fresh, pressed_at: int, distance: int = NEAR_PRESS_ITEMS) -> bool:
+    """True when new content appeared close to the item you pressed (a message by the button, an error by the
+    form, a key above the button), which is what answers a press."""
+    return any(abs(i - pressed_at) <= distance for i in fresh)

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.29": "Bug fix. Pressing a link or button that changes something far down the page, such as Download on the Kasa website, keeps you where you were instead of jumping to the bottom.",
     "0.55.28": "Bug fix. Opening a WhatsApp group with Enter no longer says Reply was not found a moment later, and Kasa only presses Reply inside a message's own options.",
     "0.55.27": "Bug fixes. Returning to a web page says its title once and your line, without browse mode or back where you were. WhatsApp chat list rows are not described as stickers. Enter on a button that opens a menu is never pressed twice, and Space on a check box only says a state the page reports.",
     "0.55.26": "Bug fixes. Kasa plus F12 says the time, and every quick press after it says the date, as NVDA and JAWS do. WhatsApp Read more is found and opened more reliably, so long messages are read to the end, and Enter on Read more reads on.",

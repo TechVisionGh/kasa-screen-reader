@@ -65,3 +65,11 @@ class ReplyNotFoundOnlyInOptions(unittest.TestCase):
         self.assertFalse(wa_options_open(node(Role.EDIT)))      # the group opened: you are in its message box
         self.assertFalse(wa_options_open(node(Role.REGION)))
         self.assertFalse(wa_options_open(None))
+
+
+class AfterPressStaysNearby(unittest.TestCase):
+    def test_new_content_near_the_press(self):
+        from kasa_sr.reading.page_news import near_press
+        self.assertTrue(near_press([12], 10))   # a message right after the button
+        self.assertTrue(near_press([3], 10))    # a key shown above it
+        self.assertFalse(near_press([84], 10))  # the end of the page changed: stay on Download

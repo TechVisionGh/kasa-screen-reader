@@ -5543,10 +5543,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except Exception:
             pass
-        from ..reading.page_news import new_items, news_speech
+        from ..reading.page_news import near_press, new_items, news_speech
         from .winevents import foreground_window
         hwnd = foreground_window()
         started = time.monotonic()
+        pressed_at = before.index
         for at in self.AFTER_PRESS_CHECKS:
             time.sleep(max(0.0, started + at - time.monotonic()))
             if (self.buffer is not before or foreground_window() != hwnd
@@ -5564,6 +5565,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             fresh = new_items(before.items, after.items)
             if not fresh:
                 continue
+            if not near_press(fresh, pressed_at):
+                # Something changed far from what you pressed (the end of the page): not an answer to the press.
+                # Stay on the link or button, as NVDA does. Pressing Download on the Kasa site moved you to the
+                # bottom of the page (owner, 20 December).
+                if self.sr.settings.debug_log:
+                    self.log(f"after press: {len(fresh)} new items far from the press, staying put")
+                return
             if (self.buffer is not before or foreground_window() != hwnd
                     or getattr(self, "_last_key_time", 0.0) > started):
                 return
