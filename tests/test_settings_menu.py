@@ -87,9 +87,9 @@ class TestSettingsMenu(unittest.TestCase):
             $rate.Value = 150
             $f.Dispose()
         """)
-        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        from kasa_sr.platform_win.settings_dialog import powershell_file_command, script_file
         result = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", encoded],
+            powershell_file_command(script_file(script, "kasa_settings_test")),
             input=json.dumps(data) + "\n", capture_output=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)

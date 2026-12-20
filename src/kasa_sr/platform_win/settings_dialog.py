@@ -295,11 +295,30 @@ KEYBOARD_DEFAULTS = {
 }
 
 
+def script_file(script: str, name: str = "kasa_settings") -> str:
+    """The window's script as a file in your temp folder, run with -File. Passed on the command line it was at
+    31,716 of Windows' 32,767 characters (20 December): a little more and the settings window would not open."""
+    import hashlib
+    import os
+    import tempfile
+    digest = hashlib.sha1(script.encode("utf-8")).hexdigest()[:12]
+    path = os.path.join(tempfile.gettempdir(), f"{name}_{digest}.ps1")
+    if not os.path.exists(path):
+        tmp = path + f".{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8-sig") as fh:
+            fh.write(script)
+        os.replace(tmp, path)
+    return path
+
+
+def powershell_file_command(path: str) -> list:
+    return ["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", path]
+
+
 def open_settings(data: dict):
     """Yield only snapshots explicitly applied by the user."""
     data = {**KEYBOARD_DEFAULTS, **data}  # older callers: the Keyboard page still opens
-    script = base64.b64encode(_SCRIPT.encode("utf-16-le")).decode("ascii")
-    with subprocess.Popen(["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", script],
+    with subprocess.Popen(powershell_file_command(script_file(_SCRIPT)),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
         proc.stdin.write(json.dumps(data, ensure_ascii=True).encode("ascii") + b"\n")
