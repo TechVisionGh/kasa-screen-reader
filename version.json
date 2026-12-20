@@ -1,6 +1,6 @@
 {
-  "version": "0.55.50",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.50/KasaSetup-0.55.50-x64.exe",
-  "sha256": "5ba58f378947c2b1ece1a17bd06daf13e070af3fbdc55980732a4dcdaeb854b2",
-  "notes": "Closing a Kasa window takes you straight back to where you were, the desktop too, without reading WhatsApp on the way. WhatsApp stickers in wide chat windows are now described. Reply presses the message's own menu button. The reaction panel says to use Left and Right."
+  "version": "0.55.51",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.51/KasaSetup-0.55.51-x64.exe",
+  "sha256": "1099c3453313db795de59d5d6c25d44e96ec7400cedb912a5626612dbf7eb05e",
+  "notes": "Faster: Kasa's boxes and the settings window open almost at once. Kasa keeps a copy of PowerShell ready instead of starting one each time, which took about a second and a half. The sign-in screen copy is now complete, and clipboard reading is more reliable."
 }
