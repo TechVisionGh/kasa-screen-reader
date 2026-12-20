@@ -123,3 +123,11 @@ class QuotedNumbersHidden(unittest.TestCase):
                          "Good idea, to quoted message from an unsaved number, see you")
         self.assertEqual(h("Call me on +233 20 111 2222 tomorrow", True), "Call me on +233 20 111 2222 tomorrow")
         self.assertIn("+233", h("ok, to quoted message from +233 20 111 2222", False))  # numbers on: kept
+
+
+class StickerSizes(unittest.TestCase):
+    def test_full_width_sticker_message_is_looked_at(self):
+        from kasa_sr.ai.media_focus import may_hide_picture
+        self.assertTrue(may_hide_picture("Sticker", (666, 296, 1239, 496)))   # the owner's sticker message
+        self.assertFalse(may_hide_picture("Sticker", (97, 287, 554, 109)))    # a chat list row
+        self.assertFalse(may_hide_picture("", (666, 296, 1239, 496)))         # not a picture message

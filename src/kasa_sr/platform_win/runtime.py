@@ -1890,6 +1890,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Close the current Kasa dialog first.")
             return
         self._box_title = "Kasa settings"
+        import ctypes as _ct
+        settings_before = _ct.windll.user32.GetForegroundWindow()
         configure_virtualdj = False
         after_dialog = None
         try:
@@ -1911,6 +1913,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         finally:
             self._box_title = ""
             self._box_pulls, self._box_left_said = [], ""  # the next box starts afresh
+            if settings_before:
+                self._return_to(settings_before)
         if configure_virtualdj:
             self._vdj_setup()
         elif after_dialog == "natural_download":
@@ -2961,6 +2965,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         opened = wait(0.8)
         if opened is not False:
             return bool(opened)
+        # The message's own menu button, found inside the message and pressed directly.
+        try:
+            reader = self.sr_reader()
+            button, names = reader.wa_message_menu_button(getattr(reader, "last_focus_el", None))
+            if button is not None:
+                reader.press_element(button)
+                opened = wait(1.2)
+                self.log(f"whatsapp: message menu button pressed directly, options opened={bool(opened)}")
+                if opened is not False:
+                    return bool(opened)
+            else:
+                self.log("whatsapp: no menu button inside the message; its buttons: " + "; ".join(names[:12]))
+        except Exception:
+            self.log("whatsapp: message menu button:\n" + traceback.format_exc())
         # Newer WhatsApp: "For more options, press left or right arrow key to access context menu". Right arrow
         # walks the buttons inside the message; press the one that opens its menu (owner's log, 20 December).
         from ..apps.wa_actions import is_message_menu_button
@@ -2987,8 +3005,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from . import mouse
         before = mouse.position()
         x, y = b.left + min(b.width // 2, 200), b.top + b.height // 2  # inside the bubble, away from links at its end
+        self._mouse_quiet_until = time.monotonic() + 2.0  # the pointer passing over the message is not read
         mouse.click(x, y, button="right")
         opened = wait(1.2)
+        if opened is False:
+            # The menu may open without taking focus: find it and go into it.
+            try:
+                found = self.sr_reader().wa_open_popup()
+                if found is not None:
+                    found[1].SetFocus()
+                    opened = wait(0.8)
+            except Exception:
+                pass
         mouse.move(*before)
         self.log(f"whatsapp: options opened by right-click={bool(opened)}")
         return bool(opened)
@@ -5113,6 +5141,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+            if restore and before:
+                self._restore_focus = (time.monotonic() + 1.5, before)  # nothing else is read on the way back
         problem = ""
         try:
             if proc.stderr is not None:
@@ -5123,7 +5153,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log(f"box '{title}' closed: answered={bool(answer.strip())} exit={proc.returncode}"
                  + (f" error={problem}" if problem else ""))
         if restore and before:
-            self._front_hwnd(before)  # back to your window, not the taskbar
+            self._return_to(before)  # back to your window, not the next one Windows picks
         return answer.strip()
 
     # ------------------------------------------------------------ pronunciation dictionary
@@ -5219,6 +5249,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if found:
             self._bring_to_front(found[0])
         return bool(found)
+
+    def _return_to(self, hwnd) -> None:
+        """After a Kasa box or window: straight back to the window you were in (the desktop too), as NVDA does,
+        and only that one is read."""
+        self._restore_focus = (time.monotonic() + 1.5, hwnd)
+        self._front_hwnd(hwnd)
+        self._wake.set()
 
     def _front_hwnd(self, hwnd) -> None:
         import ctypes
@@ -6059,7 +6096,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         found = reader.wa_open_popup()
                         if found is not None:
                             kind, first = found
-                            self.say(kind, SpeechPriority.KEYBOARD_NAV)
+                            # The reaction row goes left and right (Up and Down did nothing, owner 20 December).
+                            self.say("Reactions. Left and Right arrows choose, Enter reacts, Escape closes."
+                                     if kind == "Reactions" else "Menu. Up and Down arrows choose, Enter selects.",
+                                     SpeechPriority.KEYBOARD_NAV)
                             try:
                                 first.SetFocus()  # its focus announcement reads the first item
                             except Exception:
@@ -7882,6 +7922,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  SpeechPriority.DIRECT_REQUEST)
                 elif getattr(self, "_box_left_said", ""):
                     self._box_left_said, self._box_pulls = "", []  # back in the box: start counting afresh
+            until, target = getattr(self, "_restore_focus", (0.0, 0))
+            if hwnd and target and hwnd != target and time.monotonic() < until:
+                # A Kasa box just closed and Windows put another window in front for a moment (WhatsApp, on 20
+                # December): Kasa is taking you back to your own window, so that one is not read.
+                threading.Timer(0.12, self._wake.set).start()
+                return
             previous_hwnd = getattr(self, "_focused_hwnd", 0)
             if node is not None and hwnd and previous_hwnd and hwnd != previous_hwnd:
                 st["last_id"] = st["last_sig"] = st["last_identity"] = None
@@ -8789,6 +8835,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._mouse_thread_on = False
 
     def _mouse_point(self, reader, x: int, y: int) -> None:
+        if time.monotonic() < getattr(self, "_mouse_quiet_until", 0.0):
+            return  # Kasa moved the pointer itself (a right-click for you): nothing to read
         el = reader.element_at_point(x, y)
         if el is None:
             return

@@ -1879,6 +1879,43 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return out
 
+    def wa_message_menu_button(self, message_el: Any):
+        """(the button inside a WhatsApp message that opens its menu, or None; the names of its buttons)."""
+        from ..apps.wa_actions import is_message_menu_button
+        names: List[str] = []
+        if message_el is None:
+            return None, names
+        try:
+            found = message_el.FindAll(4, self._uia.CreateOrCondition(
+                self._uia.CreatePropertyCondition(30003, 50000),          # button
+                self._uia.CreatePropertyCondition(30003, 50011)))         # menu item
+            for i in range(min(found.Length if found else 0, 60)):
+                e = found.GetElement(i)
+                name = (e.CurrentName or "").strip()
+                names.append(name[:30])
+                if is_message_menu_button(name):
+                    return e, names
+        except Exception:
+            pass
+        return None, names
+
+    def press_element(self, el: Any) -> bool:
+        """Invoke a control; failing that, its default action."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
+            pat = el.GetCurrentPattern(10000)
+            if pat:
+                pat.QueryInterface(IUIAutomationInvokePattern).Invoke()
+                return True
+        except Exception:
+            pass
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationLegacyIAccessiblePattern  # type: ignore
+            el.GetCurrentPattern(10018).QueryInterface(IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+            return True
+        except Exception:
+            return False
+
     def wa_open_popup(self) -> Any:
         """A menu or panel WhatsApp just opened without moving focus into it: ("Menu" or "Reactions", its first
         item), or None. Menus are found by type or ARIA role; the reaction panel by its emoji buttons."""

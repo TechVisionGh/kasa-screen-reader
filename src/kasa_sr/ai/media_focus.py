@@ -73,7 +73,9 @@ def may_hide_picture(kind: str, bounds: Optional[Rect]) -> bool:
     """The item's words name a picture it does not expose (a WhatsApp sticker message): look at the item itself.
     Only when it is tall enough to hold one. A chat list row whose last message was a sticker also says
     "Sticker", and its whole row (group name, preview, time) was described as a sticker (owner, 20 December)."""
-    return bool(kind and bounds and bounds[3] >= STICKER_MIN_HEIGHT and bounds[2] * bounds[3] <= 700 * 700)
+    # Height alone tells a message from a chat list row. The width can be the whole conversation pane: on the
+    # owner's screen a sticker message was 1239 wide and 496 tall, and was never described (20 December).
+    return bool(kind and bounds and STICKER_MIN_HEIGHT <= bounds[3] <= 900 and bounds[2] <= 2600)
 
 
 def with_kind(description: str, kind: str) -> str:
