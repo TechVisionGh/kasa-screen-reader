@@ -1,6 +1,6 @@
 {
-  "version": "0.55.38",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.38/KasaSetup-0.55.38-x64.exe",
-  "sha256": "96f600c7fe249837e70ee62691afaa17dfefa431967ae85645bc9ac36e549d69",
-  "notes": "Bug fix. In WhatsApp, Enter on a group or chat in the chat list opens it again. Since 0.55.37 it opened the chat's options, such as Mute and Leave group. Enter replies only to messages in the open conversation."
+  "version": "0.55.39",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.39/KasaSetup-0.55.39-x64.exe",
+  "sha256": "d691ec2ff82c29ed4657582264d12a3cea20f7f9d6bf4cc091216a4e1593df7a",
+  "notes": "Kasa+K now opens the Kasa menu, like NVDA's Insert+N: Settings with every category, Tools, Help, Restart speech and Exit. It works in every profile. In Navigator, link destination moves to Kasa+Shift+K. Kasa+Alt+Shift+K still opens settings straight away."
 }
