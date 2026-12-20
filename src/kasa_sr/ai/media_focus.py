@@ -66,6 +66,16 @@ def main_picture(pictures: Iterable[Tuple[str, Rect]], inside: Optional[Rect] = 
     return best
 
 
+STICKER_MIN_HEIGHT = 140  # a sticker message is about 190 pixels tall; a chat list row about 110
+
+
+def may_hide_picture(kind: str, bounds: Optional[Rect]) -> bool:
+    """The item's words name a picture it does not expose (a WhatsApp sticker message): look at the item itself.
+    Only when it is tall enough to hold one. A chat list row whose last message was a sticker also says
+    "Sticker", and its whole row (group name, preview, time) was described as a sticker (owner, 20 December)."""
+    return bool(kind and bounds and bounds[3] >= STICKER_MIN_HEIGHT and bounds[2] * bounds[3] <= 700 * 700)
+
+
 def with_kind(description: str, kind: str) -> str:
     """'Image may contain a cat' -> 'Sticker may contain a cat' when we know it is a sticker."""
     if kind and kind != "Image" and description.lower().startswith("image "):

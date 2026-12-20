@@ -92,7 +92,8 @@ def state_change_words(before, after) -> str:
     on = lambda node, flag: bool(node.states & flag)  # noqa: E731
     if after.role in (_Role.CHECKBOX, _Role.RADIO):
         label = after.check_state_word()
-        if label != before.check_state_word():
+        # A state Kasa could not read is not a change: NVDA only says states the control reports.
+        if label != before.check_state_word() and label != "check state unavailable":
             words.append(label)
     else:
         if on(before, _State.CHECKED) != on(after, _State.CHECKED):
@@ -4085,7 +4086,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.log(f"pictures in focus: {len(pictures)} found, kind={kind or '-'}, "
                              f"main={found[1][2:] if found else None} labelled={bool(found and found[0])} "
                              f"biggest={biggest} item={bounds}")
-                if found is None and kind and bounds and bounds[2] * bounds[3] <= 700 * 700:
+                from ..ai.media_focus import may_hide_picture
+                if found is None and may_hide_picture(kind, bounds):
                     found = ("", bounds)  # the message says sticker or photo but hides the picture: look at it
                 if found is None or not needs_description(found[0]) and not kind:
                     return  # no picture worth describing, or the page already labels it well
@@ -5326,10 +5328,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elif op == "autofill_check":
                     self._autofill_check(reader, req[1], req[2])
                 elif op == "browse_check_state":
-                    _, buffer, item, request = req
+                    _, buffer, item, request, *rest = req
                     if (self.buffer is buffer and buffer is not None and self.mode == "browse"
                             and self._check_request == request and buffer.line_action_item() is item):
-                        self._browse_check_state(reader, item)
+                        self._browse_check_state(reader, item, rest[0] if rest else 0)
                 elif op == "mouse_key":
                     self._mouse_key(reader, req[1])
                 elif op == "mouse_point":
@@ -5449,16 +5451,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
                              name="kasa-after-press", daemon=True).start()
 
-    def _browse_check_state(self, reader, item) -> None:
+    _CHECK_WORDS = {"checked", "not checked", "mixed selection", "half checked", "partially checked",
+                    "check state unavailable", "selected"}
+
+    def _browse_check_state(self, reader, item, attempt: int = 0) -> None:
+        """Say a check box's new state after Space. Pages often update it a moment later: read again until it
+        differs from before (up to about half a second), and never say a state that could not be read."""
         try:
             node = reader.element_to_node(item.handle)
             label = node.check_state_word()
         except Exception:
             label = None
-        label = label or "check state unavailable"
-        check_words = {"checked", "not checked", "mixed selection", "half checked", "partially checked",
-                       "check state unavailable", "selected"}
-        item.states = [s for s in item.states if s not in check_words] + [label]
+        before = next((s for s in item.states if s in self._CHECK_WORDS), None)
+        unknown = label in (None, "check state unavailable")
+        if (unknown or label == before) and attempt < 2:
+            request = getattr(self, "_check_request", 0)
+            buffer = self.buffer
+            timer = threading.Timer(0.2, self._request, args=("browse_check_state", buffer, item, request, attempt + 1))
+            timer.daemon = True
+            timer.start()
+            return
+        if unknown:
+            return  # the page does not say: silence, not "check state unavailable" (NVDA says nothing either)
+        item.states = [s for s in item.states if s not in self._CHECK_WORDS] + [label]
         self.say(label, SpeechPriority.KEYBOARD_NAV)
 
     def _activate_harder(self, reader, item) -> str:
@@ -5708,9 +5723,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._retry_while_empty(buffer)
         sounded = self._announce_input_mode(mode == "focus")
         first = buffer.current.speech() if buffer.current else "empty page"
-        where = "Back where you were. " if back else ""
-        mode_text = "" if sounded else f"{mode.capitalize()} mode. "
-        self.say(f"{title or 'Page'}. {mode_text}{where}{first}", SpeechPriority.KEYBOARD_NAV)
+        # Like NVDA and JAWS: the page title once (the focus announcement has usually just said it), no "Browse
+        # mode" (it is the normal way to read a page; only focus mode is worth a word), and your place restored
+        # silently. Before: "Title. Browse mode. Back where you were." on top of the title (owner, 20 December).
+        said = getattr(self, "_doc_title_said", ("", 0.0))
+        title_said = bool(title) and said[0] == title and time.monotonic() - said[1] < 3.0
+        title_text = "" if title_said else f"{title or 'Page'}. "
+        mode_text = "Focus mode. " if mode == "focus" and not sounded else ""
+        self.say(f"{title_text}{mode_text}{first}", SpeechPriority.KEYBOARD_NAV)
 
     def _retry_while_empty(self, buffer) -> None:
         """A page read before it finished loading has nothing in it (Chrome, 17 December: "0 items", then arrow
@@ -5940,6 +5960,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                               ["expanded" if expanded else "collapsed"]
         self._page_changed = time.monotonic()
 
+    def _focus_key(self):
+        """A key for the element that has keyboard focus now, or None when it cannot be read."""
+        reader = getattr(self, "_uia_reader", None)
+        if reader is None:
+            return None
+        try:
+            focused = reader._uia.GetFocusedElement()
+            return reader.runtime_key(focused) if focused else None
+        except Exception:
+            return None
+
     def _say_button_change(self, el, before, item=None) -> None:
         """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does. A button
         that shows collapsed or expanded but ignored the press (Claude Desktop's 'Ran command' details, 15 December)
@@ -5953,7 +5984,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         tries = [None, None]
         if expandable:
             tries += ["expand", "click"]
+        from .winevents import foreground_window
+        window, focus = foreground_window(), self._focus_key()
         for step in tries:
+            if step is not None and (foreground_window() != window
+                                     or (focus is not None and self._focus_key() not in (None, focus))):
+                return  # the press opened a menu, dialog or page: pressing again would close or repeat it
             if step == "expand":
                 self._try_expand_pattern(el, before[2] if before else None)
             elif step == "click":
@@ -8524,6 +8560,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                       and time.monotonic() - feedback[2] < 2.0)
                 if (sr.settings.announce_window_changes and node.window_title != node.name
                         and not is_task_switcher_label(node.window_title) and not title_already_said):
+                    if (node.role == Role.DOCUMENT and node.name and node.window_title.startswith(node.name)
+                            and text.startswith(node.name + ". ")):
+                        text = text[len(node.name) + 2:]  # "Inbox - Google Chrome" already says "Inbox"
                     text = f"{node.window_title}. {text}"
             from ..core.office_roles import is_noise
             if is_noise(node, time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5):
@@ -8532,6 +8571,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # check): the title was read twice (owner's log, 19 December). For pages, the same title in the same
             # program is the same page.
             source = (("document", node.app_name, node.name) if node.role == Role.DOCUMENT else node.runtime_id)
+            if node.role == Role.DOCUMENT and node.name:
+                self._doc_title_said = (node.name, time.monotonic())  # the page reader need not say it again
             if not self._repeat.allow(text, source) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True)

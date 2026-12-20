@@ -109,7 +109,8 @@ class TestBrowseCheckStates(unittest.TestCase):
         self.assertEqual(item.states, ["required", "mixed selection"])
         self.assertEqual(runtime.say.call_args.args[0], "mixed selection")
         reader.element_to_node = lambda handle: node(Role.CHECKBOX, State.MIXED)
-        runtime._browse_check_state(reader, item)
+        # Unchanged state: Kasa reads again (pages update late) and says it on the last reading (0.55.27).
+        runtime._browse_check_state(reader, item, attempt=2)
         self.assertEqual(item.states, ["required", "mixed selection"])
         self.assertEqual(runtime.say.call_args.args[0], "mixed selection")
 

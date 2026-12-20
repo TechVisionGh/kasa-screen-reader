@@ -280,7 +280,9 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
         rt._building_key = "doc-2|News"
         rt._build_buffer_async(Reader([]), object(), "doc-2|News", "body", "News", "chrome", False)
         self.assertEqual(rt.buffer.index, 33)
-        self.assertIn("Back where you were", self.spoken[-1])
+        # Your place is restored silently, as NVDA and JAWS do (0.55.27): no "Back where you were", no "Browse mode".
+        self.assertNotIn("Back where you were", self.spoken[-1])
+        self.assertNotIn("Browse mode", self.spoken[-1])
         self.assertIn("Line 33", self.spoken[-1])
 
     def test_repeated_focus_words_are_not_said_twice(self):
