@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.52": "Bug fix. During WhatsApp and other calls, Windows lowered or muted every other sound, Kasa's voice too. Kasa now asks Windows to keep its voice at full volume during calls, as NVDA does.",
     "0.55.51": "Faster: Kasa's boxes and the settings window open almost at once. Kasa keeps a copy of PowerShell ready instead of starting one each time, which took about a second and a half. The sign-in screen copy is now complete, and clipboard reading is more reliable.",
     "0.55.50": "Closing a Kasa window takes you straight back to where you were, the desktop too, without reading WhatsApp on the way. WhatsApp stickers in wide chat windows are now described. Reply presses the message's own menu button. The reaction panel says to use Left and Right.",
     "0.55.49": "Bug fix. If Windows refuses Kasa's focus notifications when Kasa starts, as it did after the last update, Kasa now tries again instead of falling back to slower checking for the whole session. This prevents missed and late announcements.",

@@ -139,9 +139,18 @@ def _take_string(raw) -> str:  # pragma: no cover - Windows only
 
 
 class WinSession:  # pragma: no cover - Windows only
-    def __init__(self, key: str, pid: int, system: bool, volume, channels) -> None:
+    def __init__(self, key: str, pid: int, system: bool, volume, channels, control=None) -> None:
         self.key, self.pid, self.system = key, pid, system
         self._volume, self._channels = volume, channels
+        self._control = control
+
+    def keep_during_calls(self) -> bool:
+        """Never lowered or muted by Windows during a call ("When Windows detects communications activity"), as
+        NVDA asks for its own voice. Kasa went silent during WhatsApp calls (owner, 20 December)."""
+        if self._control is None:
+            return False
+        self._control.SetDuckingPreference(True)
+        return True
 
     def get_volume(self) -> float:
         return float(self._volume.GetMasterVolume())
@@ -185,7 +194,7 @@ def list_sessions() -> List["WinSession"]:  # pragma: no cover - Windows only
                     channels = ctl.QueryInterface(IChannelAudioVolume)
                 except Exception:
                     channels = None
-                out.append(WinSession(key, pid, system, volume, channels))
+                out.append(WinSession(key, pid, system, volume, channels, ctl))
             except Exception:
                 continue
     return out
@@ -261,8 +270,25 @@ class AudioThread:  # pragma: no cover - Windows only
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except Exception:
             pass
+        kept: set = set()
+        next_call_check = 0.0
         try:
             while not self._stop.wait(0.1):
+                now = time.monotonic()
+                if now >= next_call_check:  # Kasa's own voice is never silenced by Windows during calls
+                    next_call_check = now + 2.0
+                    try:
+                        own = self._own_pids()
+                        for s in list_sessions():
+                            if s.pid in own and s.key not in kept:
+                                try:
+                                    if s.keep_during_calls():
+                                        kept.add(s.key)
+                                        self._log(f"audio: Kasa's voice kept during calls (pid {s.pid})")
+                                except Exception:
+                                    kept.add(s.key)
+                    except Exception:
+                        pass
                 try:
                     self.mixer.tick(bool(self._speaking()))
                 except Exception as exc:
