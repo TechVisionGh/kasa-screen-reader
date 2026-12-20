@@ -48,7 +48,9 @@ class VdjClient:
         if self.password:
             req.add_header("Authorization", "Bearer " + self.password)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:  # noqa: S310 - fixed local address
+            # Straight to this computer: never through a proxy or VPN set in Windows, which can refuse 127.0.0.1.
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=self.timeout) as r:  # noqa: S310 - fixed local address
                 self.last_error = ""
                 return r.read(4096).decode("utf-8", "replace").strip()
         except urllib.error.HTTPError as e:
@@ -230,7 +232,8 @@ def recording_summary(q: Query) -> str:
 
 
 # ------------------------------------------------------------------ Kasa Bridge (every VirtualDJ edition)
-BRIDGE_NAME = "KasaBridge.dll"
+BRIDGE_NAME = "Kasa Bridge.dll"  # the same as its master effect name, which VirtualDJ may look up by file name
+OLD_BRIDGE_NAMES = ("KasaBridge.dll",)  # before 0.55.59: removed so VirtualDJ never loads two copies
 
 
 def bridge_info(local_appdata: str) -> Optional[tuple]:
@@ -331,6 +334,12 @@ def install_bridge(source: str, vdj_folders: List[str], vdj_running: bool = Fals
         for sub in BRIDGE_FOLDERS:
             target_dir = os.path.join(folder, "Plugins64", sub)
             target = os.path.join(target_dir, BRIDGE_NAME)
+            for old in OLD_BRIDGE_NAMES:
+                try:
+                    os.remove(os.path.join(target_dir, old))
+                    result = "installed"
+                except OSError:
+                    pass  # not there, or VirtualDJ holds it until it closes
             try:
                 if os.path.isfile(target) and same(target):
                     continue
@@ -413,3 +422,15 @@ HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track o
 
 #: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
 BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}
+
+
+def bridge_log_tail(local_appdata: str, lines: int = 8) -> str:
+    """The last lines Kasa Bridge wrote about what VirtualDJ did with it, for Kasa's log ('' when none)."""
+    import os
+    path = os.path.join(local_appdata or "", "KasaScreenReader", "vdj-bridge-log.txt")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            kept = [line.strip() for line in f.read().splitlines() if line.strip()]
+            return " | ".join(kept[-lines:])
+    except OSError:
+        return ""

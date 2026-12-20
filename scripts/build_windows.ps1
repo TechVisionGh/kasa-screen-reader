@@ -110,12 +110,12 @@ $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
 New-Item -ItemType Directory -Force -Path "build\vdj" | Out-Null
 New-Item -ItemType Directory -Force -Path "dist\KasaScreenReader\VirtualDJ" | Out-Null
 $compile = "call `"$vcvars`" >nul && cl /nologo /O2 /EHsc /std:c++17 /MT /LD vdj_bridge\KasaBridge.cpp " +
-           "/Fobuild\vdj\ /Fe:dist\KasaScreenReader\VirtualDJ\KasaBridge.dll /link /DEF:vdj_bridge\KasaBridge.def " +
+           "/Fobuild\vdj\ /Fe:`"dist\KasaScreenReader\VirtualDJ\Kasa Bridge.dll`" /link /DEF:vdj_bridge\KasaBridge.def " +
            "&& cl /nologo /O2 /EHsc /std:c++17 /MT vdj_bridge\BridgeTest.cpp /Fobuild\vdj\ /Fe:build\vdj\BridgeTest.exe"
 & cmd /c $compile
 if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ did not build." }
-Remove-Item "dist\KasaScreenReader\VirtualDJ\KasaBridge.lib", "dist\KasaScreenReader\VirtualDJ\KasaBridge.exp" -ErrorAction SilentlyContinue
-& "build\vdj\BridgeTest.exe" "dist\KasaScreenReader\VirtualDJ\KasaBridge.dll"
+Remove-Item "dist\KasaScreenReader\VirtualDJ\Kasa Bridge.lib", "dist\KasaScreenReader\VirtualDJ\Kasa Bridge.exp" -ErrorAction SilentlyContinue
+& "build\vdj\BridgeTest.exe" "dist\KasaScreenReader\VirtualDJ\Kasa Bridge.dll"
 if ($LASTEXITCODE -ne 0) { throw "Kasa Bridge for VirtualDJ failed its self-test." }
 
 # Kasa Bridge for Premiere Pro: a UXP plugin, shipped as a .ccx (a zip with manifest.json at its top), which

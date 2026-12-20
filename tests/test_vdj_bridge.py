@@ -32,7 +32,7 @@ class TestKasaBridge(unittest.TestCase):
             with open(source, "wb") as f:
                 f.write(b"MZ bridge v1")
             self.assertEqual(install_bridge(source, folders), "installed")
-            target = os.path.join(docs, "VirtualDJ", "Plugins64", "AutoStart", "KasaBridge.dll")
+            target = os.path.join(docs, "VirtualDJ", "Plugins64", "AutoStart", "Kasa Bridge.dll")
             self.assertTrue(os.path.isfile(target))
             self.assertEqual(install_bridge(source, folders), "current")
             with open(source, "wb") as f:
@@ -63,7 +63,7 @@ class TestKasaBridge(unittest.TestCase):
                 f.write(b"MZ")
             self.assertEqual(install_bridge(source, folders), "installed")
             self.assertTrue(os.path.isfile(os.path.join(local, "VirtualDJ", "Plugins64", "AutoStart",
-                                                        "KasaBridge.dll")))
+                                                        "Kasa Bridge.dll")))
 
     def test_copy_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as root:
@@ -109,7 +109,7 @@ class TestFreeEdition(unittest.TestCase):
             folder, source = self.vdj(root)
             self.assertEqual(install_bridge(source, [folder]), "installed")
             for sub in ("SoundEffect", "AutoStart"):
-                self.assertTrue(os.path.isfile(os.path.join(folder, "Plugins64", sub, "KasaBridge.dll")))
+                self.assertTrue(os.path.isfile(os.path.join(folder, "Plugins64", sub, "Kasa Bridge.dll")))
             text = open(os.path.join(folder, "settings.xml"), encoding="utf-8").read()
             self.assertIn(f"<masterEffects>{BRIDGE_EFFECT}</masterEffects>", text)
             self.assertTrue(os.path.isfile(os.path.join(folder, "settings.xml.kasa-backup")))
@@ -135,3 +135,31 @@ class TestFreeEdition(unittest.TestCase):
             folder, source = self.vdj(root, "<masterEffects>Echo,Flanger,Reverb</masterEffects>")
             self.assertEqual(install_bridge(source, [folder]), "full")
             self.assertIn("full", install_message("full"))
+
+
+class TestBridgeName(unittest.TestCase):
+    def test_file_named_like_its_master_effect_and_old_copy_removed(self):
+        # 20 December: installed as KasaBridge.dll but listed as "Kasa Bridge" in the master effects; never reached
+        from kasa_sr.apps.virtualdj import BRIDGE_EFFECT, BRIDGE_NAME
+        self.assertEqual(BRIDGE_NAME, BRIDGE_EFFECT + ".dll")
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, "VirtualDJ")
+            old = os.path.join(folder, "Plugins64", "SoundEffect", "KasaBridge.dll")
+            os.makedirs(os.path.dirname(old))
+            open(old, "wb").close()
+            open(os.path.join(folder, "database.xml"), "w").close()
+            source = os.path.join(root, "src.dll")
+            with open(source, "wb") as f:
+                f.write(b"MZ")
+            install_bridge(source, [folder])
+            self.assertFalse(os.path.exists(old))
+            self.assertTrue(os.path.isfile(os.path.join(folder, "Plugins64", "SoundEffect", BRIDGE_NAME)))
+
+    def test_bridge_log_tail(self):
+        from kasa_sr.apps.virtualdj import bridge_log_tail
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(bridge_log_tail(root), "")
+            os.makedirs(os.path.join(root, "KasaScreenReader"))
+            with open(os.path.join(root, "KasaScreenReader", "vdj-bridge-log.txt"), "w") as f:
+                f.write("a\nb\n\nc\n")
+            self.assertEqual(bridge_log_tail(root, 2), "b | c")

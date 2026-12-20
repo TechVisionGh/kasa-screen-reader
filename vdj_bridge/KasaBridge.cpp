@@ -123,6 +123,43 @@ static std::wstring InfoFile()
     return path;
 }
 
+// A short record of what VirtualDJ did with the bridge, so Kasa can say why it cannot reach VirtualDJ
+// (owner, 20 December 2026: installed and in the master effects, yet never reached). Kasa copies it to its log.
+static void Log(const std::string &line)
+{
+    wchar_t *base = nullptr;
+    std::wstring path;
+    if (SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base) == S_OK)
+    {
+        path = std::wstring(base) + L"\\KasaScreenReader";
+        CreateDirectoryW(path.c_str(), nullptr);
+        path += L"\\vdj-bridge-log.txt";
+    }
+    if (base) CoTaskMemFree(base);
+    if (path.empty()) return;
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    bool big = GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) && info.nFileSizeLow > 65536;
+    HANDLE h = CreateFileW(path.c_str(), big ? GENERIC_WRITE : FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
+                           big ? CREATE_ALWAYS : OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char stamp[64];
+    wsprintfA(stamp, "%04d-%02d-%02d %02d:%02d:%02d pid %lu: ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+              t.wSecond, GetCurrentProcessId());
+    std::string text = std::string(stamp) + line + "\r\n";
+    DWORD written = 0;
+    WriteFile(h, text.data(), (DWORD)text.size(), &written, nullptr);
+    CloseHandle(h);
+}
+
+static std::string GuidText(const GUID &g)
+{
+    char buf[64];
+    wsprintfA(buf, "%08lx-%04x-%04x-%02x%02x", g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[1]);
+    return buf;
+}
+
 static bool SendAll(SOCKET s, const std::string &data)
 {
     size_t sent = 0;
@@ -236,11 +273,16 @@ static void StartServer()  // called with server::lock held
 {
     if (server::running) return;
     server::token = RandomToken();
-    if (server::token.empty()) return;
+    if (server::token.empty()) { Log("could not make a password"); return; }
     WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { Log("network start failed"); return; }
     server::listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (server::listener == INVALID_SOCKET) { WSACleanup(); return; }
+    if (server::listener == INVALID_SOCKET)
+    {
+        Log("socket failed: " + std::to_string(WSAGetLastError()));
+        WSACleanup();
+        return;
+    }
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);  // this computer only, never the network
@@ -252,6 +294,7 @@ static void StartServer()  // called with server::lock held
     }
     if (!server::port || listen(server::listener, 8) != 0)
     {
+        Log("no free port from 47810 (error " + std::to_string(WSAGetLastError()) + ")");
         closesocket(server::listener);
         server::listener = INVALID_SOCKET;
         WSACleanup();
@@ -260,6 +303,7 @@ static void StartServer()  // called with server::lock held
     WriteInfo();
     server::running = true;
     server::thread = std::thread(Serve);
+    Log("answering Kasa on 127.0.0.1 port " + std::to_string(server::port));
 }
 
 static void StopServer()  // called without server::lock
@@ -281,6 +325,8 @@ public:
         std::lock_guard<std::mutex> guard(server::lock);
         server::loaded.push_back(this);
         if (!server::cb) server::cb = cb;
+        Log(std::string("loaded by VirtualDJ (copy ") + std::to_string(server::loaded.size()) + ")" +
+            (cb ? "" : ", but VirtualDJ gave no way to ask it questions"));
         StartServer();
         return S_OK;
     }
@@ -290,7 +336,7 @@ public:
         info->PluginName = "Kasa Bridge";
         info->Author = "Tech Vision GH";
         info->Description = "Lets Kasa Screen Reader read VirtualDJ's decks and browser for blind DJs";
-        info->Version = "1.1";
+        info->Version = "1.2";
         info->Flags = 0;
         info->Bitmap = nullptr;
         return S_OK;
@@ -308,7 +354,7 @@ public:
             if (server::cb == cb) server::cb = server::loaded.empty() ? nullptr : server::loaded.front()->cb;
             last = server::loaded.empty() && server::running;
         }
-        if (last) StopServer();
+        if (last) { Log("VirtualDJ unloaded the bridge"); StopServer(); }
         delete this;
         return S_OK;
     }
@@ -318,9 +364,27 @@ public:
 extern "C" HRESULT __stdcall DllGetClassObject(const GUID &rclsid, const GUID &riid,
                                                                     void **ppObject)
 {
-    if (memcmp(&rclsid, &CLSID_VdjPlugin8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+    static std::atomic<bool> first{true};
+    if (first.exchange(false))
+    {
+        char exe[MAX_PATH] = {0};
+        GetModuleFileNameA(nullptr, exe, MAX_PATH);
+        Log(std::string("bridge 1.2 opened by ") + exe);  // never in DllMain: that runs under the loader lock
+    }
+    if (memcmp(&rclsid, &CLSID_VdjPlugin8, sizeof(GUID)) != 0)
+    {
+        Log("VirtualDJ asked for an unknown plugin class " + GuidText(rclsid));
+        return CLASS_E_CLASSNOTAVAILABLE;
+    }
     if (memcmp(&riid, &IID_IVdjPluginBasic8, sizeof(GUID)) != 0 &&
-        memcmp(&riid, &IID_IVdjPluginDsp8, sizeof(GUID)) != 0) return CLASS_E_CLASSNOTAVAILABLE;
+        memcmp(&riid, &IID_IVdjPluginDsp8, sizeof(GUID)) != 0)
+    {
+        Log("VirtualDJ asked for a plugin kind the bridge is not: " + GuidText(riid));
+        return CLASS_E_CLASSNOTAVAILABLE;
+    }
+    Log(std::string("VirtualDJ created the bridge as a ") +
+        (memcmp(&riid, &IID_IVdjPluginDsp8, sizeof(GUID)) == 0 ? "sound effect" : "plugin"));
     *ppObject = new KasaBridge();
     return NO_ERROR;
 }
+

@@ -7654,14 +7654,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if time.monotonic() - getattr(self, "_vdj_warned", -999.0) < 60:
             return
         self._vdj_warned = time.monotonic()
-        from ..apps.virtualdj import not_connected_message
+        from ..apps.virtualdj import bridge_info, bridge_log_tail, not_connected_message
+        local = os.environ.get("LOCALAPPDATA", "")
+        self.log(f"virtualdj: not reached ({client.last_error or 'no answer'} on port {client.port}); "
+                 f"bridge running={bridge_info(local) is not None}; bridge says: "
+                 f"{bridge_log_tail(local) or 'nothing: VirtualDJ has never opened the bridge file'}")
         self.say(not_connected_message(client.last_error, client.port, getattr(self, "_vdj_bridge_state", "")),
                  SpeechPriority.DIRECT_REQUEST)
 
     def _vdj_install_bridge(self) -> str:
         """Put Kasa Bridge into VirtualDJ's plugins folder (also when VirtualDJ was installed after Kasa)."""
         from ..apps.virtualdj import install_bridge, virtualdj_folders
-        source = os.path.join(os.path.dirname(sys.executable), "VirtualDJ", "KasaBridge.dll")
+        source = os.path.join(os.path.dirname(sys.executable), "VirtualDJ", "Kasa Bridge.dll")
         folders = virtualdj_folders(_documents_folder(), os.environ.get("OneDrive", ""),
                                     os.environ.get("LOCALAPPDATA", ""))
         result = install_bridge(source, folders, vdj_running=self._vdj_running())
