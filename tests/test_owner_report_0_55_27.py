@@ -55,3 +55,13 @@ class NoSecondPressAfterFocusMoves(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplyNotFoundOnlyInOptions(unittest.TestCase):
+    def test_only_when_the_options_are_open(self):
+        from kasa_sr.platform_win.runtime import wa_options_open
+        self.assertTrue(wa_options_open(node(Role.MENU_ITEM)))
+        self.assertTrue(wa_options_open(node(Role.BUTTON)))  # some versions show the options as buttons
+        self.assertFalse(wa_options_open(node(Role.EDIT)))      # the group opened: you are in its message box
+        self.assertFalse(wa_options_open(node(Role.REGION)))
+        self.assertFalse(wa_options_open(None))

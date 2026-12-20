@@ -85,6 +85,13 @@ def deleted_tail(old: Optional[str], new: Optional[str]) -> str:
     return ""
 
 
+def wa_options_open(node) -> bool:
+    """True when WhatsApp's options for a message have focus: a menu, its items, or the row of option buttons
+    some versions show. Not the message box or a chat or message row, where Enter opening a group lands."""
+    from ..core.models import Role as _Role
+    return node is not None and (node.role in (_Role.MENU, _Role.MENU_ITEM, _Role.BUTTON) or bool(node.dialog_title))
+
+
 def state_change_words(before, after) -> str:
     """Speak actual changes, not duplicate or unrelated selection flags."""
     from ..core.models import Role as _Role, State as _State
@@ -1753,14 +1760,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     time.sleep(0.1)
                     if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
                         return
+                    if not wa_options_open(self._focus_node()):
+                        continue  # the options are not open (yet): never press a Reply elsewhere in the chat
                     root = reader.foreground_root()
                     if root is not None and self._wa_press(reader, [root], wa.REPLY, "reply",
                             guard=lambda: hwnd == foreground_window() and
                             (not context or getattr(self, "_last_move_key", 0.0) <= context[2])):
                         self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
                         return
-                self.say("Reply was not found in this message's options. They are open: arrow to choose.",
-                         SpeechPriority.DIRECT_REQUEST)
+                # Only when the message's options really opened. Enter on a chat or group in the list opens it
+                # instead, and "Reply was not found" two seconds later, while you sat in the group, made no sense
+                # (owner, 20 December): then Kasa says nothing, and the focus announcement says where you are.
+                if wa_options_open(self._focus_node()):
+                    self.say("Reply was not found in this message's options. They are open: arrow to choose.",
+                             SpeechPriority.DIRECT_REQUEST)
                 return
             windows = self._wa_windows(reader)
             if not windows:
