@@ -1,6 +1,6 @@
 {
-  "version": "0.55.36",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.36/KasaSetup-0.55.36-x64.exe",
-  "sha256": "2274ab4c2dff33b134ffb06e115a0ca0a2d236a5e8b2d4bd6d2b1eeeb94c21e2",
-  "notes": "Braille displays: Kasa now works with displays that follow the HID braille standard, over USB or Bluetooth, such as Focus, Brailliant, Mantis, Chameleon and Orbit Reader. The display shows what Kasa says, pans with its thumb keys, and types with its braille keys. Kasa+Control+Alt+B finds it again."
+  "version": "0.55.37",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.37/KasaSetup-0.55.37-x64.exe",
+  "sha256": "04d0df89870aa4063308d05bd235e989826df2e2658e8330c0f204562330bdaa",
+  "notes": "Bug fix. In WhatsApp, Enter on a message replies again, including messages WhatsApp leaves unmarked, as in many groups. The context key or Shift F10 on a message opens its options, with Reply, Copy and Forward. Where WhatsApp ignores Enter, Kasa opens the options with a right-click."
 }
