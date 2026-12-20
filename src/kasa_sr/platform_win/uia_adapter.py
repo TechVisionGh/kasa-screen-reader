@@ -1426,6 +1426,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             whatsapp_web = False
 
+        math_box = None  # the screen box of an equation already read: its parts are not items of their own
         table_no, cell = -1, None  # the table cell the following items are in (row, column from 0)
         posts = []
         markers = []  # (position, container): an article, block quote, frame... begins at the next item
@@ -1477,6 +1478,28 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     continue
                 in_closed_combo = ""
             role = (cached(e, UIA_ARIA_ROLE, (str,)) or "").lower()
+            if math_box is not None:
+                try:
+                    r = e.GetCachedPropertyValue(30001)
+                    inside_math = (r and len(r) == 4 and r[0] >= math_box[0] - 1 and r[1] >= math_box[1] - 1
+                                   and r[0] + r[2] <= math_box[0] + math_box[2] + 1
+                                   and r[1] + r[3] <= math_box[1] + math_box[3] + 1)
+                except Exception:
+                    inside_math = False
+                if inside_math:
+                    continue
+                math_box = None
+            if role == "math":
+                words = self.math_words(e)
+                item = BrowseItem(TEXT, words, key=self.runtime_key(e), handle=e)
+                item.starts.append("math")
+                items.append(item)
+                try:
+                    r = e.GetCachedPropertyValue(30001)
+                    math_box = (float(r[0]), float(r[1]), float(r[2]), float(r[3])) if r and len(r) == 4 else None
+                except Exception:
+                    math_box = None
+                continue
             start = _START_ROLES.get(role) or ("frame" if ctype == 50030 and i > 0 else
                                                "tab control" if ctype == 50018 else
                                                "division" if ctype == 50026 else "")  # a div or group (JAWS Z)
@@ -1855,6 +1878,44 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             pass
         return out
+
+    def math_words(self, el: Any) -> str:
+        """An equation in words, from the parts the browser exposes (see core/math_speech.py)."""
+        from ..core.math_speech import MathNode, equation_words
+        walker = self._uia.RawViewWalker
+        budget = [300]
+
+        def build(e, depth=0):
+            budget[0] -= 1
+            try:
+                role = (e.GetCurrentPropertyValue(UIA_ARIA_ROLE) or "") or (e.CurrentLocalizedControlType or "")
+                node = MathNode(str(role), (e.CurrentName or "").strip())
+            except Exception:
+                return MathNode("row")
+            if depth < 25 and budget[0] > 0:
+                try:
+                    child = walker.GetFirstChildElement(e)
+                    while child and budget[0] > 0:
+                        node.children.append(build(child, depth + 1))
+                        child = walker.GetNextSiblingElement(child)
+                except Exception:
+                    pass
+            if node.children and node.name and kind_is_row(node.role):
+                node.name = ""
+            return node
+
+        def kind_is_row(role):
+            from ..core.math_speech import kind_of
+            return kind_of(role) == "row"
+
+        try:
+            root = build(el)
+            # A page that gives the equation a spoken label (alt text) wins over its parts.
+            label = (el.CurrentName or "").strip()
+            words = equation_words(root)
+            return f"math, {label}" if label and len(label) > 1 and words == "math" else words
+        except Exception:
+            return "math"
 
     def list_view_columns(self, el: Any) -> List[Tuple[str, str]]:
         """(header, text) of each column of a list view row (File Explorer details, Outlook, Task Manager)."""

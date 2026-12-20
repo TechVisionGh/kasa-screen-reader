@@ -132,3 +132,38 @@ class WebTools(unittest.TestCase):
                 self.assertTrue([r for r in ROWS if r.profile == profile and r.command == command
                                  and r.status == "implemented"], (profile, command))
         self.assertEqual(QUICK_NAV_CHANGES["classic"]["f8"], ("select element", None))
+
+
+class PictureTools(unittest.TestCase):
+    def test_rtf_and_picture_types(self):
+        from kasa_sr.vision_comm.picture_files import is_picture, rtf_document
+        self.assertTrue(is_picture(r"C:\\x\\Photo.JPG"))
+        self.assertFalse(is_picture("notes.txt"))
+        doc = rtf_document("Receipt", ["Total {5} GH\u20b5", "back\\slash"])
+        self.assertTrue(doc.startswith("{\\rtf1"))
+        self.assertIn("Total \\{5\\} GH\\u8373?\\par", doc)
+        self.assertIn("back\\\\slash", doc)
+
+    def test_picture_and_magnifier_keys_everywhere(self):
+        from kasa_sr.core.input_manager import InputManager
+        from kasa_sr.core.keyboard_profiles import ROWS
+        standard = {b.command for b in InputManager().bindings.values()}
+        for command in ("describe_picture_file", "describe_camera_picture", "picture_to_word",
+                        "magnifier_toggle", "magnifier_zoom_in", "sync_view_braille_speech"):
+            self.assertIn(command, standard)
+            for profile in ("classic", "navigator"):
+                self.assertTrue([r for r in ROWS if r.profile == profile and r.command == command
+                                 and r.status == "implemented"], (profile, command))
+
+
+class MathSpeech(unittest.TestCase):
+    def test_fraction_power_root(self):
+        from kasa_sr.core.math_speech import MathNode as M, equation_words
+        x2 = M("superscript", children=[M("mi", "x"), M("mn", "2")])
+        frac = M("fraction", children=[M("row", children=[M("mi", "a"), M("mo", "+"), M("mn", "1")]), M("mn", "2")])
+        root = M("sqrt", children=[M("mn", "9")])
+        eq = M("math", children=[x2, M("mo", "="), frac, M("mo", "\u2212"), root])
+        self.assertEqual(equation_words(eq),
+                         "math, x squared equals fraction, a plus 1 over 2, end fraction minus square root of 9")
+        self.assertEqual(equation_words(M("math", children=[M("msub", children=[M("mi", "x"), M("mi", "i")])])),
+                         "math, x sub i")

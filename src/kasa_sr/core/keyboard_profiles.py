@@ -165,6 +165,27 @@ def _rows() -> List[Row]:
             "Drag and drop: press on an item to pick it up, then on another to drop it there.", "kasa", "Kasa features")
     add("navigator", "both", "Kasa+Alt+Shift+X", "cycle_smart_navigation",
         "Smart navigation: how much of a row is read as one line.", "kasa", "Kasa features")
+    # The magnifier, which JAWS leaves to ZoomText: Classic uses Kasa Standard's keys.
+    if True:
+        add("classic", "both", "Kasa+Alt+O", "magnifier_toggle", "Magnifier on or off (Windows Magnifier).", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+=", "magnifier_zoom_in", "Magnifier: zoom in.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+-", "magnifier_zoom_out", "Magnifier: zoom out.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+I", "magnifier_colours", "Magnifier: next colour filter.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+O", "magnifier_overview", "Magnifier: overview of the whole screen.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+Left", "magnifier_pan_left", "Magnifier: pan left.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+Right", "magnifier_pan_right", "Magnifier: pan right.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+Up", "magnifier_pan_up", "Magnifier: pan up.", "kasa", "Kasa features")
+        add("classic", "both", "Kasa+Alt+Shift+Down", "magnifier_pan_down", "Magnifier: pan down.", "kasa", "Kasa features")
+        add("classic", "desktop", "Kasa+M", "sync_view_braille_speech",  # laptop Kasa+M: prior character
+            "Bring the magnifier and braille to where Kasa is reading.", "kasa", "Kasa features")
+    add("navigator", "both", "Kasa+M", "sync_view_braille_speech",
+        "Bring the magnifier and braille to where Kasa is reading.", "kasa", "Kasa features")
+    # Picture tools NVDA has no key for: Navigator uses Kasa Standard's keys.
+    add("navigator", "both", "Kasa+Alt+Shift+F", "describe_picture_file", "Describe the picture file selected in File Explorer.", "kasa", "Kasa features")
+    add("navigator", "both", "Kasa+Alt+Shift+C", "describe_camera_picture", "Take a picture with the camera and describe it.", "kasa", "Kasa features")
+    add("navigator", "both", "Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word.", "kasa", "Kasa features")
+    add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
+        "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
     # NVDA's sound split, which JAWS has no key for: Classic keeps it on Kasa's own key.
     add("classic", "both", "Kasa+Alt+Shift+S", "cycle_sound_split",
         "Sound split: Kasa in one ear and other programs in the other, or off.", "kasa", "Kasa features")

@@ -336,11 +336,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("list_column_9", lambda: (self._request("list_column", 9), "")[1])
         im.register_handler("list_column_10", lambda: (self._request("list_column", 10), "")[1])
         self._register_profile_commands(im)
-        not_yet = {
-            "sync_view_braille_speech": "Braille and magnifier are not connected in this build yet.",
-        }
-        for cmd, msg in not_yet.items():
-            im.register_handler(cmd, lambda m=msg: m)
+        im.register_handler("sync_view_braille_speech", self._sync_view)
 
     # ------------------------------------------------------------------ updates
     def _update_check_later(self) -> None:
@@ -4388,6 +4384,82 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         answer = provider.ask(PROMPT_DESCRIBE, png)
         self._show_text_for_review("Description", f"{answer} (from {provider.name})")
+
+    def _math_interact(self) -> str:
+        """NVDA's interact with math: the equation you are on, in a window to read word by word."""
+        b = self.buffer
+        item = b.current if self.mode in ("browse", "focus") and b is not None else None
+        if item is None or "math" not in item.starts:
+            return "Not on an equation. Move to one in browse mode first."
+        self._show_text_for_review("Equation", item.name.removeprefix("math, "))
+        return ""
+
+    def _selected_picture(self) -> Optional[str]:
+        from .winevents import foreground_window
+        from ..vision_comm.picture_files import is_picture, selected_explorer_file
+        path = selected_explorer_file(foreground_window())
+        return path if path and is_picture(path) and os.path.isfile(path) else None
+
+    def _describe_picture_file(self) -> None:
+        """JAWS Picture Smart for a file: describe the picture selected in File Explorer."""
+        from ..ai.providers import PROMPT_DESCRIBE
+        from ..vision_comm.picture_files import picture_png
+        path = self._selected_picture()
+        if path is None:
+            self.say("Select a picture file in File Explorer first.", SpeechPriority.DIRECT_REQUEST)
+            return
+        provider, _ = self._ai_provider(picture=True)
+        if provider is None:
+            self.say("Describing pictures needs a local AI model or cloud AI allowed in Kasa settings.",
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        png = picture_png(path)
+        if png is None:
+            self.say("Windows could not open that picture.", SpeechPriority.DIRECT_REQUEST)
+            return
+        answer = provider.ask(PROMPT_DESCRIBE, png)
+        self._show_text_for_review("Description", f"{os.path.basename(path)}. {answer} (from {provider.name})")
+
+    def _describe_camera_picture(self) -> None:
+        """JAWS Picture Smart from a camera: take a picture with the camera and describe it."""
+        from ..ai.providers import PROMPT_DESCRIBE
+        from ..vision_comm.read_paper import capture_page_png
+        provider, _ = self._ai_provider(picture=True)
+        if provider is None:
+            self.say("Describing pictures needs a local AI model or cloud AI allowed in Kasa settings.",
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        self.say("Hold still. Taking a picture in 2 seconds.", SpeechPriority.DIRECT_REQUEST)
+        time.sleep(2.5)
+        try:
+            png = capture_page_png(1600, self.sr.settings.document_camera_index)
+        except Exception as exc:
+            self.say(str(exc) or "The camera could not take a picture.", SpeechPriority.DIRECT_REQUEST)
+            return
+        answer = provider.ask(PROMPT_DESCRIBE, png)
+        self._show_text_for_review("Description", f"{answer} (from {provider.name})")
+
+    def _picture_to_word(self) -> None:
+        """JAWS's OCR of an image into Word: the text of the selected picture, opened as a Word document."""
+        from ..vision_comm.picture_files import picture_png, rtf_document
+        path = self._selected_picture()
+        if path is None:
+            self.say("Select a picture file in File Explorer first.", SpeechPriority.DIRECT_REQUEST)
+            return
+        png = picture_png(path, max_edge=3000)
+        lines = [ln.text for ln in self._get_ocr().recognize_image(png)] if png else []
+        if not lines:
+            self.say("No text found in that picture.", SpeechPriority.DIRECT_REQUEST)
+            return
+        folder = os.path.join(os.path.expanduser("~"), "Documents", "Kasa text from pictures")
+        os.makedirs(folder, exist_ok=True)
+        name = os.path.splitext(os.path.basename(path))[0]
+        out = os.path.join(folder, f"{name}.rtf")
+        with open(out, "w", encoding="ascii", errors="replace") as fh:
+            fh.write(rtf_document(name, lines))
+        os.startfile(out)  # Word opens it; WordPad where Word is not installed
+        self.say(f"Opening the text of {name} in Word: {len(lines)} lines. Saved in Documents, Kasa text from "
+                 "pictures.", SpeechPriority.DIRECT_REQUEST)
 
     def _ai_describe(self) -> None:
         from ..ai.providers import PROMPT_DESCRIBE
@@ -9043,6 +9115,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("magnifier_pan_right", lambda: self._magnifier("right"))
         im.register_handler("magnifier_pan_up", lambda: self._magnifier("up"))
         im.register_handler("magnifier_pan_down", lambda: self._magnifier("down"))
+        im.register_handler("magnifier_edge_left", lambda: self._magnifier("edge left"))
+        im.register_handler("magnifier_edge_right", lambda: self._magnifier("edge right"))
+        im.register_handler("magnifier_edge_top", lambda: self._magnifier("edge up"))
+        im.register_handler("magnifier_edge_bottom", lambda: self._magnifier("edge down"))
         im.register_handler("review_top", lambda: self._review("line", 0, "top"))
         im.register_handler("review_bottom", lambda: self._review("line", 0, "bottom"))
         im.register_handler("review_line_start", lambda: self._review("char", 0, "start"))
@@ -9050,6 +9126,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("say_paragraph", lambda: self._reader_info("paragraph"))
         im.register_handler("caret_location", lambda: self._reader_info("caret"))
         im.register_handler("review_location", self._review_location)
+        im.register_handler("math_interact", self._math_interact)
+        im.register_handler("describe_picture_file", lambda: self._ai_start(self._describe_picture_file, "Describing."))
+        im.register_handler("describe_camera_picture", lambda: self._ai_start(self._describe_camera_picture, ""))
+        im.register_handler("picture_to_word", lambda: self._ai_start(self._picture_to_word, "Recognizing."))
         im.register_handler("describe_clipboard_image",
                             lambda: self._ai_start(self._describe_clipboard_image, "Describing the copied picture."))
         im.register_handler("say_to_cursor", lambda: self._reader_info("to"))
@@ -9611,9 +9691,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Magnifier off." if running else "Magnifier on."
         if not running and what not in ("zoom in", "colours"):
             return "Magnifier is off. Press the magnifier keys to start it."
+        if what.startswith("edge "):
+            # Windows Magnifier has no edge key: pan in that direction until the edge (it stops there).
+            keys = self._MAGNIFIER_KEYS[what[5:]]
+            for _ in range(60):
+                self.hook.send_chord(keys)
+            return {"left": "Left edge.", "right": "Right edge.", "up": "Top edge.", "down": "Bottom edge."}[what[5:]]
         self.hook.send_chord(self._MAGNIFIER_KEYS[what])
         return {"zoom in": "Zoom in.", "zoom out": "Zoom out.", "colours": "Colour filter changed.",
                 "overview": "Screen overview."}.get(what, "")
+
+    def _sync_view(self) -> str:
+        """Kasa+M: bring Windows Magnifier (it follows the pointer) and the braille display to the item Kasa is
+        on: the browse cursor on a page, the focus elsewhere."""
+        from ..core.web_tools import item_point
+        point, words = None, ""
+        if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
+            point, words = item_point(self.buffer.current.rect), self.buffer.current.speech()
+        else:
+            node = self._focus_node()
+            if node is not None and node.bounds is not None and node.bounds.width > 0:
+                point, words = node.bounds.center, node.to_summary()
+        braille = getattr(self, "_braille", None)
+        if braille is not None and words:
+            braille.show(words)
+        if point is None:
+            return "Nothing on screen to show."
+        from . import mouse
+        mouse.move(*point)
+        magnified = _process_running("magnify.exe")
+        return ("Magnifier moved to " if magnified else "Pointer moved to ") + (words or "the item") + "."
 
     def _release_mouse_buttons(self) -> None:
         for button in list(getattr(self, "_mouse_held", ())):
