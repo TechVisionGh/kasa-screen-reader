@@ -90,13 +90,22 @@ class BrowseItem:
             parts = ["graphic", name or "unlabelled"]
         elif self.kind == SEPARATOR:
             return "separator"
+        elif self.kind == LIST_ITEM:
+            # A list item is read as its text, as NVDA and JAWS do in a web page; the list itself is announced
+            # once, on entering it ("list with 3 items"). Before, every line said "list item".
+            parts = [name]
+        elif self.kind == LIST and self.level:
+            parts = [name, f"list with {self.level} item{'s' if self.level != 1 else ''}"]
         else:
             parts = [name, KIND_WORDS.get(self.kind, "")]
         if self.value and not self.protected and self.value != name:
             parts.append(self.value)
         from ..core.models import STATE_WORDS
         parts.extend(STATE_WORDS.get(state, state) for state in self.states)  # the profile's words when spoken
-        return " ".join(p for p in parts if p) or KIND_WORDS.get(self.kind, "blank")
+        spoken = " ".join(p for p in parts if p)
+        if not spoken and self.kind == LIST_ITEM:
+            return ""  # the start of a long list item: its own lines follow and are read one by one
+        return spoken or KIND_WORDS.get(self.kind, "blank")
 
 
 class BrowseBuffer:
@@ -196,6 +205,17 @@ class BrowseBuffer:
                     return self.current, "Top. " + self.line_speech(0)
                 pos = self.line_bounds(start - 1)[0]
         self.index = self.line_bounds(pos)[0]
+        speech = self.line_speech()
+        if not speech.strip() and step:
+            # A line with nothing to say (the start of a long list item): go on to the next one, as the
+            # item's own lines follow. Stop at the edges so the end of the page is still found.
+            nxt = self.index + (1 if step > 0 else -1)
+            if 0 <= nxt < len(self.items):
+                saved = self.index
+                item, words = self.move(1 if step > 0 else -1)
+                if words.strip() and words not in ("Bottom.",):
+                    return item, words
+                self.index = saved
         return self.current, self.line_speech()
 
     def top(self) -> Tuple[Optional[BrowseItem], str]:
@@ -278,6 +298,8 @@ class BrowseBuffer:
                 if kind in ("paragraph", "text after links", "block quote", "article", "frame", "main",
                             "embedded object", "tab control"):
                     return self.current, self.line_speech()
+                if kind == LIST_ITEM and not self.current.speech() and i + 1 < len(self.items):
+                    return self.current, self.line_speech(i + 1)  # a long item: read its first line
                 if kind in ("clickable", "annotation"):
                     return self.current, f"{kind.capitalize()}. {self.current.speech()}"
                 return self.current, self.current.speech()

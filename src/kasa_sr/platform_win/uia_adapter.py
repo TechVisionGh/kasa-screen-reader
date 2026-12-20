@@ -1524,6 +1524,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 item.cell, cell = cell, None  # the first item of each cell carries its position
             if kind == HEADING:
                 item.level = level - 80050
+            if kind == LIST:
+                # "list with 3 items", as NVDA says on entering a list (JAWS: "list of 3 items"): count the list's
+                # own items, not those of lists inside it.
+                try:
+                    found = e.FindAll(2, self._uia.CreatePropertyCondition(30003, 50007))  # children, ListItem
+                    item.level = int(found.Length) if found is not None else None
+                except Exception:
+                    item.level = None
             if kind in (EDIT, COMBO, SPIN, SLIDER):
                 item.protected = bool(cached(e, self._P_PASSWORD, (bool,)))
                 if not item.protected:

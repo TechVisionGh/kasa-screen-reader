@@ -38,6 +38,13 @@ def set_profile_words(profile: str) -> None:
     STATE_WORDS.update(PROFILE_STATE_WORDS.get((profile or "").lower(), {}))
 
 
+def is_spin_field(node: "AccessibleNode") -> bool:
+    """A number box (an HTML number input, a spinner with its own text): Windows calls it a spinner and Kasa
+    files it with sliders, but you type into it. NVDA and JAWS treat it as an edit field called spin button."""
+    return (node is not None and node.role == Role.SLIDER
+            and (node.localized_role or "").strip().lower() in ("spin button", "spinner", "spin box"))
+
+
 #: How a role is spoken when it differs from its name in code. NVDA and JAWS say "radio button" and
 #: "combo box", and so does Kasa's own web page reader; focus speech said "radio" and "combobox".
 ROLE_WORDS = {"radio": "radio button", "combobox": "combo box"}
@@ -275,7 +282,7 @@ class AccessibleNode:
         elif self.role == Role.UNKNOWN and self.localized_role:
             parts.append(self.localized_role)  # the program's own role words, as NVDA's roleText, are kept
         elif self.role not in (Role.UNKNOWN, Role.TEXT) and not quiet_role:
-            parts.append(ROLE_WORDS.get(self.role.value, self.role.value))
+            parts.append("spin button" if is_spin_field(self) else ROLE_WORDS.get(self.role.value, self.role.value))
         if value_ok:
             parts.append(str(self.value))
         state_strs = self.describe_states()

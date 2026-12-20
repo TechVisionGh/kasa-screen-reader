@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.24": "Bug fixes. Web pages no longer say list item on every line; entering a list says how many items it has. Amount boxes are spin buttons you can type in. Start search reads suggestions such as This PC, and the address bar reads what it fills in as you type.",
     "0.55.23": "Seven more natural voices that start as quickly as Linda: Grace, Ruth and Hannah, David, Samuel and Daniel from the United States, and Cori from Britain. Choose one in Kasa settings under the natural voice, and Kasa offers the download.",
     "0.55.22": "Shorter speech like NVDA and JAWS: list, menu and tree items are read without their role, and Kasa plus Tab still says it. With the NVDA or JAWS keys you hear unavailable and read only. Natural voices start faster and repeat a phrase they built before at once.",
     "0.55.21": "One voice: the assistant, notifications and updates now use your own Kasa voice, and the assistant talks at once. Backspace no longer says object replacement character. WhatsApp hides the numbers of senders not in your contacts. The assistant types only your message, not your request.",

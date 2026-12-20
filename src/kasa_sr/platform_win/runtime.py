@@ -39,6 +39,7 @@ _VALUE_ROLES = {Role.SLIDER, Role.COMBOBOX, Role.PROGRESS, Role.EDIT}
 # Kasa Assistant replies with this when it has handed the request to a Kasa command or to typing: the
 # conversation ends at once, so the microphone is closed before the command speaks.
 ASSISTANT_DONE = "\x00assistant-done"
+from ..core.models import is_spin_field  # noqa: E402
 _TEXT_ROLES = {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX, Role.TERMINAL} if hasattr(Role, "TERMINAL") else \
     {Role.EDIT, Role.DOCUMENT, Role.COMBOBOX}
 
@@ -3001,7 +3002,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         node = state["last_node"] if state is not None else self._focus_node()
         protected = (bool(getattr(self, "_secret_box_open", False)) or self.sr.security.private_mode
                      or bool(node and (node.is_protected or node.role == Role.PASSWORD_EDIT)))
-        editable = bool(node and node.role in _TEXT_ROLES)
+        editable = bool(node and (node.role in _TEXT_ROLES or is_spin_field(node)))  # number boxes are typed in
         return protected, editable
 
     STATE_ROLES = (Role.CHECKBOX, Role.RADIO, Role.BUTTON, Role.TREE_ITEM, Role.MENU_ITEM, Role.LIST_ITEM,
@@ -3041,6 +3042,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if self.sr.settings.interrupt_on_typing:
                 self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
             res = self.echo.on_char(action[5:], protected=protected)
+            if not protected and node is not None and node.role in (Role.EDIT, Role.COMBOBOX) \
+                    and self.mode not in ("browse", "ocr"):
+                # Address bars and search boxes fill in the rest and select it ("tube.com" after "you").
+                # NVDA and JAWS read it; look a moment after the letter, when the box has filled it in.
+                threading.Timer(0.15, self._request, args=("autofill_check", node.runtime_id,
+                                                           self._last_char_time)).start()
         else:
             _, key, *modifiers = action.split(":")
             vk = int(key)
@@ -3097,6 +3104,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "No text selection."
         self._request("edit_selection", node.runtime_id)
         return ""
+
+    def _autofill_check(self, reader, runtime_id, typed_at: float) -> None:
+        """Say what the box filled in after the letter just typed (only for the latest letter)."""
+        if typed_at != getattr(self, "_last_char_time", 0.0) or self._focus_state()[0]:
+            return  # another letter came: its own check will say the newer suggestion
+        node = self._focus_node()
+        if node is None or node.runtime_id != runtime_id:
+            return
+        from ..core.suggestions import autofill_to_say
+        text = autofill_to_say(reader.read_selection() or "", time.monotonic() - typed_at < 1.5)
+        if not text:
+            self._last_autofill = ""  # nothing filled in now: the same suggestion later is said again
+            return
+        if typed_at != getattr(self, "_last_char_time", 0.0) or text == getattr(self, "_last_autofill", ""):
+            return
+        self._last_autofill = text
+        if self.sr.settings.debug_log:
+            self.log(f"autofill: {len(text)} letters")
+        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name, after=True)
 
     def _read_edit_selection_now(self, reader, runtime_id) -> None:
         node = reader.focused_node()
@@ -5293,6 +5319,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
+                elif op == "autofill_check":
+                    self._autofill_check(reader, req[1], req[2])
                 elif op == "browse_check_state":
                     _, buffer, item, request = req
                     if (self.buffer is buffer and buffer is not None and self.mode == "browse"
@@ -6138,7 +6166,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if action:
                 return "reaper:" + action
         return router.route(gesture, hwnd, active=active, enabled=enabled,
-                            editable=bool(node and node.role in _TEXT_ROLES))
+                            editable=bool(node and (node.role in _TEXT_ROLES or is_spin_field(node))))
 
     def _reaper_dispatch(self, command, context):
         from .winevents import foreground_window
@@ -6940,8 +6968,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "_suggestions", None) is None:
             from ..core.suggestions import SuggestionReader
             self._suggestions = SuggestionReader()
+        from ..core.suggestions import is_start_search
         text = self._suggestions.to_say(item_name=name, item_type=ctype, item_pid=pid, item_is_focus=same,
-                                        focus_role=node.role.value, focus_pid=focus_pid, focus_name=node.name)
+                                        focus_role=node.role.value, focus_pid=focus_pid, focus_name=node.name,
+                                        any_process=is_start_search(node.app_name))  # results come from WebView2
         if not text:
             return
         if self.sr.settings.debug_log:
@@ -7019,6 +7049,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     not (node.name or "").strip() and any(is_notification_container_label(label)
                                                           for label in (node.class_name, node.automation_id)))):
                 node = None  # presentation shell transient; keep the real application focus
+            from ..core.suggestions import is_start_search
+            if node is not None and node.role == Role.DOCUMENT and is_start_search(node.app_name):
+                # Start search: the results page claims focus while you type in the box (NVDA #17951). Stay in
+                # the box: no browse mode, so letters you type are typed, and suggestions are read.
+                node = None
             if node is not None and node.runtime_id != st["last_id"] and (is_notification_popup(
                     node.class_name, node.role.value, node.app_name, node.window_title)
                     or self._from_notification_host(reader, node)) \
@@ -7192,7 +7227,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._watch_read_more(reader, node)
                 elif node.value != st["last_value"] and node.role in _VALUE_ROLES and not node.is_protected:
                     st["last_value"] = node.value
-                    if node.role != Role.EDIT:  # typing echo for edits is handled by the app's caret, not value polling
+                    # Typing echo covers edits, and a number box you are typing in: its value changing with every
+                    # digit was read on top of the echo. Up and Down in a number box still say the new value.
+                    typing = is_spin_field(node) and time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.0
+                    if node.role != Role.EDIT and not typing:
                         pipe.enqueue(AccessibilityEvent(EventType.VALUE_CHANGED, node))
                 # Keep snapshots current even when a text edit retains the same runtime ID.
                 if node.role in _TEXT_ROLES:
@@ -8394,7 +8432,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr = self.sr
         if event.event_type == EventType.FOCUS_CHANGED:
             sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
-            if node.role == Role.EDIT and not node.is_protected and hasattr(self, "_caret_requests"):
+            if (node.role == Role.EDIT or is_spin_field(node)) and not node.is_protected and hasattr(self, "_caret_requests"):
                 # Note the text before the caret now, so the first Backspace can say what it deletes.
                 self._caret_requests.append((node.runtime_id, None, 0, False, False))
             sr.navigator.auto_switch_for_node(node)
