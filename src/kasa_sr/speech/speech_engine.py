@@ -50,6 +50,8 @@ class UtteranceRecord:
     started: float = field(default_factory=time.perf_counter)  # request time; never reset when deferred speech starts
     pitch_delta: int = 0
     force: bool = False
+    # SPOKEN means submitted, not finished. Track actual driver completion separately.
+    completed: bool = field(default=False, compare=False, repr=False)
 
 
 class SpeechEngine:
@@ -76,6 +78,7 @@ class SpeechEngine:
         self.history: Deque[UtteranceRecord] = deque(maxlen=history_retention)
         self.deferred_queue: Deque[UtteranceRecord] = deque(maxlen=100)
         self._lock = threading.RLock()
+        self._completion_changed = threading.Condition(self._lock)
         self._viewer_path: Optional[Path] = None
         self.on_spoken = None  # called with the text of each phrase as it starts (the braille display follows)
 
@@ -249,6 +252,17 @@ class SpeechEngine:
                 return
             if self.paused:
                 return
+            if self.current_utterance is not None:
+                timed_out = (worker is not None and generation is not None
+                             and getattr(worker, "timed_out_generation", None) == generation)
+                silent_fallback = (worker is not None and sys.platform == "win32"
+                                   and worker.backend_name == "console")
+                if timed_out or silent_fallback:
+                    self.current_utterance.status = UtteranceStatus.INTERRUPTED
+                    self.last_interrupted = self.current_utterance
+                else:
+                    self.current_utterance.completed = True
+                self._completion_changed.notify_all()
             self.current_utterance = None
             self._unsent = None
             while (nxt := self._pop_deferred()) is not None:
@@ -407,10 +421,12 @@ class SpeechEngine:
                     return rec
                 current.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = current
+                self._completion_changed.notify_all()
 
             if self.paused and self.current_utterance is not None:
                 self.current_utterance.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = self.current_utterance
+                self._completion_changed.notify_all()
             rec = self._record(norm, priority, UtteranceStatus.SPOKEN, app_name)
             rec.key_feedback, rec.pitch_delta, rec.force = key_feedback, pitch_delta, force
             self._start_record(rec, after=after)
@@ -428,8 +444,40 @@ class SpeechEngine:
 
     def finish_current(self) -> None:
         with self._lock:
+            if self.current_utterance is not None:
+                self.current_utterance.completed = True
+                self._completion_changed.notify_all()
             self.current_utterance = None
             self._unsent = None
+
+    def wait_for_utterance(self, rec: UtteranceRecord, timeout: float = 0.05) -> Optional[bool]:
+        """True when this record finished, False when discarded, None if still pending."""
+        def outcome():
+            if rec.completed:
+                return True
+            if self.current_utterance is rec or any(r is rec for r in self.deferred_queue):
+                return None
+            return False
+        with self._completion_changed:
+            result = outcome()
+            if result is None:
+                self._completion_changed.wait(max(0.0, timeout))
+                result = outcome()
+            return result
+
+    def cancel_utterance(self, rec: UtteranceRecord) -> None:
+        """Cancel this reading only; never interrupt a newer command or another alert."""
+        with self._lock:
+            if self.current_utterance is rec:
+                self._stop_current()
+                self._on_backend_idle()
+            else:
+                for pending in self.deferred_queue:
+                    if pending is rec:
+                        self.deferred_queue.remove(pending)
+                        pending.status = UtteranceStatus.INTERRUPTED
+                        self._completion_changed.notify_all()
+                        break
 
     def stop(self, *, clear_pending: bool = False) -> None:
         # Signal cancellation before waiting for the speech lock.
@@ -447,6 +495,7 @@ class SpeechEngine:
             self.current_utterance.status = UtteranceStatus.INTERRUPTED
             self.last_interrupted = self.current_utterance
             self.current_utterance = None
+        self._completion_changed.notify_all()
         self.paused = False
         self._unsent = None
         if self.worker is not None:
@@ -486,9 +535,13 @@ class SpeechEngine:
             # An arrow at a boundary is still navigation: old queued focus readings should not
             # reappear after the user has already moved on. Keep alerts and newer focus speech.
             stale = [rec for rec in self.deferred_queue
-                     if rec.priority == SpeechPriority.KEYBOARD_NAV and rec.started < cutoff]
+                     if rec.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)
+                     and rec.started < cutoff]
             for rec in stale:
                 self.deferred_queue.remove(rec)
+                rec.status = UtteranceStatus.INTERRUPTED
+            if stale:
+                self._completion_changed.notify_all()
             cur = self.current_utterance
             if cur is not None and cur.started >= cutoff:
                 return False
@@ -587,6 +640,7 @@ class SpeechEngine:
                 self.current_utterance.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = self.current_utterance
                 self.current_utterance = None
+                self._completion_changed.notify_all()
             self._unsent = None
             self.paused = False
         self.synth_healthy = True
@@ -614,6 +668,7 @@ class SpeechEngine:
                     rec.status = UtteranceStatus.SILENCED
                     self._unsent = None
                     self.current_utterance = None
+                    self._completion_changed.notify_all()
                     self.paused = False
                     self._on_backend_idle()
                 elif not self.paused:

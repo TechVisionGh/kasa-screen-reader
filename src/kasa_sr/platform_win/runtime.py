@@ -29,7 +29,7 @@ from ..core.typing_echo import (
     TypingEcho, describe_selection, speakable_char, speakable_text,
 )
 from ..reading.browse_buffer import FOCUS_MODE_KINDS, hint_for
-from ..speech.speech_engine import SpeechPriority
+from ..speech.speech_engine import SpeechPriority, UtteranceRecord
 from .keyboard_hook import KASA_KEY_CHOICES, LOCK_KEY_NAMES, VK_CAPITAL, VK_INSERT, ChordTracker
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -3493,7 +3493,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         steer = getattr(self, "_say_all_skip_key", None)
         if steer is not None and steer(gesture):
             return  # rewind, fast forward or speed during say all (JAWS); say all carries on
-        self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # any key ends say all, like NVDA
+        if action != "pause_resume_speech":
+            self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # Shift pauses/resumes; other keys end reading
         if action and action.startswith(("char:", "nav:", "edit:")):
             self._pending_paste = None  # later typing or navigation makes a paste result ambiguous
             if action.startswith(("char:", "edit:mutation", "nav:8", "nav:46", "nav:13")):
@@ -9697,8 +9698,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _classic_skim_browse(self, run, buffer) -> None:
         """Speak heading text and the opening line of each paragraph. Any key stops at the current passage."""
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        def valid():
+            return self.buffer is buffer and self.mode == "browse" and foreground_window() == hwnd
         for i in range(buffer.index, len(buffer.items)):
-            if (self.buffer is not buffer or self.mode != "browse" or self._focus_state()[0]
+            if (not valid() or self._focus_state()[0]
                     or getattr(self, "_say_all_run", 0) != run or self._stop.is_set()):
                 return
             if i >= len(buffer.items):
@@ -9715,8 +9720,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             buffer.index = i
             self._browse_caret(buffer).place(i, 0)
             self._request("scroll", item)
-            self.sr.speech.speak(words, priority=SpeechPriority.CONTINUOUS_READING)
-            if not self._wait_spoken(run, words):
+            rec = self.sr.speech.speak(words, priority=SpeechPriority.CONTINUOUS_READING)
+            if not self._wait_spoken(run, words, rec, valid=valid):
                 return
 
     def _say_all_request(self) -> str:
@@ -9752,26 +9757,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             i, pos = view.caret.pos
             text = view.buffer.items[i].name[pos:]
             if text:
-                self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
-                if not self._wait_spoken(run, text):
+                rec = self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
+                if not self._wait_spoken(run, text, rec, valid=lambda: self._screen_review_current() is view):
                     return
             if i + 1 >= len(view.buffer.items):
                 return
             view.caret.place(i + 1, 0)
             view.buffer.index = i + 1
 
-    def _wait_spoken(self, run: int, text: str) -> bool:
-        """Wait until the phrase has been spoken, or a key was pressed (False)."""
+    def _wait_spoken(self, run: int, text: str, rec=None, *, valid=None) -> bool:
+        """Wait for the requested phrase rather than the whole speech queue.
+
+        A key press, window change, interruption, or timeout stops reading at
+        the current item. Only driver completion advances the reading cursor.
+        """
         eng = self.sr.speech
-        deadline = time.monotonic() + 6 + len(text) / 8.0
-        time.sleep(0.05)
-        while time.monotonic() < deadline:
-            if getattr(self, "_say_all_run", 0) != run or self._stop.is_set():
-                return False
-            if eng.current_utterance is None:
-                return True
-            time.sleep(0.04)
-        return getattr(self, "_say_all_run", 0) == run
+        tracked = isinstance(rec, UtteranceRecord)
+        # Allow slow voices, synthesis time, and a preceding alert. A timeout
+        # never silently advances the reading cursor.
+        timeout = max(30.0, 15.0 + len(rec.spoken_text) * 0.6) if tracked else 6 + len(text) / 8.0
+        deadline = time.monotonic() + timeout
+        def active():
+            return (getattr(self, "_say_all_run", 0) == run and not self._stop.is_set()
+                    and (valid is None or valid()))
+        if not tracked:
+            # Older call sites wait for a one-off announcement rather than a reading record.
+            time.sleep(0.05)
+        while active():
+            started = time.monotonic()
+            if started >= deadline:
+                break
+            if tracked:
+                result = eng.wait_for_utterance(rec, 0.05)
+                if result is not None:
+                    return result and active()
+            else:
+                if eng.current_utterance is None:
+                    return True
+                time.sleep(0.04)
+            if getattr(eng, "paused", False) is True:
+                deadline += time.monotonic() - started
+        if tracked:
+            eng.cancel_utterance(rec)
+        return False
 
     def _say_all_skip_key(self, gesture: Optional[str]) -> bool:
         """During say all on a page: Left and Right go back or forward a paragraph and keep reading (JAWS and Kasa
@@ -9817,16 +9845,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._say_all_browse_live = None
 
     def _say_all_browse_items(self, run: int) -> None:
-        b = self.buffer
-        while b is self.buffer and getattr(self, "_say_all_run", 0) == run:
+        from .winevents import foreground_window
+        b, hwnd = self.buffer, foreground_window()
+        def valid():
+            return b is self.buffer and hwnd == foreground_window()
+        while b is not None and valid() and getattr(self, "_say_all_run", 0) == run and not self._stop.is_set():
             item = b.current
             if item is None:
                 return
             text = item.speech()
             if text:
-                self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
-                if not self._wait_spoken(run, text):
+                rec = self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
+                if not self._wait_spoken(run, text, rec, valid=valid):
                     return
+            if not valid() or getattr(self, "_say_all_run", 0) != run:
+                return
             if b.index >= len(b.items) - 1:
                 if self.mode == "browse":
                     self._request("refresh_more")  # a web feed may load more
@@ -9844,8 +9877,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         for piece in pieces:
             if getattr(self, "_say_all_run", 0) != run:
                 return
-            self.sr.speech.speak(piece, priority=SpeechPriority.CONTINUOUS_READING)
-            if not self._wait_spoken(run, piece):
+            rec = self.sr.speech.speak(piece, priority=SpeechPriority.CONTINUOUS_READING)
+            if not self._wait_spoken(run, piece, rec):
                 return
 
     def _elements_request(self) -> str:

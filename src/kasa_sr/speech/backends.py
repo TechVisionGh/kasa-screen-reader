@@ -38,6 +38,9 @@ class SpeechBackend:
     """Interface every audio backend implements. Methods are only called on the worker thread."""
 
     name = "abstract"
+    # Drivers that track submitted work synchronously may report completion
+    # immediately, even for a very short utterance.
+    immediate_completion_status = False
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
         raise NotImplementedError
@@ -69,6 +72,7 @@ class SpeechBackend:
 
 class ConsoleBackend(SpeechBackend):
     name = "console"
+    immediate_completion_status = True
 
     _STDOUT = object()
 
@@ -92,6 +96,7 @@ class ConsoleBackend(SpeechBackend):
 
 class EspeakBackend(SpeechBackend):
     name = "espeak-ng"
+    immediate_completion_status = True
 
     def __init__(self) -> None:
         self.exe = shutil.which("espeak-ng") or shutil.which("espeak")
@@ -258,7 +263,8 @@ class BackendWorker:
         self._paused = False
         self._seen_speaking = False
         self._speak_started = 0.0
-        self.start_grace_s = 0.0 if getattr(factory, "name", "") == "console" else 0.6
+        self.start_grace_s = 0.6
+        self.timed_out_generation = None
         self._stop = threading.Event()
         self._ready = threading.Event()
         self.backend: Optional[SpeechBackend] = None
@@ -349,6 +355,8 @@ class BackendWorker:
         try:
             self.backend = self.factory()
             self.backend_name = self.backend.name
+            if getattr(self.backend, "immediate_completion_status", False) is True:
+                self.start_grace_s = 0.0
             self.voice_names = self.backend.list_voices()
         except Exception as exc:
             self.start_error = f"{type(exc).__name__}: {exc}"
@@ -393,7 +401,8 @@ class BackendWorker:
                 if self._stop.is_set():
                     break
                 if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
-                    still = False  # stuck "speaking" flag: treat the phrase as finished
+                    still = False  # unblock the queue; not proof this phrase was heard
+                    self.timed_out_generation = self._active_generation
                     _trace(f"speech: {self.backend_name} still said speaking after "
                            f"{time.monotonic() - self._speak_started:.1f}s, moving on")
                 if still and not self._seen_speaking:

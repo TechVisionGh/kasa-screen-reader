@@ -165,6 +165,23 @@ class WindowsApplicationTests(unittest.TestCase):
             self.assertEqual(self.reader.dialog_snapshot(key, focused=outside), (None, ""))
             self.assertEqual(self.reader.dialog_snapshot(None, focused=focus)[1], msg.CurrentName)
 
+    def test_dialog_walk_uses_cached_parent_properties(self):
+        focus = element(1, 50000, "OK")
+        dialog = element(2, 50033, "Warning", {UIA_IS_DIALOG: True})
+        focus.BuildUpdatedCache = Mock(return_value=focus)
+        for e in (focus, dialog):
+            e.CachedClassName = e.CurrentClassName
+            e.GetCachedPropertyValue = e.GetCurrentPropertyValue
+            e.GetCachedPropertyValueEx = e.GetCurrentPropertyValueEx
+        dialog.FindAll = Mock(return_value=collection([element(3, 50020, "Try again")]))
+        walker = self.reader._uia.ControlViewWalker
+        walker.GetParentElementBuildCache.return_value = dialog
+        key, words = self.reader.dialog_snapshot(focused=focus)
+        self.assertEqual(words, "Try again")
+        walker.GetParentElementBuildCache.assert_called_once()
+        walker.GetParentElement.assert_not_called()
+        self.assertTrue(key[1])
+
     def test_dialog_unsupported_property_is_not_true(self):
         focus = element(1, 50000, "OK", {UIA_IS_DIALOG: object()})
         self.reader._uia.ControlViewWalker.GetParentElement.return_value = None

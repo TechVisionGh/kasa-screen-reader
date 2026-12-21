@@ -2148,13 +2148,46 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             walker = self._uia.ControlViewWalker
             cur, dialog = el, None
             start = time.monotonic()
+            req = getattr(self, "_dialog_walk_request", None)
+            cached = False
+            try:
+                if req is None:
+                    req = self._uia.CreateCacheRequest()
+                    req.AddProperty(UIA_CLASS_NAME)
+                    req.AddProperty(UIA_IS_DIALOG)
+                    self._dialog_walk_request = req
+                cur = el.BuildUpdatedCache(req)
+                cached = bool(cur)
+                if not cached:
+                    cur = el
+            except Exception:
+                cur = el
             for _ in range(20):
                 if not cur or time.monotonic() - start > 0.10:
                     break
-                if (cur.CurrentClassName == "#32770"
-                        or _state_property(cur, False, UIA_IS_DIALOG, (bool,)) is True):
+                # Fetch class and dialog state together for each ancestor.
+                # The older current-property route remains available for providers
+                # that cannot build a cache.
+                if cached:
+                    try:
+                        cls = cur.CachedClassName
+                        is_dialog = _state_property(cur, True, UIA_IS_DIALOG, (bool,))
+                        if not isinstance(cls, str):
+                            raise ValueError("unavailable cached class")
+                    except Exception:
+                        cached = False
+                if not cached:
+                    cls = cur.CurrentClassName
+                    is_dialog = _state_property(cur, False, UIA_IS_DIALOG, (bool,))
+                if cls == "#32770" or is_dialog is True:
                     dialog = cur
                     break
+                if cached:
+                    try:
+                        cur = walker.GetParentElementBuildCache(cur, req)
+                        continue
+                    except Exception:
+                        cached = False
                 cur = walker.GetParentElement(cur)
             if dialog is None:
                 return None, ""
