@@ -1,6 +1,6 @@
 {
-  "version": "0.55.70",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.70/KasaSetup-0.55.70-x64.exe",
-  "sha256": "c02f1ae49fc62ae5e69bb569b1f92b1729418be846761f779c693cae31f8d11d",
-  "notes": "Banking and telecom review now reads explicitly linked field labels, table row and column positions, linked headers and read-only or editable states when available. Telecom review also has D for records and tables. No control is activated or data changed."
+  "version": "0.55.71",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.71/KasaSetup-0.55.71-x64.exe",
+  "sha256": "b13335725eef15747608c02da94481e16e895c45943a6af0e7669678b12019de",
+  "notes": "REAPER: Kasa plus Alt plus Shift plus Z opens the command layer in all profiles; N reads markers and regions, G tempo, D routing. Reinstall the bridge with O and restart its action. Ableton review adds scenes, loops, browser and samples, including exposed item status."
 }
