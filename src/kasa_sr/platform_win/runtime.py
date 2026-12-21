@@ -7077,46 +7077,89 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(result, SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------- focus
-    def _focus_watcher(self) -> None:
-        gen = getattr(self, "_focus_gen", 0)
+    def _focus_watcher(self, gen=None) -> None:
+        gen = getattr(self, "_focus_gen", 0) if gen is None else gen
+        if gen != getattr(self, "_focus_gen", 0):
+            return
         self._focus_thread_id = threading.get_ident()
-        self._focus_busy_since = None
+        self._focus_busy_since = time.monotonic()
         self._publish_focus_health(gen, "starting")
         try:
             from .uia_adapter import UIAReader
             reader = UIAReader()
+            if gen != getattr(self, "_focus_gen", 0):
+                return
             self._uia_reader = reader
         except Exception as exc:
             self._publish_focus_health(gen, "failed", "uia_init_failed")
             self.log("UIA init failed:\n" + traceback.format_exc())
-            self.say(f"UI Automation is unavailable: {type(exc).__name__}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
+            if gen == getattr(self, "_focus_gen", 0):
+                self.say(f"UI Automation is unavailable: {type(exc).__name__}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
             return
+        if gen and not self._stop.is_set():
+            ready = getattr(self, "_startup_done", None)
+            if ready is not None and not ready.is_set():
+                ready.wait(10)
+            if self._stop.is_set() or gen != getattr(self, "_focus_gen", 0):
+                return
+            # On recovery, read the new foreground before waiting to subscribe
+            # to events. Polling works even if subscription is unavailable.
+            self._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
+            self._first_announce = False
+            self._last_window = ""
+            try:
+                self._focus_iteration(reader, self.sr.event_pipeline, gen=gen)
+                self._publish_focus_health(gen, "ok")
+            except Exception:
+                self._publish_focus_health(gen, "failed", "focus_iteration_failed")
+                self.log("initial recovery focus check failed:\n" + traceback.format_exc())
+            if gen != getattr(self, "_focus_gen", 0):
+                return
         # Windows sometimes refuses right after sign in or an update ("Unspecified error", owner's log 20 December);
         # without these events focus is only noticed by looking, which is slower. Try again a few times.
-        for attempt, pause in enumerate((0, 0.3, 1, 2, 4, 8)):  # first retry soon: it is refused at almost every start
-            if pause and self._stop.wait(pause):
+        # Do not repeat long registration retries on a replacement worker.
+        # Guard callbacks from retired readers until their COM calls return.
+        def active_callback(callback):
+            def guarded(*args):
+                if gen == getattr(self, "_focus_gen", 0) and not self._stop.is_set():
+                    callback(*args)
+            return guarded
+        pauses = (0, 0.3) if gen else (0, 0.3, 1, 2, 4, 8)
+        for attempt, pause in enumerate(pauses):
+            if (pause and self._stop.wait(pause)) or gen != getattr(self, "_focus_gen", 0):
+                reader.unregister_events()
                 return
             try:
-                events = reader.register_events(self._wake.set, self._on_uia_notification, self._on_live_region,
-                                                self._on_item_selected)
+                events = reader.register_events(active_callback(self._wake.set),
+                                                active_callback(self._on_uia_notification),
+                                                active_callback(self._on_live_region),
+                                                active_callback(self._on_item_selected))
                 self.log(f"UIA events registered: {', '.join(events) or 'none'}"
                          + (f" (attempt {attempt + 1})" if attempt else ""))
                 break
             except Exception:
                 if attempt == 0:
                     self.log("UIA event registration refused at first, trying again in 0.3 s")
-                elif attempt == 5:
-                    self.log("UIA event registration failed after 6 attempts; focus is followed by looking.\n"
+                elif attempt == len(pauses) - 1:
+                    self.log("UIA event registration failed; focus is followed by looking.\n"
                              + traceback.format_exc())
+        if gen != getattr(self, "_focus_gen", 0):
+            reader.unregister_events()
+            return
         winevents = None
         try:
             from .winevents import FocusWinEvents
-            winevents = FocusWinEvents(self._wake.set, log=self.log)
+            winevents = FocusWinEvents(active_callback(self._wake.set), log=self.log)
             if winevents.start():
                 reader.winevents = winevents
                 self.log("focus WinEvents registered")
         except Exception:
             self.log("focus WinEvent setup failed:\n" + traceback.format_exc())
+        if gen != getattr(self, "_focus_gen", 0):
+            reader.unregister_events()
+            if winevents is not None:
+                winevents.stop()
+            return
         try:
             from .winevents import SelectionWinEvents
             old_sel = getattr(self, "_sel_winevents", None)
@@ -7125,21 +7168,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     old_sel.stop()  # a restarted focus thread: one set of selection events, not two
                 except Exception:
                     pass
-            self._sel_winevents = SelectionWinEvents(self._on_selection_winevent, log=self.log)
+            self._sel_winevents = SelectionWinEvents(active_callback(self._on_selection_winevent), log=self.log)
             if self._sel_winevents.start():
                 self.log("selection WinEvents registered")
         except Exception:
             self.log("selection WinEvent setup failed:\n" + traceback.format_exc())
-        self._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
+        if gen != getattr(self, "_focus_gen", 0):
+            reader.unregister_events()
+            if winevents is not None:
+                winevents.stop()
+            return
+        if not gen:
+            self._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
         pipe = self.sr.event_pipeline
         # Say where you landed only after "Kasa ready", so the two never cut each other off.
         ready = getattr(self, "_startup_done", None)
         if ready is not None:
             ready.wait(10)  # only until "Kasa ready" is queued; keys work from the first moment
-        self._first_announce = True  # queued after "Kasa ready", never cutting it off and never waiting for it
-        reader._take_focus_event()  # focus events from before Kasa moved focus off the taskbar are stale
-        reader._event_el = None
-        self._last_window = ""  # the first announcement always names the place: Desktop, Taskbar, a window
+        if gen != getattr(self, "_focus_gen", 0):
+            reader.unregister_events()
+            if winevents is not None:
+                winevents.stop()
+            return
+        if not gen:
+            self._first_announce = True  # queued after "Kasa ready", never cutting it off
+            reader._take_focus_event()  # startup focus events may be stale
+            reader._event_el = None
+            self._last_window = ""  # first announcement names the place
         errors = 0
         while not self._stop.is_set() and gen == getattr(self, "_focus_gen", 0):
             self._focus_busy_since = time.monotonic()  # the watchdog restarts a focus thread stuck here
@@ -7149,7 +7204,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 self.log("suggestion reading error:\n" + traceback.format_exc())
             try:
-                self._focus_iteration(reader, pipe)
+                if gen != getattr(self, "_focus_gen", 0):
+                    break
+                self._focus_iteration(reader, pipe, gen=gen)
                 self._publish_focus_health(gen, "ok")
                 errors = 0
             except Exception:
@@ -9119,8 +9176,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         typing = time.monotonic() - getattr(self, "_last_char_time", 0.0) < 0.6
         self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name, after=typing)
 
-    def _focus_iteration(self, reader, pipe) -> None:
+    def _focus_iteration(self, reader, pipe, gen=None) -> None:
         """One pass of the focus watcher (kept separate so an error can never stop Kasa reading)."""
+        gen = getattr(self, "_focus_gen", 0) if gen is None else gen
+        if gen != getattr(self, "_focus_gen", 0):
+            return
         st = self._loop_state
         if True:  # (indentation kept from the original loop body)
             self._wake.clear()
@@ -9168,14 +9228,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             reader.last_nav_key = nav_at_start
             event_count = getattr(reader, "focus_event_count", 0)
             def stale_focus():
-                return (hwnd != foreground_window()
+                return (gen != getattr(self, "_focus_gen", 0)
+                        or hwnd != foreground_window()
                         or getattr(self, "_last_nav_key", 0.0) != nav_at_start
                         or getattr(reader, "focus_event_count", 0) != event_count)
-            node = self._java_focus()
-            if node is not None:
-                reader.last_focus_el = None  # do not reuse an unrelated UIA element for Java
-            else:
-                node = reader.focused_node()
+            # A handoff is safe during this read-only provider call, not while
+            # processing keyboard actions or mutating a browse buffer.
+            lock = self.__dict__.setdefault("_focus_health_lock", threading.Lock())
+            context = (gen, hwnd, started)
+            with lock:
+                if gen != getattr(self, "_focus_gen", 0):
+                    return
+                self._focus_query_context = context
+            try:
+                node = self._java_focus()
+                if node is not None:
+                    reader.last_focus_el = None  # do not reuse an unrelated UIA element for Java
+                else:
+                    node = reader.focused_node()
+            finally:
+                with lock:
+                    if getattr(self, "_focus_query_context", None) is context:
+                        self._focus_query_context = None
+            if gen != getattr(self, "_focus_gen", 0):
+                return  # retired reader must never publish even if user switched back
             read_ms = int((time.monotonic() - started) * 1000)
             if hwnd == foreground_window():
                 self._note_focus_query(st, hwnd, read_ms)
@@ -9309,6 +9385,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._char_before_caret = self._text_before_caret = None
                     self._backspace_unsaid = False
                     def discard_if_stale():
+                        if gen != getattr(self, "_focus_gen", 0):
+                            return True
                         if not stale_focus():
                             return False
                         st["last_id"] = st["last_sig"] = st["last_identity"] = None
@@ -12241,7 +12319,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             health.record("focus_tracking", True)
         # Starting a new worker is not proof it can complete a focus iteration.
 
-    def _restart_focus(self, reason: str) -> None:
+    def _check_focus_switch(self) -> None:
+        """Leave a slow read-only query behind when the user reaches a different window."""
+        from .winevents import foreground_window
+        context = getattr(self, "_focus_query_context", None)
+        if context is None or self._stop.is_set():
+            return
+        gen, hwnd, started = context
+        current = foreground_window()
+        if (not hwnd or not current or current == hwnd
+                or gen != getattr(self, "_focus_gen", 0)
+                or time.monotonic() - started < 0.35):
+            return
+        self._restart_focus("foreground changed during slow focus read", expected_query=context)
+
+    def _focus_switch_watch(self) -> None:
+        # No UIA calls here. A fast check is independent of the other watchdog work.
+        while not self._stop.wait(0.15):
+            try:
+                self._check_focus_switch()
+            except Exception:
+                self.log("focus switch watch error:\n" + traceback.format_exc())
+
+    def _restart_focus(self, reason: str, *, expected_query=None) -> None:
         """Start a fresh focus thread; the old one leaves when (if ever) its stuck call returns."""
         from ..core.focus_watch import thread_stack
         lock = self.__dict__.setdefault("_focus_restart_lock", threading.Lock())
@@ -12250,16 +12350,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             busy = getattr(self, "_focus_busy_since", None)
             stuck_s = time.monotonic() - busy if busy is not None else 0.0
-            self.log(f"focus tracking restarted ({reason}; step running {stuck_s:.1f}s). The old thread was at:\n"
-                     + thread_stack(getattr(self, "_focus_thread_id", None)))
-            self._focus_restarted_at = time.monotonic()
+            old = getattr(self, "_focus_worker", None)
             lock_health = self.__dict__.setdefault("_focus_health_lock", threading.Lock())
             with lock_health:
+                if expected_query is not None:
+                    from .winevents import foreground_window
+                    # Recheck under the lock used to complete the query. Avoid
+                    # adding unbounded workers to a permanently stuck provider.
+                    retired = getattr(self, "_switch_retired_worker", None)
+                    current = foreground_window()
+                    if (self._stop.is_set()
+                            or getattr(self, "_focus_query_context", None) is not expected_query
+                            or expected_query[0] != getattr(self, "_focus_gen", 0)
+                            or not current or current == expected_query[1]
+                            or (retired is not None and retired.is_alive())):
+                        return
+                    self._switch_retired_worker = old
+                old_id = getattr(self, "_focus_thread_id", None)
+                self._focus_restarted_at = time.monotonic()
                 self._focus_gen = getattr(self, "_focus_gen", 0) + 1
-                self._focus_health_state = (self._focus_gen, "starting", "", self._focus_restarted_at)
+                gen = self._focus_gen
+                self._focus_health_state = (gen, "starting", "", self._focus_restarted_at)
                 self._focus_busy_since = None
-            self._wake.set()  # a healthy old thread notices at once and leaves
-            self._focus_worker = threading.Thread(target=self._focus_watcher, name="kasa-focus", daemon=True)
+                self._focus_query_context = None
+            self.log(f"focus tracking restarted ({reason}; step running {stuck_s:.1f}s). The old thread was at:\n"
+                     + thread_stack(old_id))
+            self._wake.set()
+            self._focus_worker = threading.Thread(target=self._focus_watcher, args=(gen,),
+                                                  name="kasa-focus", daemon=True)
+            if expected_query is not None:
+                self._watch_health().record("focus_tracking", False, "slow_provider_window_switch")
             self._focus_worker.start()
             self._watch_health().note_repair("focus_tracking")
         finally:
@@ -12445,7 +12565,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
         workers = [(self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
                    (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
-                   (self._focus_watcher, "kasa-focus"), (self._watchdog, "kasa-watchdog"),
+                   (self._focus_watcher, "kasa-focus"), (self._focus_switch_watch, "kasa-focus-switch"),
+                   (self._watchdog, "kasa-watchdog"),
                    (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock")]
         if secure:  # no listening for the assistant and no restart signal from another program on a secure screen
             workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]

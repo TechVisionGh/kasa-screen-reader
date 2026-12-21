@@ -167,6 +167,37 @@ class TestRuntimeNavigationOrdering(unittest.TestCase):
         self.step(reader)
         self.assertTrue(any("Current" in text for text in self.spoken()))
 
+    def test_retired_focus_query_cannot_speak_even_after_returning_to_old_window(self):
+        entered, release = threading.Event(), threading.Event()
+        old = node("old", "Old window item")
+        new = node("new", "New window item")
+        class SlowReader(Reader):
+            def focused_node(inner):
+                entered.set()
+                release.wait(2)
+                return old
+        rt = self.rt
+        hwnd = [10]
+        with patch("kasa_sr.platform_win.winevents.foreground_window", side_effect=lambda: hwnd[0]):
+            thread = threading.Thread(target=rt._focus_iteration, args=(SlowReader(), rt.sr.event_pipeline))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                old_query = rt._focus_query_context
+                hwnd[0] = 20
+                rt._focus_gen = 1  # fast monitor retired the old reader
+                rt._loop_state = {"last_id": None, "last_value": None, "last_node": None, "next_terminal": 0.0}
+                rt._focus_iteration(Reader(new), rt.sr.event_pipeline, gen=1)
+                self.assertTrue(any("New window item" in text for text in self.spoken()))
+                # The user returns before the obsolete provider responds.
+                hwnd[0] = 10
+            finally:
+                release.set()
+                thread.join(2)
+        self.assertFalse(any("Old window item" in text for text in self.spoken()))
+        self.assertIs(rt._loop_state["last_node"], new)
+        self.assertIsNot(rt._focus_query_context, old_query)
+
     def test_slow_enrichment_does_not_announce_old_focus(self):
         old, new = node("old", "Outdated"), node("new", "Current")
         def enrich(reader, n):

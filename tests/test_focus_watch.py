@@ -96,6 +96,68 @@ class FocusRecoveryHealthTests(unittest.TestCase):
             rt._check_focus_thread()
         rt._restart_focus.assert_not_called()
 
+    def test_fast_window_switch_restarts_only_slow_read_only_query(self):
+        rt = self.runtime()
+        with patch("kasa_sr.platform_win.runtime.time.monotonic", return_value=101.0), \
+             patch("kasa_sr.platform_win.winevents.foreground_window", return_value=20), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread") as thread:
+            rt._check_focus_switch()  # no query; perhaps an action is running
+            self.assertEqual(rt._focus_gen, 0)
+            rt._focus_query_context = (0, 10, 100.8)
+            rt._check_focus_switch()  # too early
+            self.assertEqual(rt._focus_gen, 0)
+            rt._focus_query_context = (0, 10, 100.0)
+            rt._check_focus_switch()
+            self.assertEqual(rt._focus_gen, 1)
+            self.assertIsNone(rt._focus_query_context)
+            thread.assert_called_once()
+            # A second abandoned provider is not spawned while the first lives.
+            rt._focus_query_context = (1, 30, 100.0)
+            rt._check_focus_switch()
+            self.assertEqual(rt._focus_gen, 1)
+
+    def test_fast_handoff_does_not_restart_completed_query_or_same_window(self):
+        rt = self.runtime()
+        old = rt._focus_query_context = (0, 10, 100.0)
+        with patch("kasa_sr.platform_win.runtime.time.monotonic", return_value=101.0), \
+             patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread") as thread:
+            rt._check_focus_switch()
+            self.assertEqual(rt._focus_gen, 0)
+            rt._focus_query_context = None
+            rt._restart_focus("completed", expected_query=old)
+            thread.assert_not_called()
+
+    def test_recovery_reads_new_window_before_registering_event_subscriptions(self):
+        from types import SimpleNamespace
+        rt = self.runtime()
+        rt._focus_gen = 1
+        rt.sr = SimpleNamespace(event_pipeline=object())
+        order = []
+        callbacks = []
+        rt._focus_iteration = Mock(side_effect=lambda *a, **kw: order.append("read"))
+        rt._on_uia_notification = Mock()
+        rt._on_live_region = Mock()
+        rt._on_item_selected = Mock()
+        rt._on_selection_winevent = Mock()
+        reader = Mock()
+        def register(*args):
+            order.append("register")
+            callbacks.extend(args)
+            rt._stop.set()
+            return ["focus"]
+        reader.register_events.side_effect = register
+        with patch("kasa_sr.platform_win.uia_adapter.UIAReader", return_value=reader), \
+             patch("kasa_sr.platform_win.winevents.FocusWinEvents"), \
+             patch("kasa_sr.platform_win.winevents.SelectionWinEvents"):
+            rt._focus_watcher(1)
+        self.assertEqual(order, ["read", "register"])
+        rt._focus_iteration.assert_called_once_with(reader, rt.sr.event_pipeline, gen=1)
+        rt._stop.clear()
+        rt._focus_gen = 2
+        callbacks[1](1, 2, 3, "old notification")
+        rt._on_uia_notification.assert_not_called()
+
     def test_iteration_failure_is_not_scheduler_success(self):
         rt = self.runtime()
         rt._publish_focus_health(0, "failed", "focus_iteration_failed")
