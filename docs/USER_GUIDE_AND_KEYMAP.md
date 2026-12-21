@@ -547,6 +547,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
 | Kasa+Alt+Shift+E | Supported studio and video applications: review visible screen text locally, including text not exposed to Windows. |
+| Kasa+Alt+Shift+G | Access native field navigation on an existing clean form record. |
 | Kasa+Alt+Shift+B | Banking control review (read only). |
 | Kasa+Alt+Shift+T | Telecom control review (read only). |
 | Kasa+Alt+Shift+L | Loops, stems and live music control review. |
@@ -680,6 +681,32 @@ In Access, if UIA exposes no form fields, Kasa also tries the active form's nati
 This fallback lists eligible native fields by attached label or control name, with availability when exposed.
 It reads no record values or bound expressions and does not focus controls; use native Tab navigation.
 It is not a datasheet reader or a guarantee that every defined field is on the visible tab.
+
+**Microsoft Access: native form field navigation**
+
+On an existing, clean record in Microsoft Access Form view, press Kasa+Alt+Shift+G.
+This uses Access's native form definition to list eligible detail-section text boxes,
+combo boxes and check boxes in tab order, including labels, lock state and current focus.
+It does not read field contents, raw database values, recordsets, SQL or hidden
+credentials. It requires a native visible, enabled, tab-stop field on the current
+form and a valid current-record bookmark. It excludes unsupported controls, unknown
+input masks, credential-labelled fields, controls whose parent is not the current
+form, and fields outside the detail section.
+
+Use Up/Down to choose a field. Enter or X previews moving focus; Y confirms within
+30 seconds. Other navigation cancels the preview and Escape closes. Kasa verifies
+the database, form window, current displayed record, bookmark, current focus
+and the target field again before calling Access's documented native
+[SetFocus method](https://learn.microsoft.com/en-us/office/vba/api/access.form.setfocus)
+once. It then checks whether focus actually reached that field without a change
+of record. Kasa never sends edits, saving, record movement, button invocation or SQL.
+Access can run its own field events on focus changes, so finish or cancel pending
+edits first and test custom forms in a disposable database. The feature refuses
+dirty/new/unknown records, missing bookmarks, partial reviews or stale targets.
+If the request cannot be verified, Kasa does not retry. To read the newly focused
+field, use Kasa+Ctrl+Shift+E. The original general review and Tab navigation remain
+available for unsupported forms, datasheets and subforms. The watchdog stores only
+counts and failure categories, not field names, database paths, bookmarks or values.
 
 **Microsoft Access: focused field and datasheet**
 

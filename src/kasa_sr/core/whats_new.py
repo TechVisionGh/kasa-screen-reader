@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.77": "Microsoft Access: Kasa plus Alt plus Shift plus G reviews eligible native fields in tab order on an existing clean form record. Press Enter or X to preview moving focus, Y to confirm. Kasa verifies the active form, record and field before and after the focus request; no data edit or save is sent.",
     "0.55.76": "CapCut: native control review now reads available selection states. Press Kasa plus Alt plus Shift plus J, T for timeline, S for exposed selected timeline items, X to preview selecting an exposed item and Y to confirm. In visible text review, Enter locates rechecked text with the pointer without clicking.",
     "0.55.75": "Studio mixer switches: Kasa plus Alt plus Shift plus J reviews exposed controls. Choose an adjustable mute, solo or bypass switch, press X to preview one change, and Y to confirm. Kasa reports the actual switch state, including mixed, without repeating uncertain actions.",
     "0.55.74": "Studio control review: named, writable native sliders can now be adjusted one verified step. Press Kasa plus Alt plus Shift plus J, choose a slider, Q to preview a decrease or W an increase, then Y to confirm. Kasa checks the actual reported value and never retries an uncertain change.",

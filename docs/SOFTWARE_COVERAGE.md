@@ -210,3 +210,19 @@ testing with a disposable project remains outstanding.
 
 - https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomationselectionitempattern
 - https://www.capcut.com/resource/capcut-desktop-tutorial
+
+
+## Access native field navigation (0.55.77)
+
+Kasa+Alt+Shift+G lists eligible native detail-section fields of an existing clean
+Access form record in tab order, even if UI Automation omits their names. Enter
+or X previews focus, Y confirms. Kasa checks the form identity and current record
+bookmark, focus, tab stop, label and availability, and invokes SetFocus once.
+It verifies the resulting focus without reading record values or issuing a save,
+edit, query, or record movement. Access itself may run custom field events.
+Dirty, new, unsupported, partial and stale situations are refused, with no
+automatic retry. Actual Windows acceptance testing on disposable databases is
+required; navigation of multiple database objects and subforms remains future work.
+
+- https://learn.microsoft.com/en-us/office/vba/api/access.form.setfocus
+- https://learn.microsoft.com/en-us/office/vba/api/access.form.bookmark

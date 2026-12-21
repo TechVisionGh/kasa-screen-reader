@@ -207,6 +207,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("studio_review", self._studio_review_request)
+        im.register_handler("access_field_navigation", self._access_field_navigation_request)
         im.register_handler("capcut_visual_review", lambda: self._studio_review_request("capcut_visual"))
         im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
         im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
@@ -7793,6 +7794,166 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._vmix_state = None
             on_line(line)
         vmix.watch(refresh_names, self._stop)
+
+    def _access_field_navigation_request(self) -> str:
+        from .winevents import foreground_window
+        from .uia_adapter import foreground_process_id, process_name
+        hwnd, pid = foreground_window(), foreground_process_id()
+        if not hwnd or not pid or (process_name(pid) or "").casefold().removesuffix(".exe") != "msaccess":
+            return "Open a Microsoft Access form first."
+        if (self._focus_state()[0] or self.sr.speech.asleep or getattr(self, "secure", False)
+                or getattr(self.sr.speech, "_viewer_path", None)):
+            return "Access field navigation is unavailable in a protected session or while the speech transcript viewer is on."
+        if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == "Access field navigation":
+            self._close_transient_mode("Access field navigation closed")
+            return "Access field navigation closed."
+        if self.mode not in ("app", "focus", "browse"):
+            return "Close the current review first."
+        return self._access_field_navigation_start(hwnd, pid)
+
+    def _access_field_navigation_start(self, hwnd, pid, selected=None) -> str:
+        from .winevents import foreground_window
+        from .uia_adapter import foreground_process_id
+        from ..enterprise.access_navigation import review_access_fields, focus_access_field
+        from ..apps.studio_review import ReviewDeadline
+        from ..core.histories import PickList
+
+        # Share the local control-review watchdog; never stack COM workers on a stalled Access provider.
+        lock = self.__dict__.setdefault("_studio_review_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return "Control review is still busy. Try again in a moment."
+        sequence = getattr(self, "_key_event_sequence", 0)
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        deadline = time.monotonic() + 4.0
+        attempt = ReviewDeadline(deadline, lambda ok, reason: self._watch_health().record(
+            "access_field_navigation", ok, reason), clock=time.monotonic)
+
+        def scope():
+            try:
+                return (not self._stop.is_set() and foreground_window() == hwnd and foreground_process_id() == pid
+                        and epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                        and not self._focus_state()[0] and not self.sr.speech.asleep
+                        and not getattr(self.sr.speech, "_viewer_path", None)
+                        and not getattr(self, "secure", False))
+            except Exception:
+                return False
+
+        def current():
+            return scope() and sequence == getattr(self, "_key_event_sequence", 0)
+
+        def valid():
+            return current() and not attempt.expired and time.monotonic() < deadline
+
+        def report_timeout():
+            if attempt.check() and current():
+                self.say("Access field navigation timed out. "
+                         + ("Focus may have moved; check the active field. " if selected is not None else "")
+                         + "Kasa will not retry until the original request returns.")
+
+        def run():
+            outcome, reason, initialized = None, "", False
+            try:
+                if not valid():
+                    return
+                import pythoncom
+                pythoncom.CoInitialize()
+                initialized = True
+                if not valid():
+                    return
+                if selected is not None:
+                    status = focus_access_field(hwnd, selected, valid)
+                    outcome = status != "unconfirmed"
+                    reason = "unconfirmed_field_focus" if not outcome else ""
+                    report_timeout()
+                    attempt.finish(outcome, reason)
+                    if valid():
+                        self.say({
+                            "focused": "Access confirms focus on the requested field. Press Kasa plus Control plus Shift plus E to read its displayed contents.",
+                            "already": "That field is already focused. No focus request sent.",
+                            "stale": "The form, record or field changed, or the record is not clean. No focus request sent.",
+                            "unconfirmed": "Access did not confirm focus on that field. No retry. Check the active field.",
+                        }.get(status, "Access field focus could not be verified."))
+                    return
+                record, entries, limited = review_access_fields(hwnd, valid)
+                if not valid():
+                    return
+                outcome = True
+                attempt.finish(True)
+                if record is None:
+                    self.say("Native field navigation needs an existing clean Access record in Form view. "
+                             "Finish or cancel pending edits and reopen. If the form does not expose a record bookmark, use Tab or ordinary control review.")
+                    return
+                # Never record a database path, bookmark, object name, label or value in diagnostics.
+                self.log(f"access field navigation controls={len(entries)} partial={int(limited)}")
+                if not entries:
+                    self.say("No eligible visible native detail fields. Try the ordinary control review or Tab navigation.")
+                    return
+
+                class AccessFieldPick(PickList):
+                    explicit_adjustment_confirmation = True
+                    pending = None
+
+                    def key(self, key):
+                        if key not in ("enter", "space", "x", "y"):
+                            self.pending = None
+                            return super().key(key)
+                        if not scope():
+                            self.pending = None
+                            return "Access window changed. No focus request.", True
+                        if limited:
+                            self.pending = None
+                            return "Partial field review. Use native Tab navigation or open a smaller form.", False
+                        item = self.entries[self.pos]
+                        if key == "y":
+                            pending, self.pending = self.pending, None
+                            if pending is None or pending[0] is not item or time.monotonic() >= pending[1]:
+                                return "No active field preview. Press Enter or X first.", False
+                            return self_runtime._access_field_navigation_start(hwnd, pid, item), True
+                        self.pending = None
+                        if item.focused:
+                            return "That field was focused in the snapshot. No focus request.", False
+                        self.pending = (item, time.monotonic() + 30)
+                        return (f"Preview moving focus to {item.label}, record {record.record}. "
+                                "Access may run its own field events when focus changes. "
+                                "Press Y within 30 seconds to confirm, or navigate to cancel. No focus request yet."), False
+
+                self_runtime = self
+                hint = ("Form " + record.name + f", record {record.record}. Up and Down read native fields in tab order. "
+                        "Enter or X previews moving focus, Y confirms, Escape closes. No values read or edits sent.")
+                if limited:
+                    hint = "Partial review. " + hint
+                pick = AccessFieldPick("Access field navigation", entries, lambda item: item.speech(),
+                                       lambda item: "Press Enter to preview.", help_text=hint)
+                pick.review_scope = scope
+                focused = [i for i, item in enumerate(entries) if item.focused]
+                if len(focused) == 1:
+                    pick.pos = focused[0]
+                if valid():
+                    self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
+            except Exception as exc:
+                outcome, reason = False, type(exc).__name__
+                if valid():
+                    self.say("Native Access field navigation is unavailable. Use Tab or ordinary control review.")
+            finally:
+                try:
+                    report_timeout()
+                    attempt.finish(outcome, reason)
+                    if initialized:
+                        pythoncom.CoUninitialize()
+                finally:
+                    self._studio_review_timeout = None
+                    lock.release()
+
+        try:
+            self._studio_review_timeout = report_timeout
+            if selected is None:
+                self.say("Reading Access native fields.")
+            threading.Thread(target=run, name="kasa-access-field-navigation", daemon=True).start()
+        except Exception:
+            self._studio_review_timeout = None
+            lock.release()
+            raise
+        return ""
 
     def _studio_review_request(self, task_profile=None) -> str:
         """Open a local, on-demand review without tying up the focus or dispatcher threads."""

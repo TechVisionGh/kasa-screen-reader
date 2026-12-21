@@ -163,6 +163,7 @@ class InputManager:
                            "VirtualDJ: install Kasa Bridge, the helper that lets Kasa read VirtualDJ"),
             GestureBinding("Kasa+Alt+J", "open_community", "Join the Kasa testers community on WhatsApp to share issues"),
             GestureBinding("Kasa+Alt+Shift+J", "studio_review", "Review exposed controls in the current application (including Office and studio software)"),
+            GestureBinding("Kasa+Alt+Shift+G", "access_field_navigation", "Microsoft Access: native field navigation on a clean existing record"),
             GestureBinding("Kasa+Alt+Shift+E", "capcut_visual_review", "Studio and CapCut: review visible text with local OCR"),
             GestureBinding("Kasa+Alt+Shift+B", "banking_review", "Banking review: exposed accounts, amounts, transactions and status (read only)"),
             GestureBinding("Kasa+Alt+Shift+T", "telecom_review", "Telecom review: exposed subscriber, plan, billing and case controls (read only)"),
