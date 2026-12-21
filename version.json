@@ -1,6 +1,6 @@
 {
-  "version": "0.55.75",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.75/KasaSetup-0.55.75-x64.exe",
-  "sha256": "3ebd34dc212f81014d6538ab8729a66e96a57488547f9b981c59b72085111f60",
-  "notes": "Studio mixer switches: Kasa plus Alt plus Shift plus J reviews exposed controls. Choose an adjustable mute, solo or bypass switch, press X to preview one change, and Y to confirm. Kasa reports the actual switch state, including mixed, without repeating uncertain actions."
+  "version": "0.55.76",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.76/KasaSetup-0.55.76-x64.exe",
+  "sha256": "d09b4160e22c7d7f3e4b160870830a9dc6c33e5379a5495213e5015d943814ff",
+  "notes": "CapCut: native control review now reads available selection states. Press Kasa plus Alt plus Shift plus J, T for timeline, S for exposed selected timeline items, X to preview selecting an exposed item and Y to confirm. In visible text review, Enter locates rechecked text with the pointer without clicking."
 }
