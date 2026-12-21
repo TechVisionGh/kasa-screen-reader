@@ -126,7 +126,7 @@ class AudioMixer:
     def _duck(self, sessions: List[Session], own: Set[int]) -> None:
         live = set()
         for s in sessions:
-            if s.pid in own or s.system or not s.pid:
+            if s.pid in own or s.system or not s.pid or getattr(s, "live_mix", False):
                 continue
             live.add(s.key)
             if s.key in self._saved:
@@ -155,7 +155,7 @@ class AudioMixer:
         mine, theirs = SPLIT_LEVELS[self.split_mode]
         live = set()
         for s in sessions:
-            if s.system or not s.pid:
+            if s.system or not s.pid or getattr(s, "live_mix", False):
                 continue
             live.add(s.key)
             if self._split_applied.get(s.key, "off") == self.split_mode:

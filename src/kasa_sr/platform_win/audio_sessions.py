@@ -139,10 +139,11 @@ def _take_string(raw) -> str:  # pragma: no cover - Windows only
 
 
 class WinSession:  # pragma: no cover - Windows only
-    def __init__(self, key: str, pid: int, system: bool, volume, channels, control=None) -> None:
+    def __init__(self, key: str, pid: int, system: bool, volume, channels, control=None, *, live_mix=False) -> None:
         self.key, self.pid, self.system = key, pid, system
         self._volume, self._channels = volume, channels
         self._control = control
+        self.live_mix = live_mix  # a DJ master/cue session must not be ducked or channel-split
 
     def keep_during_calls(self) -> bool:
         """Never lowered or muted by Windows during a call ("When Windows detects communications activity"), as
@@ -168,7 +169,10 @@ class WinSession:  # pragma: no cover - Windows only
 
 def list_sessions() -> List["WinSession"]:  # pragma: no cover - Windows only
     """Every audio session on every active playback device."""
+    from .uia_adapter import process_name
+    from ..apps.virtualdj import is_virtualdj
     out: List[WinSession] = []
+    dj_pids = {}
     enum = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, CLSCTX_ALL)
     devices = enum.EnumAudioEndpoints(E_RENDER, DEVICE_STATE_ACTIVE)
     for d in range(devices.GetCount()):
@@ -194,7 +198,9 @@ def list_sessions() -> List["WinSession"]:  # pragma: no cover - Windows only
                     channels = ctl.QueryInterface(IChannelAudioVolume)
                 except Exception:
                     channels = None
-                out.append(WinSession(key, pid, system, volume, channels, ctl))
+                if pid not in dj_pids:
+                    dj_pids[pid] = is_virtualdj(process_name(pid))
+                out.append(WinSession(key, pid, system, volume, channels, ctl, live_mix=dj_pids[pid]))
             except Exception:
                 continue
     return out

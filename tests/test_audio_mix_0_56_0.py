@@ -81,6 +81,18 @@ class TestDucking(unittest.TestCase):
         m.tick(False)
         self.assertEqual((system.volume, helper.volume), (1.0, 1.0))
 
+    def test_virtualdj_master_and_headphone_sessions_are_not_ducked_or_split(self):
+        master, cue, music = FakeSession("master", 55, .8), FakeSession("cue", 55, .6), FakeSession("other", 50)
+        master.live_mix = cue.live_mix = True
+        m, clock = mixer([master, cue, music])
+        m.set_duck_mode("speech")
+        m.set_split_mode("speech_left")
+        m.tick(True)
+        self.assertEqual((master.volume, cue.volume), (.8, .6))
+        self.assertEqual((master.ears, cue.ears), ((1, 1), (1, 1)))
+        self.assertEqual(music.volume, .25)
+        self.assertEqual(music.ears, (0, 1))
+
     def test_new_program_ducked_on_rescan_and_close_restores(self):
         sessions = [FakeSession("a", 10)]
         m, clock = mixer(sessions)

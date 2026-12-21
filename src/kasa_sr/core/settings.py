@@ -136,6 +136,8 @@ class UserSettings:
     whatsapp_enter_replies: bool = True  # Enter on a WhatsApp message replies; Shift+Enter opens its options
     speak_on_unlock: bool = True        # after you unlock the computer: speech restarted, "Kasa ready"
     vdj_port: int = 80                  # VirtualDJ Network Control plugin port (password kept in Credential Manager)
+    vdj_headphone_setup_confirmed: bool = False  # user has physically tested independent master and headphone outputs
+    vdj_two_deck_mode: bool = False         # opt-in Enter preparation and Shift+Space BPM match
     vdj_guard_native_load_keys: bool = True  # route Ctrl+Left/Right to Kasa's verified two-deck loader
     usage_hints: bool = False           # after an item is read: how to use it ("Press Enter to open"), Kasa+Shift+H
     read_unlabelled_controls: bool = True  # studio, video and banking programs: words on unnamed buttons, by OCR

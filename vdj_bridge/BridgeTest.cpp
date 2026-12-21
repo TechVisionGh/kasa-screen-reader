@@ -47,6 +47,11 @@ struct PretendVdj : VdjCallbacks8
     {
         if (strcmp(command, "deck 1 loaded") == 0) { *r = 1; return S_OK; }
         if (strcmp(command, "deck 1 play") == 0) { *r = 0; return S_OK; }
+        if (strcmp(command, "deck 1 pitch_lock") == 0) { *r = 0; return S_OK; }
+        if (strcmp(command, "deck 1 leftcross") == 0) { *r = 1; return S_OK; }
+        if (strcmp(command, "crossfader_disable") == 0) { *r = 0; return S_OK; }
+        if (strcmp(command, "get_crossfader_result \"full\"") == 0) { *r = 0; return S_OK; }
+        if (strcmp(command, "deck 2 get_bpm") == 0) { *r = 120.5; return S_OK; }
         return E_NOTIMPL;
     }
     HRESULT GetStringInfo(const char *command, void *result, int size) override
@@ -129,6 +134,18 @@ int main(int argc, char **argv)
           "boolean false is distinguished from missing state");
     Check(Ask(port, "/query?script=deck%201%20is_audible", token).find("Content-Length: 0") != std::string::npos,
           "an unsupported boolean remains unknown");
+    Check(Ask(port, "/query?script=deck%201%20pitch_lock", token).find("\r\n\r\nfalse") != std::string::npos,
+          "pitch lock can be checked through the numeric fallback");
+    Check(Ask(port, "/query?script=deck%201%20leftcross", token).find("\r\n\r\ntrue") != std::string::npos,
+          "crossfader assignment can be checked");
+    Check(Ask(port, "/query?script=crossfader_disable", token).find("\r\n\r\nfalse") != std::string::npos,
+          "crossfader enabled state can be checked");
+    Check(Ask(port, "/query?script=get_crossfader_result%20%22full%22", token).find("\r\n\r\n0") != std::string::npos,
+          "numeric zero is not confused with an unsupported mixer query");
+    Check(Ask(port, "/query?script=deck%202%20get_bpm", token).find("\r\n\r\n120.5") != std::string::npos,
+          "BPM can be read from a numeric-only provider");
+    Check(Ask(port, "/query?script=headphone_mix", token).find("Content-Length: 0") != std::string::npos,
+          "an unknown numeric mixer query stays unknown");
     Check(Ask(port, "/query?script=deck%201%20get_artist", token).find("Content-Length: 0") != std::string::npos,
           "missing text does not become a numeric value");
     Check(Ask(port, "/query?script=deck%201%20get_title", "wrong").find("401") != std::string::npos,

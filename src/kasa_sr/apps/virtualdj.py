@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 import ntpath
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -220,6 +220,13 @@ def mixer_summary(q: Query) -> str:
     master = as_float(q("master_volume"))
     if master is not None:
         parts.append(f"master volume {round(master * 100 if master <= 1 else master)} percent")
+    hp_mix = _fraction(q("headphone_mix"))
+    if hp_mix is not None:
+        hp_pct = hp_mix * 100 if hp_mix <= 1 else hp_mix
+        parts.append(f"headphone mix {round(hp_pct)} percent toward master")
+    cued = [str(deck) for deck in (1, 2) if as_bool(q(f"deck {deck} pfl")) is True]
+    if cued:
+        parts.append("headphone cue on deck " + " and ".join(cued))
     heard, known = [], 0
     for deck in (1, 2, 3, 4):
         state = as_bool(q(f"deck {deck} is_audible"))
@@ -248,11 +255,18 @@ def recording_summary(q: Query) -> str:
 
 
 @dataclass(frozen=True)
+class PreparedTrack:
+    deck: int
+    path: str = field(repr=False)  # only held in memory; never written to logs
+
+
+@dataclass(frozen=True)
 class LoadResult:
     code: str
     speech: str
     # Only successful verification clears an earlier failed load; safety refusals are not errors.
     healthy: Optional[bool]
+    prepared: Optional[PreparedTrack] = field(default=None, repr=False)
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -263,7 +277,7 @@ def _same_path(a: str, b: str) -> bool:
     return a == b
 
 
-def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, verify_valid=None) -> LoadResult:
+def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, verify_valid=None, expected_selection=None) -> LoadResult:
     """One explicitly requested deck load, verified against VirtualDJ's resulting filepath.
 
     No action is sent if the song list, selection or playback/audibility state cannot be confirmed.
@@ -282,6 +296,8 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, ver
         return result("song_list_unknown", "Kasa could not confirm the Songs list. Use Tab to reach Songs, "
                       "select a track and try again.", False)
     path = _clean(q("get_browsed_filepath"))
+    if expected_selection is not None and not _same_path(path, expected_selection):
+        return result("selection_changed", "Song selection changed. Nothing was loaded.")
     if not path:
         return result("no_selection", "Kasa could not identify a selected song. Select one first.", False)
     title = _clean(q("get_browsed_title"))
@@ -334,7 +350,8 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, ver
     # A same-track reload could reset its cue point. Leave an already loaded selection alone.
     if loaded and _same_path(path, _clean(q(prefix + "get_filepath"))):
         if valid():
-            return result("already_loaded", f"{label} is already loaded on deck {deck}. Nothing was changed.", True)
+            return LoadResult("already_loaded", f"{label} is already loaded on deck {deck}. Nothing was changed.",
+                              True, PreparedTrack(deck, path))
         return result("cancelled", "Load cancelled.")
     if as_bool(q(prefix + "play")) is not False or as_bool(q(prefix + "is_audible")) is not False:
         return result("deck_changed", f"Deck {deck} is no longer confirmed safe. Nothing was sent.")
@@ -352,12 +369,229 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, ver
                 and _same_path(path, _clean(q(prefix + "get_filepath")))):
             if not verify_valid():
                 return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
-            return check_partner(result("verified", f"{label} is loaded on deck {deck}.", True))
+            outcome = check_partner(result("verified", f"{label} is loaded on deck {deck}.", True))
+            return replace(outcome, prepared=PreparedTrack(deck, path)) if outcome.code == "verified" else outcome
     if accepted:
         return check_partner(result("load_unverified", f"VirtualDJ accepted the load for deck {deck}, but Kasa could not verify it. "
                                     "Check the deck before retrying.", False))
     return check_partner(result("load_unconfirmed", f"Kasa could not confirm the load on deck {deck}. "
                                 "Check the deck before retrying.", False))
+
+
+def prepare_next(client, previous=None, valid=lambda: True, wait=time.sleep, *, verify_valid=None) -> LoadResult:
+    """Enter in the optional two-deck workflow. Pick only a confirmed stopped, inaudible deck."""
+    q = client.query
+    if not valid():
+        return LoadResult("cancelled", "Load cancelled.", None)
+    if as_bool(q("browser_window 'songs'")) is not True:
+        return LoadResult("song_list_unknown", "Use Tab to reach Songs, select a song and press Enter. "
+                          "Turn off two-deck mode for VirtualDJ's normal Enter key.", False)
+    selection = _clean(q("get_browsed_filepath"))
+    if not selection:
+        return LoadResult("no_selection", "Select a song first.", False)
+    safe = []
+    for deck in (1, 2):
+        playing, audible = as_bool(q(f"deck {deck} play")), as_bool(q(f"deck {deck} is_audible"))
+        if playing is None or audible is None:
+            return LoadResult("deck_state_unknown", f"Deck {deck} state is unknown. Nothing was loaded.", False)
+        if not playing and not audible:
+            safe.append(deck)
+    if not safe:
+        return LoadResult("decks_busy", "Both decks are playing or audible. Move the mix to one deck and pause "
+                          "the other before loading.", None)
+    if len(safe) == 1:
+        target = safe[0]
+    else:
+        # In a stopped setup, keep an already loaded selection or fill an empty deck first.
+        loaded = {deck: as_bool(q(f"deck {deck} loaded")) for deck in safe}
+        if None in loaded.values():
+            return LoadResult("deck_state_unknown", "Deck load state is unknown. Nothing was loaded.", False)
+        same = [deck for deck in safe if loaded[deck] and _same_path(selection, _clean(q(f"deck {deck} get_filepath")))]
+        empty = [deck for deck in safe if not loaded[deck]]
+        target = (same or empty or [3 - previous if previous in (1, 2) else 1])[0]
+    if not valid():
+        return LoadResult("cancelled", "Load cancelled.", None)
+    return load_selected(client, target, valid, wait, verify_valid=verify_valid, expected_selection=selection)
+
+
+def match_prepared_bpm(client, prepared, valid=lambda: True, wait=time.sleep, *, verify_valid=None) -> LoadResult:
+    """Match tempo only, on the explicitly prepared inaudible deck; verify both decks afterward."""
+    if not prepared or prepared.deck not in (1, 2):
+        return LoadResult("no_prepared_deck", "Load a song first and wait for Kasa to confirm the prepared deck.", None)
+    if not valid():
+        return LoadResult("cancelled", "BPM match cancelled.", None)
+    target, q = prepared.deck, client.query
+    other = 3 - target
+    d, o = f"deck {target} ", f"deck {other} "
+    if as_bool(q(d + "loaded")) is not True or not _same_path(prepared.path, _clean(q(d + "get_filepath"))):
+        return LoadResult("prepared_changed", f"Deck {target} no longer contains the prepared song. Load it again.", None)
+    if as_bool(q(d + "is_audible")) is not False:
+        return LoadResult("deck_audible", f"Deck {target} is audible or its state is unknown. BPM was not changed.", None)
+    if as_bool(q(o + "loaded")) is not True:
+        return LoadResult("no_reference", f"Load a song on deck {other} first, to use as the BPM reference.", None)
+    before = as_float(q(o + "get_bpm"))
+    reference_path = _clean(q(o + "get_filepath"))
+    reference_play = as_bool(q(o + "play"))
+    if not before or before <= 0 or not reference_path or reference_play is None:
+        return LoadResult("bpm_unknown", "Reference deck information is unavailable. BPM was not changed.", False)
+    current = as_float(q(d + "get_bpm"))
+    if not current or current <= 0:
+        return LoadResult("bpm_unknown", f"Deck {target}'s BPM is unavailable. Wait for song analysis.", False)
+    if abs(current - before) <= 0.2:
+        if valid():
+            return LoadResult("already_matched", f"Deck {target} already matches deck {other}, {say_number(current)} BPM.", True)
+        return LoadResult("cancelled", "BPM match cancelled.", None)
+    # A linked pitch slider could affect the deck on air. Do not change either setting automatically.
+    for prefix in (d, o):
+        for verb in ("pitch_lock", "auto_pitch_lock"):
+            if as_bool(q(prefix + verb)) is not False:
+                return LoadResult("pitch_lock", "Pitch Lock or Auto Pitch Lock is on or unavailable. "
+                                  "Turn them off in VirtualDJ before matching BPM with Kasa.", None)
+    if (not valid() or as_bool(q(d + "is_audible")) is not False
+            or not _same_path(prepared.path, _clean(q(d + "get_filepath")))
+            or not _same_path(reference_path, _clean(q(o + "get_filepath"))) or not valid()):
+        return LoadResult("cancelled", "Deck or selection changed. BPM was not changed.", None)
+    client.execute(d + "match_bpm")
+    verify_valid = verify_valid or valid
+    # Never retry a command, even if its HTTP response was lost.
+    for delay in (0.1, 0.25, 0.5):
+        if not verify_valid():
+            break
+        wait(delay)
+        if not verify_valid():
+            break
+        after_ref = as_float(q(o + "get_bpm"))
+        after_play = as_bool(q(o + "play"))
+        after_path = _clean(q(o + "get_filepath"))
+        after = as_float(q(d + "get_bpm"))
+        actual_path = _clean(q(d + "get_filepath"))
+        if not verify_valid():
+            break
+        if ((after_ref is not None and abs(after_ref - before) > 0.2)
+                or (after_play is not None and after_play != reference_play)
+                or (after_path and not _same_path(reference_path, after_path))):
+            return LoadResult("partner_changed", f"Attention: deck {other} changed during BPM matching. "
+                              "Check that deck. Kasa will not change it again.", False)
+        if (after_ref is not None and after_play == reference_play and _same_path(reference_path, after_path)
+                and after is not None and _same_path(prepared.path, actual_path) and abs(after - after_ref) <= 0.2):
+            return LoadResult("bpm_matched", f"Deck {target} matched to deck {other}, {say_number(after)} BPM. "
+                              "Playback and crossfader are unchanged by Kasa.", True)
+    return LoadResult("bpm_unverified", f"BPM match requested on deck {target}, but not verified. Check both decks.", False)
+
+
+def _fraction(value):
+    text = (value or "").strip()
+    if not re.fullmatch(r"\d+(?:[.,]\d+)?\s*%?", text):
+        return None
+    number = as_float(text)
+    if text.endswith("%") or number > 1:
+        number /= 100
+    return number if 0 <= number <= 1 else None
+
+
+def _preview_side(q, deck):
+    """Only standard two-deck, internal mixer routing with the fader fully away from the target."""
+    other = 3 - deck
+    if any(as_bool(q(verb)) is not False for verb in ("crossfader_disable", "crossfader_hamster", "fake_mixer")):
+        return False
+    for number, side in ((1, "left"), (2, "right")):
+        if as_bool(q(f"deck {number} {side}cross")) is not True:
+            return False
+        if as_bool(q(f"deck {number} {'right' if side == 'left' else 'left'}cross")) is not False:
+            return False
+    value = _fraction(q("crossfader"))
+    full = _fraction(q('get_crossfader_result "full"'))
+    # Require the exact endpoint in both reads; an explicit 1% is not 100%.
+    endpoint = 0.0 if other == 1 else 1.0
+    return value == endpoint and full == endpoint
+
+
+def headphone_action(client, prepared, operation, routing_confirmed=False, valid=lambda: True, wait=time.sleep,
+                     *, verify_valid=None) -> LoadResult:
+    """Cue, start a confirmed off-air preview, or intentionally crossfade to that playing deck."""
+    if operation not in ("cue", "preview", "release"):
+        return LoadResult("cancelled", "Unknown headphone action.", None)
+    if not prepared or prepared.deck not in (1, 2) or not valid():
+        return LoadResult("no_prepared_deck", "Load a song and wait for Kasa to confirm its deck first.", None)
+    if not routing_confirmed:
+        return LoadResult("routing_not_confirmed", "Test separate speaker and headphone outputs first, then enable "
+                          "confirmed headphone routing in Kasa Keyboard settings. Kasa cannot verify physical wiring.", None)
+    q, target = client.query, prepared.deck
+    other = 3 - target
+    d, o = f"deck {target} ", f"deck {other} "
+    def current():
+        return (valid() and as_bool(q(d + "loaded")) is True
+                and _same_path(prepared.path, _clean(q(d + "get_filepath"))) and valid())
+    if not current():
+        return LoadResult("prepared_changed", "The prepared track has changed. Load it again.", None)
+    if as_bool(q(d + "is_audible")) is not False:
+        return LoadResult("deck_audible", f"Deck {target} is audible or its state is unknown. No action taken.", None)
+    if operation == "cue":
+        pfl = as_bool(q(d + "pfl"))
+        if pfl is None:
+            return LoadResult("cue_unknown", "Headphone cue state is unavailable. No action taken.", False)
+        if pfl is not True:
+            if not current() or as_bool(q(d + "is_audible")) is not False or not valid():
+                return LoadResult("cancelled", "Cue cancelled.", None)
+            client.execute(d + "pfl on")
+        verify_valid = verify_valid or valid
+        if verify_valid() and as_bool(q(d + "pfl")) is True:
+            mix = _fraction(q("headphone_mix"))
+            if mix == 1.0 and valid():
+                # The user explicitly requested cue monitoring; master-only would hide it.
+                # Change only the independent headphone blend, never the master crossfader.
+                client.execute("headphone_mix 50%")
+                mix = _fraction(q("headphone_mix")) if verify_valid() else None
+            notice = (" Headphone mix is halfway between cue and master." if mix == 0.5 else
+                      " Headphone blend is master-only or unknown; adjust it toward cue." if mix in (None, 1.0) else "")
+            return LoadResult("cue_enabled", f"Deck {target} headphone cue is on. No playback or master fade was changed."
+                              + notice, True)
+        return LoadResult("cue_unverified", f"Could not verify headphone cue on deck {target}.", False)
+    # Starting playback off-air is different from checking that a stopped deck is silent.
+    # Confirm the routing even for paused decks, before any transport or crossfader command.
+    if not _preview_side(q, target) or as_bool(q(o + "is_audible")) is not True:
+        return LoadResult("mix_not_isolated", f"Cannot confirm deck {target} is isolated from master. Move the "
+                          f"crossfader fully toward deck {other} and check your mixer. No action taken.", False)
+    playing = as_bool(q(d + "play"))
+    if playing is None or as_bool(q(d + "pfl")) is not True:
+        return LoadResult("cue_required", f"Turn on headphone cue for deck {target} with Shift Enter first.", None)
+    if operation == "preview":
+        blend = _fraction(q("headphone_mix"))
+        if blend is None or blend == 1.0:
+            return LoadResult("cue_mix_unknown", "Headphone mix is master-only or unknown. Adjust it toward cue before preview.", None)
+    if operation == "preview" and playing:
+        return LoadResult("already_previewing", f"Deck {target} is playing off-air with headphone cue on.", True)
+    if operation == "release" and not playing:
+        return LoadResult("not_playing", f"Start deck {target} preview with Space before releasing to master.", None)
+    if (not current() or not _preview_side(q, target) or as_bool(q(d + "is_audible")) is not False
+            or as_bool(q(d + "play")) != playing or as_bool(q(o + "is_audible")) is not True or not valid()):
+        return LoadResult("cancelled", "The mixer or track changed. No action taken.", None)
+    # Fixed explicit commands, no toggles or retries. The fade does not stop the old deck.
+    client.execute(d + "play" if operation == "preview" else
+                   f"auto_crossfade 1500ms {0 if target == 1 else 100}%")
+    verify_valid = verify_valid or valid
+    for delay in ((0.1, 0.25, 0.5) if operation == "preview" else (0.5, 0.6, 0.7, 0.5)):
+        if not verify_valid():
+            break
+        wait(delay)
+        if not verify_valid():
+            break
+        playing = as_bool(q(d + "play"))
+        audible = as_bool(q(d + "is_audible"))
+        partner = as_bool(q(o + "is_audible"))
+        if not verify_valid():
+            break
+        if operation == "preview" and audible is True:
+            # Report immediately. Do not automatically move the mixer or stop a deck.
+            return LoadResult("preview_on_air", f"Attention! Deck {target} is on air. Check the mixer now.", False)
+        if (operation == "preview" and playing is True and audible is False and partner is True
+                and as_bool(q(d + "pfl")) is True):
+            return LoadResult("preview_verified", f"Deck {target} is playing off-air with headphone cue on. "
+                              f"Deck {other} is still audible.", True)
+        if operation == "release" and playing is True and audible is True and partner is False:
+            return LoadResult("release_verified", f"Deck {target} is now audible on master. Deck {other} is off-air. "
+                              "Pause the old deck before loading the next song.", True)
+    return LoadResult("mix_unverified", f"Could not verify {operation} on deck {target}. Check the mixer before retrying.", False)
 
 
 # ------------------------------------------------------------------ Kasa Bridge (every VirtualDJ edition)
@@ -570,7 +804,13 @@ HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track o
         "the left deck, Alt 7 the right deck; these play the loaded song, not the highlighted song. "
         "Alt Left and Alt Right move the crossfader. After switching the audio to the other deck, pause "
         "the old deck, select and load the next song, and play it. Custom mappings may differ. Kasa plus Alt plus Shift plus V "
-        "repeats this help in every profile. Kasa plus Alt plus Shift plus H reports watchdog status.")
+        "repeats this help in every profile. Kasa plus Alt plus Shift plus D toggles optional two-deck mode. "
+        "In two-deck mode, arrows select songs, Enter prepares a stopped deck and announces its number, and "
+        "Shift Space matches its BPM to the other deck without starting playback. "
+        "After testing separate audio outputs and enabling confirmed headphone routing, Shift Enter turns on "
+        "headphone cue, Space starts the off-air preview, and Control Space fades the prepared playing deck to master. "
+        "Kasa plus Alt plus Shift plus P opens Windows sound routing. Use Alt 1 or Alt 7 to play normally. "
+        "Kasa plus Alt plus Shift plus H reports watchdog status.")
 
 #: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
 BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}

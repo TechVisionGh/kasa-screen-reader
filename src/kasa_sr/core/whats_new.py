@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.65": "VirtualDJ: Kasa plus Alt plus Shift plus D enables optional two-deck mode. Enter prepares the next stopped deck, Shift Space matches BPM, and after testing separate outputs, Shift Enter cues headphones, Space previews, and Control Space releases to master. Kasa plus Alt plus Shift plus P opens audio routing guidance. Close VirtualDJ and reinstall Kasa Bridge with Kasa plus Alt plus I before using the new mixer checks.",
     "0.55.64": "VirtualDJ: Control Left loads deck 1 and Control Right loads deck 2 through Kasa when guarded load keys are on. Kasa checks the other playing deck afterward; Kasa plus Alt plus Shift plus V lists the keys in every profile.",
     "0.55.63": "Pro Tools and DaVinci Resolve join Cubase and Nuendo in Kasa plus Alt plus Shift plus J control review. The watchdog reports stalled studio reviews without retrying a focus action; Kasa reads only the values these programs expose.",
     "0.55.62": "VirtualDJ: select a song, then Kasa plus Alt plus Shift plus 1 or 2 loads and verifies it on a stopped deck. Kasa plus Alt plus Shift plus H reports watchdog status. The updated bridge reads boolean states more reliably; close VirtualDJ before updating it.",

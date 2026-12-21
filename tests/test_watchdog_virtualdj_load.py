@@ -266,10 +266,171 @@ class LoadTests(unittest.TestCase):
             for layout in ("desktop", "laptop"):
                 im = InputManager()
                 im.apply_profile(profile, layout)
-                for key, command in (("1", "vdj_load_1"), ("2", "vdj_load_2"), ("H", "watchdog_status"), ("V", "vdj_help")):
+                for key, command in (("1", "vdj_load_1"), ("2", "vdj_load_2"), ("H", "watchdog_status"), ("V", "vdj_help"),
+                                     ("D", "vdj_two_deck_toggle"), ("P", "vdj_audio_setup")):
                     gesture = canonical_gesture("Kasa+Alt+Shift+" + key)
                     self.assertNotIn(gesture, im.profile_keys)
                     self.assertEqual(im.bindings[gesture].command, command)
+
+
+class WorkflowClient(TwoDeckClient):
+    def __init__(self, target=2):
+        super().__init__(target)
+        self.target = target
+        self.other = 3 - target
+        self.fader = "0%" if target == 2 else "100%"
+        self.blend = "50%"
+        self.settings = {"crossfader_disable": "false", "crossfader_hamster": "false", "fake_mixer": "false"}
+        for deck in (1, 2):
+            self.decks[deck].update(get_bpm="120" if deck == self.other else "118", pitch_lock="false",
+                                    auto_pitch_lock="false", pfl="false", leftcross="true" if deck == 1 else "false",
+                                    rightcross="true" if deck == 2 else "false")
+        self.apply_match = True
+
+    def query(self, script):
+        if script in ("crossfader", 'get_crossfader_result "full"'):
+            return self.fader
+        if script == "headphone_mix":
+            return self.blend
+        if script in self.settings:
+            return self.settings[script]
+        return super().query(script)
+
+    def execute(self, script):
+        if script.endswith(" load"):
+            return super().execute(script)
+        self.commands.append(script)
+        if script == f"deck {self.target} match_bpm" and self.apply_match:
+            self.decks[self.target]["get_bpm"] = self.decks[self.other]["get_bpm"]
+        elif script == f"deck {self.target} pfl on":
+            self.decks[self.target]["pfl"] = "true"
+        elif script == "headphone_mix 50%":
+            self.blend = "50%"
+        elif script == f"deck {self.target} play":
+            self.decks[self.target]["play"] = "true"
+        elif script == f"auto_crossfade 1500ms {0 if self.target == 1 else 100}%":
+            self.decks[self.target]["is_audible"] = "true"
+            self.decks[self.other]["is_audible"] = "false"
+        return True
+
+
+class TwoDeckWorkflowTests(unittest.TestCase):
+    def test_complete_two_deck_workflow_both_directions(self):
+        for target in (1, 2):
+            c = WorkflowClient(target)
+            prepare = v.prepare_next(c, wait=lambda _: None)
+            self.assertEqual(prepare.code, "verified")
+            self.assertEqual(prepare.prepared.deck, target)
+            self.assertNotIn(c.song, repr(prepare))
+            self.assertEqual(v.match_prepared_bpm(c, prepare.prepared, wait=lambda _: None).code, "bpm_matched")
+            self.assertEqual(v.headphone_action(c, prepare.prepared, "cue", True, wait=lambda _: None).code, "cue_enabled")
+            self.assertEqual(v.headphone_action(c, prepare.prepared, "preview", True, wait=lambda _: None).code,
+                             "preview_verified")
+            self.assertEqual(v.headphone_action(c, prepare.prepared, "release", True, wait=lambda _: None).code,
+                             "release_verified")
+            self.assertEqual(c.commands, [f"deck {target} load", f"deck {target} match_bpm", f"deck {target} pfl on",
+                                         f"deck {target} play", f"auto_crossfade 1500ms {0 if target == 1 else 100}%"])
+            self.assertEqual(c.decks[c.other]["play"], "true")  # no unrequested stop
+
+    def test_initial_empty_setup_chooses_deck_one_and_same_track_is_not_reloaded(self):
+        c = WorkflowClient(1)
+        c.decks[2].update(loaded="false", play="false", is_audible="false", get_filepath="")
+        result = v.prepare_next(c, wait=lambda _: None)
+        self.assertEqual(result.prepared.deck, 1)
+        self.assertEqual(v.prepare_next(c, previous=1, wait=lambda _: None).code, "already_loaded")
+        self.assertEqual(c.commands, ["deck 1 load"])
+
+    def test_both_decks_busy_or_unknown_no_command(self):
+        c = WorkflowClient()
+        c.decks[2]["play"] = "true"
+        self.assertEqual(v.prepare_next(c, wait=lambda _: None).code, "decks_busy")
+        c.decks[2]["play"] = None
+        self.assertEqual(v.prepare_next(c, wait=lambda _: None).code, "deck_state_unknown")
+        self.assertEqual(c.commands, [])
+
+    def test_bpm_refuses_pitch_lock_or_stale_or_audible_deck(self):
+        c = WorkflowClient()
+        prep = v.prepare_next(c, wait=lambda _: None).prepared
+        c.commands.clear()
+        c.decks[1]["pitch_lock"] = "true"
+        self.assertEqual(v.match_prepared_bpm(c, prep, wait=lambda _: None).code, "pitch_lock")
+        c.decks[1]["pitch_lock"] = "false"
+        c.decks[2]["is_audible"] = "true"
+        self.assertEqual(v.match_prepared_bpm(c, prep, wait=lambda _: None).code, "deck_audible")
+        c.decks[2]["is_audible"] = "false"
+        c.decks[2]["get_filepath"] = "different"
+        self.assertEqual(v.match_prepared_bpm(c, prep, wait=lambda _: None).code, "prepared_changed")
+        self.assertEqual(c.commands, [])
+
+    def test_unverified_bpm_not_retried(self):
+        c = WorkflowClient()
+        prep = v.prepare_next(c, wait=lambda _: None).prepared
+        c.apply_match = False
+        c.commands.clear()
+        self.assertEqual(v.match_prepared_bpm(c, prep, wait=lambda _: None).code, "bpm_unverified")
+        self.assertEqual(c.commands, ["deck 2 match_bpm"])
+
+    def test_private_preview_refuses_unconfirmed_physical_setup_or_nonisolated_mix(self):
+        c = WorkflowClient()
+        prep = v.prepare_next(c, wait=lambda _: None).prepared
+        c.commands.clear()
+        self.assertEqual(v.headphone_action(c, prep, "preview", False, wait=lambda _: None).code,
+                         "routing_not_confirmed")
+        c.fader = "1%"  # not the full left endpoint
+        self.assertEqual(v.headphone_action(c, prep, "preview", True, wait=lambda _: None).code,
+                         "mix_not_isolated")
+        c.fader = "0%"
+        c.settings["crossfader_hamster"] = None
+        self.assertEqual(v.headphone_action(c, prep, "preview", True, wait=lambda _: None).code,
+                         "mix_not_isolated")
+        self.assertEqual(c.commands, [])
+
+    def test_master_only_headphones_are_mixed_by_explicit_cue_action(self):
+        c = WorkflowClient()
+        prep = v.prepare_next(c, wait=lambda _: None).prepared
+        c.blend = "100%"
+        result = v.headphone_action(c, prep, "cue", True, wait=lambda _: None)
+        self.assertEqual(result.code, "cue_enabled")
+        self.assertEqual(c.commands[-2:], ["deck 2 pfl on", "headphone_mix 50%"])
+        self.assertEqual(c.decks[1]["play"], "true")
+
+    def test_unexpected_preview_on_air_is_reported_without_fader_change(self):
+        c = WorkflowClient()
+        prep = v.prepare_next(c, wait=lambda _: None).prepared
+        c.decks[2]["pfl"] = "true"
+        original = c.execute
+        def leak(script):
+            original(script)
+            c.decks[2]["is_audible"] = "true"
+        c.execute = leak
+        c.commands.clear()
+        self.assertEqual(v.headphone_action(c, prep, "preview", True, wait=lambda _: None).code, "preview_on_air")
+        self.assertEqual(c.commands, ["deck 2 play"])
+
+    def test_native_workflow_keys_optional_and_not_in_text_fields_or_dialogs(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from kasa_sr.core.models import Role
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._vdj_active = True
+        rt.mode = "app"
+        settings = NS(vdj_two_deck_mode=True, vdj_guard_native_load_keys=True)
+        rt.sr = NS(speech=NS(asleep=False), settings=settings)
+        rt._keyboard_focus_is_current = Mock(return_value=True)
+        rt._focus_node = Mock(return_value=NS(app_name="virtualdj.exe", role=Role.WINDOW))
+        rt._focus_state = Mock(return_value=(False, False))
+        rt._reaper_key = Mock(return_value=None)
+        for key, command in (("enter", "prepare"), ("shift+space", "bpm"), ("shift+enter", "cue"),
+                             ("space", "preview"), ("ctrl+space", "release")):
+            self.assertEqual(rt._app_key(key), "vdj:workflow:" + command)
+        rt._focus_node.return_value.role = Role.DIALOG
+        self.assertIsNone(rt._app_key("enter"))
+        rt._focus_node.return_value.role = Role.WINDOW
+        rt._focus_state.return_value = (False, True)
+        self.assertIsNone(rt._app_key("shift+space"))
+        rt._focus_state.return_value = (False, False)
+        settings.vdj_two_deck_mode = False
+        self.assertIsNone(rt._app_key("enter"))
+        self.assertEqual(rt._app_key("ctrl+right"), "vdj:load:2")
 
 
 class HealthTests(unittest.TestCase):

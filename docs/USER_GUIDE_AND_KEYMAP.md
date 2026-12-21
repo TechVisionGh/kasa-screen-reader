@@ -550,6 +550,8 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
 | Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
 | Kasa+Alt+Shift+V | VirtualDJ: list Kasa's VirtualDJ keys. |
+| Kasa+Alt+Shift+D | Turn VirtualDJ's optional two-deck workflow on or off. |
+| Kasa+Alt+Shift+P | Open Windows Volume mixer and speak private-audio setup guidance. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
 | Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ, in the free and Pro editions. Kasa finds VirtualDJ's folder itself, copies the helper into its sound effects and adds "Kasa Bridge" to VirtualDJ's master effects (keeping a copy of VirtualDJ's settings), then tells you the result. VirtualDJ must be closed for that last step; if it is open, Kasa finishes by itself once you close it. Kasa Bridge passes the sound through untouched. You can also say "install VirtualDJ bridge" to the assistant. |
 
@@ -592,6 +594,47 @@ not the selected song in the browser. For continuous two-deck mixing, load and s
 stopped deck, transition to that deck with the crossfader, pause the old deck, then select, load and play a
 new song on that old deck. Kasa+X reads the mixer and audibility. Verify your current map before using
 native keys. Test a two-deck load away from a live event.
+
+
+**Optional two-deck and private headphone workflow (VirtualDJ 2026)**
+
+After updating Kasa, close VirtualDJ and press Kasa+Alt+I to update Kasa Bridge, then open VirtualDJ again.
+In VirtualDJ, press Kasa+Alt+Shift+D to enable or disable this mode. Native keyboard mappings stay in
+place when it is disabled, and editable fields and exposed dialogs keep their normal keys. Tab to Songs and
+use Up/Down to select a track.
+
+| Key in two-deck mode | Action |
+| --- | --- |
+| Enter | Load a selected song into a confirmed stopped, off-air deck. Start with deck 1 if both are empty. If deck 1 is playing, prepare deck 2, and vice versa. Announce which deck was prepared. |
+| Shift+Space | Match the prepared deck's BPM against the other loaded deck, without starting or stopping either deck. This matches tempo, not beat phase. Pitch Lock and Auto Pitch Lock must be off. |
+| Shift+Enter | Enable headphone PFL on the prepared deck; if the headphone blend is master-only, set the headphone blend to 50%. Does not move the master crossfader. |
+| Space | Start the prepared deck off-air, only if the normal two-deck mixer, crossfader endpoint, reference deck, PFL and headphone blend can be confirmed. |
+| Ctrl+Space | Explicitly fade to the prepared playing deck over 1.5 seconds and check master audibility. Does not stop the previous deck. |
+| Kasa+X | Report master mixer, headphone blend and known cue decks. |
+
+Private preview requires actual independent master and headphone outputs. With two USB/audio devices,
+use Windows Sound or Volume mixer to select the headphones as the Windows output and any Kasa or
+speech-helper app output. In VirtualDJ Settings, Audio, choose Speaker + Headphone, select the separate
+speakers as Master and headphones as Headphones, then Apply. Avoid exclusive access on the headphone
+device if it prevents Kasa from speaking. Use Kasa+Alt+Shift+P to open Windows Volume mixer and hear
+the setup guidance. The Kasa shortcut opens settings; it does not silently change Windows device defaults.
+Kasa's ducking and sound-split logic exempts VirtualDJ's audio sessions.
+
+Before using preview or release, test with speakers at a low level: verify Kasa is heard only in headphones,
+a stopped deck can be cued privately with PFL, and the playing deck remains in the master speakers. Include
+the actual selected synthesizer and its fallback in the test. Afterward enable "VirtualDJ: I tested separate
+headphone and master outputs" in Kasa Settings, Keyboard. Re-test and disable that confirmation if a
+headphone or audio device disconnects or the audio configuration changes. Kasa cannot independently prove
+how physical cables or Windows fallback audio are routed.
+
+Play the first track with the native Alt+1 or Alt+7 in the factory default mapping, and keep the crossfader
+fully toward the playing deck. Prepare the next song with Enter, wait for spoken confirmation, press
+Shift+Space if you want BPM matching, Shift+Enter, then Space to start the preview. Listen in headphones.
+When ready, press Ctrl+Space to release the preview deck to master. Pause the old deck before selecting
+and preparing another track. The new mode refuses to issue a preview or release when it cannot check the
+mixer or when its prepared track has changed; it never repeats an uncertain command automatically.
+If a controller or custom skin does not return the necessary mixer states, use VirtualDJ's native transport
+and crossfader only after independently confirming the audio routing. You can turn the mode off at any time.
 
 **Watchdog and local diagnostics**
 

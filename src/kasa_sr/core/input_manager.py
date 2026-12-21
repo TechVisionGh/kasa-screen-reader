@@ -166,6 +166,8 @@ class InputManager:
             GestureBinding("Kasa+Alt+Shift+H", "watchdog_status", "Report local watchdog health and recoveries"),
             GestureBinding("Kasa+Alt+Shift+1", "vdj_load_1", "VirtualDJ: load and verify selected music on stopped deck 1"),
             GestureBinding("Kasa+Alt+Shift+2", "vdj_load_2", "VirtualDJ: load and verify selected music on stopped deck 2"),
+            GestureBinding("Kasa+Alt+Shift+P", "vdj_audio_setup", "VirtualDJ: open Windows audio routing and headphone setup guidance"),
+            GestureBinding("Kasa+Alt+Shift+D", "vdj_two_deck_toggle", "VirtualDJ: toggle two-deck Enter and Shift Space mode"),
             GestureBinding("Kasa+Alt+Shift+V", "vdj_help", "VirtualDJ: spoken keys and guarded loading help in every profile"),
             GestureBinding("Kasa+Alt+F12", "toggle_share_diagnostics", "Share a small health summary when Kasa starts (on/off)"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),

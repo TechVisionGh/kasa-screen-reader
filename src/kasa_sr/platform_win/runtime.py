@@ -211,6 +211,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("vdj_load_1", lambda: self._vdj_load_request(1))
         im.register_handler("vdj_load_2", lambda: self._vdj_load_request(2))
         im.register_handler("vdj_help", self._vdj_help_request)
+        im.register_handler("vdj_two_deck_toggle", self._vdj_two_deck_toggle)
+        im.register_handler("vdj_audio_setup", self._vdj_audio_setup)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -3493,7 +3495,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if gesture and gesture.startswith("reaper:"):
                 from .winevents import foreground_window
                 action = ("reaper_context", foreground_window(), self._key_event_sequence)
-            elif gesture and gesture.startswith("vdj:load:"):
+            elif gesture and gesture.startswith(("vdj:load:", "vdj:workflow:")):
                 from .winevents import foreground_window
                 action = ("vdj_load_context", foreground_window(), self._key_event_sequence)
             elif gesture and gesture.startswith("wa:"):
@@ -3910,6 +3912,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     deck = int(gesture.rsplit(":", 1)[1])
                     if vdj_load_context:
                         self._speak_result(self._vdj_load_request(deck, received=vdj_load_context))
+                elif gesture and gesture.startswith("vdj:workflow:"):
+                    if vdj_load_context:
+                        op = gesture.rsplit(":", 1)[1]
+                        self._speak_result(self._vdj_load_request(0, received=vdj_load_context, operation=op))
                 elif gesture and gesture.startswith("wa:"):
                     op = "row_end" if gesture == "wa:end" else gesture[3:]
                     threading.Thread(target=self._wa_action, args=(op, wa_context), name="kasa-wa",
@@ -7064,13 +7070,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _app_key(self, gesture: str):
         """Application-specific keys only. The hook uses cached focus, never contacts the bridge."""
         from ..apps.virtualdj import guarded_load_key, is_virtualdj
-        if (gesture in ("ctrl+left", "ctrl+right", "kasa+alt+shift+1", "kasa+alt+shift+2")
+        if (gesture in ("ctrl+left", "ctrl+right", "kasa+alt+shift+1", "kasa+alt+shift+2",
+                        "enter", "shift+space", "shift+enter", "space", "ctrl+space")
                 and getattr(self, "_vdj_active", False) and self.mode in ("app", "focus")
                 and not getattr(self, "secure", False) and not self.sr.speech.asleep
                 and self._keyboard_focus_is_current()):
             node = self._focus_node()
             protected, editable = self._focus_state()
             if node is not None and is_virtualdj(node.app_name) and not protected:
+                if (self.mode == "app" and not editable and
+                        getattr(self.sr.settings, "vdj_two_deck_mode", False)
+                        and getattr(node, "role", None) in (Role.APPLICATION, Role.WINDOW, Role.UNKNOWN,
+                            Role.REGION, Role.FRAME, Role.LIST, Role.LIST_ITEM, Role.TABLE, Role.ROW, Role.CELL)):
+                    workflow = {"enter": "prepare", "shift+space": "bpm", "shift+enter": "cue",
+                                "space": "preview", "ctrl+space": "release"}.get(gesture)
+                    if workflow:
+                        return "vdj:workflow:" + workflow
                 destination = guarded_load_key(
                     gesture, native_enabled=(self.mode == "app" and
                         getattr(self.sr.settings, "vdj_guard_native_load_keys", True)), editable=editable)
@@ -7961,24 +7976,63 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not self._vdj_context_current(self._vdj_context()):
             return "Open VirtualDJ to hear its keys."
         enabled = getattr(self.sr.settings, "vdj_guard_native_load_keys", True)
+        mode = getattr(self.sr.settings, "vdj_two_deck_mode", False)
         return HELP + (" Guarded Control Left and Right are on." if enabled else
-                       " Guarded Control Left and Right are off. Use the Kasa load keys.")
+                       " Guarded Control Left and Right are off. Use the Kasa load keys.") + (
+                       " Two-deck mode is on." if mode else " Two-deck mode is off.")
 
-    def _vdj_load_request(self, deck: int, *, received=None) -> str:
-        from ..apps.virtualdj import load_selected
+    def _vdj_two_deck_toggle(self) -> str:
+        if not self._vdj_context_current(self._vdj_context()):
+            return "Open VirtualDJ to change two-deck mode."
+        settings = self.sr.settings
+        settings.vdj_two_deck_mode = not getattr(settings, "vdj_two_deck_mode", False)
+        self._vdj_prepared = None
+        self._vdj_prepare_epoch = getattr(self, "_vdj_prepare_epoch", 0) + 1
+        self._save_settings_soon()
+        return ("Two-deck mode on. Arrows select, Enter prepares a song, Shift Space matches BPM. "
+                "For headphone preview, test your separate outputs and enable confirmed routing in Keyboard settings."
+                if settings.vdj_two_deck_mode else "Two-deck mode off. VirtualDJ's normal keys are restored.")
+
+    def _vdj_audio_setup(self) -> str:
+        if not self._vdj_context_current(self._vdj_context()):
+            return "Open VirtualDJ to set up private DJ audio."
+        # Do not change system defaults or audio devices behind the DJ's back.
+        try:
+            os.startfile("ms-settings:apps-volume")
+        except (OSError, AttributeError):
+            return "Open Windows Sound settings, then Volume mixer, to select your headphones."
+        return ("Windows Volume mixer opened. Set headphones as Windows output, including Kasa and its speech helper. "
+                "In VirtualDJ Audio settings choose Speaker and Headphone, assign Master to the separate speakers "
+                "and Headphones to the headphone device. Test both at low volume, including Kasa speech and recovery. "
+                "Then enable confirmed headphone routing in Kasa Keyboard settings. Recheck after changing devices. "
+                "Kasa cannot verify your physical audio connections.")
+
+    def _vdj_load_request(self, deck: int, *, received=None, operation="load") -> str:
+        from ..apps.virtualdj import load_selected, prepare_next, match_prepared_bpm, headphone_action
         context = self._vdj_context()
         if not self._vdj_context_current(context):
             return "" if received is not None else "Open VirtualDJ and select a song first."
         sequence = getattr(self, "_key_event_sequence", 0)
         if received is not None and received != (context[0], sequence):
             return ""  # a delayed key must not load a different song or window
+        if operation != "load" and not getattr(self.sr.settings, "vdj_two_deck_mode", False):
+            return ""
+        prepared_state = getattr(self, "_vdj_prepared", None)
+        prepared = prepared_state[1] if prepared_state and prepared_state[0] == context else None
+        loading = operation in ("load", "prepare")
+        if loading:
+            self._vdj_prepared = None
+            self._vdj_prepare_epoch = getattr(self, "_vdj_prepare_epoch", 0) + 1
+        prepare_epoch = getattr(self, "_vdj_prepare_epoch", 0)
         epoch = getattr(self, "_keyboard_profile_epoch", 0)
         self._vdj_gen = getattr(self, "_vdj_gen", 0) + 1
         def verify_valid():
             return (self._vdj_context_current(context)
-                    and epoch == getattr(self, "_keyboard_profile_epoch", 0))
+                    and epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                    and (operation == "load" or getattr(self.sr.settings, "vdj_two_deck_mode", False)))
         def valid():
-            return verify_valid() and sequence == getattr(self, "_key_event_sequence", 0)
+            return (verify_valid() and sequence == getattr(self, "_key_event_sequence", 0)
+                    and prepare_epoch == getattr(self, "_vdj_prepare_epoch", 0))
 
         def work():
             lock = self._vdj_io()
@@ -7989,23 +8043,44 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 if not valid():
                     return
-                result = load_selected(self._vdj_client(), deck, valid, verify_valid=verify_valid)
-                self.log(f"virtualdj guarded load target_deck={deck} result={result.code}")
+                client = self._vdj_client()
+                if operation == "prepare":
+                    result = prepare_next(client, prepared.deck if prepared else None, valid, verify_valid=verify_valid)
+                elif operation == "bpm":
+                    result = match_prepared_bpm(client, prepared, valid, verify_valid=verify_valid)
+                elif operation in ("cue", "preview", "release"):
+                    result = headphone_action(client, prepared, operation,
+                        getattr(self.sr.settings, "vdj_headphone_setup_confirmed", False), valid,
+                        verify_valid=verify_valid)
+                else:
+                    result = load_selected(client, deck, valid, verify_valid=verify_valid)
+                if (loading and result.prepared and verify_valid() and
+                        prepare_epoch == getattr(self, "_vdj_prepare_epoch", 0)):
+                    self._vdj_prepared = (context, result.prepared)
+                component = "virtualdj_load" if loading else "virtualdj_" + operation
+                self.log(f"virtualdj {operation} result={result.code}")
                 if result.healthy is not None:
-                    self._watch_health().record("virtualdj_load", result.healthy, result.code)
+                    self._watch_health().record(component, result.healthy, result.code)
                 if valid():
-                    self.say(result.speech, SpeechPriority.DIRECT_REQUEST)
-                elif verify_valid() and result.code in ("partner_changed", "partner_unverified"):
-                    # A live-deck warning matters even if the DJ has navigated since loading.
+                    words = result.speech
+                    if operation == "prepare" and result.prepared:
+                        words += f" Deck {result.prepared.deck} is prepared. Shift Space matches BPM. Shift Enter cues headphones."
+                    self.say(words, SpeechPriority.DIRECT_REQUEST)
+                elif verify_valid() and result.code in ("partner_changed", "partner_unverified", "preview_on_air"):
+                    # Live-deck warnings remain important even after navigation.
                     self.say(result.speech, SpeechPriority.BACKGROUND)
             except Exception as exc:
-                self._watch_health().record("virtualdj_load", False, type(exc).__name__)
+                self._watch_health().record("virtualdj_load" if loading else "virtualdj_" + operation,
+                                            False, type(exc).__name__)
                 if valid():
-                    self.say("Kasa could not verify the VirtualDJ load. Check the deck before trying again.")
+                    self.say("Kasa could not verify the VirtualDJ action. Check the deck before trying again.")
             finally:
                 lock.release()
-        self.say(f"Checking selected song and deck {deck}.", SpeechPriority.DIRECT_REQUEST)
-        threading.Thread(target=work, name="kasa-vdj-load", daemon=True).start()
+        status = {"prepare": "Checking for a stopped deck.", "bpm": "Checking BPM.",
+                  "cue": "Checking headphone cue.", "preview": "Checking private preview.",
+                  "release": "Checking the master mix."}.get(operation, f"Checking selected song and deck {deck}.")
+        self.say(status, SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=work, name="kasa-vdj-" + operation, daemon=True).start()
         return ""
 
     def _vdj_after_key(self) -> None:
