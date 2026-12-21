@@ -1,6 +1,6 @@
 {
-  "version": "0.55.79",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.79/KasaSetup-0.55.79-x64.exe",
-  "sha256": "e67be90338ab6d7ac2174844d13e6aa2d820e120b6eb5568bbd67cd1e6ef89b5",
-  "notes": "Microsoft Access: Kasa plus Alt plus Shift plus U opens a read-only visible grid snapshot. Arrows review rows and columns, R reads the exposed row, C the exposed column. Escape returns to Access. Kasa plus Alt plus Shift plus E reads visible Access report or window text using local OCR without clicks."
+  "version": "0.55.80",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.80/KasaSetup-0.55.80-x64.exe",
+  "sha256": "1d9d455d965e03dd7bbc814aaa9ed1c0e3b2cfe1d7e4e93564d486fe04cdc532",
+  "notes": "Banking and telecom review: F returns to the captured focus, M finds marked required fields, V finds fields reported invalid, and G cycles verified grids. In a grid, arrows review adjacent exposed cells, H reads the row, and K reads the column. No changes or transactions are sent."
 }
