@@ -1,6 +1,6 @@
 {
-  "version": "0.55.84",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.84/KasaSetup-0.55.84-x64.exe",
-  "sha256": "e899b912bf8f7c31d82c7b20eddce0b249ead80e159c2e6900e7819a0c420d76",
-  "notes": "When a slow focus read is still waiting in a window you have left, Kasa can start following the new window without waiting for the old answer. Recovery reads the new window before retrying accessibility event subscriptions."
+  "version": "0.55.86",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.86/KasaSetup-0.55.86-x64.exe",
+  "sha256": "6ce873c2695572fe2bfba5b74a45f378afaf4ad29427b6472b82c1f791c30939",
+  "notes": "Rapid typing now schedules only the latest autocomplete check, and Kasa discards suggestions when focus or input changes. When a focus event has not yet been verified, Kasa does not echo the raw typed character. Continuous reading fixes from the previous build are included."
 }
