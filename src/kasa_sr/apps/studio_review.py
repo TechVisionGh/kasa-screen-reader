@@ -33,7 +33,19 @@ ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arra
 FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Other controls")
 VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties", "Other controls")
 WORK_SECTIONS = ("Form fields", "Tables and records", "Actions and navigation", "Text and status", "Other controls")
-WORK_PROFILES = frozenset(("access", "office", "workplace"))
+BANK_SECTIONS = ("Customers and accounts", "Amounts and balances", "Transactions and payments",
+                 "Records and enquiries", "Messages and status", "Other controls")
+TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billing and charging",
+                    "Cases and requests", "Messages and status", "Other controls")
+MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
+                  "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
+READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
+WORK_PROFILES = frozenset(("access", "office", "workplace")) | READ_ONLY_PROFILES
+SPECIAL_PROFILES = {
+    "banking": "Banking",
+    "telecom": "Telecommunications",
+    "live_music": "Loops and stems",
+}
 
 
 
@@ -66,10 +78,19 @@ PROFILES = {
                             "Try the track or mixer window. Use Kasa's REAPER bridge for deeper project access."),
     "capcut": ReviewProfile(VIDEO_SECTIONS, "btio", "B media, T timeline, I effects and properties, O other.",
                             "Try the editing or media panel."),
+    "banking": ReviewProfile(BANK_SECTIONS, "catdso",
+                              "C customers, A amounts, T transactions, D records, S status, O other.",
+                              "Open the customer, account, transaction or enquiry screen."),
+    "telecom": ReviewProfile(TELECOM_SECTIONS, "cpbrso",
+                              "C customers, P plans, B billing, R requests, S status, O other.",
+                              "Open the subscriber, service, charging or case screen."),
+    "live_music": ReviewProfile(MUSIC_SECTIONS, "slcmrbo",
+                              "S stems, L loops, C tempo and click, M mixer and routing, R tracks and transport, B library and setlist, O other.",
+                              "Open the stem, loop, clip, mixer or setlist panel."),
     **{key: ReviewProfile(WORK_SECTIONS, "fdaro",
                            "F fields, D tables and records, A actions and navigation, R text and status, O other.",
                            "Try opening the form, table, report or dialog itself.")
-       for key in WORK_PROFILES},
+       for key in WORK_PROFILES - READ_ONLY_PROFILES},
 }
 
 
@@ -113,6 +134,42 @@ def clean(value) -> str:
 def section_for(name: str, context: tuple[str, ...], program: str = "cubase", role: int = 0) -> str:
     """Categories are navigation aids only. Never turn an ambiguous label into a control name."""
     words = " ".join((*context, name)).casefold()
+    if program in SPECIAL_PROFILES:
+        # These are optional task-oriented headings. Never infer actual customer data or
+        # audio states, or identify the underlying vendor from a label.
+        groups = {
+            "banking": (
+                (4, r"\b(status|error|errors|warning|validation|invalid|success|failed|pending|response|message)\b"),
+                (1, r"\b(amount|balance|balances|currency|exchange rate|fees?|interest|charges?)\b"),
+                (2, r"\b(transactions?|payments?|transfer|deposit|withdrawal|posting|beneficiary|approval|authorize|teller)\b"),
+                (0, r"\b(customers?|accounts?|customer id|account holder|account number|kyc|branch)\b"),
+                (3, r"\b(enquir(?:y|ies)|inquir(?:y|ies)|records?|reports?|statement|ledger|history|search|reference)\b"),
+            ),
+            "telecom": (
+                (4, r"\b(status|error|errors|warning|validation|invalid|success|failed|pending|response|message)\b"),
+                (2, r"\b(bill|billing|charging|charges?|invoices?|balance|amount|payment|recharge|top.up|wallet|momo)\b"),
+                (1, r"\b(sim|iccid|imsi|imei|tariff|bundles?|plans?|packages?|provisioning|activation|services?|products?|subscriptions?)\b"),
+                (3, r"\b(tickets?|cases?|requests?|complaints?|faults?|orders?|support|escalation)\b"),
+                (0, r"\b(customers?|subscribers?|msisdn|mobile number|phone number|account holder|account number|kyc)\b"),
+            ),
+            "live_music": (
+                (0, r"\b(stems?|vocals?|drums?|bass|instrumental|guitar|piano|keys|harmonics?|melody|unmix|isolate|acapella)\b"),
+                (1, r"\b(loops?|looping|beat jump|hot.?cues?|markers?|scenes?|section|chorus|verse|bridge|intro|outro|sampler|pads?|quantiz\w*|quantis\w*)\b"),
+                (2, r"\b(bpm|tempo|metronome|click|count.in|time signature|beatgrid|sync|guide track)\b"),
+                (3, r"\b(mixers?|routing|outputs?|inputs?|cue mix|headphones?|monitor|master|fader|volume|pan|gain|solo|mute|effects?|eq|sends?|returns?)\b"),
+                (5, r"\b(library|browser|set.?list|crates?|playlists?|import|search|presets?|samples?)\b"),
+                (4, r"\b(tracks?|decks?|clips?|play|pause|stop|record|transport|playhead|timeline|position|timecode)\b"),
+            ),
+        }[program]
+        # A specific control name wins over a broad parent panel name. E.g. "Balance"
+        # in "Customer" stays an amount; "BPM" in "Deck" stays tempo.
+        for text in (name.casefold(), " ".join(context).casefold()):
+            for index, pattern in groups:
+                if re.search(pattern, text):
+                    return review_profile(program).sections[index]
+        if program == "banking" and role in (50028, 50029, 50034, 50035, 50036):
+            return BANK_SECTIONS[3]
+        return review_profile(program).sections[-1]
     if program in WORK_PROFILES:
         # Classify by the actual UIA role, not guessed meanings of account or payment labels.
         if role in (50002, 50003, 50004, 50013, 50015, 50016):
@@ -225,12 +282,14 @@ class ReviewItem:
             parts.append("focused")
         if not self.enabled:
             parts.append("unavailable")
-        elif not self.focusable:
+        elif not self.focusable or self.program in READ_ONLY_PROFILES:
             parts.append("review only")
         return ", ".join(parts)
 
     @property
     def can_focus(self) -> bool:
+        if self.program in READ_ONLY_PROFILES:
+            return False
         return bool(self.key and self.enabled and self.focusable and self.name)
 
     def same_control(self, other: ReviewItem) -> bool:

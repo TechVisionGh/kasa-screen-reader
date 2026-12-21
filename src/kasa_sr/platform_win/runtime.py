@@ -207,6 +207,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("studio_review", self._studio_review_request)
+        im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
+        im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
+        im.register_handler("live_music_review", lambda: self._studio_review_request("live_music"))
         im.register_handler("watchdog_status", lambda: self._watch_health().summary())
         im.register_handler("vdj_load_1", lambda: self._vdj_load_request(1))
         im.register_handler("vdj_load_2", lambda: self._vdj_load_request(2))
@@ -7701,9 +7704,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             on_line(line)
         vmix.watch(refresh_names, self._stop)
 
-    def _studio_review_request(self) -> str:
+    def _studio_review_request(self, task_profile=None) -> str:
         """Open a local, on-demand review without tying up the focus or dispatcher threads."""
         from ..apps.studio import studio_program
+        from ..apps.studio_review import READ_ONLY_PROFILES, SPECIAL_PROFILES
         from .uia_adapter import foreground_process_id, process_name
         from .winevents import foreground_window
         hwnd, pid = foreground_window(), foreground_process_id()
@@ -7711,6 +7715,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Open the application you want to review first."
         if self._focus_state()[0] or self.sr.speech.asleep or getattr(self, "secure", False):
             return "Control review is unavailable in a protected session."
+        if task_profile in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None):
+            return "Turn off the speech transcript viewer before reviewing confidential workplace data."
         app = (process_name(pid) or "").casefold().removesuffix(".exe")
         if not app:
             return "The foreground application could not be identified."
@@ -7718,7 +7724,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         office_names = {"msaccess": "Microsoft Access", "excel": "Excel", "winword": "Word",
                         "powerpnt": "PowerPoint", "outlook": "Outlook", "onenote": "OneNote",
                         "mspub": "Publisher", "visio": "Visio", "winproj": "Project"}
-        if studio:
+        if task_profile in SPECIAL_PROFILES:
+            program, title = task_profile, SPECIAL_PROFILES[task_profile]
+        elif studio:
             program = studio.key
             title = "Cubase and Nuendo" if program == "cubase" else studio.name
         elif app == "reaper":
@@ -7738,7 +7746,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._studio_review_start(hwnd, pid, title, program=program)
 
     def _studio_review_start(self, hwnd, pid, title, selected=None, *, program="cubase") -> str:
-        from ..apps.studio_review import ReviewDeadline, ordered, review_profile
+        from ..apps.studio_review import READ_ONLY_PROFILES, ReviewDeadline, ordered, review_profile
         from ..core.histories import PickList
         from .studio_review import focus_item, scan
         from .uia_adapter import UIAReader, foreground_process_id
@@ -7761,6 +7769,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and foreground_process_id() == pid
                     and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
                     and not self._focus_state()[0] and not self.sr.speech.asleep
+                    and not (program in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None))
                     and not getattr(self, "secure", False))
 
         def current():
@@ -7775,7 +7784,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          "You can continue using the program or press Kasa plus O to read visible text.")
 
         def choose(item):
-            if not item.can_focus:
+            if program in READ_ONLY_PROFILES or not item.can_focus:
                 return "This control is available for review only. Its focus cannot be moved."
             if not scope():
                 return "The original window is no longer available for review."
@@ -7834,9 +7843,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             pick.pos = index
                             return pick.current()
                     return "No exposed " + section.lower() + "."
-                hint = ("Up and Down review the snapshot. " + profile.hint +
-                        " Enter or Space moves focus only, never activates. Escape closes. "
-                        "Reopen to read current values.")
+                action_hint = (" Read only. Enter or Escape closes; no focus or transaction changes."
+                               if program in READ_ONLY_PROFILES else
+                               " Enter or Space moves focus only, never activates. Escape closes.")
+                hint = ("Up and Down review the snapshot. " + profile.hint + action_hint +
+                        " Reopen to read current values.")
                 if limited:
                     hint = "Partial review. " + hint
                 pick = PickList(title, entries, lambda item: item.speech(), choose,

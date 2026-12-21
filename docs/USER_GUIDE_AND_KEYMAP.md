@@ -546,6 +546,9 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
+| Kasa+Alt+Shift+B | Banking control review (read only). |
+| Kasa+Alt+Shift+T | Telecom control review (read only). |
+| Kasa+Alt+Shift+L | Loops, stems and live music control review. |
 | Kasa+Alt+Shift+H | Local watchdog: report monitored failures and recorded recoveries. |
 | Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
 | Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
@@ -679,6 +682,23 @@ vendor-specific access. Password and hidden controls are excluded where identifi
 secure sessions disable review. Diagnostic logs contain counts and component codes, not field content.
 Use an offline speech synthesizer with confidential information and test using synthetic records;
 do not assume a particular banking app is accessible until its employer-approved workflow passes testing.
+
+**Task-specific review (any Windows foreground application)**
+
+- Kasa+Alt+Shift+B: banking. C customers/accounts, A amounts, T transactions,
+  D records, S status, O other.
+- Kasa+Alt+Shift+T: telecom. C customers/subscribers, P plans, B billing,
+  R requests/cases, S status, O other.
+- Kasa+Alt+Shift+L: loops and stems. S stems/instruments, L loops/sections,
+  C tempo/click, M mixer/routing, R tracks/transport, B library/setlist, O other.
+
+Up/Down reviews exposed labels and values; these are snapshots, not live states.
+Banking and telecom reviews are strictly read-only; Enter or Space closes without
+moving focus. Escape closes all modes. Turn off the speech transcript viewer
+before opening banking or telecom review. Use approved test data, headphones and
+an offline voice; ordinary speech history may still contain spoken information.
+In live music review Enter/Space can move focus but cannot activate any control.
+Reopen the review to refresh. See [the research and acceptance plan](ACCESSIBILITY_TARGETS_GHANA.md).
 
 **Additional music and video review**
 

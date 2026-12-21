@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..apps.studio_review import (CONTAINERS, MAX_DEPTH, MAX_ITEMS, MAX_NODES, ROLES,
-                                  ReviewItem, WORK_PROFILES, clean, credential_label, review_profile, section_for, value_text)
+                                  ReviewItem, WORK_PROFILES, READ_ONLY_PROFILES, clean, credential_label, review_profile, section_for, value_text)
 
 # UI Automation property IDs from UIAutomationClient.
 RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
@@ -59,7 +59,11 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             return
         role, name = _get(el, TYPE), clean(_get(el, NAME))
         role = role if type(role) is int else 0
-        if program in WORK_PROFILES and role in (50002, 50003, 50004, 50015, 50016, 50025):
+        if program in READ_ONLY_PROFILES:
+            # Also omit labelled credential containers/static text, not merely edits.
+            if credential_label(name) or any(credential_label(part) for part in context):
+                return
+        elif program in WORK_PROFILES and role in (50002, 50003, 50004, 50015, 50016, 50025):
             if credential_label(name) or any(credential_label(part) for part in context):
                 return
         focusable = _get(el, FOCUSABLE) is True
@@ -69,7 +73,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             # Pro Tools and Resolve may expose useful clip names or timecode only as text.
             # Include those labels in known panel contexts, not arbitrary project prose.
             panel_label = (bool(name) and (program in WORK_PROFILES or
-                           (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "capcut") and
+                           (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "capcut", "live_music") and
                             section_for(name, context, program, role) != review_profile(program).sections[-1])))
             if role != 50020 or focusable or value or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
@@ -77,7 +81,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                 item = ReviewItem(_key(_get(el, RUNTIME)), role, name, context, value,
                                   toggle if type(toggle) is int and toggle in (0, 1, 2) else None,
                                   selected if type(selected) is bool else None, enabled,
-                                  focusable and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
+                                  focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.

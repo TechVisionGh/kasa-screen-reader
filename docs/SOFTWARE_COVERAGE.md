@@ -98,3 +98,5 @@ watchdog recovery. See the user guide for keys and limitations.
 - Access form control types: https://learn.microsoft.com/en-us/office/vba/api/access.accontroltype
 - Access form view: https://learn.microsoft.com/en-us/office/vba/api/access.form.currentview
 - Live 12 keyboard navigation: https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/
+
+See [industry deployments, live music targets and acceptance gates](ACCESSIBILITY_TARGETS_GHANA.md) for the task-specific banking, telecom and loops/stems reviews in 0.55.67.

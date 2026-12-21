@@ -266,6 +266,98 @@ class StudioReviewTests(unittest.TestCase):
         found, _ = adapter.scan(reader, 100, 42, lambda: True, program="ableton")
         self.assertEqual([i.section for i, _ in found], list(ABLETON_SECTIONS[:3]))
 
+    def test_banking_and_telecom_review_never_moves_focus(self):
+        from kasa_sr.apps.studio_review import BANK_SECTIONS, TELECOM_SECTIONS
+        fields = [
+            Element(1, "Account holder", 50004, value="Demo customer"),
+            Element(2, "Available balance", 50020, value="100.00", focusable=False),
+            Element(3, "Submit transfer", 50000),
+            Element(4, "Pending", 50020, focusable=False),
+            Element(5, "Password: demo secret", 50020),
+            Element(6, "OTP", 50026, Element(7, "123456", 50020)),
+            Element(8, "Record grid", 50028),
+        ]
+        reader, _ = reader_for(*fields)
+        items = [i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program="banking")[0]]
+        self.assertEqual([i.section for i in items], [BANK_SECTIONS[i] for i in (0, 1, 2, 4, 3)])
+        self.assertEqual(section_for("Balance", ("Customer",), "banking"), BANK_SECTIONS[1])
+        self.assertNotIn("demo secret", " ".join(i.speech() for i in items))
+        self.assertNotIn("123456", " ".join(i.speech() for i in items))
+        for item in items:
+            self.assertFalse(item.can_focus)
+            self.assertIn("review only", item.speech())
+            self.assertFalse(adapter.focus_item(reader, 100, 42, item, lambda: True))
+        for field in fields:
+            field.SetFocus.assert_not_called()
+            field.Invoke.assert_not_called()
+        fields = [
+            Element(10, "Subscriber", 50004),
+            Element(11, "SIM activation", 50000),
+            Element(12, "Billing amount", 50020, value="10"),
+            Element(13, "Open case", 50000),
+            Element(14, "Request failed", 50020),
+            Element(15, "CVV", 50020, value="999"),
+        ]
+        reader, _ = reader_for(*fields)
+        items = [i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program="telecom")[0]]
+        self.assertEqual([i.section for i in items], list(TELECOM_SECTIONS[:5]))
+        self.assertTrue(all(not i.can_focus for i in items))
+        for field in fields:
+            field.SetFocus.assert_not_called()
+            field.Invoke.assert_not_called()
+        forced = ReviewItem((1,), 50000, "Submit", enabled=True, focusable=True, program="banking")
+        self.assertFalse(forced.can_focus)
+        self.assertIn("review only", forced.speech())
+
+    def test_live_music_sections_and_explicit_values(self):
+        from kasa_sr.apps.studio_review import MUSIC_SECTIONS
+        controls = [
+            Element(1, "Vocal stem", 50002, toggle=1),
+            Element(2, "Loop length", 50020, value="4 beats", focusable=False),
+            Element(3, "BPM", 50015, range=125),
+            Element(4, "Headphone output", 50003, value="USB Audio"),
+            Element(5, "Play", 50000),
+            Element(6, "Setlist", 50007),
+        ]
+        reader, _ = reader_for(Element(7, "Deck", 50026, *controls))
+        items = [i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program="live_music")[0]]
+        self.assertEqual([i.section for i in items], list(MUSIC_SECTIONS[:6]))
+        self.assertIn("125", items[2].speech())
+        self.assertIn("USB Audio", items[3].speech())
+        self.assertNotIn("checked", items[4].speech())
+        self.assertEqual(section_for("Quantization", (), "live_music"), MUSIC_SECTIONS[1])
+
+    def test_special_review_gestures_and_manual_dispatch(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        for profile in ("standard", "classic", "navigator"):
+            for layout in ("desktop", "laptop"):
+                im = InputManager()
+                im.apply_profile(profile, layout)
+                for letter, command in (("B", "banking_review"), ("T", "telecom_review"), ("L", "live_music_review")):
+                    key = canonical_gesture("Kasa+Alt+Shift+" + letter)
+                    self.assertEqual(im.bindings[key].command, command)
+                    self.assertNotIn(key, im.profile_keys)
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt._studio_review_start = Mock(return_value="")
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10), \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="chrome"):
+            for program, title in (("banking", "Banking"), ("telecom", "Telecommunications"), ("live_music", "Loops and stems")):
+                self.assertEqual(rt._studio_review_request(program), "")
+                rt._studio_review_start.assert_called_with(10, 42, title + " control review", program=program)
+            rt._studio_review_start.reset_mock()
+            rt.sr.speech._viewer_path = "transcript.txt"
+            for program in ("banking", "telecom"):
+                self.assertIn("transcript", rt._studio_review_request(program))
+            rt._studio_review_start.assert_not_called()
+            rt.sr.speech._viewer_path = None
+            rt.secure = True
+            self.assertIn("protected", rt._studio_review_request("banking"))
+            rt._studio_review_start.assert_not_called()
+
     def test_all_new_programs_and_office_dispatch(self):
         from kasa_sr.platform_win.runtime import WindowsRuntime
         rt = WindowsRuntime.__new__(WindowsRuntime)
