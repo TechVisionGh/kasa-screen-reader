@@ -1,6 +1,6 @@
 {
-  "version": "0.55.60",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.60/KasaSetup-0.55.60-x64.exe",
-  "sha256": "b3bc293c9f8d09d92c20a5506b5486a6e83fe37447131030e0417eade0e29473",
-  "notes": "Studio and video programs: Cubase, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve and CapCut. Kasa names them and Kasa plus J lists their main keys. In any program, Kasa now reads the words shown on buttons the program leaves unnamed."
+  "version": "0.55.61",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.61/KasaSetup-0.55.61-x64.exe",
+  "sha256": "a744fab70f5aa300cc7ac1e651355915525c739a08e0453929ffa6e69eb6d1c4",
+  "notes": "Cubase and Nuendo: Kasa plus Alt plus Shift plus J reviews the controls exposed in the current Project or MixConsole window. Read available tracks, mixer and transport values and states, and move focus without pressing a control."
 }
