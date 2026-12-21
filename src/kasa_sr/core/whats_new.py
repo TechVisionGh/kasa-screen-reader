@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.81": "Java accessibility starts without blocking initial speech. Banking and workplace review can read exposed Java controls without activating them. Automatic screen recognition discards outdated captures after window or focus changes, and a timed-out OCR helper is restarted on the next request.",
     "0.55.80": "Banking and telecom review: F returns to the captured focus, M finds marked required fields, V finds fields reported invalid, and G cycles verified grids. In a grid, arrows review adjacent exposed cells, H reads the row, and K reads the column. No changes or transactions are sent.",
     "0.55.79": "Microsoft Access: Kasa plus Alt plus Shift plus U opens a read-only visible grid snapshot. Arrows review rows and columns, R reads the exposed row, C the exposed column. Escape returns to Access. Kasa plus Alt plus Shift plus E reads visible Access report or window text using local OCR without clicks.",
     "0.55.78": "Microsoft Access: Kasa plus Alt plus Shift plus N reviews saved tables, queries, forms and reports. T, Q, F and R move by object type. With no open database objects and a complete catalog, Enter or X previews a Navigation Pane selection and Y confirms. Kasa does not open or run the object.",

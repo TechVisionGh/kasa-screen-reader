@@ -14,6 +14,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
@@ -191,58 +192,50 @@ class WindowsOcr:  # pragma: no cover - Windows only
             self._lines.put(raw.decode("utf-8", "replace").rstrip("\r\n"))
         self._lines.put("ERR helper exited")
 
+    def _request(self, command: bytes, timeout: float) -> List[str]:
+        """Drain each response completely or retire its helper; never reuse late lines."""
+        with self._lock:
+            if getattr(self, "_broken", False):
+                raise RuntimeError("Windows OCR helper must restart.")
+            try:
+                self._proc.stdin.write(command)
+                self._proc.stdin.flush()
+                deadline = time.monotonic() + timeout
+                lines = []
+                error = None
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise queue.Empty
+                    line = self._lines.get(timeout=remaining)
+                    if line == "END":
+                        break
+                    if line == "ERR helper exited":
+                        raise EOFError("Windows OCR helper exited.")
+                    if line.startswith("ERR "):
+                        error = line[4:]
+                    else:
+                        lines.append(line)
+            except (queue.Empty, OSError, EOFError, ValueError):
+                self._broken = True
+                self.close()
+                raise RuntimeError("Windows OCR helper stopped or timed out; retry to restart it.") from None
+            if error is not None:
+                raise RuntimeError(error)
+            return lines
+
     def recognize(self, x: int, y: int, width: int, height: int, timeout: float = 20.0) -> List[OcrLine]:
         if width < 4 or height < 4:
             return []
         scale = choose_scale(width, height, self.max_dimension)
-        with self._lock:
-            if getattr(self, "_broken", False):
-                raise RuntimeError("Windows OCR helper must restart.")
-            self._proc.stdin.write(f"R {x} {y} {width} {height} {scale}\n".encode("utf-8"))
-            self._proc.stdin.flush()
-            got: List[str] = []
-            error = None
-            while True:
-                try:
-                    line = self._lines.get(timeout=timeout)
-                except queue.Empty:
-                    # This response may arrive late. Never treat it as a later scan.
-                    self._broken = True
-                    self.close()
-                    raise RuntimeError("Windows OCR helper timed out; retry to restart it.") from None
-                if line == "END":
-                    break
-                if line.startswith("ERR"):
-                    error = line[4:]
-                    if "exited" in line:
-                        self._broken = True
-                        break
-                else:
-                    got.append(line)
-        if error and (not got or self._broken):
-            raise RuntimeError(error)
-        return parse_ocr_lines(got)
+        return parse_ocr_lines(self._request(f"R {x} {y} {width} {height} {scale}\n".encode("utf-8"), timeout))
 
     def recognize_image(self, png: bytes, timeout: float = 20.0) -> List[OcrLine]:
         """Recognize a camera frame locally through the in-memory helper pipe."""
         import base64
         if not png:
             return []
-        with self._lock:
-            self._proc.stdin.write(b"I " + base64.b64encode(png) + b"\n")
-            self._proc.stdin.flush()
-            response = []
-            while True:
-                line = self._lines.get(timeout=timeout)
-                if line == "END":
-                    break
-                if line == "ERR helper exited":
-                    raise RuntimeError("Windows OCR closed unexpectedly.")
-                response.append(line)
-        error = next((line[4:] for line in response if line.startswith("ERR ")), "")
-        if error:
-            raise RuntimeError(error)
-        return parse_ocr_lines(response)
+        return parse_ocr_lines(self._request(b"I " + base64.b64encode(png) + b"\n", timeout))
 
     def capture_png(self, x: int, y: int, width: int, height: int, max_edge: int = 1568):
         """PNG bytes of a screen region, shrunk so the longest side is at most max_edge. Returns (png, scale)."""
@@ -251,15 +244,7 @@ class WindowsOcr:  # pragma: no cover - Windows only
         fd, path = tempfile.mkstemp(suffix=".png", prefix="kasa_")
         os.close(fd)
         try:
-            with self._lock:
-                self._proc.stdin.write(f"P {x} {y} {width} {height} {scale} {path}\n".encode("utf-8"))
-                self._proc.stdin.flush()
-                while True:
-                    line = self._lines.get(timeout=20)
-                    if line == "END":
-                        break
-                    if line.startswith("ERR"):
-                        raise RuntimeError(line[4:])
+            self._request(f"P {x} {y} {width} {height} {scale} {path}\n".encode("utf-8"), 20.0)
             with open(path, "rb") as fh:
                 return fh.read(), scale
         finally:

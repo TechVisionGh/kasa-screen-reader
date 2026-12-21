@@ -21,7 +21,7 @@ Status words: **Built** = code in v0.10.0, unit-tested; **Verified** = confirmed
 | VS Code, Cursor | Code editors on Electron | role="application", own screen-reader mode | No browse mode (as VS Code recommends); caret reading, typing echo; terminal via live regions | Built |
 | Microsoft Office | Word, Excel, PowerPoint, Outlook classic | UIA + Office object model | UIA; Excel: header, value, address, "has formula" via Excel's object model; Kasa+Shift+F formula | Built |
 | Microsoft Access | Tables, queries, forms, reports | UIA in datasheets; legacy/custom forms expose little | UIA cells with headers; Access object model gives native field name, displayed text, record and datasheet position on request; no guessed total | Built; Windows acceptance pending |
-| Java desktop (Swing/AWT) | Oracle Forms clients, Java banking/telecom back-office, SAP GUI for Java, IntelliJ, Android Studio | Java Access Bridge, not UIA | Java Access Bridge client: name, role, states, text value | Built (needs `jabswitch -enable`) |
+| Java desktop (Swing/AWT) | Oracle Forms clients, Java banking/telecom back-office, SAP GUI for Java, IntelliJ, Android Studio | Java Access Bridge, not UIA | Java Access Bridge client: bounded focus lookup and read-only visible control review, name, role, states, text value | Built (needs `jabswitch -enable`) |
 | Qt applications | VLC, OBS, KeePassXC, many engineering tools | UIA in Qt 6, MSAA in Qt 5 | UIA | Built |
 | GTK, Delphi/VCL custom controls | Older engineering and accounting software | Often little or no MSAA | UIA where present; OCR (Kasa+O) otherwise | Partial |
 | Flutter desktop | Newer cross-platform apps | Flutter semantics to UIA | UIA | Built |
@@ -29,7 +29,7 @@ Status words: **Built** = code in v0.10.0, unit-tested; **Verified** = confirmed
 | Windows Terminal | PowerShell 7, WSL, cmd tabs | UIA text pattern + UIA notifications for new output | Speaks notifications; review buffer | Built |
 | Inaccessible terminals | PuTTY, Git Bash (mintty), MobaXterm, ConEmu | Draw text themselves; no accessible text | OCR review (Kasa+O) and automatic OCR reading of new text (Kasa+Shift+O) | Built |
 | Mainframe 3270/5250 emulators | IBM Personal Communications, Rumba, Reflection | Emulator windows; programmable through EHLLAPI | OCR now; EHLLAPI reader planned | Partial / Gap |
-| Remote desktop, Citrix, VMware | RDP, Citrix Workspace | Only pictures of the remote screen reach the PC | OCR; best: install Kasa inside the remote session | Partial |
+| Remote desktop, Citrix, VMware | RDP, Citrix Workspace | Only pictures of the remote screen reach the PC | Local OCR with stale-capture rejection; best: install Kasa inside the remote session | Partial |
 | PDF | Adobe Reader, Edge PDF, Foxit | Tagged PDF through MSAA/UIA; scanned PDFs are images | UIA; scanned pages via OCR | Partial |
 | Games and fully custom-drawn apps | Canvas apps, kiosks | Nothing exposed | OCR; AI screen recognition (Kasa+Shift+R) turns the picture into clickable buttons and fields | Partial |
 | Any app with unlabelled controls | Employer-built forms, icon-only toolbars | Controls without names | AI or nearby-text label suggestion, approved labels remembered per app | Built |

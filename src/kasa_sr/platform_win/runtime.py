@@ -4533,38 +4533,75 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         else:
             self.say(f"{buffer.title}. {cur}", SpeechPriority.DIRECT_REQUEST)
 
+    def _stop_ocr_watch(self) -> None:
+        self._ocr_watch_generation = getattr(self, "_ocr_watch_generation", 0) + 1
+        self._ocr_watch_hwnd = None
+        self._auto_ocr = False
+
     def _ocr_watch_toggle(self) -> str:
         if getattr(self, "_ocr_watch_hwnd", None):
-            self._ocr_watch_hwnd = None
-            self._auto_ocr = False
+            self._stop_ocr_watch()
             return "Automatic screen reading off."
+        if self._focus_state()[0] or getattr(self, "secure", False):
+            return "Protected input. Screen recognition is unavailable here."
         from ..vision_comm.windows_ocr import foreground_window_rect
-        self._ocr_watch_hwnd = foreground_window_rect()[0]
-        threading.Thread(target=self._ocr_watch_loop, name="kasa-ocr-watch", daemon=True).start()
+        hwnd = foreground_window_rect()[0]
+        if not hwnd:
+            return "No foreground window is available."
+        generation = getattr(self, "_ocr_watch_generation", 0) + 1
+        self._ocr_watch_generation = generation
+        self._ocr_watch_hwnd = hwnd
+        threading.Thread(target=self._ocr_watch_loop, args=(hwnd, generation),
+                         name="kasa-ocr-watch", daemon=True).start()
         return "Automatic screen reading on. New text in this window will be read."
 
-    def _ocr_watch_loop(self) -> None:
-        """For programs with no accessible text (PuTTY, mintty, 3270 emulators, remote desktop)."""
+    def _ocr_watch_loop(self, target, generation) -> None:
+        """Monitor one visible window; never publish a capture from a retired session."""
         from ..vision_comm.windows_ocr import foreground_window_rect
-        previous: list = []
-        target = self._ocr_watch_hwnd
-        while not self._stop.is_set() and self._ocr_watch_hwnd == target:
+        previous = None
+        def active():
+            return (not self._stop.is_set()
+                    and self._ocr_watch_hwnd == target
+                    and self._ocr_watch_generation == generation)
+        def eligible():
+            return (active() and not self._focus_state()[0]
+                    and not getattr(self, "secure", False)
+                    and not self.sr.speech.asleep)
+        while active():
+            delay = 1.5
             try:
-                hwnd, x, y, w, h = foreground_window_rect()
-                if self._focus_state()[0]:
-                    previous = []
-                elif hwnd == target:
-                    current = [ln.text for ln in self._get_ocr().recognize(x, y, w, h)]
-                    if previous:
-                        fresh = new_lines(previous, current, limit=None)
-                        if fresh:
-                            self.sr.terminal.append_output_lines(fresh)
-                            self.sr.speech.speak("\n".join(preview_lines(fresh, 8)), priority=SpeechPriority.BACKGROUND)
-                    previous = current
-            except Exception:
-                self.log("OCR watch error:\n" + traceback.format_exc())
-                time.sleep(3)
-            self._stop.wait(1.5)
+                rect = foreground_window_rect()
+                reader = getattr(self, "_uia_reader", None)
+                events = getattr(reader, "focus_event_count", 0)
+                def current_context():
+                    return (eligible() and foreground_window_rect() == rect
+                            and getattr(self, "_uia_reader", None) is reader
+                            and getattr(reader, "focus_event_count", 0) == events)
+                if not eligible() or rect[0] != target or min(rect[3:]) <= 0:
+                    previous = None
+                else:
+                    ocr = self._get_ocr()
+                    if not current_context():
+                        previous = None
+                    else:
+                        current = [ln.text for ln in ocr.recognize(*rect[1:], timeout=8.0)]
+                        if not current_context():
+                            previous = None
+                        else:
+                            if previous is not None and current:
+                                fresh = new_lines(previous, current, limit=None)
+                                if fresh and current_context():
+                                    self.sr.terminal.append_output_lines(fresh)
+                                    # Monitor speech must not queue behind newer keyboard/focus speech.
+                                    if current_context():
+                                        self.sr.speech.speak_if_idle("\n".join(preview_lines(fresh, 8)))
+                            previous = current if current else None
+            except Exception as exc:
+                previous = None
+                # Avoid logging OCR payloads or exception text from private windows.
+                self.log("OCR watch error: " + type(exc).__name__)
+                delay = 3.0
+            self._stop.wait(delay)
 
     # ------------------------------------------------------- automatic image descriptions
     def _pictures_in_focus(self, reader, node) -> None:
@@ -8108,6 +8145,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .uia_adapter import UIAReader, foreground_process_id
         from .winevents import foreground_window
 
+        java_review = False
+        if program in READ_ONLY_PROFILES | {"workplace"} and selected is None:
+            try:
+                from .java_bridge import foreground_window_class
+                java_hwnd, java_class = foreground_window_class()
+                java_review = java_hwnd == hwnd and java_class.startswith("SunAwt")
+            except Exception:
+                pass
+        if java_review and getattr(self.sr.speech, "_viewer_path", None):
+            return "Turn off the speech transcript viewer before Java workplace review."
         visual = program in STUDIO_VISUAL_PROFILES
         route_visual = visual and program != "access_visual"
         switch_adjustment = adjustment == "toggle"
@@ -8158,7 +8205,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         and foreground_process_id() == pid
                         and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
                         and not self._focus_state()[0] and not self.sr.speech.asleep
-                        and not (program in READ_ONLY_PROFILES | {"access_datasheet", "access_visual"}
+                        and not ((java_review or program in READ_ONLY_PROFILES | {"access_datasheet", "access_visual"})
                                  and getattr(self.sr.speech, "_viewer_path", None))
                         and not getattr(self, "secure", False)
                         and (not visual or (foreground_window_rect() == target and virtual_screen_rect() == desktop)))
@@ -8188,7 +8235,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if not item.bounds or not scope() or getattr(self, "_mouse_held", set()):
                     return "That text cannot be located safely. Open visible text review again."
                 return self._studio_review_start(hwnd, pid, title, selected=item, program=program)
-            if program in READ_ONLY_PROFILES or not item.can_focus:
+            if java_review or program in READ_ONLY_PROFILES or not item.can_focus:
                 return "This control is available for review only. Its focus cannot be moved."
             if not scope():
                 return "The original window is no longer available for review."
@@ -8218,7 +8265,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if valid():
                         self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
                     return
-                if visual:
+                if java_review:
+                    bridge = self._java_bridge()
+                    if bridge is None:
+                        self.say("Java Access Bridge unavailable. Enable it using jabswitch minus enable, then restart the Java application.")
+                        attempt.finish(False, "bridge_unavailable")
+                        return
+                    snapshot = bridge.snapshot_raw(hwnd, valid=valid)
+                    if not valid():
+                        return
+                    if snapshot is None:
+                        self.say("Java Access Bridge is not ready or did not respond. If needed, enable it using jabswitch minus enable, restart the Java application and retry.")
+                        attempt.finish(False, "bridge_not_ready")
+                        return
+                    from ..apps.java_review import java_items
+                    records, limited = snapshot
+                    entries = ordered(java_items(records, program))
+                elif visual:
                     ocr = self._get_ocr()
                     if not valid():
                         return
@@ -8342,10 +8405,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 action_hint = (" Enter or Space locates recognized text with the pointer after rechecking. No clicks. Escape closes. " if route_visual else
                                " Visible text only. Enter, Space or Escape closes; no clicks. " if visual else
                                " Read only. Enter or Escape closes; no focus or transaction changes."
-                               if program in READ_ONLY_PROFILES else
+                               if java_review or program in READ_ONLY_PROFILES else
                                " Enter or Space moves focus only, never activates. Escape closes.")
                 hint = ("Up and Down review the snapshot. " + profile.hint + action_hint +
                         " Reopen to read current values.")
+                if java_review:
+                    hint = "Java Access Bridge snapshot. " + hint
                 if program in STUDIO_STATUS_PROFILES:
                     hint += " F returns to the focused control in this snapshot."
                 if program in ADJUSTMENT_PROFILES:
@@ -9027,7 +9092,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return (hwnd != foreground_window()
                         or getattr(self, "_last_nav_key", 0.0) != nav_at_start
                         or getattr(reader, "focus_event_count", 0) != event_count)
-            node = self._java_focus() or reader.focused_node()
+            node = self._java_focus()
+            if node is not None:
+                reader.last_focus_el = None  # do not reuse an unrelated UIA element for Java
+            else:
+                node = reader.focused_node()
             read_ms = int((time.monotonic() - started) * 1000)
             if hwnd == foreground_window():
                 self._note_focus_query(st, hwnd, read_ms)
@@ -9397,14 +9466,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if inside and not getattr(self, "_ocr_watch_hwnd", None):
             told = self.__dict__.setdefault("_terminal_tips", set())
             self._ocr_watch_toggle()
-            self._auto_ocr = True
+            self._auto_ocr = bool(getattr(self, "_ocr_watch_hwnd", None))
+            if not self._auto_ocr:
+                return
             if node.app_name.lower() not in told:  # says why Kasa started reading by itself
                 told.add(node.app_name.lower())
                 self.sr.speech.speak(terminal_tip(node.app_name), priority=SpeechPriority.BACKGROUND,
                                      defer_if_busy=True)
         elif not inside and getattr(self, "_auto_ocr", False) and getattr(self, "_ocr_watch_hwnd", None):
-            self._ocr_watch_hwnd = None  # you left the terminal: stop reading it
-            self._auto_ocr = False
+            self._stop_ocr_watch()  # left the terminal: invalidate pending OCR results
 
     # ------------------------------------------------------------- reading tools (NVDA style)
     def _twice(self, name: str) -> bool:
@@ -10502,35 +10572,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return None
 
-    def _java_focus(self) -> Optional[AccessibleNode]:
-        """Java programs: read focus through the Java Access Bridge instead of UI Automation."""
-        from .java_bridge import foreground_window_class
-        hwnd, cls = foreground_window_class()
-        if not cls.startswith("SunAwt"):
-            return None
-        if getattr(self, "_jab", None) is None:
-            if getattr(self, "_jab_failed", False):
+    def _java_bridge(self):
+        # One worker shared with explicit Java control review; retry a missing
+        # installation eventually, but never spawn another worker on a timeout.
+        lock = self.__dict__.setdefault("_jab_lock", threading.Lock())
+        with lock:
+            bridge = getattr(self, "_jab", None)
+            if bridge is not None and not bridge.error:
+                return bridge
+            now = time.monotonic()
+            if now < getattr(self, "_jab_retry_at", 0.0):
                 return None
+            self._jab_retry_at = now + 30.0
             try:
                 from .java_bridge import JavaAccessBridge
                 self._jab = JavaAccessBridge()
+                return self._jab
             except Exception as exc:
-                self._jab_failed = True
-                self.log(f"Java Access Bridge unavailable: {exc}")
+                self.log("Java Access Bridge unavailable: " + type(exc).__name__)
                 return None
-        if not self._jab.is_java_window(hwnd):
-            if not getattr(self, "_jab_warned", False):
-                self._jab_warned = True
-                self.say("This is a Java program, but Java Access Bridge is switched off. Run jabswitch minus enable, "
-                         "then restart the program.", SpeechPriority.DIRECT_REQUEST)
+
+    def _java_focus(self) -> Optional[AccessibleNode]:
+        """Java focus through one bounded bridge request with UIA fallback."""
+        from .java_bridge import foreground_window_class
+        hwnd, cls = foreground_window_class()
+        if not hwnd or not cls.startswith("SunAwt"):
             return None
-        raw = self._jab.focused_raw(hwnd)
-        if not raw:
+        if getattr(self, "secure", False):
+            return None
+        bridge = self._java_bridge()
+        if bridge is None:
+            return None
+        from .winevents import foreground_window
+        def valid():
+            return (hwnd == foreground_window() and not getattr(self, "secure", False)
+                    and not self._stop.is_set())
+        private = self.sr.security.private_mode or getattr(self, "_secret_box_open", False)
+        raw = bridge.focused_raw(hwnd, valid=valid, allow_text=not private)
+        if not raw or not valid() or (not private and (self.sr.security.private_mode
+                                                      or getattr(self, "_secret_box_open", False))):
             return None
         from ..core.models import SemanticOrigin
         from .uia_adapter import foreground_window_title
         raw["window_title"] = foreground_window_title()
         raw["app_name"] = "Java"
+        raw["runtime_id"] = f"{hwnd}:{raw['runtime_id']}"
+        if not valid():
+            return None
         return self.sr.platform.normalize_from_raw(raw, SemanticOrigin.VENDOR_INTEGRATION)
 
     def _handle_event(self, event: AccessibilityEvent) -> None:
