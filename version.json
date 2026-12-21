@@ -1,6 +1,6 @@
 {
-  "version": "0.55.62",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.62/KasaSetup-0.55.62-x64.exe",
-  "sha256": "f20f6117a534bf30bc77e6ec3b128be4428d34c53a4a35419d32fc82b874cfdc",
-  "notes": "VirtualDJ: select a song, then Kasa plus Alt plus Shift plus 1 or 2 loads and verifies it on a stopped deck. Kasa plus Alt plus Shift plus H reports watchdog status. The updated bridge reads boolean states more reliably; close VirtualDJ before updating it."
+  "version": "0.55.63",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.63/KasaSetup-0.55.63-x64.exe",
+  "sha256": "1823976598e08b79f04e55f1ffdc6a0494b241d6da5a96c67892d5e655031564",
+  "notes": "Pro Tools and DaVinci Resolve join Cubase and Nuendo in Kasa plus Alt plus Shift plus J control review. The watchdog reports stalled studio reviews without retrying a focus action; Kasa reads only the values these programs expose."
 }
