@@ -1,6 +1,6 @@
 {
-  "version": "0.55.66",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.66/KasaSetup-0.55.66-x64.exe",
-  "sha256": "fd213baae0aec3fd055558de71eb72952ebe284cf3763f6ec6e5cbcb4adc2251",
-  "notes": "Kasa plus Alt plus Shift plus J reviews exposed controls in Office, banking, telecom and studio applications. Access also reviews form field names when available. No buttons are activated by the review. Escape closes. Kasa plus Alt plus Shift plus H reports watchdog status."
+  "version": "0.55.67",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.67/KasaSetup-0.55.67-x64.exe",
+  "sha256": "38d2d9005c3bb26ae2ea208b028ce6b68a3bbd175c818073740e0838ac0b98a2",
+  "notes": "Kasa plus Alt plus Shift plus B reviews banking controls; T reviews telecom controls; both are read only. L reviews loops, stems, tempo, routing and setlists. Use arrows and section letters to review exposed controls, Escape to close."
 }
