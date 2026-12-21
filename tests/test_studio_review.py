@@ -782,5 +782,128 @@ class NativeSliderTests(unittest.TestCase):
             pattern.SetValue.assert_called_once_with(5.5)
 
 
+class NativeMixerSwitchTests(unittest.TestCase):
+    def make_switch(self, name="Mute", role=50002, program="cubase", **flags):
+        props = dict(toggle=0, toggle_available=True)
+        props.update(flags)
+        el = Element(1, name, role, **props)
+        reader, _ = reader_for(Element(3, "Vocals", 50026, el))
+        item = adapter.scan(reader, 100, 42, lambda: True, program=program)[0][0][0]
+        pattern = NS(CurrentToggleState=0)
+        pattern.Toggle = Mock(side_effect=lambda: setattr(pattern, "CurrentToggleState", 1))
+        return reader, el, item, pattern
+
+    def test_allow_named_mixer_switches_only_when_native_pattern_present(self):
+        for name, role in (("Mute", 50002), ("Solo", 50000), ("FX bypass", 50000), ("Track mute", 50002)):
+            with self.subTest(name=name):
+                _, _, item, _ = self.make_switch(name=name, role=role)
+                self.assertTrue(item.can_toggle)
+                self.assertIn("adjustable mixer switch", item.speech())
+        for name in ("Record", "Record enable", "Delete", "Export", "Mute all except", "Unmute",
+                     "Solo safe", "", "Bypass security", "Play"):
+            _, _, item, _ = self.make_switch(name=name)
+            self.assertFalse(item.can_toggle, name)
+        for flags in ({"toggle": 2}, {"toggle": True}, {"toggle": None},
+                      {"toggle_available": None}, {"toggle_available": False},
+                      {"enabled": False}, {"focusable": False}, {"role": 50025}):
+            _, _, item, _ = self.make_switch(**flags)
+            self.assertFalse(item.can_toggle, flags)
+        for program in ("banking", "telecom", "access", "office", "workplace", "live_music", "capcut"):
+            _, _, item, _ = self.make_switch(program=program)
+            self.assertFalse(item.can_toggle, program)
+        for program in ADJUSTMENT_PROFILES:
+            self.assertNotIn("x", review_profile(program).keys)
+
+    def test_one_toggle_call_and_verified_readback_no_focus_or_invoke(self):
+        reader, el, item, pattern = self.make_switch()
+        with patch.object(adapter, "_toggle_pattern", return_value=pattern):
+            self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("changed", 1))
+        pattern.Toggle.assert_called_once_with()
+        el.SetFocus.assert_not_called()
+        el.Invoke.assert_not_called()
+
+    def test_stale_changed_state_hidden_duplicate_partial_no_write(self):
+        reader, el, item, pattern = self.make_switch()
+        with patch.object(adapter, "_toggle_pattern", return_value=pattern):
+            pattern.CurrentToggleState = 1
+            self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            pattern.CurrentToggleState = 0
+            el.props[adapter.TOGGLE] = 1
+            self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            el.props[adapter.TOGGLE] = 0
+            el.props[adapter.OFFSCREEN] = True
+            self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            el.props[adapter.OFFSCREEN] = False
+            with patch.object(adapter, "scan") as scan:
+                for rows, partial in [([(item, el), (item, el)], False), ([(item, el)], True)]:
+                    scan.return_value = rows, partial
+                    self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            pattern.Toggle.assert_not_called()
+
+    def test_mixed_unchanged_and_unknown_results_never_retry(self):
+        reader, el, item, pattern = self.make_switch()
+        with patch.object(adapter, "_toggle_pattern", return_value=pattern):
+            for actual, result in [(2, ("different", 2)), (0, ("different", 0)), (None, ("unconfirmed", None))]:
+                pattern.CurrentToggleState = 0
+                pattern.Toggle.reset_mock()
+                pattern.Toggle.side_effect = lambda: setattr(pattern, "CurrentToggleState", actual)
+                self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), result)
+                pattern.Toggle.assert_called_once_with()
+            pattern.CurrentToggleState = 0
+            pattern.Toggle.reset_mock()
+            pattern.Toggle.side_effect = RuntimeError("provider lost")
+            self.assertEqual(adapter.toggle_item(reader, 100, 42, item, lambda: True), ("unconfirmed", None))
+            pattern.Toggle.assert_called_once_with()
+
+    def test_runtime_preview_navigation_expiry_and_modified_confirm(self):
+        import threading
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._stop = threading.Event()
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt.say, rt.log = Mock(), Mock()
+        rt._key_event_sequence = 1
+        rt._keyboard_profile_epoch = 0
+        reader, el, item, pattern = self.make_switch()
+        clock = Mock(return_value=100)
+        def inline(*args, target, **kwargs):
+            return NS(start=target)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100) as foreground, \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.UIAReader", return_value=reader), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", clock), \
+             patch.object(adapter, "_toggle_pattern", return_value=pattern):
+            rt._studio_review_start(100, 42, "Studio control review")
+            pick = rt._pick
+            self.assertIn("X previews one mute", pick.help_text)
+            self.assertIn("No active", pick.key("y")[0])
+            self.assertIn("expected checked", pick.key("x")[0])
+            self.assertIn("Vocals, Mute", pick.key("x")[0])
+            rt._handle_browse("shift+y")
+            pattern.Toggle.assert_not_called()
+            self.assertIn("No active", pick.key("y")[0])
+            pick.key("x")
+            pick.key("down")
+            self.assertIn("No active", pick.key("y")[0])
+            pick.key("x")
+            clock.return_value = 131
+            self.assertIn("No active", pick.key("y")[0])
+            pick.key("x")
+            foreground.return_value = 101
+            self.assertIn("Review window changed", pick.key("y")[0])
+            pattern.Toggle.assert_not_called()
+            foreground.return_value = 100
+            self.assertIn("expected checked", pick.key("x")[0])
+            self.assertTrue(pick.key("y")[1])
+            pattern.Toggle.assert_called_once_with()
+            self.assertIn("state confirmed: checked", rt.say.call_args.args[0])
+            self.assertNotIn("Vocals", str(rt.log.call_args_list))
+            self.assertIn("No active", pick.key("y")[0])
+            pattern.Toggle.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()

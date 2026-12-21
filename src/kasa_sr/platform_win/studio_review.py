@@ -13,7 +13,8 @@ ROW_HEADERS, COLUMN_HEADERS = 30084, 30085
 ITEM_STATUS, EXPAND_STATE = 30026, 30070
 MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
 RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP = 30048, 30049, 30050, 30052
-ADJUST_PROPS = (RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP)
+TOGGLE_AVAILABLE = 30041
+ADJUST_PROPS = (RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP, TOGGLE_AVAILABLE)
 BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS)
 PROPS = (RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN,
          VALUE, RANGE, SELECTED, TOGGLE)
@@ -213,7 +214,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                                   selected if type(selected) is bool else None, enabled,
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
-                                  position, row_headers, column_headers, read_only, status, expand, numeric)
+                                  position, row_headers, column_headers, read_only, status, expand, numeric,
+                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context
@@ -308,5 +310,42 @@ def adjust_item(reader, hwnd, pid, selected, direction, valid):
         if (after.minimum, after.maximum, after.step) != (original.minimum, original.maximum, original.step):
             return "unconfirmed", None
         return ("changed" if after.value == target else "different"), after.value
+    except Exception:
+        return ("unconfirmed" if attempted else "stale"), None
+
+
+def _toggle_pattern(el):
+    from comtypes.gen.UIAutomationClient import IUIAutomationTogglePattern
+    return el.GetCurrentPattern(10015).QueryInterface(IUIAutomationTogglePattern)
+
+
+def toggle_item(reader, hwnd, pid, selected, valid):
+    """One confirmed native Toggle call. Never click, invoke, retry or assume the audio state."""
+    if not selected.can_toggle or not valid():
+        return "stale", None
+    original = selected.toggle
+    expected = 1 - original
+    attempted = False
+    try:
+        entries, limited = scan(reader, hwnd, pid, valid, program=selected.program)
+        matches = [(item, el) for item, el in entries if selected.same_control(item)]
+        if limited or len(matches) != 1 or not valid():
+            return "stale", None
+        item, el = matches[0]
+        if not item.can_toggle or item.toggle != original or not _live_matches(el, selected, pid):
+            return "stale", None
+        pattern = _toggle_pattern(el)
+        before = pattern.CurrentToggleState
+        if type(before) is not int or before != original or not valid():
+            return "stale", None
+        attempted = True
+        pattern.Toggle()
+        if not valid() or not _live_matches(el, selected, pid):
+            return "unconfirmed", None
+        after = pattern.CurrentToggleState
+        if not valid() or type(after) is not int or after not in (0, 1, 2):
+            return "unconfirmed", None
+        # Toggle can cycle through mixed. Report actual state; never cycle again.
+        return ("changed" if after == expected else "different"), after
     except Exception:
         return ("unconfirmed" if attempted else "stale"), None

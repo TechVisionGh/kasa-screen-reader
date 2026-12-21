@@ -797,6 +797,7 @@ if a control or its value is not exposed by Cubase, it cannot be reported reliab
 | F | Return to the uniquely focused item in this snapshot, if available. |
 | O | First other control. |
 | Q / W | Preview a decrease / increase of an adjustable native slider. |
+| X | Preview one native mute, solo or bypass switch change, if exposed. |
 | Y | Confirm the preview within 30 seconds. |
 | Enter / Space | Move keyboard focus to the named, available control, if it still matches. Does not press or change it. |
 | Escape | Leave review without changing the project. |
@@ -826,7 +827,7 @@ control without activating it, and Escape closes the review. The available short
 Names, values, units and states depend on the application's Windows accessibility provider. Categories
 are navigation aids, not proof of a control's function. The review is not a DAW control surface, a clip
 exporter, or a live meter. It will not start a recording, move or delete a clip, or export
-a file. Only an explicitly confirmed native slider adjustment can change a numeric value. Kasa+O can read visible text when the accessibility provider exposes too little.
+a file. Only an explicitly confirmed native slider or mixer switch adjustment can change a control. Kasa+O can read visible text when the accessibility provider exposes too little.
 A delayed control review is detected by Kasa's local watchdog. It reports the timeout after about four
 seconds if that window is still current and does not start another scan while the original call is blocked.
 Kasa+Alt+Shift+H reports monitored failures. The log stores counts and error codes, not track or clip names
@@ -849,6 +850,24 @@ reopen the review and check its actual value before deciding what to do next.
 This first step applies only to provider-exposed sliders, not custom drawn knobs, live audio meters,
 VirtualDJ, generic loop/stem software, CapCut, Office, banking or telecom controls. Real DAW and
 plug-in acceptance tests remain necessary.
+
+**Mute, solo and effects-bypass switches**
+
+In the same studio control review, locate a control announced as an adjustable mixer switch.
+Press X to hear its current checked/not checked state and preview one switch change.
+Press Y within 30 seconds to confirm; navigation cancels the preview. Kasa rechecks the same
+window, control identity, availability of Windows UI Automation's
+[Toggle pattern](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomationtogglepattern)
+and current state before issuing a single native toggle.
+Some providers cycle through three states; Kasa reads the actual returned state, including mixed
+or unchanged, without cycling again. These are accessibility-provider states, not independent
+verification of audible output. If readback fails, Kasa never retries. Reopen review to check.
+
+This supports named Mute, Solo, Bypass, Track/Channel Mute or Solo, and Effect/FX/Plugin Bypass
+buttons or checkboxes only, in the same seven native studio profiles as sliders. It does not
+activate record-arm, transport, routing, delete, export, unnamed controls or OCR text.
+For a partial review, open a smaller panel before adjusting. Real Windows application and
+plug-in testing is still required.
 
 **FL Studio and other studio windows: local visible-text review**
 

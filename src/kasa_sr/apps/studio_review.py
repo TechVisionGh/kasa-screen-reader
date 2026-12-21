@@ -2,7 +2,7 @@
 
 No inferred mixer values, simulated clicks, shortcuts or background polling. This is a
 snapshot of the foreground window, not a complete DAW project or an audio-engine bridge.
-Only explicitly confirmed, verified native slider steps may write a value.
+Only explicitly confirmed, verified native slider steps and named mixer switches may change a control.
 """
 from __future__ import annotations
 
@@ -47,6 +47,18 @@ MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
 STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music"))
 ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music"}
+# Deliberately narrow: no record arm, transport, delete, export, routing or
+# ambiguous/custom names. Role, provider pattern and live state must also match.
+MIXER_SWITCH_NAMES = frozenset(("mute", "solo", "bypass", "track mute", "track solo",
+                               "channel mute", "channel solo", "effect bypass", "fx bypass",
+                               "plugin bypass", "plug-in bypass"))
+
+
+def toggle_state_text(state):
+    if type(state) is not int:
+        return "unknown"
+    return {0: "not checked", 1: "checked", 2: "mixed"}.get(state, "unknown")
+
 STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
                           ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve")}
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
@@ -365,6 +377,7 @@ class ReviewItem:
     item_status: str = ""
     expand_state: int | None = None
     range_info: NumericRange | None = None
+    toggle_available: bool = False
 
     @property
     def section(self) -> str:
@@ -413,6 +426,8 @@ class ReviewItem:
             parts.append("editable")
         if self.can_adjust:
             parts.append("adjustable slider")
+        if self.can_toggle:
+            parts.append("adjustable mixer switch")
         if self.focused:
             parts.append("focused")
         if not self.enabled:
@@ -431,6 +446,12 @@ class ReviewItem:
     def can_adjust(self) -> bool:
         return (self.program in ADJUSTMENT_PROFILES and self.role == 50015
                 and self.can_focus and self.range_info is not None)
+
+    @property
+    def can_toggle(self) -> bool:
+        return (self.program in ADJUSTMENT_PROFILES and self.role in (50000, 50002)
+                and self.name.casefold() in MIXER_SWITCH_NAMES and self.can_focus
+                and self.toggle_available is True and type(self.toggle) is int and self.toggle in (0, 1))
 
     def same_control(self, other: ReviewItem) -> bool:
         return (bool(self.key) and self.key == other.key and self.role == other.role
