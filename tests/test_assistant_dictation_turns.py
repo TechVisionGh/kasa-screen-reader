@@ -1,7 +1,7 @@
 """Regression coverage for literal typing, wake phrases and short listening turns."""
 import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 from types import SimpleNamespace
 
 from kasa_sr.__main__ import KasaScreenReader
@@ -25,22 +25,42 @@ class TestDictationTurns(unittest.TestCase):
 
     def test_inline_request_passes_only_literal_payload(self):
         self.rt._assistant_conversation(Mock(side_effect=["type how are you doing?", "cancel"]))
-        self.rt._assistant_type.assert_called_once_with("how are you doing?")
+        self.rt._assistant_type.assert_called_once_with("how are you doing?", guard=ANY)
 
     def test_typing_content_is_not_a_command(self):
         self.rt._assistant_conversation(Mock(side_effect=["type what is the date", "cancel"]))
-        self.rt._assistant_type.assert_called_once_with("what is the date")
+        self.rt._assistant_type.assert_called_once_with("what is the date", guard=ANY)
 
     def test_two_step_dictation_preserves_literal_words(self):
         listen = Mock(side_effect=["I want to type something", "Type this for me please.", "cancel"])
         self.rt._assistant_conversation(listen)
         self.assertEqual(listen.call_args_list[1].args[0], "What do you want to type?")
         self.assertFalse(listen.call_args_list[1].kwargs.get("command", False))
-        self.rt._assistant_type.assert_called_once_with("Type this for me please.")
+        self.rt._assistant_type.assert_called_once_with("Type this for me please.", guard=ANY)
 
     def test_changed_editor_blocks_dictation(self):
         self.rt._assistant_target_current.side_effect = [True, False]
         self.rt._assistant_conversation(Mock(side_effect=["type something", "Private notes", "cancel"]))
+        self.rt._assistant_type.assert_not_called()
+
+    def test_recording_cancels_when_user_moves_to_another_control(self):
+        self.rt._assistant_target_current.side_effect = [True, False]
+        def listen(prompt, **kwargs):
+            self.assertTrue(kwargs["canceled"]())
+            return ""
+        self.assertEqual(self.rt._assistant_dictation_turn(listen, None), "Nothing was typed.")
+        self.rt._assistant_type.assert_not_called()
+
+    def test_keyboard_activity_aborts_before_typing(self):
+        def listen(prompt, **kwargs):
+            self.rt._key_event_sequence = 10
+            return "Do not insert"
+        result = self.rt._assistant_dictation_turn(listen, None)
+        self.assertIn("Nothing was typed", result)
+        self.rt._assistant_type.assert_not_called()
+
+    def test_dictation_never_injects_newline_that_could_submit(self):
+        self.assertIn("one line at a time", self.rt._assistant_dictation_turn(Mock(), "one\ntwo"))
         self.rt._assistant_type.assert_not_called()
 
     def test_cancel_dictation_does_not_type_cancel(self):
@@ -62,9 +82,17 @@ class TestDictationTurns(unittest.TestCase):
     def test_silent_turn_ends_without_speaking_wake_phrase(self):
         self.rt.sr.settings.assistant_wake_phrase = True
         listen = Mock(side_effect=["", ""])
-        self.rt._assistant_conversation(listen)
+        with patch("kasa_sr.platform_win.microphone_check.diagnose", return_value=""), patch.object(od, "MIC_PROBLEM", ""):
+            self.rt._assistant_conversation(listen)
         self.assertEqual(listen.call_count, 2)
         self.rt.say.assert_not_called()
+
+    def test_missing_microphone_is_reported_even_when_hands_free(self):
+        from kasa_sr.platform_win.microphone_check import NO_DEVICE
+        self.rt.sr.settings.assistant_wake_phrase = True
+        with patch("kasa_sr.platform_win.microphone_check.diagnose", return_value=NO_DEVICE), patch.object(od, "MIC_PROBLEM", ""):
+            self.rt._assistant_conversation(Mock(side_effect=["", ""]))
+        self.assertIn(NO_DEVICE, self.rt.say.call_args.args[0])
 
 
 class TestWakeAndLatency(unittest.TestCase):

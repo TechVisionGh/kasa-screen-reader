@@ -590,7 +590,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         flags = (0x0001 if extended else 0) | (0 if down else 0x0002)
         self.u32.keybd_event(vk & 0xFF, scan & 0xFF, flags, 0)
 
-    def send_text(self, text: str) -> bool:
+    def send_text(self, text: str, *, guard: Optional[Callable[[], bool]] = None) -> bool:
         """Type text into the focused control as Unicode key presses (any language, any symbol). New lines press
         Enter. Kasa's own hook ignores these injected keys, so they are not echoed letter by letter."""
         ctypes, wintypes = self.ctypes, self.wintypes
@@ -620,12 +620,15 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 unit = int.from_bytes(units[i:i + 2], "little")
                 events += [Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004, 0, KASA_KEY_MARK))),
                            Input(1, InputEvent(keyboard=KeyboardInput(0, unit, 0x0004 | 0x0002, 0, KASA_KEY_MARK)))]
-        sent = 0
         for start in range(0, len(events), 200):  # in batches, so a long message does not flood the queue
             batch = events[start:start + 200]
-            sent += self.u32.SendInput(len(batch), (Input * len(batch))(*batch), ctypes.sizeof(Input))
+            if guard is not None and not guard():
+                return False
+            # SendInput may accept only some events. Never retry or send later batches after a partial write.
+            if self.u32.SendInput(len(batch), (Input * len(batch))(*batch), ctypes.sizeof(Input)) != len(batch):
+                return False
             time.sleep(0.01)
-        return sent == len(events)
+        return True
 
     def lock_key_is_on(self, vk: int) -> bool:
         return bool(self.u32.GetKeyState(vk) & 1)

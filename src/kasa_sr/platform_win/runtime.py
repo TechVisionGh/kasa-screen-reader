@@ -1012,23 +1012,36 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         context = self._assistant_target()
         if context[1] is None or not self._assistant_target_current(context, editor=True):
             return "I couldn't confirm the text box. Nothing was typed."
+        sequence = getattr(self, "_key_event_sequence", 0)
+        hook = getattr(self, "hook", None)
+        input_tick = hook.last_input_tick() if hook is not None else None
+        injecting = False
+
+        def still_target():
+            # Last-input time includes our own injected keystrokes, so check it until injection
+            # begins. During injection use the real keyboard-event sequence and current focus.
+            return (sequence == getattr(self, "_key_event_sequence", 0)
+                    and (injecting or input_tick is None or hook.last_input_tick() == input_tick)
+                    and self._assistant_target_current(context, editor=True)
+                    and self._focus_state() == (False, True))
+
         text = inline
         if text is None:
             question = "What do you want to type?"
-            text = listen(question, canceled=self._assistant_wake_canceled)
+            text = listen(question, canceled=lambda: not still_target())
             # Dictation is content, not another command; preserve even words like "type" and "please".
             # Reject only an exact echo of the prompt, not a fuzzy partial match that could eat real words.
             if not text or text.casefold().strip(" .!?") in ("cancel", "cancel dictation", "stop dictation",
                                                             question.casefold().strip(" .!?")):
                 return "Nothing was typed."
-        if not self._assistant_target_current(context, editor=True):
-            return "The focused field changed. Nothing was typed."
+        if not still_target():
+            return "The focused field changed or you used the keyboard. Nothing was typed."
         if "\n" in text or "\r" in text:
-            answer = listen("This contains a new line. Enter could submit a form or send a message. Say yes to type it, or no.",
-                            confirm=True, confirmation="yes_no", canceled=self._assistant_wake_canceled)
-            if not self._assistant_yes(answer) or not self._assistant_target_current(context, editor=True):
-                return "Nothing was typed."
-        return self._assistant_type(text)
+            # A line break is a real Enter key in the Windows injection path. Keep dictation
+            # separate from submit/send actions; a separate, confirmed Enter request is available.
+            return "Nothing was typed. Dictate one line at a time, then ask me to press Enter if needed."
+        injecting = True
+        return self._assistant_type(text, guard=still_target)
 
     def _assistant_do_request(self, request: str) -> str | None:
         import datetime
@@ -1310,14 +1323,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Timer(0.35, read_line_after).start()  # what is left on the line, after the words below
         return self._EDIT_DONE[intent]
 
-    def _assistant_type(self, text: str) -> str:
+    def _assistant_type(self, text: str, *, guard=None) -> str:
         protected, editable = self._focus_state()
         if protected:
             return "I won't type into a password or protected field. Please type it yourself."
         if not editable:
             return "Move to a text box first, then ask me to type."
-        if self.hook is None or not self.hook.send_text(text):
+        if self.hook is None:
             return "I could not type that."
+        if guard is not None and not guard():
+            return "The text box changed. Nothing was typed."
+        typed = self.hook.send_text(text, guard=guard) if guard is not None else self.hook.send_text(text)
+        if not typed:
+            return "Typing stopped. Some text may already have been entered. Check the text box before trying again."
+        if guard is not None and not guard():
+            return "Typing finished but the focus changed. Check the text box before continuing."
         if getattr(self, "echo", None) is not None:
             self.echo.note_typed(text)  # Backspace then says what it deletes, as for your own typing
         try:

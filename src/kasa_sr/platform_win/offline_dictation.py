@@ -329,12 +329,17 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             result = subprocess.run(args, input=payload, capture_output=True, encoding="utf-8",
                                     timeout=_session_timeout(payload), creationflags=flags, check=True)
         except subprocess.TimeoutExpired:
-            return ""  # 35 seconds with no result is silence, not a broken recognizer
+            return ""  # silence or an expired turn
+        except subprocess.CalledProcessError:
+            raise RecognitionUnavailable("recognizer-response") from None
         output = result.stdout
     else:
         if canceled():
             return ""
-        output = _listen_cancellable(args, payload, flags, canceled, wake)
+        try:
+            output = _listen_cancellable(args, payload, flags, canceled, wake)
+        except subprocess.CalledProcessError:
+            raise RecognitionUnavailable("recognizer-response") from None
         if output is None:
             return ""
     if stop():
