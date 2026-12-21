@@ -4,7 +4,7 @@ import re
 
 COMMAND_PHRASES = {
     "cancel": {"thank you", "thanks", "no thank you kasa", "that will be all", "cancel that", "never mind that", "no", "no thank you", "that is all", "nothing else", "i am done", "goodbye", "bye", "exit", "quit", "stop listening", "cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
-    "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say"},
+    "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say", "how do i use this computer", "teach me how to use the computer", "help me get started"},
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},
     "window": {"what app is open", "what app is this", "which app is this", "what program is this", "what app am i in", "which app am i in", "read the window title", "what window am i in", "what window is open", "read window title"},
     "date": {"what is today s date", "what is the date", "tell me the date", "what day is it"},
@@ -64,7 +64,8 @@ COMMAND_PHRASES = {
     "edit_new_paragraph": {"new paragraph", "start a new paragraph"},
     "edit_end": {"go to the end", "go to the end of the text", "move to the end"},
     "edit_start": {"go to the start", "go to the beginning", "go to the top of the text", "move to the start"},
-    "edit_tab": {"press tab", "tab"},
+    "edit_tab": {"press tab", "tab", "next control", "go to the next control", "move to the next control", "next field", "move to the next field"},
+    "edit_previous_tab": {"shift tab", "press shift tab", "previous control", "go to the previous control", "move to the previous control", "previous field", "go to the previous field"},
     "edit_escape": {"press escape", "escape"},
     "edit_save": {"save", "save the file", "save this", "save my work", "save it"},
     # Everyday computer tasks: sound, music, windows, browser tabs and Windows settings.
@@ -200,6 +201,17 @@ def _key_words_match(said: set, alias: str) -> bool:
     return len(missing) <= allowed and found >= len(keys) - allowed and unknown <= 1
 
 
+def is_negative_command(text: str) -> bool:
+    """Do not accidentally turn a spoken prohibition into an action.
+
+    Only check the command prefix: text such as "type do not enter" is literal dictation,
+    and "search for never give up" is a search, not a prohibition.
+    """
+    words = normalize_request(text)
+    return bool(re.match(r"^(?:(?:i|you) )?(?:do not|does not|did not|can not|cannot|will not|would not|"
+                         r"should not|must not|never|not|don t|won t|no need to|no|avoid)\b", words))
+
+
 def interpret_request(text: str) -> str | None:
     words = normalize_request(text)
     if not words:
@@ -207,6 +219,8 @@ def interpret_request(text: str) -> str | None:
     exact = next((action for action, aliases in COMMAND_PHRASES.items() if words in aliases), None)
     if exact:
         return exact
+    if is_negative_command(text):
+        return None
     said = set(words.split())
     for action, rule in _KEYWORD_RULES:
         if rule.search(words) and not (said & _RISKY) and len(said) <= 8:

@@ -769,7 +769,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 current = getattr(engine, "current_utterance", None)
                 if current is not None and getattr(current, "priority", None) in quiet:
                     engine.stop()
-                from .offline_dictation import RecognitionUnavailable
+                from .offline_dictation import RecognitionUnavailable, reset_mic_failure
                 try:
                     return listen(prompt, **kwargs)
                 except RecognitionUnavailable as exc:
@@ -777,6 +777,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if exc.stage not in ("microphone", "recognizer-response") or canceled():
                         raise
                     self._alog("assistant retrying a fresh recognition session")
+                    if exc.stage == "microphone":
+                        reset_mic_failure()
                     return listen(prompt if exc.stage == "microphone" else "I'm listening.", **kwargs)
             finally:
                 with _LISTEN_TURNS_LOCK:
@@ -798,16 +800,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return False
         if editor:
             node = self._focus_node()
-            return (node is not None and node.runtime_id == rid and self._keyboard_focus_is_current()
+            return (node is not None and node.runtime_id == rid and self._assistant_focus_verified()
                     and not self._focus_state()[0])
         return True
+
+    def _assistant_focus_verified(self) -> bool:
+        reader = getattr(self, "_uia_reader", None)
+        observed = getattr(self, "_focus_observed_event_count", None)
+        return (self._keyboard_focus_is_current()
+                and (reader is None or observed is None or observed == getattr(reader, "focus_event_count", 0)))
+
+    def _assistant_focus_after_tab(self, before) -> str:
+        """Report a newly observed control before the next listening cue, not stale focus."""
+        from .winevents import foreground_window
+        hwnd, rid = before
+        deadline = time.monotonic() + 0.9
+        self._wake.set()
+        while time.monotonic() < deadline and not self._assistant_wake_canceled():
+            if foreground_window() != hwnd:
+                return "The window changed. Ask where am I to read the new window."
+            node = self._focus_node()
+            if node is not None and node.runtime_id != rid and self._assistant_focus_verified():
+                if node.is_protected or self._focus_state()[0]:
+                    return "Protected field. Use the keyboard to enter private information."
+                return node.to_summary()
+            time.sleep(0.04)
+        return "I pressed Tab but could not confirm the new control. Ask where am I."
 
     @staticmethod
     def _assistant_yes(answer):
         return " ".join((answer or "").casefold().strip(" .!?").split()) == "yes"
 
     def _assistant_conversation(self, listen, first_request: str | None = None) -> None:
-        from ..speech.assistant_commands import control_target, interpret_request
+        from ..speech.assistant_commands import control_target, interpret_request, is_negative_command
 
         from .offline_dictation import last as heard_info
 
@@ -868,6 +893,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if intent == "cancel":
                 self.say("Okay.")
                 return
+            if intent is None and is_negative_command(request):
+                prompt, retry = "Okay, I will not do that. Anything else?", False
+                continue
             if intent == "whatsapp_voice_send":
                 self.say(self._assistant_send_whatsapp(listen))
                 return
@@ -877,13 +905,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     prompt, retry = problem + " Anything else?", False
                     continue
                 context = self._assistant_target()
-                if intent == "edit_delete_all":
-                    answer = listen("Delete all the text in this box? Say yes to delete, or no.", confirm=True,
+                if intent in self._EDIT_CONFIRM:
+                    answer = listen(self._EDIT_CONFIRM[intent], confirm=True,
                                     confirmation="yes_no", canceled=self._assistant_wake_canceled)
                     if not self._assistant_yes(answer):
-                        prompt, retry = "Nothing deleted. Anything else?", False
+                        prompt, retry = "I left the text as it was. Anything else?", False
                         continue
-                if not self._assistant_target_current(context, editor=intent not in ("edit_tab", "edit_escape", "edit_save")):
+                if not self._assistant_target_current(context, editor=intent not in ("edit_tab", "edit_previous_tab", "edit_escape", "edit_save")):
                     if self._assistant_wake_canceled():
                         return
                     prompt, retry = "The focused field changed. Nothing was edited. Anything else?", False
@@ -899,10 +927,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if not self._assistant_yes(answer):
                         prompt, retry = "Okay, I left it. Anything else?", False
                         continue
-                if not self._assistant_target_current(context):
+                if not self._assistant_target_current(context, editor=intent in ("pc_close_tab", "pc_reload")):
                     if self._assistant_wake_canceled():
                         return
-                    prompt, retry = "The window changed. I left it alone. Anything else?", False
+                    prompt, retry = "The window or focused control changed. I left it alone. Anything else?", False
                     continue
                 reply = self._assistant_pc(intent)
                 if intent in ("pc_lock", "pc_mute"):
@@ -1074,6 +1102,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return f"{reply} When it is open, ask me for the next part." if reply else reply
         command = kasa_command(request)
         if command:
+            if command in ("mouse_left_click", "mouse_right_click"):
+                return ("I will not click an unidentified screen position by voice. "
+                        "Say find the button by name, then activate this control, or use the keyboard mouse commands.")
             handler = self.sr.input_manager._handlers.get(command)
             if handler is None:
                 return None
@@ -1129,14 +1160,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         "edit_undo": [[0x11, 0x5A]], "edit_redo": [[0x11, 0x59]], "edit_select_all": [[0x11, 0x41]],
         "edit_copy": [[0x11, 0x43]], "edit_cut": [[0x11, 0x58]], "edit_paste": [[0x11, 0x56]],
         "edit_new_line": [[0x0D]], "edit_new_paragraph": [[0x0D], [0x0D]], "edit_end": [[0x11, 0x23]],
-        "edit_start": [[0x11, 0x24]], "edit_tab": [[0x09]], "edit_escape": [[0x1B]], "edit_save": [[0x11, 0x53]],
+        "edit_start": [[0x11, 0x24]], "edit_tab": [[0x09]], "edit_previous_tab": [[0x10, 0x09]], "edit_escape": [[0x1B]], "edit_save": [[0x11, 0x53]],
     }
     _EDIT_DONE = {
         "edit_delete_letter": "Deleted the last letter.", "edit_delete_word": "Deleted the last word.",
         "edit_delete_line": "Deleted the line.", "edit_delete_all": "Deleted all the text. Say undo to bring it back.",
         "edit_undo": "Undone.", "edit_redo": "Redone.", "edit_select_all": "Selected all.", "edit_copy": "Copied.",
         "edit_cut": "Cut.", "edit_paste": "Pasted.", "edit_new_line": "New line.", "edit_new_paragraph": "New paragraph.",
-        "edit_end": "At the end.", "edit_start": "At the start.", "edit_tab": "", "edit_escape": "", "edit_save": "Saved.",
+        "edit_end": "At the end.", "edit_start": "At the start.", "edit_tab": "", "edit_previous_tab": "", "edit_escape": "", "edit_save": "Save requested.",
+    }
+
+    _EDIT_CONFIRM = {
+        "edit_delete_all": "Delete all the text in this box? Say yes to delete, or no.",
+        "edit_delete_line": "Delete this line? Say yes or no.",
+        "edit_cut": "Cut the selected text? Say yes or no.",
+        "edit_new_line": "Press Enter? In some apps, Enter sends a message or submits a form. Say yes or no.",
+        "edit_new_paragraph": "Press Enter twice? In some apps this may send or submit. Say yes or no.",
     }
 
     # Everyday computer tasks the assistant does with Windows' own keys (VK codes) or its settings pages.
@@ -1167,6 +1206,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     }
     _PC_CONFIRM = {
         "pc_close_window": "Close this window? Anything not saved may be lost. Say yes to close it, or no.",
+        "pc_close_tab": "Close this tab? Unsaved information may be lost. Say yes or no.",
+        "pc_reload": "Refresh this page? Unsaved information may be lost. Say yes or no.",
         "pc_lock": "Lock the computer? Say yes to lock it, or no.",
     }
 
@@ -1191,7 +1232,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._PC_DONE.get(intent, "")
 
     def _assistant_edit_problem(self, intent: str) -> str:
-        if intent in ("edit_tab", "edit_escape", "edit_save"):
+        if intent in ("edit_tab", "edit_previous_tab", "edit_escape", "edit_save"):
             return "" if self.hook is not None else "I can't press keys right now."
         protected, editable = self._focus_state()
         if protected:
@@ -1206,6 +1247,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if problem:
             return problem
         node = self._focus_node()
+        before = self._assistant_target() if intent in ("edit_tab", "edit_previous_tab") else None
         for chord in self._EDIT_KEYS[intent]:
             self.hook.send_chord(chord)
             time.sleep(0.03)
@@ -1215,6 +1257,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif typed is not None and intent not in ("edit_copy", "edit_select_all", "edit_save", "edit_escape"):
             typed.clear()
         self._alog(f"assistant edited: {intent}")
+        if before is not None:
+            return self._assistant_focus_after_tab(before)
         if node is not None and intent.startswith(("edit_delete", "edit_undo", "edit_redo", "edit_paste", "edit_cut")):
             def read_line_after():
                 self._caret_requests.append((node.runtime_id, UNIT_LINE, 0, False, False))
@@ -2406,17 +2450,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         it. No second program and no second voice: speech starts at once (19 December: the assistant was silent
         for seconds before talking, and talked in a different voice from Kasa)."""
         engine = self.sr.speech
-        engine.speak(text, priority=SpeechPriority.DIRECT_REQUEST)
+        record = engine.speak(text, priority=SpeechPriority.DIRECT_REQUEST)
         deadline = time.monotonic() + min(30.0, 3.0 + len(text) / 6.0)
-        time.sleep(0.08)  # let the voice take the words before asking whether it is done
-        while time.monotonic() < deadline:
-            if stop():
-                engine.stop()
-                return True
-            if engine.current_utterance is None and not engine.deferred_queue:
-                return True
-            time.sleep(0.03)
-        return True
+        while time.monotonic() < deadline and not stop():
+            completed = engine.wait_for_utterance(record, 0.05)
+            if completed is not None:
+                return completed and not stop()
+        engine.cancel_utterance(record)
+        return False
 
     def _sync_assistant_voice(self) -> None:
         """The assistant speaks with its natural voice when that is switched on and downloaded."""

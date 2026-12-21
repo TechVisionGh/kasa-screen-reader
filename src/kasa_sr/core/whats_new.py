@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.89": "Kasa Assistant understands next control and previous control, rejects spoken prohibitions, and asks before Enter, cutting text, closing tabs or refreshing. Prompts wait for their own speech completion and microphone recovery retries the current device. Unidentified mouse clicks are blocked in voice commands.",
     "0.55.88": "When speech is busy, important announcements are kept ahead of lower priority messages. Canceled readings are marked correctly and waiting readers wake promptly. With typing echo off, pending alerts can resume instead of waiting for another spoken key.",
     "0.55.87": "Braille and remote-help speech outputs no longer block local speech. Slow displays receive the latest item and remote speech has a bounded queue. Typing discards outdated navigation and reading feedback without discarding queued alerts.",
     "0.55.86": "Rapid typing now schedules only the latest autocomplete check, and Kasa discards suggestions when focus or input changes. When a focus event has not yet been verified, Kasa does not echo the raw typed character. Continuous reading fixes from the previous build are included.",

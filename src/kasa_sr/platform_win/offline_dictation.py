@@ -279,10 +279,8 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             prompt = ""
             time.sleep(0.15)
     if accurate:
-        if prompt and kasa_voice:
-            prompt_spoken = bool(SPEAK_PROMPT(prompt, stop))
-            if prompt_spoken:
-                prompt = ""
+        # Kasa's prompt has already been attempted above. If it was interrupted or
+        # failed, use the Windows voice once instead of repeating a stuck synth.
         if prompt:
             prompt_spoken = _say_with_windows(prompt, canceled)
             if stop():
@@ -299,11 +297,8 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         prompt = "I'm listening." if prompt_spoken else original_prompt
         if kasa_voice and prompt_spoken:
             prompt = ""  # Kasa already spoke: the tone below says when Windows is listening
-    if prompt and kasa_voice and not wake:
-        if SPEAK_PROMPT(prompt, stop):
-            prompt_spoken, prompt = True, ""
-        if stop():
-            return ""
+    # Any unsaid prompt is now carried into the Windows recognizer request.
+    # Do not retry an interrupted or failed Kasa prompt on the same driver.
     if not accurate and prompt_spoken and not prompt and not wake and not kasa_voice:
         prompt = "I'm listening."  # Windows speaks this after its endpoint is configured
     if stop():

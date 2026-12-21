@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from .assistant_commands import _key_words_match, _RISKY, normalize_request
+from .assistant_commands import _key_words_match, _RISKY, normalize_request, is_negative_command
 
 # Kasa commands the assistant can run, by the name they are registered under (core/input_manager.py), with
 # ways people say them. The same command as its keyboard shortcut runs, so nothing is built twice.
@@ -115,7 +115,7 @@ _ADDRESS = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?$")
 def kasa_command(text: str) -> Optional[str]:
     """The Kasa command a request asks for, or None. Same tidying and safety rules as the fixed answers."""
     words = normalize_request(text)
-    if not words:
+    if not words or is_negative_command(text):
         return None
     for command, phrases in KASA_COMMANDS.items():
         if words in phrases:
@@ -126,6 +126,8 @@ def kasa_command(text: str) -> Optional[str]:
     from difflib import SequenceMatcher
     best, score = None, 0.0
     for command, phrases in KASA_COMMANDS.items():
+        if command in ("mouse_left_click", "mouse_right_click"):
+            continue
         for phrase in phrases:
             if not _key_words_match(said, phrase):
                 continue
@@ -258,7 +260,8 @@ def help_text() -> str:
             "open WhatsApp, go to YouTube or open my budget file; to type something, like type hello comma how are "
             "you; to read from here, read the selection, read my notifications or describe this picture; to read "
             "a document or a PDF; to start recording; to search the web; to find or press a button on a web page; "
-            "to left click, right click or move the mouse here; to edit what you type, like delete the last word, undo, "
+            "to move to the next control or previous control, or ask where am I; to activate a named button after confirmation; "
+            "to edit what you type, like delete the last word, undo, "
             "select all, copy, paste or save; to turn the volume up or down, pause or skip music, scroll up or down, minimise, switch "
             "or close windows, open or close tabs, take a screenshot, or open Wi-Fi and Bluetooth settings; to tell you the "
             "battery or speak faster; and to help draft a WhatsApp message.")
