@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.92": "Kasa Assistant continues listening after WhatsApp sending, battery queries and speech-rate changes. Command matching skips impossible matches and rejects ambiguous ties. When a recognizer fails, it repeats the original question rather than accepting a confirmation without context and retries transient background failures promptly.",
     "0.55.91": "Dictation stops when the original field or keyboard activity changes, including between batches of typed text. It does not insert Enter through dictation; ask separately to press Enter. A failed recognizer process can retry once. The missing microphone test now works on Windows build machines.",
     "0.55.90": "Ask Kasa to type something and it asks what to type. Inline typing keeps only the message. Hands-free listening responds to Hey, Hi, or Hello Kasa, greets you, and returns quietly to wake listening. Command listening has shorter time limits and checks that the original editor is still focused.",
     "0.55.89": "Kasa Assistant understands next control and previous control, rejects spoken prohibitions, and asks before Enter, cutting text, closing tabs or refreshing. Prompts wait for their own speech completion and microphone recovery retries the current device. Unidentified mouse clicks are blocked in voice commands.",

@@ -745,10 +745,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception as exc:
                 stage = exc.stage if isinstance(exc, RecognitionUnavailable) else type(exc).__name__
                 self._alog(f"assistant recognition unavailable: {stage}")  # never log transcript/child output
-                retry_at = time.monotonic() + 5
+                transient = stage in ("microphone", "recognizer-response")
+                retry_at = time.monotonic() + (2 if transient else 5)
                 if manual or stage != last_error:
-                    self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
-                             "Kasa Assistant could not complete listening. Press the assistant key to try again.")
+                    if transient and self.sr.settings.assistant_wake_phrase:
+                        self.say("Kasa Assistant lost the listening session. I will try the microphone again.")
+                    else:
+                        self.say(exc.spoken if isinstance(exc, RecognitionUnavailable) else
+                                 "Kasa Assistant could not complete listening. Check the microphone or use the assistant shortcut.")
                 last_error = stage
             finally:
                 self._assistant_busy = self._assistant_manual_session = False
@@ -786,7 +790,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._alog("assistant retrying a fresh recognition session")
                     if exc.stage == "microphone":
                         reset_mic_failure()
-                    return listen(prompt if exc.stage == "microphone" else "I'm listening.", **kwargs)
+                    # A failed recognizer may have failed before speaking the question. Repeat
+                    # the actual prompt, especially if the next answer is consent to an action.
+                    return listen(prompt, **kwargs)
             finally:
                 with _LISTEN_TURNS_LOCK:
                     self._listen_turns = max(0, getattr(self, "_listen_turns", 1) - 1)
@@ -915,8 +921,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 prompt, retry = "Okay, I will not do that. Anything else?", False
                 continue
             if intent == "whatsapp_voice_send":
-                self.say(self._assistant_send_whatsapp(listen))
-                return
+                reply = self._assistant_send_whatsapp(listen)
+                if self._assistant_wake_canceled():
+                    return
+                prompt, retry = f"{reply} Anything else?", False
+                continue
             if intent and intent.startswith("edit_"):
                 problem = self._assistant_edit_problem(intent)
                 if problem:
@@ -1166,6 +1175,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if handler is None:
                 return None
             self._alog(f"assistant runs Kasa command {command}")
+            # These handlers return text directly, without opening another dialog or
+            # scheduling a UI operation. The previous listen call has already closed its mic.
+            if getattr(self, "_assistant_busy", False) and command in (
+                    "time_and_battery", "speech_rate_up", "speech_rate_down", "read_window_title"):
+                if self._assistant_wake_canceled():
+                    return ""
+                reply = handler()
+                return reply if isinstance(reply, str) and reply else "Done."
             self._assistant_later(handler)
             return ASSISTANT_DONE
         text = typed_text(request)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from .assistant_commands import _key_words_match, _RISKY, normalize_request, is_negative_command
+from .assistant_commands import _key_words_match, _RISKY, normalize_request, is_negative_command, _request_similarity
 
 # Kasa commands the assistant can run, by the name they are registered under (core/input_manager.py), with
 # ways people say them. The same command as its keyboard shortcut runs, so nothing is built twice.
@@ -125,16 +125,23 @@ def kasa_command(text: str) -> Optional[str]:
         return None
     from difflib import SequenceMatcher
     best, score = None, 0.0
+    tied = False
+    similar = _request_similarity()
     for command, phrases in KASA_COMMANDS.items():
         if command in ("mouse_left_click", "mouse_right_click"):
             continue
-        for phrase in phrases:
-            if not _key_words_match(said, phrase):
+        for phrase in sorted(phrases):
+            matcher = SequenceMatcher(None, words, phrase)
+            if matcher.real_quick_ratio() < max(.82, score) or matcher.quick_ratio() < max(.82, score):
                 continue
-            ratio = SequenceMatcher(None, words, phrase).ratio()
+            if not _key_words_match(said, phrase, similar=similar):
+                continue
+            ratio = matcher.ratio()
             if ratio > score:
-                best, score = command, ratio
-    return best if score >= 0.82 else None
+                best, score, tied = command, ratio, False
+            elif ratio == score and command != best:
+                tied = True
+    return best if score >= .82 and not tied else None
 
 
 def open_target(text: str) -> Optional[Tuple[str, str]]:

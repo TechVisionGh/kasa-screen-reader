@@ -187,7 +187,7 @@ def _similar(a: str, b: str) -> bool:
     return a == b or (min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.75)
 
 
-def _key_words_match(said: set, alias: str) -> bool:
+def _key_words_match(said: set, alias: str, *, similar=_similar) -> bool:
     """The words that make a command what it is (date, calculator, documents) must be there, allowing a small
     recognition slip ("lines" for "line"). "What is the weather" is not "what is the date". A longer command
     may miss one ("graph a whatsapp message" is still a draft), and at most one unknown word may be added."""
@@ -195,13 +195,18 @@ def _key_words_match(said: set, alias: str) -> bool:
     content = [w for w in said if w not in _FILLER]
     if not keys:
         return True
-    found = sum(1 for k in keys if any(_similar(k, w) for w in content))
-    unknown = sum(1 for w in content if not any(_similar(k, w) for k in keys))
-    missing = [k for k in keys if not any(_similar(k, w) for w in content)]
+    found = sum(1 for k in keys if any(similar(k, w) for w in content))
+    unknown = sum(1 for w in content if not any(similar(k, w) for k in keys))
+    missing = [k for k in keys if not any(similar(k, w) for w in content)]
     # Only a general verb may be missing ("graph a whatsapp message" is still a draft), never the word that tells
     # two commands apart: "open settings" once became "open wifi settings" by missing "wifi".
     allowed = 1 if len(keys) >= 3 and all(k in _SOFT for k in missing) else 0
     return len(missing) <= allowed and found >= len(keys) - allowed and unknown <= 1
+
+
+def _request_similarity():
+    from functools import lru_cache
+    return lru_cache(maxsize=512)(_similar)
 
 
 def is_negative_command(text: str) -> bool:
@@ -230,17 +235,27 @@ def interpret_request(text: str) -> str | None:
             return action
     from difflib import SequenceMatcher
     best, best_score = None, 0.0
+    tied = False
+    similar = _request_similarity()
     for action, aliases in COMMAND_PHRASES.items():
         if action == "whatsapp_voice_send":
             continue  # Sending starts only from an exact supported request.
-        for alias in aliases:
+        for alias in sorted(aliases):
             extra = said - set(alias.split())
-            if extra & _RISKY or not _key_words_match(said, alias):
+            if extra & _RISKY:
                 continue
-            score = SequenceMatcher(None, words, alias).ratio()
+            matcher = SequenceMatcher(None, words, alias)
+            # Both are upper bounds on the actual score; eliminate impossible candidates cheaply.
+            if matcher.real_quick_ratio() < max(.8, best_score) or matcher.quick_ratio() < max(.8, best_score):
+                continue
+            if not _key_words_match(said, alias, similar=similar):
+                continue
+            score = matcher.ratio()
             if score > best_score:
-                best, best_score = action, score
-    if best is None:
+                best, best_score, tied = action, score, False
+            elif score == best_score and action != best:
+                tied = True
+    if best is None or tied:
         return None
     needed = 0.9 if best in _ACTING or best == "cancel" else 0.8
     return best if best_score >= needed else None
