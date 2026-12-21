@@ -1,6 +1,6 @@
 {
-  "version": "0.55.73",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.73/KasaSetup-0.55.73-x64.exe",
-  "sha256": "92f0beeca8378a15819d9b8db7f7708717807ef3bd74122c007db499cbd811d0",
-  "notes": "Improved focus watchdog: Kasa detects a stopped or stalled focus worker and reports recovery only after the replacement completes a focus check. Problem reports retain timing counters and omit known private debug payloads."
+  "version": "0.55.74",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.74/KasaSetup-0.55.74-x64.exe",
+  "sha256": "5e643bc09b4e6bdeef63abb10e673f9ae7ff514fc02474cc4be8c7ab54586906",
+  "notes": "Studio control review: named, writable native sliders can now be adjusted one verified step. Press Kasa plus Alt plus Shift plus J, choose a slider, Q to preview a decrease or W an increase, then Y to confirm. Kasa checks the actual reported value and never retries an uncertain change."
 }
