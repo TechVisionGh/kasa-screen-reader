@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.68": "CapCut: Kasa plus Alt plus Shift plus E reads visible text, including text not exposed to Windows. Kasa plus Alt plus Shift plus J reviews accessible controls, and Kasa plus J lists editing keys. Use arrows and section letters, Escape to close.",
     "0.55.67": "Kasa plus Alt plus Shift plus B reviews banking controls; T reviews telecom controls; both are read only. L reviews loops, stems, tempo, routing and setlists. Use arrows and section letters to review exposed controls, Escape to close.",
     "0.55.66": "Kasa plus Alt plus Shift plus J reviews exposed controls in Office, banking, telecom and studio applications. Access also reviews form field names when available. No buttons are activated by the review. Escape closes. Kasa plus Alt plus Shift plus H reports watchdog status.",
     "0.55.65": "VirtualDJ: Kasa plus Alt plus Shift plus D enables two-deck mode. Enter prepares a stopped deck; Shift Space matches BPM; Shift Enter cues headphones; Space previews; Control Space releases to master. Close VirtualDJ and update Kasa Bridge with Kasa plus Alt plus I.",

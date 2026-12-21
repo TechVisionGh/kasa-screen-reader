@@ -358,6 +358,21 @@ class StudioReviewTests(unittest.TestCase):
             self.assertIn("protected", rt._studio_review_request("banking"))
             rt._studio_review_start.assert_not_called()
 
+    def test_capcut_keeps_uncategorized_visible_static_text_and_real_values(self):
+        from kasa_sr.apps.studio_review import VIDEO_SECTIONS
+        label = Element(1, "holiday.mp4", 50020, focusable=False)
+        caption = Element(2, "Auto captions", 50000)
+        volume = Element(3, "Volume", 50015, value="82%")
+        hidden = Element(4, "Hidden", 50020, offscreen=True, focusable=False)
+        reader, _ = reader_for(label, caption, Element(5, "Timeline", 50026, volume), hidden)
+        entries = [item for item, _ in adapter.scan(reader, 100, 42, lambda: True, program="capcut")[0]]
+        self.assertEqual([i.name for i in entries], ["holiday.mp4", "Auto captions", "Volume"])
+        self.assertEqual([i.section for i in entries], [VIDEO_SECTIONS[7], VIDEO_SECTIONS[4], VIDEO_SECTIONS[5]])
+        self.assertFalse(entries[0].can_focus)
+        self.assertIn("82%", entries[2].speech())
+        self.assertTrue(adapter.focus_item(reader, 100, 42, entries[1], lambda: True))
+        caption.Invoke.assert_not_called()
+
     def test_all_new_programs_and_office_dispatch(self):
         from kasa_sr.platform_win.runtime import WindowsRuntime
         rt = WindowsRuntime.__new__(WindowsRuntime)

@@ -207,6 +207,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("studio_review", self._studio_review_request)
+        im.register_handler("capcut_visual_review", lambda: self._studio_review_request("capcut_visual"))
         im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
         im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
         im.register_handler("live_music_review", lambda: self._studio_review_request("live_music"))
@@ -4204,7 +4205,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _get_ocr(self):
         with self._ocr_init_lock:
-            if getattr(self, "_ocr", None) is None:
+            if getattr(self, "_ocr", None) is None or getattr(self._ocr, "_broken", False):
                 from ..vision_comm.windows_ocr import WindowsOcr
                 self._ocr = WindowsOcr()
             return self._ocr
@@ -7724,7 +7725,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         office_names = {"msaccess": "Microsoft Access", "excel": "Excel", "winword": "Word",
                         "powerpnt": "PowerPoint", "outlook": "Outlook", "onenote": "OneNote",
                         "mspub": "Publisher", "visio": "Visio", "winproj": "Project"}
-        if task_profile in SPECIAL_PROFILES:
+        if task_profile == "capcut_visual":
+            if not studio or studio.key != "capcut":
+                return "Open CapCut Desktop first."
+            program, title = "capcut_visual", "CapCut visible text"
+        elif task_profile in SPECIAL_PROFILES:
             program, title = task_profile, SPECIAL_PROFILES[task_profile]
         elif studio:
             program = studio.key
@@ -7752,25 +7757,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .uia_adapter import UIAReader, foreground_process_id
         from .winevents import foreground_window
 
+        visual = program == "capcut_visual"
+        if visual:
+            from ..apps.capcut_visual import visible_area, visual_entries
+            from ..vision_comm.windows_ocr import foreground_window_rect, virtual_screen_rect
+            try:
+                target = foreground_window_rect()
+                desktop = virtual_screen_rect()
+                area = visible_area(target, desktop)
+            except Exception:
+                return "CapCut window is unavailable."
+            if target[0] != hwnd or not area:
+                return "CapCut window is not visible."
+
         # Keep at most one worker, even if a provider hangs. Never retain UIA elements in a PickList.
         lock = self.__dict__.setdefault("_studio_review_lock", threading.Lock())
         if not lock.acquire(blocking=False):
             return "Control review is still busy. Try again in a moment."
         sequence = getattr(self, "_key_event_sequence", 0)
         profile_epoch = getattr(self, "_keyboard_profile_epoch", 0)
-        deadline = time.monotonic() + 4.0
+        deadline = time.monotonic() + (35.0 if visual else 4.0)
         profile = review_profile(program)
         component = "studio_review_" + program
         attempt = ReviewDeadline(deadline, lambda success, reason: self._watch_health().record(component, success, reason),
                                  clock=time.monotonic)
 
         def scope():
-            return (not self._stop.is_set() and foreground_window() == hwnd
-                    and foreground_process_id() == pid
-                    and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
-                    and not self._focus_state()[0] and not self.sr.speech.asleep
-                    and not (program in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None))
-                    and not getattr(self, "secure", False))
+            try:
+                return (not self._stop.is_set() and foreground_window() == hwnd
+                        and foreground_process_id() == pid
+                        and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                        and not self._focus_state()[0] and not self.sr.speech.asleep
+                        and not (program in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None))
+                        and not getattr(self, "secure", False)
+                        and (not visual or (foreground_window_rect() == target and virtual_screen_rect() == desktop)))
+            except Exception:
+                return False
 
         def current():
             return scope() and sequence == getattr(self, "_key_event_sequence", 0)
@@ -7780,10 +7802,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def report_timeout():
             if attempt.check() and current():
-                self.say("The application did not respond in time. Kasa will not retry until the original request returns. "
+                self.say(("CapCut text recognition did not respond in time. " if visual else "The application did not respond in time. ") +
+                         "Kasa will not retry until the original request returns. "
                          "You can continue using the program or press Kasa plus O to read visible text.")
 
         def choose(item):
+            if visual:
+                return "Visible text review closed. To activate a recognized line, use Kasa plus O and verify its position."
             if program in READ_ONLY_PROFILES or not item.can_focus:
                 return "This control is available for review only. Its focus cannot be moved."
             if not scope():
@@ -7795,25 +7820,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 if not valid():
                     return
-                reader = UIAReader()
-                if selected is not None:
-                    moved = focus_item(reader, hwnd, pid, selected, valid)
-                    if valid():
-                        # An unavailable or changed control is not a provider failure.
-                        outcome = True
-                        attempt.finish(True)
-                        self.say("Focus moved." if moved else
-                                 "That control is no longer safe to focus. Open control review again.")
-                    return
-                try:
-                    found, limited = scan(reader, hwnd, pid, valid, program=program)
-                except Exception:
-                    if program != "access" or not valid():
-                        raise
-                    found, limited = [], True  # Legacy Access form may still expose its metadata.
-                if not valid():
-                    return
-                entries = ordered(item for item, _ in found)
+                if visual:
+                    if selected is not None:
+                        return
+                    ocr = self._get_ocr()
+                    if not valid():
+                        return
+                    lines = ocr.recognize(*area, timeout=8.0)
+                    if not valid():
+                        return
+                    entries, limited = visual_entries(lines, area)
+                    entries = ordered(entries)
+                else:
+                    reader = UIAReader()
+                    if selected is not None:
+                        moved = focus_item(reader, hwnd, pid, selected, valid)
+                        if valid():
+                            # An unavailable or changed control is not a provider failure.
+                            outcome = True
+                            attempt.finish(True)
+                            self.say("Focus moved." if moved else
+                                     "That control is no longer safe to focus. Open control review again.")
+                        return
+                    try:
+                        found, limited = scan(reader, hwnd, pid, valid, program=program)
+                    except Exception:
+                        if program != "access" or not valid():
+                            raise
+                        found, limited = [], True  # Legacy Access form may still expose its metadata.
+                    if not valid():
+                        return
+                    entries = ordered(item for item, _ in found)
                 if program == "access":
                     from ..apps.studio_review import WORK_SECTIONS
                     if not any(item.section == WORK_SECTIONS[0] for item in entries):
@@ -7831,8 +7868,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # Log counts only, never names, values, track titles or project contents.
                 self.log(f"studio review app={program} controls={len(entries)} partial={int(limited)}")
                 if not entries:
-                    self.say(("Partial review. " if limited else "") + "No named or reviewable controls were exposed in this window. " + profile.empty_tip +
-                             " Use Tab or Kasa plus O to read visible text.")
+                    self.say(("Partial review. " if limited else "") +
+                             ("No visible text was recognized in CapCut. Reopen the intended panel and scan again." if visual else
+                              "No named or reviewable controls were exposed in this window. " + profile.empty_tip +
+                              " Use Tab or Kasa plus O to read visible text."))
                     return
                 def jump(letter, item):
                     section = profile.keys.get(letter)
@@ -7842,12 +7881,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if entry.section == section:
                             pick.pos = index
                             return pick.current()
-                    return "No exposed " + section.lower() + "."
-                action_hint = (" Read only. Enter or Escape closes; no focus or transaction changes."
+                    return ("No recognized " if visual else "No exposed ") + section.lower() + "."
+                action_hint = (" Visible text only. Enter, Space or Escape closes; no clicks. " if visual else
+                               " Read only. Enter or Escape closes; no focus or transaction changes."
                                if program in READ_ONLY_PROFILES else
                                " Enter or Space moves focus only, never activates. Escape closes.")
                 hint = ("Up and Down review the snapshot. " + profile.hint + action_hint +
                         " Reopen to read current values.")
+                if program == "capcut":
+                    hint += " For inaccessible drawn text, press Kasa plus Alt plus Shift plus E."
                 if limited:
                     hint = "Partial review. " + hint
                 pick = PickList(title, entries, lambda item: item.speech(), choose,
@@ -7858,7 +7900,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception as exc:
                 outcome, reason = False, type(exc).__name__
                 if valid():
-                    self.say("Kasa could not read these application controls. Try another window or use Tab.")
+                    self.say("CapCut visible text recognition failed. Check Windows OCR and try again." if visual else
+                             "Kasa could not read these application controls. " +
+                             ("Use Kasa plus Alt plus Shift plus E to read visible CapCut text." if program == "capcut" else
+                              "Try another window or use Tab."))
             finally:
                 try:
                     report_timeout()
@@ -7870,7 +7915,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             self._studio_review_timeout = report_timeout
             if selected is None:
-                self.say("Reading application controls.")
+                self.say("Reading visible CapCut text." if visual else "Reading application controls.")
             threading.Thread(target=run, name="kasa-studio-review", daemon=True).start()
         except Exception:
             self._studio_review_timeout = None
@@ -7897,31 +7942,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         rect = (b.left, b.top, b.width, b.height) if b else None
         browser = self.mode in ("browse", "focus") or (node.framework_id or "") == "Chrome" and \
             (node.app_name or "").casefold() in ("chrome", "msedge", "firefox", "brave", "opera")
+        if (node.app_name or "").casefold().startswith("capcut"):
+            browser = False  # CapCut is a native editor even when Kasa uses focus mode.
         if not worth_reading(node.role.value, node.name, rect, node.is_protected, browser):
             return
         target = node.runtime_id
-        threading.Thread(target=self._read_unlabelled, args=(target, rect, node.app_name),
+        threading.Thread(target=self._read_unlabelled, args=(target, rect, node.app_name, getattr(self, "_key_event_sequence", 0)),
                          name="kasa-unlabelled", daemon=True).start()
 
-    def _read_unlabelled(self, target, rect, app) -> None:
+    def _read_unlabelled(self, target, rect, app, sequence=None) -> None:
         from ..core.unlabelled import words_on_it
+        dynamic = (app or "").casefold().startswith("capcut")
+
+        def still_focused(here):
+            if here is None or here.runtime_id != target:
+                return False
+            if not dynamic:
+                return True
+            b = here.bounds
+            return (not self._focus_state()[0] and not self.sr.speech.asleep
+                    and (here.app_name or "").casefold() == (app or "").casefold()
+                    and b is not None and (b.left, b.top, b.width, b.height) == rect
+                    and (sequence is None or sequence == getattr(self, "_key_event_sequence", 0)))
+
         try:
             if self._stop.wait(0.3):
                 return
             here = self._focus_node()
-            if here is None or here.runtime_id != target:
+            if not still_focused(here):
                 return  # you moved on
             cache = self.__dict__.setdefault("_unlabelled_cache", {})
             key = (app, tuple(int(v) for v in rect))
-            text = cache.get(key)
+            text = None if dynamic else cache.get(key)
             if text is None:
                 x, y, w, h = (int(v) for v in rect)
                 text = words_on_it(ln.text for ln in self._get_ocr().recognize(x, y, w, h, timeout=4.0))
                 if len(cache) > 300:
                     cache.clear()
-                cache[key] = text
+                if not dynamic:
+                    cache[key] = text
             here = self._focus_node()
-            if text and here is not None and here.runtime_id == target:
+            if text and still_focused(here):
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=app or "",
                                      defer_if_busy=True)
         except Exception:

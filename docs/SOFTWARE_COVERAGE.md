@@ -100,3 +100,19 @@ watchdog recovery. See the user guide for keys and limitations.
 - Live 12 keyboard navigation: https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/
 
 See [industry deployments, live music targets and acceptance gates](ACCESSIBILITY_TARGETS_GHANA.md) for the task-specific banking, telecom and loops/stems reviews in 0.55.67.
+
+
+## CapCut Desktop visible-text review (0.55.68)
+
+User feedback indicated that CapCut Desktop remains inaccessible. The native review
+now retains visible ungrouped UIA labels and adds project, caption, audio and export
+sections. A separate foreground-only OCR review (Kasa+Alt+Shift+E) reads text the
+application draws without exposing semantic controls. It groups by words, preserves
+unknown text and reports approximate screen position; it does not infer clickability
+or selection. It uses local OCR, not a cloud upload. The default 9.9.0 keyboard map is
+documented by [CapCut](https://www.capcut.com/resource/capcut-desktop-tutorial).
+Real Windows acceptance remains open: create a demo project, import a sample video,
+place/select a clip, move the playhead, split/undo, edit a caption, read audio settings,
+and export a local copy. Report the application build and exact inaccessible step
+using Kasa+F12 or an approved sanitized problem report. Do not declare a complete
+editor integration from synthetic tests alone.

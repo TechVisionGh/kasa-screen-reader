@@ -546,6 +546,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
+| Kasa+Alt+Shift+E | CapCut Desktop: read and review visible screen text locally, even when a control has no accessible label. |
 | Kasa+Alt+Shift+B | Banking control review (read only). |
 | Kasa+Alt+Shift+T | Telecom control review (read only). |
 | Kasa+Alt+Shift+L | Loops, stems and live music control review. |
@@ -704,12 +705,38 @@ Reopen the review to refresh. See [the research and acceptance plan](ACCESSIBILI
 
 The same shortcut now supports Ableton Live (T tracks/clips, M mixer/devices, R transport/arrangement),
 FL Studio (C channels/patterns, M mixer/plugins, R playlist/transport), REAPER and Studio One
-(T tracks, M mixer, R transport), and CapCut (B media, T timeline, I effects). O is other controls.
+(T tracks, M mixer, R transport), and CapCut (B media, T timeline, I effects, P projects, C captions, A audio, E export). O is other controls.
 REAPER's existing ReaScript integration remains unchanged and is the deeper project-level option.
 For Live 12, open Settings using Control comma and enable keyboard focus navigation in Display & Input;
 the Accessibility submenu is under Options (Alt+O). See the [Ableton accessibility manual](https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/).
 These are snapshot reviews of exposed controls; they do not replace native plugin support or confirm
 audio meters, waveforms or unavailable values. Watchdog status is Kasa+Alt+Shift+H.
+
+**CapCut Desktop: visible text and editing controls**
+
+Open the CapCut project or editing panel. Kasa+Alt+Shift+J reads native Windows
+accessibility labels, including exposed names, values, selection and states. Enter
+or Space attempts to focus a named available native control without activating it.
+If a panel is drawn without accessible names, close the review and press
+Kasa+Alt+Shift+E. Kasa uses the local Windows OCR engine to read the visible
+foreground window. Use Up and Down for recognized text and its approximate
+screen location, or B media, T timeline, I effects/properties, P projects,
+C captions, A audio, E export and O other. The OCR version is read-only; Enter,
+Space and Escape close it. It cannot establish an icon-only control's meaning,
+actual playhead position, selected state or clickability. The ordinary Kasa+O
+screen recognition mode is separately available for deliberate clicks on recognized
+lines; verify the screen and location first. Reopen the review when the screen
+changes. Text visible in the video preview may also be recognized.
+The watchdog records only counts and failure categories; use private test media
+when reporting a problem.
+
+Kasa+J lists the verified Windows defaults, based on the CapCut Desktop 9.9.0
+Shortcut 1 map. Check the Shortcut settings if your map/version differs:
+[official CapCut desktop guide](https://www.capcut.com/resource/capcut-desktop-tutorial).
+Control+I imports, Control+B splits, Control+Z undoes, Control+T adds text,
+Control+E opens export. With timeline focus, Space plays/pauses, Left and Right
+step a frame; Shift+Left or Right steps five frames. Native shortcuts depend on
+focus, a selected clip and the active editing context.
 
 **Cubase and Nuendo: track, mixer and transport control review**
 

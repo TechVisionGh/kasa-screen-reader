@@ -31,7 +31,9 @@ PRO_TOOLS_SECTIONS = ("Tracks and clips", "Mixer and inserts", "Edit timeline an
 RESOLVE_SECTIONS = ("Media and bins", "Timeline and playback", "Inspector and effects", "Other controls")
 ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arrangement", "Other controls")
 FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Other controls")
-VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties", "Other controls")
+VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties",
+                  "Projects and navigation", "Text and captions", "Audio and music",
+                  "Export and progress", "Other controls")
 WORK_SECTIONS = ("Form fields", "Tables and records", "Actions and navigation", "Text and status", "Other controls")
 BANK_SECTIONS = ("Customers and accounts", "Amounts and balances", "Transactions and payments",
                  "Records and enquiries", "Messages and status", "Other controls")
@@ -76,8 +78,9 @@ PROFILES = {
                                "Try the arrangement or console."),
     "reaper": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                             "Try the track or mixer window. Use Kasa's REAPER bridge for deeper project access."),
-    "capcut": ReviewProfile(VIDEO_SECTIONS, "btio", "B media, T timeline, I effects and properties, O other.",
-                            "Try the editing or media panel."),
+    "capcut": ReviewProfile(VIDEO_SECTIONS, "btipcaeo",
+                            "B media, T timeline, I effects and properties, P projects, C captions, A audio, E export, O other.",
+                            "For text drawn on the screen, press Kasa plus Alt plus Shift plus E."),
     "banking": ReviewProfile(BANK_SECTIONS, "catdso",
                               "C customers, A amounts, T transactions, D records, S status, O other.",
                               "Open the customer, account, transaction or enquiry screen."),
@@ -95,7 +98,7 @@ PROFILES = {
 
 
 def review_profile(program: str) -> ReviewProfile:
-    return PROFILES.get(program, PROFILES["cubase"])
+    return PROFILES.get("capcut" if program == "capcut_visual" else program, PROFILES["cubase"])
 
 
 class ReviewDeadline:
@@ -190,14 +193,23 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
         if re.search(r"\b(tracks?|clips?|session|channel rack|channels?|patterns?|piano roll|instruments?)\b", words):
             return sections[0]
         return sections[3]
-    if program == "capcut":
-        if re.search(r"\b(effects?|inspector|properties|transform|crop|opacity|speed|audio|color|filters?|transitions?)\b", words):
-            return VIDEO_SECTIONS[2]
-        if re.search(r"\b(timeline|playback|playhead|transport|play|pause|stop|trim|timecode|track)\b", words):
-            return VIDEO_SECTIONS[1]
-        if re.search(r"\b(media|clips?|import|library|bin)\b", words):
-            return VIDEO_SECTIONS[0]
-        return VIDEO_SECTIONS[3]
+    if program in ("capcut", "capcut_visual"):
+        # A label wins over the enclosing panel; unknown text is still reviewable.
+        # Categories describe words, not actual control roles or inferred UI states.
+        groups = (
+            (6, r"\b(export|render|resolution|frame rate|bitrate|codec|format|encoding|progress)\b"),
+            (4, r"\b(captions?|subtitles?|text|font|transcript|auto.?captions?|text.to.speech)\b"),
+            (5, r"\b(audio|music|sound|voice.?over|volume|fade|noise reduction|mute|waveform|beat)\b"),
+            (0, r"\b(media|import|library|assets?|stock|files?)\b"),
+            (2, r"\b(effects?|inspector|properties|transform|crop|opacity|speed|colou?r|filters?|transitions?|mask|keyframes?|scale|rotation|position x|position y)\b"),
+            (1, r"\b(timeline|playback|playhead|transport|play|pause|stop|trim|timecode|tracks?|split|clips?|zoom|duration)\b|^\d{1,2}:\d{2}(?::\d{2})?"),
+            (3, r"\b(projects?|home|new project|create project|drafts?|settings|back|menu|save|open project)\b"),
+        )
+        for text in (name.casefold(), " ".join(context).casefold()):
+            for index, pattern in groups:
+                if re.search(pattern, text):
+                    return VIDEO_SECTIONS[index]
+        return VIDEO_SECTIONS[-1]
     if program == "resolve":
         # Specific control labels take precedence over broad panel names.
         if re.search(r"\b(inspector|effects?|transform|crop|opacity|zoom|position x|position y|rotation|"

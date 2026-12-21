@@ -21,6 +21,8 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
+        if self.key == "capcut":
+            return "CapCut. Kasa plus J lists its keys. Kasa plus Alt plus Shift plus J reviews controls; E instead of J reads visible text."
         if self.key in ("cubase", "protools", "resolve", "ableton", "fl", "studioone", "capcut"):
             return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls."
         return f"{self.name}. Kasa plus J lists its main keys."
@@ -77,7 +79,12 @@ PROGRAMS = (
         "Kasa plus Alt plus Shift plus J reviews exposed media, timeline, playback, inspector and effects controls."),
     StudioProgram(
         "capcut", "CapCut", lambda n: n.startswith("capcut"),
-        "Space plays and pauses. Control B splits the clip at the playhead. Control E exports. Control Z undoes."),
+        "Default Desktop Shortcut 1 map, version 9.9. Space plays and pauses; J, K and L reverse, pause and play forwards. "
+        "Left or Right steps one frame; Shift Left or Right steps five frames. Home and End jump to start or end. "
+        "Control I imports, Control N creates a project, Control O opens and Control S saves. "
+        "Control B splits the selected clip at the playhead. Control Shift B splits all tracks. "
+        "Control Z undoes; Control Shift Z redoes. Control T adds text. Shift Z fits the timeline. Control E exports.",
+        "Kasa plus Alt plus Shift plus J reviews accessible controls. Use Kasa plus Alt plus Shift plus E to read visible text even when CapCut has not exposed it to Windows. B media, T timeline, I effects and properties, P projects, C captions, A audio, E export and O other. Use arrows and Escape; Kasa plus O is the ordinary screen recognition mode."),
 )
 
 

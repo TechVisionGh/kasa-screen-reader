@@ -167,6 +167,7 @@ class WindowsOcr:  # pragma: no cover - Windows only
             script.write_text(OCR_SCRIPT, encoding="utf-8-sig")
         ps = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
         self._lock = threading.Lock()
+        self._broken = False
         self._lines: "queue.Queue[str]" = queue.Queue()
         self._proc = subprocess.Popen(
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
@@ -195,21 +196,30 @@ class WindowsOcr:  # pragma: no cover - Windows only
             return []
         scale = choose_scale(width, height, self.max_dimension)
         with self._lock:
+            if getattr(self, "_broken", False):
+                raise RuntimeError("Windows OCR helper must restart.")
             self._proc.stdin.write(f"R {x} {y} {width} {height} {scale}\n".encode("utf-8"))
             self._proc.stdin.flush()
             got: List[str] = []
             error = None
             while True:
-                line = self._lines.get(timeout=timeout)
+                try:
+                    line = self._lines.get(timeout=timeout)
+                except queue.Empty:
+                    # This response may arrive late. Never treat it as a later scan.
+                    self._broken = True
+                    self.close()
+                    raise RuntimeError("Windows OCR helper timed out; retry to restart it.") from None
                 if line == "END":
                     break
                 if line.startswith("ERR"):
                     error = line[4:]
                     if "exited" in line:
+                        self._broken = True
                         break
                 else:
                     got.append(line)
-        if error and not got:
+        if error and (not got or self._broken):
             raise RuntimeError(error)
         return parse_ocr_lines(got)
 

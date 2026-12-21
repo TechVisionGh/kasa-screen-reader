@@ -72,8 +72,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         if depth and type(role) is int and role in ROLES and (name or focusable or value):
             # Pro Tools and Resolve may expose useful clip names or timecode only as text.
             # Include those labels in known panel contexts, not arbitrary project prose.
-            panel_label = (bool(name) and (program in WORK_PROFILES or
-                           (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "capcut", "live_music") and
+            panel_label = (bool(name) and (program in WORK_PROFILES or program == "capcut" or
+                           (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "live_music") and
                             section_for(name, context, program, role) != review_profile(program).sections[-1])))
             if role != 50020 or focusable or value or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
