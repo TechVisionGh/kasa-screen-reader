@@ -546,6 +546,9 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Cubase or Nuendo: review exposed track, mixer and transport controls and move focus without activating. |
+| Kasa+Alt+Shift+H | Local watchdog: report monitored failures and recorded recoveries. |
+| Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
+| Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
 | Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ, in the free and Pro editions. Kasa finds VirtualDJ's folder itself, copies the helper into its sound effects and adds "Kasa Bridge" to VirtualDJ's master effects (keeping a copy of VirtualDJ's settings), then tells you the result. VirtualDJ must be closed for that last step; if it is open, Kasa finishes by itself once you close it. Kasa Bridge passes the sound through untouched. You can also say "install VirtualDJ bridge" to the assistant. |
 
@@ -566,7 +569,26 @@ loads Kasa Bridge; after that Kasa reads VirtualDJ every time. These keys work w
 | Kasa+E | Recording: on or off, and for how long. |
 | Kasa+J | List the VirtualDJ keys. |
 
-Reading never changes what the audience hears.
+Reading never changes what the audience hears. To load music, switch to the Songs list with Tab,
+select a track with the arrows, then press Kasa+Alt+Shift+1 or Kasa+Alt+Shift+2. Kasa checks that the destination
+is not playing or audible, checks the selection again, requests a single load, and reads back the deck's
+reported filepath to verify it. Kasa does not press Play or automatically retry a load. If a state cannot
+be confirmed, it refuses to replace the deck. A response that cannot be verified is explicitly reported.
+In VirtualDJ's [default keyboard mapping](https://virtualdj.com/manuals/hardware/keyboard/default.html),
+Ctrl+Left and Ctrl+Right load the selected track on the left and right decks respectively. Those native keys
+are controlled by VirtualDJ, not by Kasa's guarded load workflow.
+
+**Watchdog and local diagnostics**
+
+Kasa's watchdog independently checks keyboard hooks, speech, focus, dictionaries, clipboard and other
+maintenance jobs, so an exception in one cannot skip the other checks. Existing recovery of speech, focus
+and keyboard hooks remains active. While VirtualDJ is in front, a separate background worker periodically
+requests a read-only deck status; it backs off if the bridge is unavailable and discovers its current port
+and token on later attempts. It records connection, partial read and load-verification failures and observed
+recoveries as local component/reason codes, not music names, paths, passwords or audio. Press Kasa+Alt+Shift+H
+for the current session summary. To send a problem report, press Kasa+Ctrl+F12 and explicitly approve.
+Automatic diagnostics remain controlled by the existing opt-in setting. The watchdog never replays a load,
+restarts VirtualDJ, changes the mixer, or replaces the bridge DLL while VirtualDJ is running.
 
 **Studio and video programs: Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve, CapCut**
 

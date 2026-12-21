@@ -118,6 +118,17 @@ def performance_summary(lines: Iterable[str]) -> Dict[str, int]:
     for line in lines:
         query = re.search(r"slow focus query: (\d+)ms$", line)
         switch = re.search(r"window switch focus speech queued: app=(whatsapp-desktop|other) elapsed=(\d+)ms", line)
+        watchdog = re.search(r"watchdog component=([a-z_]{1,40}) state=(failed|recovered) reason=[A-Za-z0-9_]+ "
+                             r"failures=(\d+) recoveries=(\d+)", line)
+        if watchdog:
+            component, _, failures, recoveries = watchdog.groups()
+            for suffix, value in (("failures", failures), ("recoveries", recoveries)):
+                key = f"watchdog_{component}_{suffix}"
+                metrics[key] = max(metrics.get(key, 0), int(value))
+        repair = re.search(r"watchdog component=([a-z_]{1,40}) repair_actions=(\d+)", line)
+        if repair:
+            key = f"watchdog_{repair.group(1)}_repair_actions"
+            metrics[key] = max(metrics.get(key, 0), int(repair.group(2)))
         if query:
             metrics["slow_focus_queries"] = metrics.get("slow_focus_queries", 0) + 1
             metrics["max_slow_focus_query_ms"] = max(metrics.get("max_slow_focus_query_ms", 0), int(query[1]))

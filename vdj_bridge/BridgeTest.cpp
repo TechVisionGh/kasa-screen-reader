@@ -43,7 +43,12 @@ struct PretendVdj : VdjCallbacks8
 {
     std::string lastCommand;
     HRESULT SendCommand(const char *command) override { lastCommand = command; return S_OK; }
-    HRESULT GetInfo(const char *, double *r) override { *r = 0; return S_OK; }
+    HRESULT GetInfo(const char *command, double *r) override
+    {
+        if (strcmp(command, "deck 1 loaded") == 0) { *r = 1; return S_OK; }
+        if (strcmp(command, "deck 1 play") == 0) { *r = 0; return S_OK; }
+        return E_NOTIMPL;
+    }
     HRESULT GetStringInfo(const char *command, void *result, int size) override
     {
         std::string answer = strcmp(command, "deck 1 get_title") == 0 ? "Jailer" : "";
@@ -118,6 +123,14 @@ int main(int argc, char **argv)
     std::string answer = Ask(port, "/query?script=deck%201%20get_title", token);
     Check(answer.find("200 OK") != std::string::npos && answer.find("\r\n\r\nJailer") != std::string::npos,
           "a query is answered from VirtualDJ");
+    Check(Ask(port, "/query?script=deck%201%20loaded", token).find("\r\n\r\ntrue") != std::string::npos,
+          "boolean true is read through GetInfo when the string is empty");
+    Check(Ask(port, "/query?script=deck%201%20play", token).find("\r\n\r\nfalse") != std::string::npos,
+          "boolean false is distinguished from missing state");
+    Check(Ask(port, "/query?script=deck%201%20is_audible", token).find("Content-Length: 0") != std::string::npos,
+          "an unsupported boolean remains unknown");
+    Check(Ask(port, "/query?script=deck%201%20get_artist", token).find("Content-Length: 0") != std::string::npos,
+          "missing text does not become a numeric value");
     Check(Ask(port, "/query?script=deck%201%20get_title", "wrong").find("401") != std::string::npos,
           "a wrong password is refused");
     Check(Ask(port, "/query?script=deck%201%20get_title", "").find("401") != std::string::npos,

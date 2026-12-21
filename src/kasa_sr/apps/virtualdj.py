@@ -17,6 +17,9 @@ Pure logic, testable without Windows or VirtualDJ: give ``deck_summary`` and fri
 from __future__ import annotations
 
 import re
+import ntpath
+import time
+from dataclasses import dataclass
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,6 +44,8 @@ class VdjClient:
         self.password = password or ""
         self.timeout = timeout
         self.last_error = ""
+        self.failed_requests = 0
+        self.last_failure = ""
 
     def _get(self, endpoint: str, script: str) -> Optional[str]:
         url = f"http://127.0.0.1:{self.port}/{endpoint}?" + urllib.parse.urlencode({"script": script})
@@ -58,6 +63,8 @@ class VdjClient:
         except Exception as e:  # refused, timed out
             self.last_error = "offline" if "refused" in str(e).lower() or "timed out" in str(e).lower() \
                 else type(e).__name__
+        self.failed_requests += 1
+        self.last_failure = self.last_error
         return None
 
     def query(self, script: str) -> Optional[str]:
@@ -176,7 +183,10 @@ def browsed_short(q: Query) -> str:
     if bpm:
         words.append(f"{say_number(bpm)} BPM")
     if not words:
-        return "No track selected"
+        path = _clean(q("get_browsed_filepath"))
+        if path:
+            return ntpath.basename(path.replace("/", "\\")) or "Track details not available"
+        return "No track details available"
     return ", ".join(words)
 
 
@@ -210,13 +220,19 @@ def mixer_summary(q: Query) -> str:
     master = as_float(q("master_volume"))
     if master is not None:
         parts.append(f"master volume {round(master * 100 if master <= 1 else master)} percent")
-    heard = []
+    heard, known = [], 0
     for deck in (1, 2, 3, 4):
-        if as_bool(q(f"deck {deck} is_audible")):
+        state = as_bool(q(f"deck {deck} is_audible"))
+        if state is not None:
+            known += 1
+        if state:
             heard.append(str(deck))
-    parts.append("the audience hears deck " + " and ".join(heard) if heard else "no deck is audible")
-    if not parts:
-        return "Mixer: VirtualDJ did not answer."
+    if heard:
+        parts.append("the audience hears deck " + " and ".join(heard))
+    elif known == 4:
+        parts.append("no deck is audible")
+    if known < 4:
+        parts.append("some deck audibility states are unavailable" if known else "deck audibility is unavailable")
     return ", ".join(parts).capitalize() + "."
 
 
@@ -229,6 +245,76 @@ def recording_summary(q: Query) -> str:
     t = say_time(as_float(q("get_record_time")))
     msg = _clean(q("get_record_message"))
     return "Recording" + (f", {t}" if t else "") + (f". {msg}" if msg else "") + "."
+
+
+@dataclass(frozen=True)
+class LoadResult:
+    code: str
+    speech: str
+    # Only successful verification clears an earlier failed load; safety refusals are not errors.
+    healthy: Optional[bool]
+
+
+def _same_path(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if ntpath.isabs(a) and ntpath.isabs(b) and (ntpath.splitdrive(a)[0] or ntpath.splitdrive(b)[0]):
+        return ntpath.normcase(ntpath.normpath(a)) == ntpath.normcase(ntpath.normpath(b))
+    return a == b
+
+
+def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep) -> LoadResult:
+    """One explicitly requested deck load, verified against VirtualDJ's resulting filepath.
+
+    No action is sent if the song list, selection or playback/audibility state cannot be confirmed.
+    After execution, verification can be retried, never execution. No filepath is emitted to diagnostics.
+    """
+    def result(code, speech, healthy=None):
+        return LoadResult(code, speech, healthy)
+
+    if deck not in (1, 2, 3, 4) or not valid():
+        return result("cancelled", "Load cancelled.")
+    q, prefix = client.query, f"deck {deck} "
+    if as_bool(q("browser_window 'songs'")) is not True:
+        return result("song_list_unknown", "Kasa could not confirm the Songs list. Use Tab to reach Songs, "
+                      "select a track and try again.", False)
+    path = _clean(q("get_browsed_filepath"))
+    if not path:
+        return result("no_selection", "Kasa could not identify a selected song. Select one first.", False)
+    title = _clean(q("get_browsed_title"))
+    artist = _clean(q("get_browsed_artist"))
+    label = ", ".join(x for x in (artist, title) if x) or ntpath.basename(path.replace("/", "\\")) or "selected song"
+    loaded = as_bool(q(prefix + "loaded"))
+    playing = as_bool(q(prefix + "play"))
+    audible = as_bool(q(prefix + "is_audible"))
+    if playing is True or audible is True:
+        return result("deck_busy", f"Deck {deck} is playing or audible. Kasa will not replace it.")
+    if loaded is None or playing is None or audible is None:
+        return result("deck_state_unknown", f"Could not verify that deck {deck} is safe to load. Nothing was sent.", False)
+    # Recheck the song and the deck immediately before issuing the single explicit command.
+    if (not valid() or as_bool(q("browser_window 'songs'")) is not True
+            or not _same_path(path, _clean(q("get_browsed_filepath")))):
+        return result("selection_changed", "Song selection changed. Nothing was loaded.")
+    if as_bool(q(prefix + "play")) is not False or as_bool(q(prefix + "is_audible")) is not False:
+        return result("deck_changed", f"Deck {deck} is no longer confirmed safe. Nothing was sent.")
+    if not valid():
+        return result("cancelled", "Load cancelled.")
+    accepted = client.execute(prefix + "load")
+    # A lost response does not prove the command failed. Read back the deck; never send it again.
+    for delay in (0.10, 0.25, 0.50, 0.80):
+        if not valid():
+            return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
+        wait(delay)
+        if not valid():
+            return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
+        if (as_bool(q(prefix + "loaded")) is True
+                and _same_path(path, _clean(q(prefix + "get_filepath")))):
+            return result("verified", f"{label} is loaded on deck {deck}.", True)
+    if accepted:
+        return result("load_unverified", f"VirtualDJ accepted the load for deck {deck}, but Kasa could not verify it. "
+                      "Check the deck before retrying.", False)
+    return result("load_unconfirmed", f"Kasa could not confirm the load on deck {deck}. "
+                  "Check the deck before retrying.", False)
 
 
 # ------------------------------------------------------------------ Kasa Bridge (every VirtualDJ edition)
@@ -309,7 +395,7 @@ def add_master_effect(settings_path: str) -> str:
 def install_bridge(source: str, vdj_folders: List[str], vdj_running: bool = False) -> str:
     """Put Kasa Bridge in each VirtualDJ's Plugins64\\SoundEffect and AutoStart folders, and in its master effects.
     'installed': something was added or updated (VirtualDJ loads it at its next start); 'current': all in place;
-    'close virtualdj': copied, but the master effect can be set only while VirtualDJ is closed;
+    'close virtualdj': an update or master effect change must wait until VirtualDJ is closed;
     'full': VirtualDJ's three master effect slots are taken; 'not found': no VirtualDJ folder;
     'missing': Kasa's own copy of the bridge is missing; 'failed': could not copy (VirtualDJ holds the old copy,
     or the folder is read-only)."""
@@ -334,12 +420,16 @@ def install_bridge(source: str, vdj_folders: List[str], vdj_running: bool = Fals
         for sub in BRIDGE_FOLDERS:
             target_dir = os.path.join(folder, "Plugins64", sub)
             target = os.path.join(target_dir, BRIDGE_NAME)
+            if vdj_running:
+                waiting = waiting or not same(target) or any(
+                    os.path.exists(os.path.join(target_dir, old)) for old in OLD_BRIDGE_NAMES)
+                continue  # never replace or remove a loaded plug-in
             for old in OLD_BRIDGE_NAMES:
                 try:
                     os.remove(os.path.join(target_dir, old))
                     result = "installed"
                 except OSError:
-                    pass  # not there, or VirtualDJ holds it until it closes
+                    pass  # not there, or the user lacks access
             try:
                 if os.path.isfile(target) and same(target):
                     continue
@@ -383,8 +473,8 @@ def install_message(result: str) -> str:
         "installed": "Kasa Bridge is installed and added to VirtualDJ's master effects. Open VirtualDJ, and Kasa "
                      "will read it.",
         "current": "Kasa Bridge is already installed. If VirtualDJ is still silent, close it and open it again.",
-        "close virtualdj": "Kasa Bridge is copied. Close VirtualDJ, then press Kasa plus Alt plus I again, so Kasa "
-                           "can add it to VirtualDJ's master effects.",
+        "close virtualdj": "Kasa Bridge installation or update is waiting. Close VirtualDJ, then press Kasa plus Alt plus I "
+                           "again, so Kasa can update it without disturbing your decks.",
         "full": "Kasa Bridge is copied, but VirtualDJ's three master effect slots are full. Remove one master "
                 "effect in VirtualDJ, close it, then press Kasa plus Alt plus I again.",
         "not found": "Kasa did not find VirtualDJ on this computer. Open VirtualDJ once, close it, then try again.",
@@ -418,7 +508,9 @@ HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track o
         "Kasa plus 1 to 4 reads a deck. Kasa plus Alt plus 1 or 2 is time left. Kasa plus Control plus 1 or 2 is "
         "tempo and pitch. Kasa plus B is the full details of the selected track. Kasa plus X is the mixer. "
         "Kasa plus E is recording. Kasa plus Alt plus K opens your keyboard mappings. Kasa plus Alt plus I installs "
-        "Kasa Bridge again.")
+        "Kasa Bridge again. In the default VirtualDJ keyboard mapping, Control Left and Right load the left "
+        "and right decks. Kasa plus Alt plus Shift plus 1 or 2 loads and verifies the selected song on a stopped deck. "
+        "Kasa plus Alt plus Shift plus H reports watchdog status.")
 
 #: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
 BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}

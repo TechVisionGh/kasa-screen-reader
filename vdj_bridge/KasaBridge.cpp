@@ -19,6 +19,7 @@
 #include <thread>
 #include <atomic>
 #include <cstring>
+#include <cctype>
 #include <cstdio>
 #include <mutex>
 #include <vector>
@@ -211,6 +212,26 @@ static void WriteInfo()
     CloseHandle(h);
 }
 
+// Some VirtualDJ providers expose a boolean only through GetInfo, not GetStringInfo.
+// Limit the fallback to documented boolean queries so absent textual metadata never becomes a zero.
+static bool BooleanQuery(const std::string &script)
+{
+    if (script == "browser_window 'songs'" || script == "browser_window 'folders'" || script == "record")
+        return true;
+    if (script.size() < 8 || script.rfind("deck ", 0) != 0 || script[5] < '1' || script[5] > '4' || script[6] != ' ')
+        return false;
+    const std::string verb = script.substr(7);
+    return verb == "loaded" || verb == "play" || verb == "is_audible" || verb == "loop" || verb == "pfl";
+}
+
+static bool BooleanText(const std::string &text)
+{
+    std::string lower = text;
+    for (auto &c : lower) c = (char)tolower((unsigned char)c);
+    return lower == "true" || lower == "false" || lower == "on" || lower == "off" ||
+           lower == "yes" || lower == "no" || lower == "1" || lower == "0";
+}
+
 static void Handle(SOCKET client)
 {
     std::string request;
@@ -251,6 +272,14 @@ static void Handle(SOCKET client)
     {
         char result[4096] = {0};
         if (server::cb->GetStringInfo(script.c_str(), result, sizeof(result) - 1) != S_OK) result[0] = 0;
+        result[sizeof(result) - 1] = 0;
+        if (BooleanQuery(script) && !BooleanText(result))
+        {
+            double value = -1.0;  // absence must not look like false
+            if (server::cb->GetInfo(script.c_str(), &value) == S_OK && (value == 0.0 || value == 1.0))
+                return Reply(client, 200, value == 1.0 ? "true" : "false");
+            return Reply(client, 200, "");
+        }
         return Reply(client, 200, result);
     }
     if (path == "/execute")
@@ -338,7 +367,7 @@ public:
         info->PluginName = "Kasa Bridge";
         info->Author = "Tech Vision GH";
         info->Description = "Lets Kasa Screen Reader read VirtualDJ's decks and browser for blind DJs";
-        info->Version = "1.2";
+        info->Version = "1.3";
         info->Flags = 0;
         info->Bitmap = nullptr;
         return S_OK;
@@ -371,7 +400,7 @@ extern "C" HRESULT __stdcall DllGetClassObject(const GUID &rclsid, const GUID &r
     {
         char exe[MAX_PATH] = {0};
         GetModuleFileNameA(nullptr, exe, MAX_PATH);
-        Log(std::string("bridge 1.2 opened by ") + exe);  // never in DllMain: that runs under the loader lock
+        Log(std::string("bridge 1.3 opened by ") + exe);  // never in DllMain: that runs under the loader lock
     }
     if (memcmp(&rclsid, &CLSID_VdjPlugin8, sizeof(GUID)) != 0)
     {

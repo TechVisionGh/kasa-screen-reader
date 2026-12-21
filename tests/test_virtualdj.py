@@ -52,7 +52,8 @@ class DeckTests(unittest.TestCase):
     def test_mixer(self):
         a = {"crossfader": "0.5", "master_volume": "0.8", "deck 1 is_audible": "true"}
         self.assertEqual(v.mixer_summary(fake(a)),
-                         "Crossfader in the middle, master volume 80 percent, the audience hears deck 1.")
+                         "Crossfader in the middle, master volume 80 percent, the audience hears deck 1, "
+                         "some deck audibility states are unavailable.")
 
     def test_process_names_and_keys(self):
         self.assertTrue(v.is_virtualdj("virtualdj.exe"))

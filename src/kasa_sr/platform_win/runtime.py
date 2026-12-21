@@ -207,6 +207,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("studio_review", self._studio_review_request)
+        im.register_handler("watchdog_status", lambda: self._watch_health().summary())
+        im.register_handler("vdj_load_1", lambda: self._vdj_load_request(1))
+        im.register_handler("vdj_load_2", lambda: self._vdj_load_request(2))
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -7844,23 +7847,125 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr.speech.speak("VirtualDJ connected. Kasa plus J lists the VirtualDJ keys.",
                              priority=SpeechPriority.DIRECT_REQUEST, after=True)
 
+    def _vdj_io(self):
+        return self.__dict__.setdefault("_vdj_io_lock", threading.Lock())
+
+    def _vdj_context(self):
+        from .uia_adapter import foreground_process_id, process_name
+        from .winevents import foreground_window
+        from ..apps.virtualdj import is_virtualdj
+        hwnd, pid = foreground_window(), foreground_process_id()
+        return (hwnd, pid) if hwnd and pid and is_virtualdj(process_name(pid)) else None
+
+    def _vdj_context_current(self, context):
+        from .uia_adapter import foreground_process_id
+        from .winevents import foreground_window
+        return bool(context and context == (foreground_window(), foreground_process_id())
+                    and not self._stop.is_set() and not self._focus_state()[0] and not self.sr.speech.asleep)
+
+    def _vdj_health_check(self) -> None:
+        """A sparse, read-only bridge probe, separate from the main watchdog and focus threads."""
+        if not getattr(self, "_vdj_active", False):
+            return
+        now = time.monotonic()
+        if now < getattr(self, "_vdj_probe_at", 0):
+            return
+        self._vdj_probe_at = now + 10
+
+        def work():
+            from ..apps.virtualdj import as_bool
+            context = self._vdj_context()
+            lock = self._vdj_io()
+            if not context or not lock.acquire(blocking=False):
+                return
+            try:
+                if not self._vdj_context_current(context):
+                    return
+                client = self._vdj_client()  # rediscover the port/token each time, including after a restart
+                client.timeout = 0.4
+                answer = as_bool(client.query("deck 1 loaded"))
+                if not self._vdj_context_current(context):
+                    return
+                self._watch_health().record("virtualdj_bridge", answer is not None,
+                                            "unavailable_or_unknown" if answer is None else "")
+                # Back off when the bridge is absent, rather than flooding VirtualDJ or the log.
+                if answer is None:
+                    self._vdj_probe_at = time.monotonic() + 20
+            except Exception as exc:
+                self._watch_health().record("virtualdj_bridge", False, type(exc).__name__)
+            finally:
+                lock.release()
+        threading.Thread(target=work, name="kasa-vdj-health", daemon=True).start()
+
+    def _vdj_load_request(self, deck: int) -> str:
+        from ..apps.virtualdj import load_selected
+        context = self._vdj_context()
+        if not self._vdj_context_current(context):
+            return "Open VirtualDJ and select a song first."
+        sequence = getattr(self, "_key_event_sequence", 0)
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        def valid():
+            return (self._vdj_context_current(context)
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and epoch == getattr(self, "_keyboard_profile_epoch", 0))
+
+        def work():
+            lock = self._vdj_io()
+            if not lock.acquire(timeout=0.6):
+                if valid():
+                    self.say("VirtualDJ is busy. Try the load key again.")
+                return
+            try:
+                if not valid():
+                    return
+                result = load_selected(self._vdj_client(), deck, valid)
+                if result.healthy is not None:
+                    self._watch_health().record("virtualdj_load", result.healthy, result.code)
+                if valid():
+                    self.say(result.speech, SpeechPriority.DIRECT_REQUEST)
+            except Exception as exc:
+                self._watch_health().record("virtualdj_load", False, type(exc).__name__)
+                if valid():
+                    self.say("Kasa could not verify the VirtualDJ load. Check the deck before trying again.")
+            finally:
+                lock.release()
+        self.say(f"Checking selected song and deck {deck}.", SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=work, name="kasa-vdj-load", daemon=True).start()
+        return ""
+
     def _vdj_after_key(self) -> None:
         """An arrow, Tab or page key in VirtualDJ: read the track or folder it landed on (newest press wins)."""
         self._vdj_gen = getattr(self, "_vdj_gen", 0) + 1
         gen = self._vdj_gen
+        context = self._vdj_context()
 
         def work():
             time.sleep(0.09)  # let VirtualDJ move first
-            if gen != self._vdj_gen:
+            if gen != self._vdj_gen or not self._vdj_context_current(context):
                 return
             from ..apps.virtualdj import browsed_short
-            client = self._vdj_client()
-            text = browsed_short(client.query)
-            if client.last_error:
-                self._vdj_unreachable(client)
+            lock = self._vdj_io()
+            if not lock.acquire(timeout=0.35):
                 return
-            if gen == self._vdj_gen:
+            try:
+                if gen != self._vdj_gen or not self._vdj_context_current(context):
+                    return
+                client = self._vdj_client()
+                text = browsed_short(client.query)
+                if not self._vdj_context_current(context) or gen != self._vdj_gen:
+                    return
+                if client.failed_requests:
+                    self._watch_health().record("virtualdj_browser", False, "query_failed")
+                    if client.last_error:
+                        self._vdj_unreachable(client)
+                        return
+                elif text != "No track details available" and text != "Track details not available":
+                    self._watch_health().record("virtualdj_browser", True)
                 self.say(text, SpeechPriority.KEYBOARD_NAV)
+            except Exception as exc:
+                self._watch_health().record("virtualdj_browser", False, type(exc).__name__)
+            finally:
+                lock.release()
         threading.Thread(target=work, name="kasa-vdj-key", daemon=True).start()
 
     def _vdj_command(self, entry) -> None:
@@ -7876,19 +7981,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say(self._vdj_install_request(), SpeechPriority.DIRECT_REQUEST)
             return
 
+        context = self._vdj_context()
         def work():
             from ..apps import virtualdj as v
-            client = self._vdj_client()
-            fn = {"deck": lambda: v.deck_summary(client.query, arg), "time": lambda: v.deck_time(client.query, arg),
-                  "tempo": lambda: v.deck_tempo(client.query, arg), "browsed": lambda: v.browsed_full(client.query),
-                  "mixer": lambda: v.mixer_summary(client.query),
-                  "recording": lambda: v.recording_summary(client.query)}[kind]
-            text = fn()
-            if client.last_error and "did not answer" in text or client.last_error == "password":
-                self._vdj_warned = -999.0
-                self._vdj_unreachable(client)
+            lock = self._vdj_io()
+            if not lock.acquire(timeout=0.6):
+                if self._vdj_context_current(context):
+                    self.say("VirtualDJ is busy. Try again.")
                 return
-            self.say(text, SpeechPriority.DIRECT_REQUEST)
+            try:
+                if not self._vdj_context_current(context):
+                    return
+                client = self._vdj_client()
+                fn = {"deck": lambda: v.deck_summary(client.query, arg), "time": lambda: v.deck_time(client.query, arg),
+                      "tempo": lambda: v.deck_tempo(client.query, arg), "browsed": lambda: v.browsed_full(client.query),
+                      "mixer": lambda: v.mixer_summary(client.query),
+                      "recording": lambda: v.recording_summary(client.query)}[kind]
+                text = fn()
+                if not self._vdj_context_current(context):
+                    return
+                unavailable = bool(client.failed_requests or "did not answer" in text or "not available" in text
+                                   or "unavailable" in text or "unknown" in text)
+                self._watch_health().record("virtualdj_read", not unavailable,
+                                            "partial_or_missing_response" if unavailable else "")
+                if (client.last_error and "did not answer" in text) or client.last_failure == "password":
+                    self._vdj_warned = -999.0
+                    self._vdj_unreachable(client)
+                    return
+                self.say(text, SpeechPriority.DIRECT_REQUEST)
+            except Exception as exc:
+                self._watch_health().record("virtualdj_read", False, type(exc).__name__)
+                if self._vdj_context_current(context):
+                    self.say("Kasa could not read that VirtualDJ control.")
+            finally:
+                lock.release()
         threading.Thread(target=work, name="kasa-vdj", daemon=True).start()
 
     def _vdj_setup(self) -> None:
@@ -7924,11 +8050,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _vdj_running() -> bool:
         import subprocess
         try:
-            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq virtualdj*"], capture_output=True, text=True,
-                                 timeout=5, creationflags=0x08000000).stdout.lower()
-            return "virtualdj" in out
+            result = subprocess.run(["tasklist", "/FI", "IMAGENAME eq virtualdj*"], capture_output=True, text=True,
+                                    timeout=5, creationflags=0x08000000)
+            return result.returncode != 0 or "virtualdj" in result.stdout.lower()
         except Exception:
-            return False
+            return True  # when uncertain, leave the in-use DLL and settings alone
 
     def _vdj_mapper(self) -> None:
         """Kasa+Alt+K: your VirtualDJ keyboard mappings, in a list Kasa reads."""
@@ -11118,41 +11244,79 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._focus_busy_since = None
             self._wake.set()  # a healthy old thread notices at once and leaves
             threading.Thread(target=self._focus_watcher, name="kasa-focus", daemon=True).start()
+            self._watch_health().note_repair("focus_tracking")
         finally:
             lock.release()
+
+    def _watch_health(self):
+        from ..core.watchdog import WatchdogHealth
+        return self.__dict__.setdefault("_watchdog_health", WatchdogHealth(self.log))
+
+    def _watch_keyboard(self) -> None:
+        hook = getattr(self, "hook", None)
+        if hook is not None and hook.check_alive():
+            self.log(f"keyboard hook was not hearing keys: reinstall requested (repair {hook.repairs}, "
+                     f"check by {'keys' if getattr(hook, 'raw_ok', False) else 'any input'})")
+            self._watch_health().note_repair("keyboard_hook")
+
+    def _watch_speech(self) -> None:
+        msg = self.sr.speech.check_health()
+        if msg:
+            self.log(msg)  # do not cut off the recovered speech with a diagnostic announcement
+            self._watch_health().note_repair("speech_engine")
+
+    def _watch_dictionaries(self) -> None:
+        reloaded = self.sr.check_dictionaries()
+        if reloaded:
+            self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
+
+    def _watch_battery(self) -> None:
+        from ..core.status import read_battery
+        news = self._battery.update(read_battery())
+        if news:
+            self.say(news, SpeechPriority.DIRECT_REQUEST)
+
+    def _watch_places(self) -> None:
+        self._remember_place()
+        self.places.save()
+
+    def _watch_vdj_install(self) -> None:
+        if getattr(self, "_vdj_bridge_state", "") != "close virtualdj":
+            return
+        lock = self.__dict__.setdefault("_vdj_maintenance_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return
+        def work():
+            try:
+                if not self._vdj_running():
+                    if self._vdj_install_bridge() == "installed":
+                        self.say("Kasa Bridge is ready. Open VirtualDJ and Kasa will read it.",
+                                 SpeechPriority.BACKGROUND)
+            except Exception as exc:
+                self._watch_health().record("virtualdj_install", False, type(exc).__name__)
+            finally:
+                lock.release()
+        threading.Thread(target=work, name="kasa-vdj-maintenance", daemon=True).start()
+
+    def _watchdog_tick(self) -> None:
+        health = self._watch_health()
+        for name, check in (("keyboard_hook", self._watch_keyboard), ("focus_tracking", self._check_focus_thread),
+                            ("speech_engine", self._watch_speech), ("dictionaries", self._watch_dictionaries),
+                            ("clipboard", self._watch_clipboard)):
+            health.guard(name, check)
+        ticks = getattr(self, "_watch_ticks", 0) + 1
+        self._watch_ticks = ticks
+        if ticks % 10 == 0 and self.sr.settings.battery_alerts:
+            health.guard("battery", self._watch_battery)
+        if ticks % 30 == 0:
+            health.guard("position_store", self._watch_places)
+            health.guard("bridge_maintenance", self._watch_vdj_install)
+        health.guard("bridge_probe_scheduler", self._vdj_health_check)
 
     def _watchdog(self) -> None:
         while not self._stop.wait(1.0):
             try:
-                hook = getattr(self, "hook", None)
-                if hook is not None and hook.check_alive():
-                    self.log(f"keyboard hook was not hearing keys: reinstalled (repair {hook.repairs}, "
-                             f"check by {'keys' if getattr(hook, 'raw_ok', False) else 'any input'})")
-                self._check_focus_thread()
-                msg = self.sr.speech.check_health()
-                if msg:
-                    self.log(msg)
-                    # The recovered engine plays pending speech; an urgent diagnostic here would cut it off.
-                    # Keep the recovery message in the log, and let user navigation speak normally.
-                reloaded = self.sr.check_dictionaries()
-                if reloaded:
-                    self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
-                ticks = getattr(self, "_watch_ticks", 0) + 1
-                self._watch_ticks = ticks
-                if ticks % 10 == 0 and self.sr.settings.battery_alerts:
-                    from ..core.status import read_battery
-                    news = self._battery.update(read_battery())
-                    if news:
-                        self.say(news, SpeechPriority.DIRECT_REQUEST)
-                if ticks % 30 == 0:
-                    self._remember_place()
-                    self.places.save()
-                    if getattr(self, "_vdj_bridge_state", "") == "close virtualdj" and not self._vdj_running():
-                        # VirtualDJ was open during the install: it is closed now, so finish it without being asked.
-                        if self._vdj_install_bridge() == "installed":
-                            self.say("Kasa Bridge is ready. Open VirtualDJ and Kasa will read it.",
-                                     SpeechPriority.BACKGROUND)
-                self._watch_clipboard()
+                self._watchdog_tick()
             except Exception:
                 self.log("watchdog error:\n" + traceback.format_exc())
 
