@@ -1,6 +1,6 @@
 {
-  "version": "0.55.74",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.74/KasaSetup-0.55.74-x64.exe",
-  "sha256": "5e643bc09b4e6bdeef63abb10e673f9ae7ff514fc02474cc4be8c7ab54586906",
-  "notes": "Studio control review: named, writable native sliders can now be adjusted one verified step. Press Kasa plus Alt plus Shift plus J, choose a slider, Q to preview a decrease or W an increase, then Y to confirm. Kasa checks the actual reported value and never retries an uncertain change."
+  "version": "0.55.75",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.75/KasaSetup-0.55.75-x64.exe",
+  "sha256": "3ebd34dc212f81014d6538ab8729a66e96a57488547f9b981c59b72085111f60",
+  "notes": "Studio mixer switches: Kasa plus Alt plus Shift plus J reviews exposed controls. Choose an adjustable mute, solo or bypass switch, press X to preview one change, and Y to confirm. Kasa reports the actual switch state, including mixed, without repeating uncertain actions."
 }
