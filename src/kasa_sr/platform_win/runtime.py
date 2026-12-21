@@ -210,6 +210,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("watchdog_status", lambda: self._watch_health().summary())
         im.register_handler("vdj_load_1", lambda: self._vdj_load_request(1))
         im.register_handler("vdj_load_2", lambda: self._vdj_load_request(2))
+        im.register_handler("vdj_help", self._vdj_help_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -3492,6 +3493,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if gesture and gesture.startswith("reaper:"):
                 from .winevents import foreground_window
                 action = ("reaper_context", foreground_window(), self._key_event_sequence)
+            elif gesture and gesture.startswith("vdj:load:"):
+                from .winevents import foreground_window
+                action = ("vdj_load_context", foreground_window(), self._key_event_sequence)
             elif gesture and gesture.startswith("wa:"):
                 from .winevents import foreground_window
                 action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
@@ -3863,6 +3867,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if isinstance(action, tuple) and action[0] == "reaper_context":
                 reaper_context = action[1:]
                 action = None
+            vdj_load_context = None
+            if isinstance(action, tuple) and action[0] == "vdj_load_context":
+                vdj_load_context = action[1:]
+                action = None
             wa_context = None
             if isinstance(action, tuple) and action[0] == "wa_context":
                 wa_context = action[1:]
@@ -3898,6 +3906,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                      daemon=True).start()
                 elif gesture and gesture.startswith("reaper:"):
                     self._reaper_dispatch(gesture[7:], reaper_context)
+                elif gesture and gesture.startswith("vdj:load:"):
+                    deck = int(gesture.rsplit(":", 1)[1])
+                    if vdj_load_context:
+                        self._speak_result(self._vdj_load_request(deck, received=vdj_load_context))
                 elif gesture and gesture.startswith("wa:"):
                     op = "row_end" if gesture == "wa:end" else gesture[3:]
                     threading.Thread(target=self._wa_action, args=(op, wa_context), name="kasa-wa",
@@ -7048,6 +7060,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             password = ""
         return VdjClient(port=self.sr.settings.vdj_port, password=password)
 
+    # ------------------------------------------------------------------ Application-specific keyboard routing
+    def _app_key(self, gesture: str):
+        """Application-specific keys only. The hook uses cached focus, never contacts the bridge."""
+        from ..apps.virtualdj import guarded_load_key, is_virtualdj
+        if (gesture in ("ctrl+left", "ctrl+right", "kasa+alt+shift+1", "kasa+alt+shift+2")
+                and getattr(self, "_vdj_active", False) and self.mode in ("app", "focus")
+                and not getattr(self, "secure", False) and not self.sr.speech.asleep
+                and self._keyboard_focus_is_current()):
+            node = self._focus_node()
+            protected, editable = self._focus_state()
+            if node is not None and is_virtualdj(node.app_name) and not protected:
+                destination = guarded_load_key(
+                    gesture, native_enabled=(self.mode == "app" and
+                        getattr(self.sr.settings, "vdj_guard_native_load_keys", True)), editable=editable)
+                if destination is not None:
+                    return f"vdj:load:{destination}"
+        return self._reaper_key(gesture)
+
     # ------------------------------------------------------------------ REAPER studio accessibility
     def _reaper_key(self, gesture: str):
         from ..apps.reaper import Router, is_reaper, dialog_key, dialog_command
@@ -7872,7 +7902,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if client.query("deck 1 loaded") is None:
             self._vdj_unreachable(client)
             return
-        self.sr.speech.speak("VirtualDJ connected. Kasa plus J lists the VirtualDJ keys.",
+        self.sr.speech.speak("VirtualDJ connected. Kasa plus Alt plus Shift plus V lists the VirtualDJ keys.",
                              priority=SpeechPriority.DIRECT_REQUEST, after=True)
 
     def _vdj_io(self):
@@ -7889,7 +7919,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .uia_adapter import foreground_process_id
         from .winevents import foreground_window
         return bool(context and context == (foreground_window(), foreground_process_id())
-                    and not self._stop.is_set() and not self._focus_state()[0] and not self.sr.speech.asleep)
+                    and not self._stop.is_set() and not self._focus_state()[0] and not self.sr.speech.asleep
+                    and not getattr(self, "secure", False))
 
     def _vdj_health_check(self) -> None:
         """A sparse, read-only bridge probe, separate from the main watchdog and focus threads."""
@@ -7925,17 +7956,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 lock.release()
         threading.Thread(target=work, name="kasa-vdj-health", daemon=True).start()
 
-    def _vdj_load_request(self, deck: int) -> str:
+    def _vdj_help_request(self) -> str:
+        from ..apps.virtualdj import HELP
+        if not self._vdj_context_current(self._vdj_context()):
+            return "Open VirtualDJ to hear its keys."
+        enabled = getattr(self.sr.settings, "vdj_guard_native_load_keys", True)
+        return HELP + (" Guarded Control Left and Right are on." if enabled else
+                       " Guarded Control Left and Right are off. Use the Kasa load keys.")
+
+    def _vdj_load_request(self, deck: int, *, received=None) -> str:
         from ..apps.virtualdj import load_selected
         context = self._vdj_context()
         if not self._vdj_context_current(context):
-            return "Open VirtualDJ and select a song first."
+            return "" if received is not None else "Open VirtualDJ and select a song first."
         sequence = getattr(self, "_key_event_sequence", 0)
+        if received is not None and received != (context[0], sequence):
+            return ""  # a delayed key must not load a different song or window
         epoch = getattr(self, "_keyboard_profile_epoch", 0)
-        def valid():
+        self._vdj_gen = getattr(self, "_vdj_gen", 0) + 1
+        def verify_valid():
             return (self._vdj_context_current(context)
-                    and sequence == getattr(self, "_key_event_sequence", 0)
                     and epoch == getattr(self, "_keyboard_profile_epoch", 0))
+        def valid():
+            return verify_valid() and sequence == getattr(self, "_key_event_sequence", 0)
 
         def work():
             lock = self._vdj_io()
@@ -7946,11 +7989,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             try:
                 if not valid():
                     return
-                result = load_selected(self._vdj_client(), deck, valid)
+                result = load_selected(self._vdj_client(), deck, valid, verify_valid=verify_valid)
+                self.log(f"virtualdj guarded load target_deck={deck} result={result.code}")
                 if result.healthy is not None:
                     self._watch_health().record("virtualdj_load", result.healthy, result.code)
                 if valid():
                     self.say(result.speech, SpeechPriority.DIRECT_REQUEST)
+                elif verify_valid() and result.code in ("partner_changed", "partner_unverified"):
+                    # A live-deck warning matters even if the DJ has navigated since loading.
+                    self.say(result.speech, SpeechPriority.BACKGROUND)
             except Exception as exc:
                 self._watch_health().record("virtualdj_load", False, type(exc).__name__)
                 if valid():
@@ -11398,7 +11445,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys = self._apply_keyboard_profile()
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._hook_keyboard_mode, intercept=self._intercept_key,
-                               app_intercept=self._reaper_key,
+                               app_intercept=self._app_key,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,
                                single_letter_navigation=self._single_letter_navigation_enabled,

@@ -28,7 +28,7 @@ class Client:
                    "get_browsed_filepath": self.song, "get_browsed_title": "Song",
                    "get_browsed_artist": "DJ", "deck 1 loaded": "true" if self.loaded else "false",
                    "deck 1 play": self.play, "deck 1 is_audible": self.audible,
-                   "deck 1 get_filepath": self.loaded}
+                   "deck 1 get_filepath": self.loaded, "deck 2 play": "false"}
         return answers.get(script)
 
     def execute(self, script):
@@ -36,6 +36,28 @@ class Client:
         if self.apply:
             self.loaded = self.song
         return self.accepted
+
+
+class TwoDeckClient(Client):
+    def __init__(self, target):
+        super().__init__()
+        self.playing_track = r"C:\Music\live.mp3"
+        self.decks = {target: {"loaded": "false", "play": "false", "is_audible": "false", "get_filepath": ""},
+                      3 - target: {"loaded": "true", "play": "true", "is_audible": "true",
+                                   "get_filepath": self.playing_track}}
+
+    def query(self, script):
+        if script.startswith("deck "):
+            _, number, prop = script.split()
+            return self.decks[int(number)].get(prop)
+        return super().query(script)
+
+    def execute(self, script):
+        self.commands.append(script)
+        _, number, verb = script.split()
+        if verb == "load":
+            self.decks[int(number)].update(loaded="true", get_filepath=self.song)
+        return True
 
 
 class LoadTests(unittest.TestCase):
@@ -108,6 +130,116 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(result.code, "verification_cancelled")
         self.assertEqual(c.commands, ["deck 1 load"])
 
+    def test_load_both_directions_leaves_the_partner_untouched(self):
+        for target in (1, 2):
+            partner = 3 - target
+            c = TwoDeckClient(target)
+            result = v.load_selected(c, target, wait=lambda _: None)
+            self.assertEqual(result.code, "verified")
+            self.assertIn(f"Deck {partner} is still playing. It is still audible.", result.speech)
+            self.assertEqual(c.commands, [f"deck {target} load"])
+            self.assertEqual(c.decks[partner]["get_filepath"], c.playing_track)
+            self.assertEqual(c.decks[partner]["play"], "true")
+
+    def test_partner_change_detected_no_replay_or_play_command(self):
+        for property_, value in (("play", "false"), ("get_filepath", "another.mp3"),
+                                  ("is_audible", "false"), ("play", None)):
+            c = TwoDeckClient(2)
+            send = c.execute
+            def changed(script):
+                answer = send(script)
+                c.decks[1][property_] = value
+                return answer
+            c.execute = changed
+            result = v.load_selected(c, 2, wait=lambda _: None)
+            self.assertEqual(result.code, "partner_unverified" if value is None else "partner_changed")
+            self.assertFalse(result.healthy)
+            self.assertEqual(c.commands, ["deck 2 load"])
+            self.assertIn("deck 1", result.speech.lower())
+
+    def test_unchanged_already_loaded_track_is_not_reloaded(self):
+        c = Client()
+        c.loaded = c.song
+        self.assertEqual(self.load(c).code, "already_loaded")
+        self.assertEqual(c.commands, [])
+
+    def test_navigation_after_send_does_not_skip_partner_verification(self):
+        c = TwoDeckClient(2)
+        send = c.execute
+        current = [True]
+        def navigate(script):
+            answer = send(script)
+            current[0] = False
+            return answer
+        c.execute = navigate
+        result = v.load_selected(c, 2, lambda: current[0], wait=lambda _: None,
+                                 verify_valid=lambda: True)
+        self.assertEqual(result.code, "verified")
+        self.assertIn("still playing", result.speech)
+        self.assertEqual(c.commands, ["deck 2 load"])
+
+    def test_guarded_native_key_and_explicit_key(self):
+        for left_or_right, deck in (("Left", 1), ("Right", 2)):
+            gesture = "Ctrl+" + left_or_right
+            self.assertEqual(v.guarded_load_key(gesture, native_enabled=True, editable=False), deck)
+            self.assertIsNone(v.guarded_load_key(gesture, native_enabled=False, editable=False))
+            self.assertIsNone(v.guarded_load_key(gesture, native_enabled=True, editable=True))
+            self.assertEqual(v.guarded_load_key(f"Kasa+Alt+Shift+{deck}", native_enabled=False,
+                                               editable=True), deck)
+
+    def test_hook_eats_native_chord_once_and_honors_pass_through(self):
+        from kasa_sr.platform_win.keyboard_hook import ChordTracker
+        passed = [False]
+        def app_key(key):
+            deck = v.guarded_load_key(key, native_enabled=True, editable=False)
+            return f"vdj:load:{deck}" if deck else None
+        tracker = ChordTracker(lambda _: False, app_intercept=app_key,
+                               pass_through_armed=lambda: passed[0])
+        tracker.on_key(0x11, True)
+        self.assertEqual(tracker.on_key(0x27, True), (True, "vdj:load:2", None))
+        self.assertEqual(tracker.on_key(0x27, True), (True, None, None))
+        self.assertEqual(tracker.on_key(0x27, False), (True, None, None))
+        passed[0] = True
+        self.assertEqual(tracker.on_key(0x27, True), (False, "ctrl+right", None))
+
+    def test_runtime_native_guard_only_in_virtualdj_outside_edit_fields(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._vdj_active = True
+        rt.mode = "app"
+        settings = NS(vdj_guard_native_load_keys=True)
+        rt.sr = NS(speech=NS(asleep=False), settings=settings)
+        rt._keyboard_focus_is_current = Mock(return_value=True)
+        rt._focus_node = Mock(return_value=NS(app_name="virtualdj.exe"))
+        rt._focus_state = Mock(return_value=(False, False))
+        rt._reaper_key = Mock(return_value=None)
+        self.assertEqual(rt._app_key("ctrl+right"), "vdj:load:2")
+        rt._focus_state.return_value = (False, True)
+        self.assertIsNone(rt._app_key("ctrl+right"))
+        rt._focus_state.return_value = (True, False)
+        self.assertIsNone(rt._app_key("ctrl+right"))
+        rt._focus_state.return_value = (False, False)
+        settings.vdj_guard_native_load_keys = False
+        self.assertIsNone(rt._app_key("ctrl+right"))
+        self.assertEqual(rt._app_key("kasa+alt+shift+2"), "vdj:load:2")
+        settings.vdj_guard_native_load_keys = True
+        rt._keyboard_focus_is_current.return_value = False
+        self.assertIsNone(rt._app_key("ctrl+right"))
+        rt._keyboard_focus_is_current.return_value = True
+        rt._focus_node.return_value = NS(app_name="notepad.exe")
+        self.assertIsNone(rt._app_key("ctrl+right"))
+
+    def test_delayed_load_request_refuses_new_selection_or_window(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._vdj_context = Mock(return_value=(10, 20))
+        rt._vdj_context_current = Mock(return_value=True)
+        rt._key_event_sequence = 3
+        rt._vdj_client = Mock()
+        self.assertEqual(rt._vdj_load_request(2, received=(10, 2)), "")
+        self.assertEqual(rt._vdj_load_request(2, received=(11, 3)), "")
+        rt._vdj_client.assert_not_called()
+
     def test_mixer_does_not_guess_silence(self):
         self.assertIn("unavailable", v.mixer_summary(lambda _: None).lower())
         self.assertNotIn("no deck is audible", v.mixer_summary(lambda _: None).lower())
@@ -134,7 +266,7 @@ class LoadTests(unittest.TestCase):
             for layout in ("desktop", "laptop"):
                 im = InputManager()
                 im.apply_profile(profile, layout)
-                for key, command in (("1", "vdj_load_1"), ("2", "vdj_load_2"), ("H", "watchdog_status")):
+                for key, command in (("1", "vdj_load_1"), ("2", "vdj_load_2"), ("H", "watchdog_status"), ("V", "vdj_help")):
                     gesture = canonical_gesture("Kasa+Alt+Shift+" + key)
                     self.assertNotIn(gesture, im.profile_keys)
                     self.assertEqual(im.bindings[gesture].command, command)

@@ -549,6 +549,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+Shift+H | Local watchdog: report monitored failures and recorded recoveries. |
 | Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
 | Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
+| Kasa+Alt+Shift+V | VirtualDJ: list Kasa's VirtualDJ keys. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
 | Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ, in the free and Pro editions. Kasa finds VirtualDJ's folder itself, copies the helper into its sound effects and adds "Kasa Bridge" to VirtualDJ's master effects (keeping a copy of VirtualDJ's settings), then tells you the result. VirtualDJ must be closed for that last step; if it is open, Kasa finishes by itself once you close it. Kasa Bridge passes the sound through untouched. You can also say "install VirtualDJ bridge" to the assistant. |
 
@@ -567,7 +568,8 @@ loads Kasa Bridge; after that Kasa reads VirtualDJ every time. These keys work w
 | Kasa+B | Full details of the selected track: key, length, genre, folder. |
 | Kasa+X | Mixer: crossfader, master volume, and which decks the audience hears. |
 | Kasa+E | Recording: on or off, and for how long. |
-| Kasa+J | List the VirtualDJ keys. |
+| Kasa+Alt+Shift+V | List the VirtualDJ keys in every Kasa keyboard profile. |
+| Ctrl+Left, Ctrl+Right | Guarded load of deck 1 or 2, respectively, outside text fields when enabled. |
 
 Reading never changes what the audience hears. To load music, switch to the Songs list with Tab,
 select a track with the arrows, then press Kasa+Alt+Shift+1 or Kasa+Alt+Shift+2. Kasa checks that the destination
@@ -575,8 +577,21 @@ is not playing or audible, checks the selection again, requests a single load, a
 reported filepath to verify it. Kasa does not press Play or automatically retry a load. If a state cannot
 be confirmed, it refuses to replace the deck. A response that cannot be verified is explicitly reported.
 In VirtualDJ's [default keyboard mapping](https://virtualdj.com/manuals/hardware/keyboard/default.html),
-Ctrl+Left and Ctrl+Right load the selected track on the left and right decks respectively. Those native keys
-are controlled by VirtualDJ, not by Kasa's guarded load workflow.
+Ctrl+Left and Ctrl+Right load the selected track on the left and right decks respectively. VirtualDJ 2026
+can also have custom keyboard mappings, which may assign those keys differently. Kasa now intercepts these
+two chords outside editable fields when the VirtualDJ application has focus, and routes them to its explicit
+numbered deck 1 or deck 2 loader (not the selected or active deck). This protection is enabled by default;
+turn off "VirtualDJ: protect Control Left and Right when loading decks" in Kasa Settings, Keyboard, to use
+your own VirtualDJ mapper instead. The explicit Kasa load keys remain available. Hold neither load key down;
+a held chord is handled only once. Kasa checks the other playing deck after a load and speaks whether it
+is still playing, or warns if playback, track or audibility changed or could not be confirmed. It never
+tries to restore playback by itself. This does not prevent independent action by VirtualDJ, its controllers,
+or other software. In the factory default VirtualDJ mapping Alt+1 plays or pauses the left deck and Alt+7
+the right deck; Alt+Left/Right moves the crossfader. The play keys play the song already on the deck,
+not the selected song in the browser. For continuous two-deck mixing, load and start the next song on the
+stopped deck, transition to that deck with the crossfader, pause the old deck, then select, load and play a
+new song on that old deck. Kasa+X reads the mixer and audibility. Verify your current map before using
+native keys. Test a two-deck load away from a live event.
 
 **Watchdog and local diagnostics**
 

@@ -263,11 +263,13 @@ def _same_path(a: str, b: str) -> bool:
     return a == b
 
 
-def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep) -> LoadResult:
+def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep, *, verify_valid=None) -> LoadResult:
     """One explicitly requested deck load, verified against VirtualDJ's resulting filepath.
 
     No action is sent if the song list, selection or playback/audibility state cannot be confirmed.
-    After execution, verification can be retried, never execution. No filepath is emitted to diagnostics.
+    After execution, verification can be retried, never execution. A playing partner deck is
+    checked for continuity without sending it commands. No filepath is emitted to diagnostics.
+    A separate verification guard lets the user navigate after the load was sent.
     """
     def result(code, speech, healthy=None):
         return LoadResult(code, speech, healthy)
@@ -275,6 +277,7 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep) -> Loa
     if deck not in (1, 2, 3, 4) or not valid():
         return result("cancelled", "Load cancelled.")
     q, prefix = client.query, f"deck {deck} "
+    verify_valid = verify_valid or valid
     if as_bool(q("browser_window 'songs'")) is not True:
         return result("song_list_unknown", "Kasa could not confirm the Songs list. Use Tab to reach Songs, "
                       "select a track and try again.", False)
@@ -291,10 +294,48 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep) -> Loa
         return result("deck_busy", f"Deck {deck} is playing or audible. Kasa will not replace it.")
     if loaded is None or playing is None or audible is None:
         return result("deck_state_unknown", f"Could not verify that deck {deck} is safe to load. Nothing was sent.", False)
+    # Observe the other deck before loading; never use an active/default-deck command.
+    other = 3 - deck if deck in (1, 2) else None
+    other_playing = as_bool(q(f"deck {other} play")) if other else None
+    other_path = _clean(q(f"deck {other} get_filepath")) if other_playing is True else ""
+    other_audible = as_bool(q(f"deck {other} is_audible")) if other_playing is True else None
+
+    def check_partner(outcome):
+        if not other or not verify_valid():
+            return outcome
+        if other_playing is None:
+            return result("partner_unverified", outcome.speech + f" Deck {other}'s playback was not available to check.", False)
+        if other_playing is not True:
+            return outcome
+        after_play = as_bool(q(f"deck {other} play"))
+        after_path = _clean(q(f"deck {other} get_filepath")) if other_path else ""
+        after_audible = as_bool(q(f"deck {other} is_audible")) if other_audible is True else None
+        if not verify_valid():
+            return outcome
+        changed = (after_play is False or (other_path and after_path and not _same_path(other_path, after_path))
+                   or (other_audible is True and after_audible is False))
+        if changed:
+            return result("partner_changed", outcome.speech + f" Attention: deck {other}'s playback, track or audibility "
+                          "changed during the load. Check it now. Kasa will not restart it automatically.", False)
+        if after_play is None or not other_path or not after_path or (other_audible is True and after_audible is None):
+            return result("partner_unverified", outcome.speech + f" Kasa could not verify that deck {other} continued "
+                          "playing. Check it.", False)
+        if after_play is True:
+            words = f" Deck {other} is still playing."
+            if other_audible is True and after_audible is True:
+                words += " It is still audible."
+            return result(outcome.code, outcome.speech + words, outcome.healthy)
+        return outcome
+
     # Recheck the song and the deck immediately before issuing the single explicit command.
     if (not valid() or as_bool(q("browser_window 'songs'")) is not True
             or not _same_path(path, _clean(q("get_browsed_filepath")))):
         return result("selection_changed", "Song selection changed. Nothing was loaded.")
+    # A same-track reload could reset its cue point. Leave an already loaded selection alone.
+    if loaded and _same_path(path, _clean(q(prefix + "get_filepath"))):
+        if valid():
+            return result("already_loaded", f"{label} is already loaded on deck {deck}. Nothing was changed.", True)
+        return result("cancelled", "Load cancelled.")
     if as_bool(q(prefix + "play")) is not False or as_bool(q(prefix + "is_audible")) is not False:
         return result("deck_changed", f"Deck {deck} is no longer confirmed safe. Nothing was sent.")
     if not valid():
@@ -302,19 +343,21 @@ def load_selected(client, deck: int, valid=lambda: True, wait=time.sleep) -> Loa
     accepted = client.execute(prefix + "load")
     # A lost response does not prove the command failed. Read back the deck; never send it again.
     for delay in (0.10, 0.25, 0.50, 0.80):
-        if not valid():
+        if not verify_valid():
             return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
         wait(delay)
-        if not valid():
+        if not verify_valid():
             return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
         if (as_bool(q(prefix + "loaded")) is True
                 and _same_path(path, _clean(q(prefix + "get_filepath")))):
-            return result("verified", f"{label} is loaded on deck {deck}.", True)
+            if not verify_valid():
+                return result("verification_cancelled", "Load was requested; verification was cancelled.", False)
+            return check_partner(result("verified", f"{label} is loaded on deck {deck}.", True))
     if accepted:
-        return result("load_unverified", f"VirtualDJ accepted the load for deck {deck}, but Kasa could not verify it. "
-                      "Check the deck before retrying.", False)
-    return result("load_unconfirmed", f"Kasa could not confirm the load on deck {deck}. "
-                  "Check the deck before retrying.", False)
+        return check_partner(result("load_unverified", f"VirtualDJ accepted the load for deck {deck}, but Kasa could not verify it. "
+                                    "Check the deck before retrying.", False))
+    return check_partner(result("load_unconfirmed", f"Kasa could not confirm the load on deck {deck}. "
+                                "Check the deck before retrying.", False))
 
 
 # ------------------------------------------------------------------ Kasa Bridge (every VirtualDJ edition)
@@ -495,6 +538,18 @@ def not_connected_message(error: str, port: int, bridge_state: str = "") -> str:
             "Kasa Bridge. To install it again, press Kasa plus Alt plus I. This works in the free and Pro editions.")
 
 
+def guarded_load_key(gesture: str, *, native_enabled: bool, editable: bool) -> Optional[int]:
+    """Fixed two-deck destinations, independent of VirtualDJ's active custom mapper."""
+    from ..core.input_manager import canonical_gesture
+    key = canonical_gesture(gesture)
+    explicit = {canonical_gesture("Kasa+Alt+Shift+1"): 1, canonical_gesture("Kasa+Alt+Shift+2"): 2}
+    if key in explicit:
+        return explicit[key]
+    if native_enabled and not editable:
+        return {"ctrl+left": 1, "ctrl+right": 2}.get(key)
+    return None
+
+
 # Keys in the VirtualDJ layer: work only while VirtualDJ is in front; elsewhere the usual Kasa keys apply.
 KEYS = {
     "Kasa+1": ("deck", 1), "Kasa+2": ("deck", 2), "Kasa+3": ("deck", 3), "Kasa+4": ("deck", 4),
@@ -508,9 +563,14 @@ HELP = ("VirtualDJ keys. Arrows and Tab move as usual and Kasa reads the track o
         "Kasa plus 1 to 4 reads a deck. Kasa plus Alt plus 1 or 2 is time left. Kasa plus Control plus 1 or 2 is "
         "tempo and pitch. Kasa plus B is the full details of the selected track. Kasa plus X is the mixer. "
         "Kasa plus E is recording. Kasa plus Alt plus K opens your keyboard mappings. Kasa plus Alt plus I installs "
-        "Kasa Bridge again. In the default VirtualDJ keyboard mapping, Control Left and Right load the left "
-        "and right decks. Kasa plus Alt plus Shift plus 1 or 2 loads and verifies the selected song on a stopped deck. "
-        "Kasa plus Alt plus Shift plus H reports watchdog status.")
+        "Kasa Bridge again. Select a song in the Songs list. Kasa plus Alt plus Shift plus 1 loads deck 1, "
+        "and 2 loads deck 2, regardless of the active deck. With guarded load keys on, Control Left and "
+        "Control Right do the same outside text fields. Kasa refuses to replace a playing deck and checks "
+        "the other playing deck afterward. In VirtualDJ's factory default mapping, Alt 1 plays or pauses "
+        "the left deck, Alt 7 the right deck; these play the loaded song, not the highlighted song. "
+        "Alt Left and Alt Right move the crossfader. After switching the audio to the other deck, pause "
+        "the old deck, select and load the next song, and play it. Custom mappings may differ. Kasa plus Alt plus Shift plus V "
+        "repeats this help in every profile. Kasa plus Alt plus Shift plus H reports watchdog status.")
 
 #: keys after which Kasa reads the browser (never swallowed: VirtualDJ still gets them)
 BROWSE_VKS = {0x26, 0x28, 0x25, 0x27, 0x21, 0x22, 0x24, 0x23, 0x09}
