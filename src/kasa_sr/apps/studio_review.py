@@ -1,7 +1,8 @@
-"""Read-only review of controls a supported studio application exposes through UI Automation.
+"""Review of controls a supported studio application exposes through UI Automation.
 
 No inferred mixer values, simulated clicks, shortcuts or background polling. This is a
 snapshot of the foreground window, not a complete DAW project or an audio-engine bridge.
+Only explicitly confirmed, verified native slider steps may write a value.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import threading
 import time
 
 # UIA ControlType IDs. Keep labels even for unsupported custom controls, but do not
-# interpret their names as a state or write to any property.
+# interpret their names as a state. Writes require an explicit native pattern.
 ROLES = {
     50000: "button", 50002: "check box", 50003: "combo box", 50004: "edit",
     50005: "link", 50007: "list item", 50011: "menu item", 50012: "progress bar",
@@ -45,6 +46,7 @@ TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billi
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
 STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music"))
+ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music"}
 STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
                           ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve")}
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
@@ -310,6 +312,40 @@ def value_text(value, numeric) -> str:
 
 
 @dataclass(frozen=True)
+class NumericRange:
+    value: float
+    minimum: float
+    maximum: float
+    step: float
+
+    @classmethod
+    def from_provider(cls, value, minimum, maximum, step, read_only):
+        values = (value, minimum, maximum, step)
+        if read_only is not False or any(type(v) not in (int, float) for v in values):
+            return None
+        try:
+            value, minimum, maximum, step = map(float, values)
+        except (ValueError, OverflowError):
+            return None
+        if (not all(math.isfinite(v) for v in (value, minimum, maximum, step))
+                or not math.isfinite(maximum - minimum)
+                or not minimum <= value <= maximum or not 0 < step <= maximum - minimum):
+            return None
+        return cls(value, minimum, maximum, step)
+
+    def target(self, direction):
+        if type(direction) is not int or direction not in (-1, 1):
+            return None
+        target = max(self.minimum, min(self.maximum, self.value + direction * self.step))
+        return target if target != self.value else None
+
+
+def native_number(value):
+    # Round-trip representation: do not invent decibels, percentages or precision.
+    return str(value).removesuffix(".0")
+
+
+@dataclass(frozen=True)
 class ReviewItem:
     key: tuple[int, ...]
     role: int
@@ -328,6 +364,7 @@ class ReviewItem:
     read_only: bool | None = None
     item_status: str = ""
     expand_state: int | None = None
+    range_info: NumericRange | None = None
 
     @property
     def section(self) -> str:
@@ -374,6 +411,8 @@ class ReviewItem:
             parts.append("read only")
         elif self.read_only is False:
             parts.append("editable")
+        if self.can_adjust:
+            parts.append("adjustable slider")
         if self.focused:
             parts.append("focused")
         if not self.enabled:
@@ -387,6 +426,11 @@ class ReviewItem:
         if self.program in READ_ONLY_PROFILES:
             return False
         return bool(self.key and self.enabled and self.focusable and self.name)
+
+    @property
+    def can_adjust(self) -> bool:
+        return (self.program in ADJUSTMENT_PROFILES and self.role == 50015
+                and self.can_focus and self.range_info is not None)
 
     def same_control(self, other: ReviewItem) -> bool:
         return (bool(self.key) and self.key == other.key and self.role == other.role

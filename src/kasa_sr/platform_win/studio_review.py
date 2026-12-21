@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..apps.studio_review import (CONTAINERS, MAX_DEPTH, MAX_ITEMS, MAX_NODES, ROLES,
-                                  ReviewItem, WORK_PROFILES, READ_ONLY_PROFILES, STUDIO_STATUS_PROFILES, clean, credential_label, review_profile, section_for, value_text)
+                                  ReviewItem, NumericRange, ADJUSTMENT_PROFILES, WORK_PROFILES, READ_ONLY_PROFILES, STUDIO_STATUS_PROFILES, clean, credential_label, review_profile, section_for, value_text)
 
 # UI Automation property IDs from UIAutomationClient.
 RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
@@ -12,6 +12,8 @@ AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN = 30011, 30018, 3004
 ROW_HEADERS, COLUMN_HEADERS = 30084, 30085
 ITEM_STATUS, EXPAND_STATE = 30026, 30070
 MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
+RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP = 30048, 30049, 30050, 30052
+ADJUST_PROPS = (RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP)
 BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS)
 PROPS = (RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN,
          VALUE, RANGE, SELECTED, TOGGLE)
@@ -136,7 +138,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
     request = uia.CreateCacheRequest()
     business = program in READ_ONLY_PROFILES
     music = program in STUDIO_STATUS_PROFILES
-    for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()):
+    adjust = program in ADJUSTMENT_PROFILES
+    for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()) + (ADJUST_PROPS if adjust else ()):
         request.AddProperty(prop)
     request.TreeScope = 7  # element and subtree
     request.TreeFilter = uia.ControlViewCondition
@@ -201,12 +204,16 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             if role != 50020 or focusable or value or status or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
                 selected = _get(el, SELECTED, explicit=True)
+                numeric = None
+                if adjust and role == 50015 and name and enabled and focusable:
+                    numeric = NumericRange.from_provider(*(_get(el, prop, explicit=True) for prop in
+                        (RANGE, RANGE_MIN, RANGE_MAX, RANGE_STEP, RANGE_READ_ONLY)))
                 item = ReviewItem(_key(_get(el, RUNTIME)), role, name, context, value,
                                   toggle if type(toggle) is int and toggle in (0, 1, 2) else None,
                                   selected if type(selected) is bool else None, enabled,
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
-                                  position, row_headers, column_headers, read_only, status, expand)
+                                  position, row_headers, column_headers, read_only, status, expand, numeric)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context
@@ -250,3 +257,56 @@ def focus_item(reader, hwnd, pid, selected, valid) -> bool:
         return valid() and el.CurrentHasKeyboardFocus is True
     except Exception:
         return False
+
+
+def _range_pattern(el):
+    from comtypes.gen.UIAutomationClient import IUIAutomationRangeValuePattern
+    return el.GetCurrentPattern(10003).QueryInterface(IUIAutomationRangeValuePattern)
+
+
+def _live_matches(el, selected, pid):
+    return (el.CurrentProcessId == pid and el.CurrentIsPassword is False
+            and el.CurrentIsOffscreen is False and el.CurrentIsEnabled is True
+            and el.CurrentIsKeyboardFocusable is True and el.CurrentControlType == selected.role
+            and clean(el.CurrentName) == selected.name and _key(el.GetRuntimeId()) == selected.key)
+
+
+def _live_range(pattern):
+    return NumericRange.from_provider(pattern.CurrentValue, pattern.CurrentMinimum,
+                                      pattern.CurrentMaximum, pattern.CurrentSmallChange,
+                                      pattern.CurrentIsReadOnly)
+
+
+def adjust_item(reader, hwnd, pid, selected, direction, valid):
+    """One confirmed native slider step. No activation, focus change, key or pointer injection."""
+    if not selected.can_adjust or not valid():
+        return "stale", None
+    original = selected.range_info
+    target = original.target(direction)
+    if target is None:
+        return "stale", None
+    attempted = False
+    try:
+        entries, limited = scan(reader, hwnd, pid, valid, program=selected.program)
+        matches = [(item, el) for item, el in entries if selected.same_control(item)]
+        if limited or len(matches) != 1 or not valid():
+            return "stale", None
+        item, el = matches[0]
+        if not item.can_adjust or item.range_info != original or not _live_matches(el, selected, pid):
+            return "stale", None
+        pattern = _range_pattern(el)
+        if _live_range(pattern) != original or not valid():
+            return "stale", None
+        attempted = True
+        pattern.SetValue(target)
+        # Never retry if a provider applies, rounds, rejects or hangs on a write.
+        if not valid() or not _live_matches(el, selected, pid):
+            return "unconfirmed", None
+        after = _live_range(pattern)
+        if not valid() or after is None:
+            return "unconfirmed", None
+        if (after.minimum, after.maximum, after.step) != (original.minimum, original.maximum, original.step):
+            return "unconfirmed", None
+        return ("changed" if after.value == target else "different"), after.value
+    except Exception:
+        return ("unconfirmed" if attempted else "stale"), None

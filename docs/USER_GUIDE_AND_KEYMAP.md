@@ -796,6 +796,8 @@ if a control or its value is not exposed by Cubase, it cannot be reported reliab
 | B | Media and loops. |
 | F | Return to the uniquely focused item in this snapshot, if available. |
 | O | First other control. |
+| Q / W | Preview a decrease / increase of an adjustable native slider. |
+| Y | Confirm the preview within 30 seconds. |
 | Enter / Space | Move keyboard focus to the named, available control, if it still matches. Does not press or change it. |
 | Escape | Leave review without changing the project. |
 
@@ -823,12 +825,30 @@ control without activating it, and Escape closes the review. The available short
 
 Names, values, units and states depend on the application's Windows accessibility provider. Categories
 are navigation aids, not proof of a control's function. The review is not a DAW control surface, a clip
-exporter, or a live meter. It will not start a recording, change a fader, move or delete a clip, or export
-a file. Kasa+O can read visible text when the accessibility provider exposes too little.
+exporter, or a live meter. It will not start a recording, move or delete a clip, or export
+a file. Only an explicitly confirmed native slider adjustment can change a numeric value. Kasa+O can read visible text when the accessibility provider exposes too little.
 A delayed control review is detected by Kasa's local watchdog. It reports the timeout after about four
 seconds if that window is still current and does not start another scan while the original call is blocked.
 Kasa+Alt+Shift+H reports monitored failures. The log stores counts and error codes, not track or clip names
 or parameter values. Live acceptance testing in these applications is still required.
+
+**Adjusting native sliders in studio applications**
+
+In Cubase/Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, REAPER and DaVinci Resolve,
+open Kasa+Alt+Shift+J and locate a named, available control announced as an adjustable slider.
+Press Q to preview one lower native step or W for one higher step. Kasa announces the current
+and proposed numeric values in the application's own units. Press Y within 30 seconds to confirm,
+or use arrows, a category key or Escape to cancel the preview. Enter/Space retains its focus-only
+behavior. After confirmation the review closes; reopen it to get fresh values.
+Kasa uses the documented [Windows UI Automation RangeValue pattern](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomationrangevaluepattern).
+There is no simulated click or arrow key, and Kasa never guesses a step, unit or parameter from OCR.
+If the control changed, if the snapshot is partial, or if a writable numeric range is unavailable,
+Kasa refuses to send an adjustment. If the provider fails to confirm a request, Kasa does not retry;
+reopen the review and check its actual value before deciding what to do next.
+
+This first step applies only to provider-exposed sliders, not custom drawn knobs, live audio meters,
+VirtualDJ, generic loop/stem software, CapCut, Office, banking or telecom controls. Real DAW and
+plug-in acceptance tests remain necessary.
 
 **FL Studio and other studio windows: local visible-text review**
 

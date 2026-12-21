@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
-from kasa_sr.apps.studio_review import (ReviewDeadline, ReviewItem, SECTIONS, PRO_TOOLS_SECTIONS,
+from kasa_sr.apps.studio_review import (ADJUSTMENT_PROFILES, NumericRange, ReviewDeadline, ReviewItem, SECTIONS, PRO_TOOLS_SECTIONS,
                                          RESOLVE_SECTIONS, ordered, review_profile, section_for, value_text)
 from kasa_sr.core.input_manager import InputManager, canonical_gesture
 from kasa_sr.platform_win import studio_review as adapter
@@ -654,6 +654,132 @@ class StudioReviewTests(unittest.TestCase):
             rt._studio_review_start(100, 42, "Studio control review")
             self.assertEqual(rt.mode, "app")
             self.assertIsNone(rt._pick)
+
+
+class NativeSliderTests(unittest.TestCase):
+    def setup_slider(self, **flags):
+        props = dict(range=5.0, range_min=0.0, range_max=10.0, range_step=0.5, range_read_only=False)
+        props.update(flags)
+        el = Element(1, "Gain", 50015, **props)
+        reader, _ = reader_for(el)
+        item = adapter.scan(reader, 100, 42, lambda: True)[0][0][0]
+        pattern = NS(CurrentValue=5.0, CurrentMinimum=0.0, CurrentMaximum=10.0,
+                     CurrentSmallChange=0.5, CurrentIsReadOnly=False)
+        pattern.SetValue = Mock(side_effect=lambda v: setattr(pattern, "CurrentValue", v))
+        return reader, el, item, pattern
+
+    def test_requires_explicit_finite_writable_range(self):
+        for key, value in [("range_read_only", None), ("range_read_only", True), ("range_min", None),
+                           ("range_max", float("inf")), ("range_step", 0), ("range_step", True),
+                           ("range", float("nan")), ("range", 11), ("enabled", False),
+                           ("focusable", False)]:
+            with self.subTest(key=key, value=value):
+                _, _, item, _ = self.setup_slider(**{key: value})
+                self.assertFalse(item.can_adjust)
+        self.assertIsNone(NumericRange.from_provider(1, 0, 10 ** 1000, 1, False))
+        rng = NumericRange.from_provider(9.8, 0, 10, 0.5, False)
+        self.assertEqual(rng.target(1), 10)
+        self.assertIsNone(NumericRange.from_provider(10, 0, 10, 1, False).target(1))
+
+    def test_no_adjustment_in_other_profiles_or_conflicting_keys(self):
+        reader, _, _, _ = self.setup_slider()
+        for program in ("banking", "telecom", "access", "office", "workplace", "live_music", "capcut"):
+            rows, _ = adapter.scan(reader, 100, 42, lambda: True, program=program)
+            self.assertTrue(rows)
+            self.assertFalse(rows[0][0].can_adjust, program)
+        for program in ADJUSTMENT_PROFILES:
+            self.assertFalse(set("qwy") & review_profile(program).keys.keys())
+
+    def test_single_native_write_and_readback_no_focus_or_invoke(self):
+        reader, el, item, pattern = self.setup_slider()
+        self.assertIn("adjustable slider", item.speech())
+        with patch.object(adapter, "_range_pattern", return_value=pattern):
+            self.assertEqual(adapter.adjust_item(reader, 100, 42, item, -1, lambda: True),
+                             ("changed", 4.5))
+            pattern.SetValue.assert_called_once_with(4.5)
+        el.SetFocus.assert_not_called()
+        el.Invoke.assert_not_called()
+
+    def test_reject_stale_range_and_live_readonly(self):
+        reader, el, item, pattern = self.setup_slider()
+        with patch.object(adapter, "_range_pattern", return_value=pattern):
+            for prop, changed in [("CurrentValue", 5.1), ("CurrentSmallChange", 1.0),
+                                  ("CurrentIsReadOnly", True)]:
+                original = getattr(pattern, prop)
+                setattr(pattern, prop, changed)
+                self.assertEqual(adapter.adjust_item(reader, 100, 42, item, 1, lambda: True),
+                                 ("stale", None))
+                setattr(pattern, prop, original)
+            el.props[adapter.RANGE] = 5.1
+            self.assertEqual(adapter.adjust_item(reader, 100, 42, item, 1, lambda: True),
+                             ("stale", None))
+            pattern.SetValue.assert_not_called()
+
+    def test_reject_duplicate_and_partial_scan(self):
+        reader, el, item, pattern = self.setup_slider()
+        with patch.object(adapter, "_range_pattern", return_value=pattern), patch.object(adapter, "scan") as scan:
+            for rows, partial in [([(item, el), (item, el)], False), ([(item, el)], True)]:
+                scan.return_value = rows, partial
+                self.assertEqual(adapter.adjust_item(reader, 100, 42, item, 1, lambda: True),
+                                 ("stale", None))
+            pattern.SetValue.assert_not_called()
+
+    def test_reports_different_value_or_unconfirmed_never_retries(self):
+        reader, el, item, pattern = self.setup_slider()
+        with patch.object(adapter, "_range_pattern", return_value=pattern):
+            pattern.SetValue.side_effect = lambda v: setattr(pattern, "CurrentValue", 5.25)
+            self.assertEqual(adapter.adjust_item(reader, 100, 42, item, 1, lambda: True),
+                             ("different", 5.25))
+            pattern.SetValue.assert_called_once_with(5.5)
+            pattern.CurrentValue = 5.0
+            pattern.SetValue.reset_mock()
+            pattern.SetValue.side_effect = RuntimeError("provider response lost")
+            self.assertEqual(adapter.adjust_item(reader, 100, 42, item, 1, lambda: True),
+                             ("unconfirmed", None))
+            pattern.SetValue.assert_called_once_with(5.5)
+
+    def test_runtime_preview_confirm_navigation_and_expiry(self):
+        import threading
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._stop = threading.Event()
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt.say, rt.log = Mock(), Mock()
+        rt._key_event_sequence = 1
+        rt._keyboard_profile_epoch = 0
+        reader, el, item, pattern = self.setup_slider()
+        clock = Mock(return_value=100)
+        def inline(*args, target, **kwargs):
+            return NS(start=target)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.UIAReader", return_value=reader), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", clock), \
+             patch.object(adapter, "_range_pattern", return_value=pattern):
+            rt._studio_review_start(100, 42, "Studio control review")
+            pick = rt._pick
+            self.assertIn("No active", pick.key("y")[0])
+            self.assertIn("Preview decrease from 5 to 4.5", pick.key("q")[0])
+            rt._handle_browse("shift+y")
+            pattern.SetValue.assert_not_called()
+            self.assertIn("No active", pick.key("y")[0])
+            self.assertIn("Preview decrease from 5 to 4.5", pick.key("q")[0])
+            pick.key("down")
+            self.assertIn("No active", pick.key("y")[0])
+            self.assertIn("Preview increase from 5 to 5.5", pick.key("w")[0])
+            clock.return_value = 131
+            self.assertIn("No active", pick.key("y")[0])
+            pattern.SetValue.assert_not_called()
+            self.assertIn("Preview increase", pick.key("w")[0])
+            self.assertTrue(pick.key("y")[1])
+            pattern.SetValue.assert_called_once_with(5.5)
+            self.assertIn("confirmed at 5.5", rt.say.call_args.args[0])
+            self.assertNotIn("Gain", str(rt.log.call_args_list))
+            self.assertIn("No active", pick.key("y")[0])
+            pattern.SetValue.assert_called_once_with(5.5)
 
 
 if __name__ == "__main__":

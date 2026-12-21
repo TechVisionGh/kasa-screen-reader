@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.74": "Studio control review: named, writable native sliders can now be adjusted one verified step. Press Kasa plus Alt plus Shift plus J, choose a slider, Q to preview a decrease or W an increase, then Y to confirm. Kasa checks the actual reported value and never retries an uncertain change.",
     "0.55.73": "Improved focus watchdog: Kasa detects a stopped or stalled focus worker and reports recovery only after the replacement completes a focus check. Problem reports retain timing counters and omit known private debug payloads.",
     "0.55.72": "Studio applications: Kasa plus Alt plus Shift plus E reviews visible text. Outside CapCut, Enter locates rechecked text with the pointer without clicking. Kasa plus Alt plus Shift plus J reads available control states; F returns to the focused item in the snapshot.",
     "0.55.71": "REAPER: Kasa plus Alt plus Shift plus Z opens the command layer in all profiles; N reads markers and regions, G tempo, D routing. Reinstall the bridge with O and restart its action. Ableton review adds scenes, loops, browser and samples, including exposed item status.",

@@ -5941,7 +5941,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._close_transient_mode("review context changed")
                 say("Control review closed because the window or protection state changed.")
                 return
-            said, closes = pick.key(cmd.split("+")[-1])
+            key = cmd.split("+")[-1]
+            if getattr(pick, "explicit_slider_confirmation", False) and "+" in cmd and key in ("q", "w", "y"):
+                key = cmd  # Modified quick keys must never confirm a write.
+            said, closes = pick.key(key)
             if closes:
                 self.mode = getattr(self, "_pick_back_mode", "app")
                 if callable(scope) and self._pick is pick:
@@ -7840,16 +7843,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Close the current review first."
         return self._studio_review_start(hwnd, pid, title, program=program)
 
-    def _studio_review_start(self, hwnd, pid, title, selected=None, *, program="cubase") -> str:
+    def _studio_review_start(self, hwnd, pid, title, selected=None, *, program="cubase", adjustment=None) -> str:
         from ..apps.studio_review import (READ_ONLY_PROFILES, STUDIO_VISUAL_PROFILES, STUDIO_STATUS_PROFILES,
-                                          ReviewDeadline, ordered, review_profile)
+                                          ADJUSTMENT_PROFILES, ReviewDeadline, native_number, ordered, review_profile)
         from ..core.histories import PickList
-        from .studio_review import focus_item, scan
+        from .studio_review import adjust_item, focus_item, scan
         from .uia_adapter import UIAReader, foreground_process_id
         from .winevents import foreground_window
 
         visual = program in STUDIO_VISUAL_PROFILES
         route_visual = visual and program != "capcut_visual"
+        if adjustment is not None and (program not in ADJUSTMENT_PROFILES or selected is None
+                                       or selected.program != program or not selected.can_adjust):
+            return "This control is not available for native slider adjustment."
         visual_name = title.removesuffix(" control review").removesuffix(" visible text")
         if visual:
             from ..apps.capcut_visual import visible_area, visual_entries, revalidated_point
@@ -7897,6 +7903,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def report_timeout():
             if attempt.check() and current():
+                if adjustment is not None:
+                    self.say("Slider adjustment timed out. The result is unknown. Kasa will not retry. "
+                             "Reopen control review after the provider responds to check the actual value.")
+                    return
                 self.say((f"{visual_name} text recognition did not respond in time. " if visual else "The application did not respond in time. ") +
                          "Kasa will not retry until the original request returns. "
                          "You can continue using the program or press Kasa plus O to read visible text.")
@@ -7949,6 +7959,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     reader = UIAReader()
                     if selected is not None:
+                        if adjustment is not None:
+                            status, result = adjust_item(reader, hwnd, pid, selected, adjustment, valid)
+                            outcome = status != "unconfirmed"
+                            reason = "unconfirmed_adjustment" if not outcome else ""
+                            report_timeout()
+                            attempt.finish(outcome, reason)
+                            if valid():
+                                words = {
+                                    "changed": "Slider value confirmed at ",
+                                    "different": "The application reports a different value: ",
+                                }
+                                if status in words:
+                                    self.say(words[status] + native_number(result) + ". Reopen control review for a fresh snapshot.")
+                                elif status == "stale":
+                                    self.say("Slider changed or is not safely adjustable. No adjustment sent. Reopen control review.")
+                                else:
+                                    self.say("Slider adjustment could not be confirmed. No retry. Reopen control review to check the actual value.")
+                            return
                         moved = focus_item(reader, hwnd, pid, selected, valid)
                         if valid():
                             # An unavailable or changed control is not a provider failure.
@@ -8012,12 +8040,54 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         " Reopen to read current values.")
                 if program in STUDIO_STATUS_PROFILES:
                     hint += " F returns to the focused control in this snapshot."
+                if program in ADJUSTMENT_PROFILES and any(item.can_adjust for item in entries):
+                    hint += " Q previews a lower slider value, W previews a higher value, Y confirms."
                 if program == "capcut" or program + "_visual" in STUDIO_VISUAL_PROFILES:
                     hint += " For inaccessible drawn text, press Kasa plus Alt plus Shift plus E."
                 if limited:
                     hint = "Partial review. " + hint
-                pick = PickList(title, entries, lambda item: item.speech(), choose,
-                                on_letter=jump, help_text=hint)
+                class SliderPick(PickList):
+                    pending = None
+                    explicit_slider_confirmation = True
+
+                    def key(self, key):
+                        # Any other navigation or action cancels the preview, even if
+                        # the user eventually returns to exactly the same control.
+                        if key not in ("q", "w", "y"):
+                            self.pending = None
+                            return super().key(key)
+                        if not scope():
+                            self.pending = None
+                            return "Review window changed. No adjustment.", True
+                        item = self.entries[self.pos]
+                        if key == "y":
+                            pending, self.pending = self.pending, None
+                            if pending is None or pending[0] is not item or time.monotonic() >= pending[2]:
+                                return "No active slider preview. Press Q or W first.", False
+                            return choose_adjustment(item, pending[1]), True
+                        self.pending = None
+                        if not item.can_adjust:
+                            return "This control does not expose an adjustable native slider.", False
+                        direction = -1 if key == "q" else 1
+                        target_value = item.range_info.target(direction)
+                        if target_value is None:
+                            return "Already at the slider limit. No adjustment.", False
+                        self.pending = (item, direction, time.monotonic() + 30)
+                        location = ", ".join((*item.context, item.name))
+                        return (f"{location}. Preview {'decrease' if direction < 0 else 'increase'} from "
+                                f"{native_number(item.range_info.value)} to {native_number(target_value)} "
+                                "in the application's numeric units. Press Y within 30 seconds to confirm, "
+                                "or navigate to cancel. No change yet."), False
+
+                def choose_adjustment(item, direction):
+                    if not scope():
+                        return "Review window changed. No adjustment."
+                    return self._studio_review_start(hwnd, pid, title, selected=item,
+                                                     program=program, adjustment=direction)
+
+                pick_type = SliderPick if program in ADJUSTMENT_PROFILES else PickList
+                pick = pick_type(title, entries, lambda item: item.speech(), choose,
+                                 on_letter=jump, help_text=hint)
                 pick.review_scope = scope
                 if not visual and program in STUDIO_STATUS_PROFILES and len(focused) == 1:
                     pick.pos = focused[0]
