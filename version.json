@@ -1,6 +1,6 @@
 {
-  "version": "0.55.72",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.72/KasaSetup-0.55.72-x64.exe",
-  "sha256": "9936c852779d979ac31151267ffaff5e6aa5b6c046a5243a894d57daed89f4f1",
-  "notes": "Studio applications: Kasa plus Alt plus Shift plus E reviews visible text. Outside CapCut, Enter locates rechecked text with the pointer without clicking. Kasa plus Alt plus Shift plus J reads available control states; F returns to the focused item in the snapshot."
+  "version": "0.55.73",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.73/KasaSetup-0.55.73-x64.exe",
+  "sha256": "92f0beeca8378a15819d9b8db7f7708717807ef3bd74122c007db499cbd811d0",
+  "notes": "Improved focus watchdog: Kasa detects a stopped or stalled focus worker and reports recovery only after the replacement completes a focus check. Problem reports retain timing counters and omit known private debug payloads."
 }
