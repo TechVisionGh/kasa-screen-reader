@@ -72,6 +72,12 @@ Test Windows-compatible alternatives and any officially supported web interface 
   can still be spoken or retained in ordinary speech history; use an offline
   voice, private headphones and approved test data. Watchdog logs contain counts
   and component codes rather than the field content.
+- In 0.55.70, banking and telecom review additionally uses explicit foreground
+  field labels, grid positions, table headers and editable/read-only states where
+  the accessibility provider exposes them. Telecom adds D for records and tables.
+  Test with unlabeled edits with a linked label, repeated cell values with different
+  headers, explicit zero-based positions, missing relationships and protected fields.
+  No vendor integration or production-data test is implied.
 - Music review may move focus only, not launch a clip, change audio routing or
   actually mute a stem; test native actions separately.
 

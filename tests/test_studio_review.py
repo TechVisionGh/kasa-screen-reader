@@ -38,7 +38,8 @@ class Element:
         ids = {"CurrentProcessId": adapter.PID, "CurrentName": adapter.NAME,
                "CurrentControlType": adapter.TYPE, "CurrentIsPassword": adapter.PASSWORD,
                "CurrentIsOffscreen": adapter.OFFSCREEN, "CurrentIsEnabled": adapter.ENABLED,
-               "CurrentIsKeyboardFocusable": adapter.FOCUSABLE, "CurrentHasKeyboardFocus": adapter.FOCUSED}
+               "CurrentIsKeyboardFocusable": adapter.FOCUSABLE, "CurrentHasKeyboardFocus": adapter.FOCUSED,
+               "CachedLabeledBy": adapter.LABELED_BY}
         if name not in ids:
             raise AttributeError(name)
         return self.props.get(ids[name])
@@ -308,6 +309,72 @@ class StudioReviewTests(unittest.TestCase):
         forced = ReviewItem((1,), 50000, "Submit", enabled=True, focusable=True, program="banking")
         self.assertFalse(forced.can_focus)
         self.assertIn("review only", forced.speech())
+
+    def test_business_review_resolves_only_explicit_foreground_labels_and_headers(self):
+        label = Element(10, "Subscriber number", 50020, focusable=False)
+        edit = Element(11, "", 50004, labeled_by=label, value="0240000000", read_only=False)
+        column = Element(12, "Balance", 50035, focusable=False)
+        row = Element(13, "Demo account", 50035, focusable=False)
+        cell = Element(14, "", 50029, grid_row=0, grid_column=2,
+                       row_headers=(row,), column_headers=(column,), value="100.00", read_only=True)
+        grid = Element(15, "History", 50028, column, row, cell)
+        reader, _ = reader_for(label, edit, grid)
+        for program in ("banking", "telecom"):
+            found, _ = adapter.scan(reader, 100, 42, lambda: True, program=program)
+            items = {i.key[-1]: i for i, _ in found}
+            self.assertEqual(items[11].name, "Subscriber number")
+            self.assertIn("0240000000, editable", items[11].speech())
+            self.assertEqual(items[14].grid_position, (1, 3))
+            spoken = items[14].speech()
+            self.assertIn("row 1, column 3", spoken)
+            self.assertIn("row header Demo account", spoken)
+            self.assertIn("column header Balance", spoken)
+            self.assertIn("100.00, read only", spoken)
+            self.assertFalse(items[14].can_focus)
+        self.assertFalse(cell.SetFocus.called)
+        self.assertFalse(cell.Invoke.called)
+        ordinary = adapter.scan(reader, 100, 42, lambda: True, program="cubase")[0]
+        self.assertTrue(all(i.grid_position is None for i, _ in ordinary))
+
+    def test_business_review_never_guesses_grid_coordinates_or_editability(self):
+        a = Element(1, "Other", 50029, grid_row=False, grid_column=0, read_only=1)
+        b = Element(2, "Elsewhere", 50029, grid_row=0, grid_column=0)
+        c = Element(3, "Result", 50025, focusable=False, grid_row=0, grid_column=0)
+        reader, _ = reader_for(Element(4, "", 50028, a, c), b)
+        items = {i.key[-1]: i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program="telecom")[0]}
+        self.assertIsNone(items[1].grid_position)
+        self.assertIsNone(items[1].read_only)
+        self.assertIsNone(items[2].grid_position)
+        self.assertIn("data item", items[1].speech())
+        self.assertNotIn("editable", items[1].speech())
+        self.assertEqual(items[3].grid_position, (1, 1))
+        self.assertEqual(items[3].section, "Records and tables")
+
+    def test_business_review_rejects_unsafe_relationships_and_credential_ids(self):
+        pin = Element(1, "Enter mobile PIN", 50020)
+        external = Element(2, "External label", 50020)
+        hidden = Element(3, "Hidden label", 50020, offscreen=True)
+        safe_label = Element(4, "Amount", 50020)
+        duplicate1 = Element(5, "First", 50020)
+        duplicate2 = Element(5, "Second", 50020)
+        fields = (
+            Element(11, "Unmarked", 50004, labeled_by=pin, value="private1"),
+            Element(12, "", 50004, labeled_by=external, value="private2"),
+            Element(13, "", 50004, labeled_by=hidden, value="private3"),
+            Element(14, "", 50004, automation_id="customerPIN", value="private4"),
+            Element(15, "Code", 50004, automation_id="otp_code", value="private5"),
+            Element(16, "", 50004, labeled_by=duplicate1, value="private6"),
+            Element(17, "Cell", 50029, column_headers=(pin,), value="private7"),
+            Element(18, "", 50004, labeled_by=safe_label, value="42"),
+            Element(19, "", 50026, Element(20, "Child", 50020, value="private8"), labeled_by=pin),
+        )
+        reader, _ = reader_for(pin, hidden, safe_label, duplicate1, duplicate2, *fields)
+        for program in ("banking", "telecom"):
+            items = [i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program=program)[0]]
+            self.assertNotIn("private", " ".join(i.speech() for i in items))
+            self.assertIn("42", " ".join(i.speech() for i in items))
+            self.assertTrue(all(not i.can_focus for i in items))
+        self.assertNotIn("External label", " ".join(i.speech() for i in items))
 
     def test_live_music_sections_and_explicit_values(self):
         from kasa_sr.apps.studio_review import MUSIC_SECTIONS

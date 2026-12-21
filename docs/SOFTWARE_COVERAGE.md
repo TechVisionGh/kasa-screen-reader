@@ -130,3 +130,21 @@ reports a timeout and discards late results. Existing native navigation remains
 unchanged. Test a real Windows sample form, a standalone query/table datasheet,
 edited-but-unsaved text, checkbox states, new/filtered records and password masking
 in a sanitized local database before claiming support.
+
+
+## Banking and telecom field and table context (0.55.70)
+
+The read-only banking and telecom review resolves explicit LabeledBy and TableItem
+header relationships against bounded foreground UIA snapshots. It reports GridItem
+positions only inside exposed data grids/tables and only when both coordinates are
+supplied. It reads explicit Value.IsReadOnly states and adds a telecom records/tables
+section. Related controls outside the visible, unprotected foreground snapshot are
+not trusted; unresolved supplied relationships suppress that entry. Credential-like
+names and automation IDs are filtered before speech, but this cannot guarantee
+recognition of every sensitive field where the application mislabels its controls.
+No focus, click, write, OCR capture, network request or transaction is performed
+by this review. Vendor environments still need manual acceptance tests.
+
+Microsoft UIA reference:
+- https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids
+- https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-control-pattern-propids

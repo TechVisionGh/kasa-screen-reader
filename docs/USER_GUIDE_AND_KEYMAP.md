@@ -717,11 +717,19 @@ do not assume a particular banking app is accessible until its employer-approved
 - Kasa+Alt+Shift+B: banking. C customers/accounts, A amounts, T transactions,
   D records, S status, O other.
 - Kasa+Alt+Shift+T: telecom. C customers/subscribers, P plans, B billing,
-  R requests/cases, S status, O other.
+  R requests/cases, S status, D records/tables, O other.
 - Kasa+Alt+Shift+L: loops and stems. S stems/instruments, L loops/sections,
   C tempo/click, M mixer/routing, R tracks/transport, B library/setlist, O other.
 
 Up/Down reviews exposed labels and values; these are snapshots, not live states.
+From 0.55.70, banking and telecom review resolves explicit UI Automation label
+and header relationships to visible, unprotected controls in the same window.
+When the application exposes a real grid cell position, Kasa reads one-based row
+and column numbers, linked row/column headers and the value. It reports read-only
+or editable only when the provider supplies this state, not from a guess. A field
+with an unsafe or unresolved supplied relationship is excluded rather than reading
+potentially protected content. Credential-like automation IDs are also checked.
+This does not make the review itself editable or bypass a provider's missing data.
 Banking and telecom reviews are strictly read-only; Enter or Space closes without
 moving focus. Escape closes all modes. Turn off the speech transcript viewer
 before opening banking or telecom review. Use approved test data, headphones and

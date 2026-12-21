@@ -38,7 +38,7 @@ WORK_SECTIONS = ("Form fields", "Tables and records", "Actions and navigation", 
 BANK_SECTIONS = ("Customers and accounts", "Amounts and balances", "Transactions and payments",
                  "Records and enquiries", "Messages and status", "Other controls")
 TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billing and charging",
-                    "Cases and requests", "Messages and status", "Other controls")
+                    "Cases and requests", "Messages and status", "Records and tables", "Other controls")
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
@@ -84,8 +84,8 @@ PROFILES = {
     "banking": ReviewProfile(BANK_SECTIONS, "catdso",
                               "C customers, A amounts, T transactions, D records, S status, O other.",
                               "Open the customer, account, transaction or enquiry screen."),
-    "telecom": ReviewProfile(TELECOM_SECTIONS, "cpbrso",
-                              "C customers, P plans, B billing, R requests, S status, O other.",
+    "telecom": ReviewProfile(TELECOM_SECTIONS, "cpbrsdo",
+                              "C customers, P plans, B billing, R requests, S status, D records, O other.",
                               "Open the subscriber, service, charging or case screen."),
     "live_music": ReviewProfile(MUSIC_SECTIONS, "slcmrbo",
                               "S stems, L loops, C tempo and click, M mixer and routing, R tracks and transport, B library and setlist, O other.",
@@ -170,8 +170,11 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
             for index, pattern in groups:
                 if re.search(pattern, text):
                     return review_profile(program).sections[index]
-        if program == "banking" and role in (50028, 50029, 50034, 50035, 50036):
-            return BANK_SECTIONS[3]
+        if role in (50028, 50029, 50034, 50035, 50036):
+            if program == "banking":
+                return BANK_SECTIONS[3]
+            if program == "telecom":
+                return TELECOM_SECTIONS[5]
         return review_profile(program).sections[-1]
     if program in WORK_PROFILES:
         # Classify by the actual UIA role, not guessed meanings of account or payment labels.
@@ -246,9 +249,14 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
 
 
 def credential_label(name: str) -> bool:
+    # UI labels and automation IDs may be written as customerPIN, otp_code, or
+    # OneTimePassword. Normalize boundaries before checking; never speak an ID.
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    name = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", name)
+    name = re.sub(r"[_./-]+", " ", name)
     return bool(re.search(r"\b(password|passcode|pin|otp|one.time (?:code|password)|"
                           r"security code|verification code|authentication code|"
-                          r"cvv|cvc|card security code|secret key)\b", name.casefold()))
+                          r"cvv|cvc|card security code|secret key|pass word|pass code|api key|access token|recovery code)\b", name.casefold()))
 
 
 def value_text(value, numeric) -> str:
@@ -272,16 +280,37 @@ class ReviewItem:
     focusable: bool = False
     focused: bool = False
     program: str = "cubase"
+    grid_position: tuple[int, int] | None = None
+    row_headers: tuple[str, ...] = ()
+    column_headers: tuple[str, ...] = ()
+    read_only: bool | None = None
 
     @property
     def section(self) -> str:
-        return section_for(self.name, self.context, self.program, self.role)
+        section = section_for(self.name, self.context, self.program, self.role)
+        if self.grid_position and section == review_profile(self.program).sections[-1]:
+            if self.program == "banking":
+                return BANK_SECTIONS[3]
+            if self.program == "telecom":
+                return TELECOM_SECTIONS[5]
+        return section
 
     def speech(self) -> str:
-        label = self.name or f"Unnamed {ROLES.get(self.role, 'control')}"
-        parts = [self.section, *self.context, label]
+        role = ROLES.get(self.role, "control")
+        if self.program in READ_ONLY_PROFILES and self.role == 50029:
+            role = "cell" if self.grid_position else "data item"
+        label = self.name or f"Unnamed {role}"
+        parts = [self.section, *self.context]
+        if self.grid_position:
+            row, column = self.grid_position
+            parts.extend((f"row {row}", f"column {column}"))
+        if self.row_headers:
+            parts.append("row header " + ", ".join(self.row_headers))
+        if self.column_headers:
+            parts.append("column header " + ", ".join(self.column_headers))
+        parts.append(label)
         if self.name:
-            parts.append(ROLES.get(self.role, "control"))
+            parts.append(role)
         if self.value and self.value.casefold() != label.casefold():
             parts.append(self.value)
         # Zero is only supplied when the provider explicitly supplies ToggleState.
@@ -290,6 +319,10 @@ class ReviewItem:
             parts.append(state)
         if self.selected is True:
             parts.append("selected")
+        if self.read_only is True:
+            parts.append("read only")
+        elif self.read_only is False:
+            parts.append("editable")
         if self.focused:
             parts.append("focused")
         if not self.enabled:
