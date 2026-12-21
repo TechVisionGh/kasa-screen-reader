@@ -12,6 +12,13 @@ class StudioProgramTests(unittest.TestCase):
                          ("CapCut", "capcut")):
             self.assertEqual(studio_program(app).key, key, app)
 
+    def test_nuendo_name_and_review_help(self):
+        self.assertEqual(studio_program("Nuendo13.exe").name, "Nuendo")
+        for name in ("Nuendo13.exe", "Cubase15", "ProTools.exe", "Resolve.exe"):
+            p = studio_program(name)
+            self.assertIn("Alt plus Shift plus J", p.greeting())
+            self.assertIn("Alt plus Shift plus J", p.help())
+
     def test_other_programs_are_not_studios(self):
         for app in ("chrome", "explorer", "flameshot", "WhatsApp.Root", "", "resolver"):
             self.assertIsNone(studio_program(app), app)

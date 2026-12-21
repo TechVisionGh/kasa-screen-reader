@@ -8,7 +8,7 @@ Kasa from the screen (see core/unlabelled.py).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
 
@@ -21,7 +21,7 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
-        if self.key == "cubase":
+        if self.key in ("cubase", "protools", "resolve"):
             return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls."
         return f"{self.name}. Kasa plus J lists its main keys."
 
@@ -60,7 +60,8 @@ PROGRAMS = (
     StudioProgram(
         "protools", "Pro Tools", lambda n: n.startswith(("protools", "pro tools")),
         "Space plays and stops. Control Space records. Control equals switches between the Edit and Mix windows. "
-        "Control Shift N adds new tracks. Control S saves."),
+        "Control Shift N adds new tracks. Control S saves.",
+        "Kasa plus Alt plus Shift plus J reviews exposed tracks, clips, mixer, inserts and timeline controls in the current window."),
     StudioProgram(
         "studioone", "Studio One", lambda n: n.startswith(("studio one", "studioone", "studio pro")),
         "Space plays and stops. Number pad star records. F3 shows the console. T adds tracks. Control S saves."),
@@ -69,7 +70,8 @@ PROGRAMS = (
         "Space plays and pauses. J plays backwards, K stops, L plays forwards: press J or L again to go faster. "
         "I and O mark in and out. Control B splits the clip at the playhead. Shift 2 is the Media page, "
         "Shift 3 Cut, Shift 4 Edit, Shift 5 Fusion, Shift 6 Color, Shift 7 Fairlight, Shift 8 Deliver. "
-        "Control E is quick export. Control S saves. Control Alt K opens keyboard customization."),
+        "Control E is quick export. Control S saves. Control Alt K opens keyboard customization.",
+        "Kasa plus Alt plus Shift plus J reviews exposed media, timeline, playback, inspector and effects controls."),
     StudioProgram(
         "capcut", "CapCut", lambda n: n.startswith("capcut"),
         "Space plays and pauses. Control B splits the clip at the playhead. Control E exports. Control Z undoes."),
@@ -83,5 +85,7 @@ def studio_program(app_name: str) -> Optional[StudioProgram]:
         return None
     for program in PROGRAMS:
         if program.matches(base):
+            if program.key == "cubase" and base.startswith("nuendo"):
+                return replace(program, name="Nuendo")
             return program
     return None

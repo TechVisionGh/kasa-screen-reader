@@ -3,7 +3,8 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock, patch
 
-from kasa_sr.apps.studio_review import ReviewItem, SECTIONS, ordered, section_for, value_text
+from kasa_sr.apps.studio_review import (ReviewDeadline, ReviewItem, SECTIONS, PRO_TOOLS_SECTIONS,
+                                         RESOLVE_SECTIONS, ordered, review_profile, section_for, value_text)
 from kasa_sr.core.input_manager import InputManager, canonical_gesture
 from kasa_sr.platform_win import studio_review as adapter
 
@@ -71,6 +72,68 @@ class StudioReviewTests(unittest.TestCase):
         self.assertEqual(ordered(items)[0].section, SECTIONS[0])
         self.assertEqual(section_for("Record Enable", ("Track",)), SECTIONS[1])
         self.assertEqual(section_for("Play", ("Transport",)), SECTIONS[2])
+
+    def test_pro_tools_and_resolve_categories_and_values(self):
+        fader = Element(1, "Volume", 50015, range=-6.0)
+        clip = Element(2, "Lead vocal", 50007, selected=True)
+        reader, _ = reader_for(Element(3, "Clip list", 50008, clip),
+                               Element(4, "Mix window", 50026, fader),
+                               Element(5, "Transport", 50026, Element(6, "Record", 50000)))
+        found, _ = adapter.scan(reader, 100, 42, lambda: True, program="protools")
+        items = ordered(item for item, _ in found)
+        self.assertEqual([item.section for item in items], list(PRO_TOOLS_SECTIONS[:3]))
+        self.assertIn("Lead vocal, list item, selected", items[0].speech())
+        self.assertIn("Volume, slider, -6", items[1].speech())
+        self.assertEqual(review_profile("protools").keys["r"], PRO_TOOLS_SECTIONS[2])
+        self.assertEqual(section_for("Record Enable", ("Track",), "protools"), PRO_TOOLS_SECTIONS[1])
+        self.assertTrue(adapter.focus_item(reader, 100, 42, items[0], lambda: True))
+        clip.Invoke.assert_not_called()
+        reader, _ = reader_for(Element(7, "Media Pool", 50026, Element(8, "Interview", 50007)),
+                               Element(9, "Timeline", 50026, Element(10, "Play", 50000)),
+                               Element(11, "Inspector", 50026, Element(12, "Opacity", 50015, value="75%")))
+        found, _ = adapter.scan(reader, 100, 42, lambda: True, program="resolve")
+        items = ordered(item for item, _ in found)
+        self.assertEqual([item.section for item in items], list(RESOLVE_SECTIONS[:3]))
+        self.assertIn("Opacity, slider, 75%", items[2].speech())
+        self.assertEqual(review_profile("resolve").keys["b"], RESOLVE_SECTIONS[0])
+        self.assertEqual(review_profile("resolve").keys["t"], RESOLVE_SECTIONS[1])
+        self.assertEqual(review_profile("resolve").keys["i"], RESOLVE_SECTIONS[2])
+
+    def test_contextual_static_labels_are_read_only_not_dropped_or_invented(self):
+        clip_title = Element(1, "Interview.mov", 50020, focusable=False)
+        timecode = Element(2, "00:01:02:03", 50020, focusable=False)
+        arbitrary = Element(3, "About the project", 50020, focusable=False)
+        reader, _ = reader_for(Element(4, "Media Pool", 50026, clip_title),
+                               Element(5, "Timeline", 50026, timecode), arbitrary)
+        found, _ = adapter.scan(reader, 100, 42, lambda: True, program="resolve")
+        items = [item for item, _ in found]
+        self.assertEqual([item.name for item in items], ["Interview.mov", "00:01:02:03"])
+        for item in items:
+            self.assertIn("review only", item.speech())
+            self.assertIn("text", item.speech())
+            self.assertFalse(item.can_focus)
+            self.assertFalse(adapter.focus_item(reader, 100, 42, item, lambda: True))
+        clip_title.SetFocus.assert_not_called()
+        timecode.SetFocus.assert_not_called()
+        self.assertEqual(adapter.scan(reader, 100, 42, lambda: True)[0], [])
+
+    def test_deadline_reports_once_and_only_a_new_success_recovers(self):
+        from kasa_sr.core.watchdog import WatchdogHealth
+        clock = Mock(return_value=0)
+        health = WatchdogHealth(Mock(), clock=clock)
+        report = lambda ok, reason: health.record("studio_review_protools", ok, reason)
+        attempt = ReviewDeadline(4, report, clock=clock)
+        self.assertFalse(attempt.check())
+        clock.return_value = 4
+        self.assertTrue(attempt.check())
+        self.assertFalse(attempt.check())
+        attempt.finish(True)
+        self.assertEqual(health.snapshot()["studio_review_protools"].state, "failed")
+        self.assertEqual(health.snapshot()["studio_review_protools"].failures, 1)
+        retry = ReviewDeadline(8, report, clock=clock)
+        retry.finish(True)
+        self.assertFalse(retry.check())
+        self.assertEqual(health.snapshot()["studio_review_protools"].recoveries, 1)
 
     def test_unavailable_and_unknown_do_not_invent_state(self):
         item = ReviewItem((1,), 50002, "Mute", enabled=False, focusable=True)
@@ -147,7 +210,7 @@ class StudioReviewTests(unittest.TestCase):
              patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
              patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="Cubase15"):
             self.assertEqual(rt._studio_review_request(), "")
-            rt._studio_review_start.assert_called_once()
+            rt._studio_review_start.assert_called_once_with(10, 42, "Cubase and Nuendo control review", program="cubase")
             rt._studio_review_start.reset_mock()
             rt._focus_state.return_value = True, False
             self.assertIn("protected", rt._studio_review_request())
@@ -159,6 +222,95 @@ class StudioReviewTests(unittest.TestCase):
             rt._studio_review_start.assert_not_called()
 
 
+    def test_request_supports_pro_tools_and_resolve_without_a_keyboard_profile_change(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt._studio_review_start = Mock(return_value="")
+        for name, key, title in (("ProTools.exe", "protools", "Pro Tools"),
+                                 ("Resolve.exe", "resolve", "DaVinci Resolve")):
+            with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10), \
+                 patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+                 patch("kasa_sr.platform_win.uia_adapter.process_name", return_value=name):
+                self.assertEqual(rt._studio_review_request(), "")
+                rt._studio_review_start.assert_called_with(10, 42, title + " control review", program=key)
+                rt.secure = True
+                self.assertIn("protected", rt._studio_review_request())
+                rt.secure = False
+
+    def test_watchdog_timeout_does_not_start_another_worker(self):
+        import threading
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._stop = threading.Event()
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt.say, rt.log = Mock(), Mock()
+        rt._key_event_sequence = 1
+        rt._keyboard_profile_epoch = 0
+        now = Mock(return_value=0)
+        pending = []
+        def defer(*args, target, **kwargs):
+            return NS(start=lambda: pending.append(target))
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.UIAReader") as reader, \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=defer), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", now):
+            rt._studio_review_start(100, 42, "Pro Tools control review", program="protools")
+            now.return_value = 5
+            rt._watch_studio_review()
+            self.assertIn("did not respond in time", rt.say.call_args.args[0])
+            self.assertIn("still busy", rt._studio_review_start(100, 42, "Pro Tools control review", program="protools"))
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(rt._watch_health().snapshot()["studio_review_protools"].state, "failed")
+            pending.pop()()
+            reader.assert_not_called()
+            self.assertFalse(rt._studio_review_lock.locked())
+            self.assertIsNone(rt._studio_review_timeout)
+            self.assertEqual(rt._watch_health().snapshot()["studio_review_protools"].failures, 1)
+
+    def test_late_provider_result_is_discarded_then_fresh_review_recovers(self):
+        import threading
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._stop = threading.Event()
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt.say, rt.log = Mock(), Mock()
+        rt._key_event_sequence = 1
+        rt._keyboard_profile_epoch = 0
+        now = Mock(return_value=0)
+        rows = [(ReviewItem((1,), 50007, "Clip name", ("Media Pool",),
+                            enabled=True, program="resolve"), None)]
+        def inline(*args, target, **kwargs):
+            return NS(start=target)
+        def late(*args, **kwargs):
+            now.return_value = 5
+            rt._watch_studio_review()
+            return rows, False
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.UIAReader"), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", now), \
+             patch("kasa_sr.platform_win.studio_review.scan", side_effect=late) as scan:
+            rt._studio_review_start(100, 42, "DaVinci Resolve control review", program="resolve")
+            self.assertEqual(rt.mode, "app")
+            self.assertEqual(rt._watch_health().snapshot()["studio_review_resolve"].state, "failed")
+            scan.side_effect = None
+            scan.return_value = rows, False
+            rt._studio_review_start(100, 42, "DaVinci Resolve control review", program="resolve")
+            self.assertEqual(rt.mode, "pick")
+            self.assertIn("Clip name", rt._pick.key("b")[0])
+            self.assertIn("No exposed", rt._pick.key("i")[0])
+            self.assertEqual(rt._watch_health().snapshot()["studio_review_resolve"].recoveries, 1)
+            self.assertNotIn("Clip name", str(rt.log.call_args_list))
+
     def test_runtime_opens_pick_with_category_jumps_and_cancels_stale_result(self):
         import threading
         from kasa_sr.platform_win.runtime import WindowsRuntime
@@ -168,6 +320,7 @@ class StudioReviewTests(unittest.TestCase):
         rt.mode = "app"
         rt._focus_state = Mock(return_value=(False, False))
         rt.say = Mock()
+        rt.log = Mock()
         rt._key_event_sequence = 1
         rt._keyboard_profile_epoch = 0
         rows = [

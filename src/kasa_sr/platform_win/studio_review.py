@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..apps.studio_review import (CONTAINERS, MAX_DEPTH, MAX_ITEMS, MAX_NODES, ROLES,
-                                  ReviewItem, clean, value_text)
+                                  ReviewItem, clean, review_profile, section_for, value_text)
 
 # UI Automation property IDs from UIAutomationClient.
 RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
@@ -25,7 +25,7 @@ def _key(value):
     return tuple(value) if isinstance(value, (tuple, list)) and value and all(type(x) is int for x in value) else ()
 
 
-def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS):
+def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase"):
     """Return [(item, cached element)] and whether the scan was limited. Caller owns COM."""
     if not valid():
         return [], False
@@ -63,15 +63,17 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS):
         enabled = _get(el, ENABLED) is True
         value = value_text(_get(el, VALUE, explicit=True), _get(el, RANGE, explicit=True))
         if depth and type(role) is int and role in ROLES and (name or focusable or value):
-            # Generic text should not dominate a live control list. Retain named, selectable,
-            # focusable or valued controls and labelled rows, not arbitrary project prose.
-            if role != 50020 or focusable or value:
+            # Pro Tools and Resolve may expose useful clip names or timecode only as text.
+            # Include those labels in known panel contexts, not arbitrary project prose.
+            panel_label = (program in ("protools", "resolve") and name and
+                           section_for(name, context, program) != review_profile(program).sections[-1])
+            if role != 50020 or focusable or value or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
                 selected = _get(el, SELECTED, explicit=True)
                 item = ReviewItem(_key(_get(el, RUNTIME)), role, name, context, value,
                                   toggle if type(toggle) is int and toggle in (0, 1, 2) else None,
                                   selected if type(selected) is bool else None, enabled, focusable,
-                                  _get(el, FOCUSED) is True)
+                                  _get(el, FOCUSED) is True, program)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context
@@ -99,7 +101,7 @@ def focus_item(reader, hwnd, pid, selected, valid) -> bool:
     """Re-identify the same live control in the same window before SetFocus; never invoke."""
     if not selected.can_focus or not valid():
         return False
-    entries, _ = scan(reader, hwnd, pid, valid)
+    entries, _ = scan(reader, hwnd, pid, valid, program=selected.program)
     matches = [(item, el) for item, el in entries if selected.same_control(item)]
     if len(matches) != 1 or not matches[0][0].can_focus or not valid():
         return False

@@ -545,7 +545,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+End | Terminal: read the last line of output. |
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
-| Kasa+Alt+Shift+J | Cubase or Nuendo: review exposed track, mixer and transport controls and move focus without activating. |
+| Kasa+Alt+Shift+J | Cubase, Nuendo, Pro Tools or DaVinci Resolve: review exposed studio controls and move focus without activating. |
 | Kasa+Alt+Shift+H | Local watchdog: report monitored failures and recorded recoveries. |
 | Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
 | Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
@@ -626,6 +626,26 @@ Return operates a switch or opens a slot, and Escape closes a pop-up or plug-in 
 not Kasa commands, and depend on focus and the user's key configuration. See the
 [Steinberg MixConsole navigation manual](https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/mixconsole/mixconsole_navigating_t.html).
 The control review uses the same Windows API in Nuendo; versions and plug-in accessibility may vary.
+
+**Pro Tools and DaVinci Resolve: control review**
+
+Open the Pro Tools Edit or Mix window, or DaVinci Resolve's Media, Edit, Fairlight or Inspector panel.
+Press Kasa+Alt+Shift+J. Up and Down read the snapshot, Enter or Space attempts to focus the chosen
+control without activating it, and Escape closes the review. The available shortcuts are:
+
+| Program | Category keys |
+| --- | --- |
+| Pro Tools | T tracks and clips, M mixer and inserts, R edit timeline and transport, O other. |
+| DaVinci Resolve | B media and bins, T timeline and playback, I inspector and effects, O other. |
+
+Names, values, units and states depend on the application's Windows accessibility provider. Categories
+are navigation aids, not proof of a control's function. The review is not a DAW control surface, a clip
+exporter, or a live meter. It will not start a recording, change a fader, move or delete a clip, or export
+a file. Kasa+O can read visible text when the accessibility provider exposes too little.
+A delayed control review is detected by Kasa's local watchdog. It reports the timeout after about four
+seconds if that window is still current and does not start another scan while the original call is blocked.
+Kasa+Alt+Shift+H reports monitored failures. The log stores counts and error codes, not track or clip names
+or parameter values. Live acceptance testing in these applications is still required.
 
 **vMix (live video production and streaming)**
 

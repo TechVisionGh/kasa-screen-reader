@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.63": "Pro Tools and DaVinci Resolve join Cubase and Nuendo in Kasa plus Alt plus Shift plus J control review. The watchdog reports stalled studio reviews without retrying a focus action; Kasa reads only the values these programs expose.",
     "0.55.62": "VirtualDJ: select a song, then Kasa plus Alt plus Shift plus 1 or 2 loads and verifies it on a stopped deck. Kasa plus Alt plus Shift plus H reports watchdog status. The updated bridge reads boolean states more reliably; close VirtualDJ before updating it.",
     "0.55.61": "Cubase and Nuendo: Kasa plus Alt plus Shift plus J reviews the controls exposed in the current Project or MixConsole window. Read available tracks, mixer and transport values and states, and move focus without pressing a control.",
     "0.55.60": "Studio and video programs: Cubase, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve and CapCut. Kasa names them and Kasa plus J lists their main keys. In any program, Kasa now reads the words shown on buttons the program leaves unnamed.",
