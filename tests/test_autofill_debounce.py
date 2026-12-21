@@ -84,6 +84,16 @@ class TestAutofillDebounce(unittest.TestCase):
         self.assertEqual(rt.echo._typed, [])
         self.assertIsNone(rt._pending_autofill)
 
+    def test_typing_without_character_echo_resumes_pending_speech(self):
+        rt = self.rt
+        rt.sr.settings.interrupt_on_typing = True
+        rt.echo.echo_characters = False
+        rt.echo.echo_words = False
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+            rt._handle_typing("char:a")
+        rt.sr.speech.stop_for_typing.assert_called_once_with(resume_pending=True)
+        rt.say.assert_not_called()
+
     def test_urgent_new_key_drops_pending_autofill(self):
         rt = self.rt
         rt._key_event_sequence = 1

@@ -275,6 +275,36 @@ class SpeechEngine:
                 self._start_record(nxt)
                 break
 
+    def _discard_deferred(self, records) -> int:
+        """Cancel waiting records and wake readers immediately. Caller holds the lock."""
+        records = list(records)
+        for rec in records:
+            self.deferred_queue.remove(rec)
+            rec.status = UtteranceStatus.INTERRUPTED
+        if records:
+            self._completion_changed.notify_all()
+        return len(records)
+
+    def _enqueue_deferred(self, rec: UtteranceRecord) -> None:
+        """Bound the queue without silently evicting a more important message."""
+        queue = self.deferred_queue
+        if queue.maxlen is not None and len(queue) >= queue.maxlen:
+            if not queue:
+                rec.status = UtteranceStatus.HELD_FOR_REVIEW
+                self._completion_changed.notify_all()
+                return
+            # Forced announcements (e.g. speech mode changes) survive ordinary traffic.
+            rank = lambda r: (bool(r.force), r.priority)
+            victim = min(queue, key=rank)
+            if rank(rec) < rank(victim):
+                rec.status = UtteranceStatus.HELD_FOR_REVIEW
+                self._completion_changed.notify_all()
+                return
+            queue.remove(victim)
+            victim.status = UtteranceStatus.HELD_FOR_REVIEW
+            self._completion_changed.notify_all()
+        queue.append(rec)
+
     def _pop_deferred(self) -> Optional[UtteranceRecord]:
         if not self.deferred_queue:
             return None
@@ -417,7 +447,7 @@ class SpeechEngine:
                         return self._record(norm, priority, UtteranceStatus.HELD_FOR_REVIEW, app_name)
                     rec = self._record(norm, priority, UtteranceStatus.DEFERRED, app_name)
                     rec.key_feedback, rec.pitch_delta, rec.force = key_feedback, pitch_delta, force
-                    self.deferred_queue.append(rec)
+                    self._enqueue_deferred(rec)
                     return rec
                 current.status = UtteranceStatus.INTERRUPTED
                 self.last_interrupted = current
@@ -486,10 +516,10 @@ class SpeechEngine:
             worker.cancel()
         with self._lock:
             if clear_pending:
-                self.deferred_queue.clear()
+                self._discard_deferred(self.deferred_queue)
             self._stop_current()
 
-    def stop_for_typing(self) -> None:
+    def stop_for_typing(self, *, resume_pending: bool = False) -> None:
         """Cancel existing audio and old navigation/reading queued before typing.
 
         Unlike repeated generic stop(), send only one cancellation and preserve
@@ -498,10 +528,10 @@ class SpeechEngine:
         with self._lock:
             stale = [r for r in self.deferred_queue
                      if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
-            for rec in stale:
-                self.deferred_queue.remove(rec)
-                rec.status = UtteranceStatus.INTERRUPTED
+            self._discard_deferred(stale)
             self._stop_current()
+            if resume_pending:
+                self._on_backend_idle()
 
     def _stop_current(self) -> None:
         """Stop audio and update the active record while holding the speech lock."""
@@ -520,19 +550,16 @@ class SpeechEngine:
         when focus moves, older waiting readings of the same kind (``priority``, the focus lane) would otherwise
         play after the new item. "Kasa ready", answers to your commands, messages and alerts are kept."""
         with self._lock:
-            old = [r for r in self.deferred_queue if r.priority == priority
+            old = [r for r in self.deferred_queue if r.priority == priority and not r.force
                    and not (keep_key_feedback and r.key_feedback)]
-            for r in old:
-                self.deferred_queue.remove(r)
-            return len(old)
+            return self._discard_deferred(old)
 
     def drop_from(self, app_name: str) -> int:
         """Forget everything waiting to be said that came from ``app_name`` (for example the chat you just left),
         and stop it if it is being said now. Your own reading is never touched."""
         with self._lock:
             old = [r for r in self.deferred_queue if r.app_name == app_name]
-            for r in old:
-                self.deferred_queue.remove(r)
+            self._discard_deferred(old)
             speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
             if speaking:
                 self._stop_current()
@@ -551,11 +578,7 @@ class SpeechEngine:
             stale = [rec for rec in self.deferred_queue
                      if rec.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)
                      and rec.started < cutoff]
-            for rec in stale:
-                self.deferred_queue.remove(rec)
-                rec.status = UtteranceStatus.INTERRUPTED
-            if stale:
-                self._completion_changed.notify_all()
+            self._discard_deferred(stale)
             cur = self.current_utterance
             if cur is not None and cur.started >= cutoff:
                 return False
@@ -592,7 +615,7 @@ class SpeechEngine:
     def restart_speech(self) -> str:
         """Restart the chosen voice without holding the speech lock during driver startup."""
         with self._lock:
-            self.deferred_queue.clear()
+            self._discard_deferred(self.deferred_queue)
             job = self._prepare_explicit_change_locked(0)
         name = self._finish_explicit_change(job)
         if name is not None:
@@ -603,7 +626,7 @@ class SpeechEngine:
         """Reset speech engine and audio routing while preserving active task, caret, and draft."""
         preserved = preserve_state_cb() if preserve_state_cb else {}
         with self._lock:
-            self.deferred_queue.clear()
+            self._discard_deferred(self.deferred_queue)
             self.active_audio_device = self.fallback_audio_device
             self.studio.select_voice(self.studio.fallback_voice_id)
             self.system_voice_override = None

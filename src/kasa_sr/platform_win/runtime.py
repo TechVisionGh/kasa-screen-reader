@@ -3644,9 +3644,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._char_before_caret = self._text_before_caret = None
             self._backspace_unsaid = False
             self._last_char_time = time.monotonic()
-            if self.sr.settings.interrupt_on_typing:
-                self.sr.speech.stop_for_typing()  # stop stale reading and character feedback, not pending alerts
             res = self.echo.on_char(action[5:], protected=protected)
+            if self.sr.settings.interrupt_on_typing:
+                # With echo disabled, there may be no next utterance to release queued alerts.
+                self.sr.speech.stop_for_typing(resume_pending=not bool(res.speak))
             if not protected and node is not None and node.role in (Role.EDIT, Role.COMBOBOX) \
                     and self.mode not in ("browse", "ocr"):
                 # Address bars and search boxes fill in the rest and select it ("tube.com" after "you").

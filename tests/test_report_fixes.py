@@ -15,12 +15,7 @@ class TestFormatting(unittest.TestCase):
 class TestDropChat(unittest.TestCase):
     def test_drops_only_that_source(self):
         from kasa_sr.speech.speech_engine import SpeechEngine, SpeechPriority, UtteranceRecord, UtteranceStatus
-        eng = SpeechEngine.__new__(SpeechEngine)
-        import threading
-        from collections import deque
-        eng._lock = threading.RLock()
-        eng.deferred_queue = deque(maxlen=100)
-        eng.current_utterance = None
+        eng = SpeechEngine()
         mk = lambda i, app: UtteranceRecord(i, "t", "t", SpeechPriority.KEYBOARD_NAV, UtteranceStatus.QUEUED
                                             if hasattr(UtteranceStatus, "QUEUED") else list(UtteranceStatus)[0],
                                             "v", "d", app_name=app)
