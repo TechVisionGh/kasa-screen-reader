@@ -1,6 +1,6 @@
 {
-  "version": "0.55.80",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.80/KasaSetup-0.55.80-x64.exe",
-  "sha256": "1d9d455d965e03dd7bbc814aaa9ed1c0e3b2cfe1d7e4e93564d486fe04cdc532",
-  "notes": "Banking and telecom review: F returns to the captured focus, M finds marked required fields, V finds fields reported invalid, and G cycles verified grids. In a grid, arrows review adjacent exposed cells, H reads the row, and K reads the column. No changes or transactions are sent."
+  "version": "0.55.81",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.81/KasaSetup-0.55.81-x64.exe",
+  "sha256": "a77fcde2dc64ecfa0740c32527a11e0a17d48146a397597ba7cea27445a9a750",
+  "notes": "Java accessibility starts without blocking initial speech. Banking and workplace review can read exposed Java controls without activating them. Automatic screen recognition discards outdated captures after window or focus changes, and a timed-out OCR helper is restarted on the next request."
 }
