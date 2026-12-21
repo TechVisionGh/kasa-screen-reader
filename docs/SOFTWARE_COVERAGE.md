@@ -246,3 +246,22 @@ versions, custom groups, datasheets and report contents remains outstanding.
 - https://learn.microsoft.com/en-us/office/vba/api/access.docmd.selectobject
 - https://learn.microsoft.com/en-us/office/vba/api/access.application.gethiddenattribute
 - https://learn.microsoft.com/en-us/office/vba/api/access.application.currentobjectname
+
+## Access datasheet and report review (0.55.79)
+
+Kasa+Alt+Shift+U reads a bounded snapshot of visible cells in the actual focused
+semantic UIA grid, grouped by native GridItem positions and verified linked
+column headers. It reads exposed display metadata, not entire database records.
+Left/Right and Up/Down navigate adjacent exposed cells; R/C read up to 20 exposed
+cells of a row/column, F returns to captured focus. No implicit scrolling,
+realization, focus, record motion, saving or SQL execution. Unverified-header
+values are withheld and hidden/protected/foreign/ambiguous cells excluded.
+Kasa+Alt+Shift+E provides read-only local OCR for displayed Access reports and
+other Access windows, with no pointer routing or printing. Both reviews block
+the speech transcript viewer and use the existing single-worker watchdog.
+Live Access testing remains necessary; provider omissions and OCR accuracy
+limit coverage. These commands cannot read report pages not currently displayed.
+
+- https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementinggriditem
+- https://support.microsoft.com/en-us/access/preview-and-print-a-report
+- https://support.microsoft.com/en-us/accessibility/access/keyboard-shortcuts-for-access

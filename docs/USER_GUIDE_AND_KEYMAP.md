@@ -546,9 +546,10 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
-| Kasa+Alt+Shift+E | Supported studio and video applications: review visible screen text locally, including text not exposed to Windows. |
+| Kasa+Alt+Shift+E | Access, supported studio and video applications: review visible screen text locally, including text not exposed to Windows. |
 | Kasa+Alt+Shift+G | Access native field navigation on an existing clean form record. |
 | Kasa+Alt+Shift+N | Access native database object catalog and guarded Navigation Pane selection. |
+| Kasa+Alt+Shift+U | Access: read-only grid snapshot with row and column review. |
 | Kasa+Alt+Shift+B | Banking control review (read only). |
 | Kasa+Alt+Shift+T | Telecom control review (read only). |
 | Kasa+Alt+Shift+L | Loops, stems and live music control review. |
@@ -732,6 +733,41 @@ changes hidden attributes or invokes actions on database records. Partial or
 unavailable catalogs are reported and cannot select. Live Windows validation
 with a disposable database is required, including custom Navigation Pane groups
 and Access Runtime configurations.
+
+**Microsoft Access: datasheet and report text review**
+
+Focus a cell in an open Access datasheet, then press Kasa+Alt+Shift+U. Kasa
+locates the nearest semantic grid containing keyboard focus in the foreground
+window and reads a bounded snapshot of its exposed visible cells. It uses the
+provider's GridItem row/column positions and linked visible column headers:
+these are grid coordinates, not guaranteed database record IDs. It reports
+actual exposed text, blank values, zero and available check states. Protected,
+clipped, hidden, nested, duplicate and foreign grid cells are excluded. If a
+column label cannot be verified, the snapshot withholds the corresponding value
+rather than guessing.
+
+Use Left/Right to review columns, Up/Down to review adjacent rows, Home/End to
+review the first/last exposed cell in a row, R to read up to 20 exposed cells in
+the current row, C for the column, F to return to captured focus, and Escape to
+close. Enter repeats the cell. A missing adjacent cell is announced; the review
+does not scroll or jump over it. The snapshot is read-only and must be reopened
+after navigating through Access itself. It never invokes Grid.GetItem, reads a
+DAO recordset, changes focus, commits a record or executes SQL. If the provider
+does not expose the grid, use Access's standard navigation (Up/Down for
+records and Tab for fields in Navigation mode) and Kasa+Ctrl+Shift+E to read
+the actual focused field where available.
+
+For an open report, Print Preview or any Access window, Kasa+Alt+Shift+E now
+offers a read-only local OCR snapshot of visible text. Use Up/Down and section
+letters to review; Enter, Space or Escape closes without moving the mouse or
+clicking. It does not open another report, print, change pages or infer table
+structure from OCR. Use the native report navigation and rescan the new page.
+OCR is recognition, not guaranteed transcription or a secure redaction tool;
+do not scan a screen containing credentials. Both reviews require a foreground
+Access window and the speech transcript viewer off. Diagnostics record counts
+and failure categories rather than record data. Actual provider and print
+preview versions require acceptance tests on Windows with disposable data.
+
 
 
 **Microsoft Access: focused field and datasheet**

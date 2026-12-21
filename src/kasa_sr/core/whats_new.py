@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.79": "Microsoft Access: Kasa plus Alt plus Shift plus U opens a read-only visible grid snapshot. Arrows review rows and columns, R reads the exposed row, C the exposed column. Escape returns to Access. Kasa plus Alt plus Shift plus E reads visible Access report or window text using local OCR without clicks.",
     "0.55.78": "Microsoft Access: Kasa plus Alt plus Shift plus N reviews saved tables, queries, forms and reports. T, Q, F and R move by object type. With no open database objects and a complete catalog, Enter or X previews a Navigation Pane selection and Y confirms. Kasa does not open or run the object.",
     "0.55.77": "Microsoft Access: Kasa plus Alt plus Shift plus G reviews eligible native fields in tab order on an existing clean form record. Press Enter or X to preview moving focus, Y to confirm. Kasa verifies the active form, record and field before and after the focus request; no data edit or save is sent.",
     "0.55.76": "CapCut: native control review now reads available selection states. Press Kasa plus Alt plus Shift plus J, T for timeline, S for exposed selected timeline items, X to preview selecting an exposed item and Y to confirm. In visible text review, Enter locates rechecked text with the pointer without clicking.",

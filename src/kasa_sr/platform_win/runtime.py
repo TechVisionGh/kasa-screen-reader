@@ -209,6 +209,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("studio_review", self._studio_review_request)
         im.register_handler("access_field_navigation", self._access_field_navigation_request)
         im.register_handler("access_object_navigation", lambda: self._access_field_navigation_request(catalog=True))
+        im.register_handler("access_datasheet_review", lambda: self._studio_review_request("access_datasheet"))
         im.register_handler("capcut_visual_review", lambda: self._studio_review_request("capcut_visual"))
         im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
         im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
@@ -8053,7 +8054,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "Open the application you want to review first."
         if self._focus_state()[0] or self.sr.speech.asleep or getattr(self, "secure", False):
             return "Control review is unavailable in a protected session."
-        if task_profile in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None):
+        if task_profile in READ_ONLY_PROFILES | {"access_datasheet"} and getattr(self.sr.speech, "_viewer_path", None):
             return "Turn off the speech transcript viewer before reviewing confidential workplace data."
         app = (process_name(pid) or "").casefold().removesuffix(".exe")
         if not app:
@@ -8062,14 +8063,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         office_names = {"msaccess": "Microsoft Access", "excel": "Excel", "winword": "Word",
                         "powerpnt": "PowerPoint", "outlook": "Outlook", "onenote": "OneNote",
                         "mspub": "Publisher", "visio": "Visio", "winproj": "Project"}
-        if task_profile == "capcut_visual":
-            # Keep the existing gesture and CapCut behavior; extend it only to
-            # identified studio applications, not arbitrary confidential windows.
-            key = studio.key if studio else "reaper" if app in ("reaper", "reaper64") else ""
-            program = key + "_visual"
-            if program not in STUDIO_VISUAL_PROFILES:
-                return "Open CapCut Desktop or a supported studio application first."
-            title = (studio.name if studio else "REAPER") + " visible text"
+        if task_profile == "access_datasheet":
+            if app != "msaccess":
+                return "Open a Microsoft Access datasheet and focus a cell first."
+            program, title = "access_datasheet", "Access datasheet"
+        elif task_profile == "capcut_visual":
+            # Access report text is local and read-only. Existing studio routing is unchanged.
+            if app == "msaccess":
+                if getattr(self.sr.speech, "_viewer_path", None):
+                    return "Turn off the speech transcript viewer before reviewing Access visible text."
+                program, title = "access_visual", "Microsoft Access visible text"
+            else:
+                key = studio.key if studio else "reaper" if app in ("reaper", "reaper64") else ""
+                program = key + "_visual"
+                if program not in STUDIO_VISUAL_PROFILES:
+                    return "Open CapCut Desktop, Microsoft Access or a supported studio application first."
+                title = (studio.name if studio else "REAPER") + " visible text"
         elif task_profile in SPECIAL_PROFILES:
             program, title = task_profile, SPECIAL_PROFILES[task_profile]
         elif studio:
@@ -8083,7 +8092,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # All other foreground windows, including employer-specific applications.
             # No executable-name assumptions about the customer's software.
             program, title = "workplace", "Window"
-        title += " control review"
+        title += " review" if program == "access_datasheet" else " control review"
         if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == title:
             self._close_transient_mode("control review closed")
             return title + " closed."
@@ -8100,7 +8109,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
 
         visual = program in STUDIO_VISUAL_PROFILES
-        route_visual = visual
+        route_visual = visual and program != "access_visual"
         switch_adjustment = adjustment == "toggle"
         clip_selection = adjustment == "select_clip"
         if adjustment is not None:
@@ -8149,7 +8158,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         and foreground_process_id() == pid
                         and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
                         and not self._focus_state()[0] and not self.sr.speech.asleep
-                        and not (program in READ_ONLY_PROFILES and getattr(self.sr.speech, "_viewer_path", None))
+                        and not (program in READ_ONLY_PROFILES | {"access_datasheet", "access_visual"}
+                                 and getattr(self.sr.speech, "_viewer_path", None))
                         and not getattr(self, "secure", False)
                         and (not visual or (foreground_window_rect() == target and virtual_screen_rect() == desktop)))
             except Exception:
@@ -8174,7 +8184,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def choose(item):
             if visual:
                 if not route_visual:
-                    return "Visible text review closed. To activate a recognized line, use Kasa plus O and verify its position."
+                    return "Visible text review closed. No action sent to Access."
                 if not item.bounds or not scope() or getattr(self, "_mouse_held", set()):
                     return "That text cannot be located safely. Open visible text review again."
                 return self._studio_review_start(hwnd, pid, title, selected=item, program=program)
@@ -8188,6 +8198,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             outcome, reason = None, ""
             try:
                 if not valid():
+                    return
+                if program == "access_datasheet":
+                    from ..apps.datasheet_review import DatasheetPick
+                    from .access_datasheet import scan_datasheet
+                    reader = UIAReader()
+                    entries, limited = scan_datasheet(reader, hwnd, pid, valid)
+                    if not valid():
+                        return
+                    outcome = True
+                    attempt.finish(True)
+                    self.log(f"access datasheet review cells={len(entries)} partial={int(limited)}")
+                    if not entries:
+                        self.say("No visible grid cells with verified positions were exposed. Focus an Access datasheet cell. "
+                                 "Use Kasa plus Control plus Shift plus E for the active field, or Kasa plus Alt plus Shift plus E for local visible text.")
+                        return
+                    pick = DatasheetPick(entries, limited)
+                    pick.review_scope = scope
+                    if valid():
+                        self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
                     return
                 if visual:
                     ocr = self._get_ocr()

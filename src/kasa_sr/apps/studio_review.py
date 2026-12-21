@@ -61,6 +61,7 @@ def toggle_state_text(state):
 
 STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
                           ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve")}
+STUDIO_VISUAL_PROFILES["access_visual"] = "access"
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
 WORK_PROFILES = frozenset(("access", "office", "workplace")) | READ_ONLY_PROFILES
 SPECIAL_PROFILES = {
