@@ -1,6 +1,6 @@
 {
-  "version": "0.55.87",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.87/KasaSetup-0.55.87-x64.exe",
-  "sha256": "6bec9720bf343b42595df272cc0e0ce427c8bf901a3f18ca585c8a5892f40ade",
-  "notes": "Braille and remote-help speech outputs no longer block local speech. Slow displays receive the latest item and remote speech has a bounded queue. Typing discards outdated navigation and reading feedback without discarding queued alerts."
+  "version": "0.55.88",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.88/KasaSetup-0.55.88-x64.exe",
+  "sha256": "bf0aed63fade38a4f7a5092eb0006a0180577ce08c2bbfebbf16246826fb8cbe",
+  "notes": "When speech is busy, important announcements are kept ahead of lower priority messages. Canceled readings are marked correctly and waiting readers wake promptly. With typing echo off, pending alerts can resume instead of waiting for another spoken key."
 }
