@@ -381,6 +381,13 @@ class ReviewItem:
     toggle_available: bool = False
     timeline_container: tuple[tuple[int, ...], str, int] | None = None
 
+    required: bool | None = None
+    data_valid: bool | None = None
+    descriptions: tuple[str, ...] = ()
+    explicit_blank: bool = False
+    grid_key: tuple[int, ...] = ()
+    grid_name: str = ""
+
     @property
     def section(self) -> str:
         if self.is_timeline_item:
@@ -428,6 +435,15 @@ class ReviewItem:
             parts.append("read only")
         elif self.read_only is False:
             parts.append("editable")
+        if self.program in READ_ONLY_PROFILES:
+            if self.explicit_blank:
+                parts.append("blank")
+            if self.required is True:
+                parts.append("required")
+            if self.data_valid is False:
+                parts.append("field data reported invalid")
+            if self.descriptions:
+                parts.append("description: " + "; ".join(self.descriptions))
         if self.can_adjust:
             parts.append("adjustable slider")
         if self.can_toggle:

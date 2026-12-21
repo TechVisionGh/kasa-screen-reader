@@ -265,3 +265,19 @@ limit coverage. These commands cannot read report pages not currently displayed.
 - https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementinggriditem
 - https://support.microsoft.com/en-us/access/preview-and-print-a-report
 - https://support.microsoft.com/en-us/accessibility/access/keyboard-shortcuts-for-access
+
+
+## Banking and telecom form validation and table review (0.55.80)
+
+Read-only foreground review now exposes explicit required-field markings, invalid
+field data, blank values, safe DescribedBy relationships, item status and expansion
+state. F returns to captured focus, M cycles marked required fields and V cycles
+reported invalid fields. Missing properties are unknown, not proof of validation.
+
+G cycles individually verified grids; arrows navigate adjacent exposed coordinates,
+H reads the current exposed row and K the column. Matching containing-grid identity
+and explicit unit row/column spans are required; ambiguous duplicates, merged cells
+and gaps are not treated as navigable cells. Separate tables with identical labels
+are never combined. All review remains bounded and read-only with no native action,
+transaction or financial decision. Synthetic fixtures do not certify real employer
+banking/telecom systems; sanitized Windows acceptance testing remains necessary.

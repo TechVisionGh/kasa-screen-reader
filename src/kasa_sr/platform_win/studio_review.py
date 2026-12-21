@@ -12,6 +12,9 @@ RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
 VALUE, RANGE, SELECTED, TOGGLE = 30045, 30047, 30079, 30086
 AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN = 30011, 30018, 30046, 30064, 30065
 ROW_HEADERS, COLUMN_HEADERS = 30084, 30085
+REQUIRED, VALID, DESCRIBED_BY = 30025, 30103, 30105
+GRID_ROW_SPAN, GRID_COLUMN_SPAN, GRID_CONTAINER = 30066, 30067, 30068
+BUSINESS_FIELD_ROLES = (50002, 50003, 50004, 50007, 50013, 50015, 50016, 50025, 50029)
 ITEM_STATUS, EXPAND_STATE = 30026, 30070
 MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
 RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP = 30048, 30049, 30050, 30052
@@ -19,7 +22,9 @@ TOGGLE_AVAILABLE = 30041
 SELECTION_ITEM_AVAILABLE, SELECTION_CONTAINER = 30036, 30080
 CAPCUT_PROPS = (SELECTION_ITEM_AVAILABLE, SELECTION_CONTAINER)
 ADJUST_PROPS = (RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP, TOGGLE_AVAILABLE)
-BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS)
+BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS,
+                  REQUIRED, VALID, DESCRIBED_BY, ITEM_STATUS, EXPAND_STATE,
+                  GRID_ROW_SPAN, GRID_COLUMN_SPAN, GRID_CONTAINER)
 PROPS = (RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN,
          VALUE, RANGE, SELECTED, TOGGLE)
 
@@ -118,7 +123,7 @@ def _relationships(el, names):
     except Exception:
         label = None
     groups = ((label,) if label else (), _related_headers(el, ROW_HEADERS),
-              _related_headers(el, COLUMN_HEADERS))
+              _related_headers(el, COLUMN_HEADERS), _related_headers(el, DESCRIBED_BY))
     resolved = []
     for group in groups:
         labels = []
@@ -173,7 +178,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
     visited = 0
     limited = False
 
-    def visit(el, depth, context, in_grid=False, ancestors=()):
+    def visit(el, depth, context, in_grid=False, ancestors=(), nearest_grid=(), grid_name=""):
         nonlocal visited, limited
         if not valid():
             return
@@ -188,7 +193,9 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         role = role if type(role) is int else 0
         row_headers = column_headers = ()
         position = None
-        read_only = None
+        read_only = required = data_valid = None
+        descriptions = ()
+        grid_key = ()
         if business:
             # Never infer labels by adjacency or read from another window.
             if _credential(el) or any(credential_label(part) for part in context):
@@ -196,7 +203,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             relations = _relationships(el, names)
             if relations is None:
                 return  # linked label/header was not safely readable
-            labels, row_headers, column_headers = relations
+            labels, row_headers, column_headers, descriptions = relations
             if not name and labels:
                 name = labels[0]
             if in_grid:
@@ -204,20 +211,36 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                 column = _get(el, GRID_COLUMN, explicit=True)
                 if type(row) is int and type(column) is int and row >= 0 and column >= 0:
                     position = (row + 1, column + 1)
+                    # A structural ancestor alone is insufficient to establish
+                    # cell identity, especially in nested grids.
+                    spans = (_get(el, GRID_ROW_SPAN, explicit=True), _get(el, GRID_COLUMN_SPAN, explicit=True))
+                    if (nearest_grid and names.get(nearest_grid) is not None
+                            and _related_key(_get(el, GRID_CONTAINER, explicit=True)) == nearest_grid
+                            and all(type(span) is int and span == 1 for span in spans)):
+                        grid_key = nearest_grid
             if role in (50003, 50004, 50025, 50029):
                 state = _get(el, READ_ONLY, explicit=True)
                 if type(state) is bool:
                     read_only = state
+            if role in BUSINESS_FIELD_ROLES:
+                state = _get(el, REQUIRED, explicit=True)
+                required = state if type(state) is bool else None
+                state = _get(el, VALID, explicit=True)
+                data_valid = state if type(state) is bool else None
         elif program in WORK_PROFILES and role in (50002, 50003, 50004, 50015, 50016, 50025):
             if credential_label(name) or any(credential_label(part) for part in context):
                 return
         focusable = _get(el, FOCUSABLE) is True
         enabled = _get(el, ENABLED) is True
-        value = value_text(_get(el, VALUE, explicit=True), _get(el, RANGE, explicit=True))
-        status = clean(_get(el, ITEM_STATUS, explicit=True)) if music else ""
-        expand = _get(el, EXPAND_STATE, explicit=True) if music else None
+        raw_value = _get(el, VALUE, explicit=True)
+        value = value_text(raw_value, _get(el, RANGE, explicit=True))
+        explicit_blank = business and role in BUSINESS_FIELD_ROLES and isinstance(raw_value, str) and raw_value == "" and not value
+        status = clean(_get(el, ITEM_STATUS, explicit=True)) if music or business else ""
+        if business and credential_label(status):
+            status = ""
+        expand = _get(el, EXPAND_STATE, explicit=True) if music or business else None
         expand = expand if type(expand) is int and expand in (0, 1, 2) else None
-        if depth and type(role) is int and role in ROLES and (name or focusable or value or position or status):
+        if depth and type(role) is int and role in ROLES and (name or focusable or value or position or status or required is True or data_valid is False or explicit_blank):
             # Pro Tools and Resolve may expose useful clip names or timecode only as text.
             # Include those labels in known panel contexts, not arbitrary project prose.
             panel_label = (bool(name) and (program in WORK_PROFILES or program == "capcut" or
@@ -242,7 +265,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
                                   position, row_headers, column_headers, read_only, status, expand, numeric,
-                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True, timeline)
+                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True, timeline,
+                                  required, data_valid, descriptions, explicit_blank, grid_key, grid_name if grid_key else "")
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context
@@ -254,6 +278,9 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             key = _key(_get(el, RUNTIME))
             if key and name:
                 next_ancestors = (*ancestors, (key, name, role))
+        next_grid, next_grid_name = nearest_grid, grid_name
+        if business and role in (50028, 50036):
+            next_grid, next_grid_name = _key(_get(el, RUNTIME)), name
         kids = el.GetCachedChildren()
         if kids:
             for i in range(kids.Length):
@@ -263,7 +290,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                     limited = True
                     break
                 try:
-                    visit(kids.GetElement(i), depth + 1, next_context, in_grid or role in (50028, 50036), next_ancestors)
+                    visit(kids.GetElement(i), depth + 1, next_context, in_grid or role in (50028, 50036), next_ancestors, next_grid, next_grid_name)
                 except Exception:
                     limited = True  # A stale child must not make all other controls unreadable.
 

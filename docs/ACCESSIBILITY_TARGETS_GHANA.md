@@ -75,6 +75,11 @@ Test Windows-compatible alternatives and any officially supported web interface 
 - In 0.55.70, banking and telecom review additionally uses explicit foreground
   field labels, grid positions, table headers and editable/read-only states where
   the accessibility provider exposes them. Telecom adds D for records and tables.
+- In 0.55.80, F returns to captured focus, M cycles marked required fields and V
+  cycles fields reported invalid. G cycles verified grids; arrows, H and K read
+  exposed adjacent cells, rows and columns without sending native actions.
+  Only explicit provider information and same-window safe relationships are used;
+  missing fields and errors remain unknown, and this is not transaction validation.
   Test with unlabeled edits with a linked label, repeated cell values with different
   headers, explicit zero-based positions, missing relationships and protected fields.
   No vendor integration or production-data test is implied.

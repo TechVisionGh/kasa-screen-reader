@@ -823,6 +823,16 @@ and column numbers, linked row/column headers and the value. It reports read-onl
 or editable only when the provider supplies this state, not from a guess. A field
 with an unsafe or unresolved supplied relationship is excluded rather than reading
 potentially protected content. Credential-like automation IDs are also checked.
+From 0.55.80, F returns to the captured focused control, M cycles exposed fields
+explicitly marked required, and V cycles fields the provider reports as invalid.
+Kasa reads explicitly blank values, linked visible descriptions and supplied item
+status/expansion states. No reported errors does not mean a form is valid or complete.
+G enters or cycles verified grids, then returns to normal review after the last
+grid. In grid mode the arrows move to adjacent exposed cells, H reads the exposed
+row and K the exposed column (up to 20 cells per group). Grid navigation requires
+an unambiguous cell identity, matching containing-grid relationship and unit spans;
+gaps, merged cells and duplicate coordinates are not guessed. Category keys return
+to ordinary review. Reopen after navigating or scrolling in the original application.
 This does not make the review itself editable or bypass a provider's missing data.
 Banking and telecom reviews are strictly read-only; Enter or Space closes without
 moving focus. Escape closes all modes. Turn off the speech transcript viewer

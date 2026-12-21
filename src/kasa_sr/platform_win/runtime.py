@@ -8425,6 +8425,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                      program=program, adjustment=direction)
 
                 pick_type = StudioAdjustmentPick if program in ADJUSTMENT_PROFILES or program == "capcut" else PickList
+                if program in READ_ONLY_PROFILES:
+                    from ..apps.business_review import BusinessReviewPick
+                    pick_type = BusinessReviewPick
                 pick = pick_type(title, entries, lambda item: item.speech(), choose,
                                  on_letter=jump, help_text=hint)
                 pick.review_scope = scope
