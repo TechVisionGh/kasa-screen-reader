@@ -1595,7 +1595,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "I don't have a page to navigate. Ask me to scan the screen for visible text."
         if self.mode == "ocr":
             from .winevents import foreground_window
-            captured_buffer, captured_area = getattr(self, "_ocr_capture", (None, None))
+            captured_buffer, captured_area = getattr(self, "_ocr_review_target",
+                                                      getattr(self, "_ocr_capture", (None, None)))
             if buffer is not captured_buffer or not captured_area or captured_area[0] != foreground_window():
                 return "This screen review is from another view. Ask me to scan the screen again."
             if target or intent in ("next_heading", "previous_heading", "list_controls", "list_buttons"):
@@ -2808,6 +2809,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "app"  # sleep mode: every key goes to the program
         if mode in ("browse", "focus") and (not self._keyboard_focus_is_current() or self._browser_transition_active()):
             return "app"
+        if mode == "ocr":
+            from .winevents import foreground_window
+            captured, area = getattr(self, "_ocr_review_target", (None, None))
+            if captured is self.buffer and area and foreground_window() != area[0]:
+                return "app"  # never swallow keys in a different window
         buf = getattr(self, "buffer", None)
         if mode == "browse" and (buf is None or not buf.items):
             return "app"  # still reading the page: keys work in the page as usual, never "still loading"
@@ -3322,6 +3328,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         try:
             speech = self.sr.speech
+            nav_at_start = getattr(self, "_last_nav_key", 0.0)
             speech.stop(clear_pending=True)
             if getattr(self, "_audio_awake", None) is not None:
                 self._audio_awake.refresh()
@@ -3346,6 +3353,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if ((busy is not None and time.monotonic() - busy > 1.5)
                     or (worker is not None and not worker.is_alive())):
                 self._restart_focus("Ctrl+Alt+K")  # silence can be focus tracking stuck, not the voice
+            if (nav_at_start != getattr(self, "_last_nav_key", 0.0)
+                    or name == "none" or (sys.platform == "win32" and name == "console")):
+                # Never replace freshly requested focus with a delayed welcome.
+                # A silent/unavailable backend is also not a successful restart.
+                if getattr(self, "_wake", None) is not None:
+                    self._wake.set()
+                return
             self._loading_said = time.monotonic()
             self._loading_rec = speech.speak("Loading Kasa Screen Reader, please wait.",
                                               priority=SpeechPriority.URGENT_ALERT)
@@ -4262,8 +4276,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         token = self._begin_recognition() if token is None else token
         result = self._capture_ocr_review(scope, token, target, node)
         if result.startswith("Screen recognition,"):
-            result += (" Press Enter to click the current line or Escape to finish." if scope == "window"
-                       else " Use arrows to read. Escape to finish.")
+            captured, area = getattr(self, "_ocr_capture", (None, None))
+            result += (" Press Enter to click the current line or Escape to finish."
+                       if captured is self.buffer and area else " Use arrows to read. Escape to finish.")
         with self._recognition_lock:
             if token == self._recognition_generation and result:
                 self.say(result, SpeechPriority.DIRECT_REQUEST)
@@ -4272,15 +4287,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
         from ..vision_comm.windows_ocr import foreground_window_rect, virtual_screen_rect
         from .vision_util import focused_control_rect
+        from .uia_adapter import foreground_process_id, process_name
+        from ..vision_comm.remote_review import remote_client_name
         token = self._begin_recognition() if token is None else token
         def valid():
-            return token == self._recognition_generation and not self._focus_state()[0]
+            return (token == self._recognition_generation and not self._focus_state()[0]
+                    and not getattr(self, "secure", False))
         try:
             if not valid():
                 return ""
             target = target if target is not None else foreground_window_rect()
             if target != foreground_window_rect() or not target[0]:
                 return "The screen changed during recognition. Ask me to scan again."
+            remote = remote_client_name(process_name(foreground_process_id()))
+            reader = getattr(self, "_uia_reader", None)
+            focus_events = getattr(reader, "focus_event_count", 0)
             area = target[1:]
             if scope == "screen":
                 area = virtual_screen_rect()
@@ -4290,29 +4311,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 area = focused_control_rect(node.bounds, area)
             if area is None or min(area[2:]) <= 0:
                 return "The requested area is not visible."
-            lines = self._get_ocr().recognize(*area)
+            ocr = self._get_ocr()
+            if not valid() or foreground_window_rect() != target:
+                return "The screen changed during recognition. Ask me to scan again." if valid() else ""
+            lines = ocr.recognize(*area)
             with self._recognition_lock:
                 if not valid():
                     return ""
                 if (foreground_window_rect() != target
+                        or (remote and (reader is not getattr(self, "_uia_reader", None)
+                                        or focus_events != getattr(reader, "focus_event_count", 0)))
                         or (scope == "control" and self._focus_node() is not node)
                         or (scope == "screen" and virtual_screen_rect() != area)):
                     return "The screen changed during recognition. Ask me to scan again."
                 if not lines:
                     return "No visible text found."
-                # Only original window review has click coordinates. Whole-screen and control scans are read-only.
-                items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center if scope == "window" else None)
+                # A remote surface can redraw behind the same HWND and rectangle.
+                # It does not expose a verified native target for a pixel click.
+                clickable = scope == "window" and not remote
+                items = [BrowseItem(TEXT, ln.text, key=str(i), handle=ln.center if clickable else None)
                          for i, ln in enumerate(lines)]
                 if self.mode != "ocr":
                     self._before_ocr = (self.mode, self.buffer)
-                self.buffer = BrowseBuffer(items, title="OCR")
-                self._ocr_capture = (self.buffer, target) if scope == "window" else (None, None)
+                self.buffer = BrowseBuffer(items, title=f"{remote} visible text" if remote else "OCR")
+                self._ocr_capture = (self.buffer, target) if clickable else (None, None)
+                self._ocr_review_target = self.buffer, target
+                self._ocr_remote_buffer = self.buffer if remote else None
                 self.mode = "ocr"
-                return (f"Screen recognition, {len(items)} lines. Say next line or use the arrow keys to read. "
+                prefix = f"{remote} visible text, read only. " if remote else ""
+                return (f"Screen recognition, {len(items)} lines. {prefix}"
+                        "Say next line or use the arrow keys to read. "
                         f"{items[0].name[:250]}")
-        except Exception:
+        except Exception as exc:
             if valid():
-                self.log("OCR failed:\n" + traceback.format_exc())
+                self.log("OCR failed: " + type(exc).__name__)
                 return "Screen recognition failed."
             return ""
         finally:
@@ -4366,6 +4398,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             job.stop()  # you left the PDF: stop recognising the rest of it
             self._pdf_job = None
         self._ocr_capture = None, None
+        self._ocr_review_target = None, None
+        self._ocr_remote_buffer = None
         self.mode, self.buffer = getattr(self, "_before_ocr", ("app", None))
 
     # ----------------------------------------------------------- PDFs with text recognition (Kasa+Alt+P)
@@ -6023,6 +6057,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             say("OCR finished.", SpeechPriority.KEYBOARD_NAV)
             return
         if cmd in ("enter", "space") and self.mode == "ocr":
+            if self.buffer is not None and self.buffer is getattr(self, "_ocr_remote_buffer", None):
+                say("Remote screen recognition is read only. Escape returns to the remote session.",
+                    SpeechPriority.KEYBOARD_NAV)
+                return
             item = self.buffer.current if self.buffer else None
             if item is not None and item.handle:
                 from ..vision_comm.windows_ocr import click_at, foreground_window_rect
@@ -9053,6 +9091,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             hwnd = foreground_window()
             entering_window = bool(hwnd and hwnd != st.get("observed_hwnd"))
             if entering_window:
+                review, area = getattr(self, "_ocr_review_target", (None, None))
+                if self.mode == "ocr" and review is self.buffer and area and area[0] != hwnd:
+                    self._leave_ocr()
+                    self.mode, self.buffer = "app", None
                 st["observed_hwnd"] = hwnd
                 st["switch_started"] = time.monotonic()
                 st["switch_query_ms"] = None
@@ -12195,10 +12237,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._watch_health().note_repair("keyboard_hook")
 
     def _watch_speech(self) -> None:
-        msg = self.sr.speech.check_health()
-        if msg:
-            self.log(msg)  # do not cut off the recovered speech with a diagnostic announcement
-            self._watch_health().note_repair("speech_engine")
+        # A replacement synthesizer can take several seconds to initialise.
+        # Keep the keyboard/focus watchdog independent and allow one check only.
+        lock = self.__dict__.setdefault("_speech_watch_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return
+        def check():
+            health = self._watch_health()
+            try:
+                speech = self.sr.speech
+                msg = speech.check_health()
+                if msg:
+                    self.log(msg)
+                    health.note_repair("speech_engine")
+                worker = speech.worker
+                if getattr(speech, "_recovery_token", None) is not None:
+                    health.record("speech_engine", False, "recovering")
+                elif worker is None or not worker.is_healthy():
+                    health.record("speech_engine", False, "backend_unavailable")
+                elif worker.backend_name == "console" and sys.platform == "win32":
+                    health.record("speech_engine", False, "silent_fallback")
+                else:
+                    health.record("speech_engine", True)
+            except Exception as exc:
+                health.record("speech_engine", False, type(exc).__name__)
+            finally:
+                lock.release()
+        try:
+            threading.Thread(target=check, name="kasa-speech-watch", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
 
     def _watch_dictionaries(self) -> None:
         reloaded = self.sr.check_dictionaries()
@@ -12236,7 +12305,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _watchdog_tick(self) -> None:
         health = self._watch_health()
         for name, check in (("keyboard_hook", self._watch_keyboard), ("focus_watch_scheduler", self._check_focus_thread),
-                            ("speech_engine", self._watch_speech), ("dictionaries", self._watch_dictionaries),
+                            ("speech_watch_scheduler", self._watch_speech), ("dictionaries", self._watch_dictionaries),
                             ("clipboard", self._watch_clipboard)):
             health.guard(name, check)
         ticks = getattr(self, "_watch_ticks", 0) + 1

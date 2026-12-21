@@ -495,11 +495,7 @@ class SpeechEngine:
             if self.worker is not None:
                 (self.worker.pause if self.paused else self.worker.resume)()
                 if not self.paused and self._unsent is not None:
-                    rec, pitch_delta = self._unsent
-                    if self.current_utterance is rec:
-                        rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
-                        rec.audio_device = self.active_audio_device
-                        self._emit(rec, pitch_delta)
+                    self._resume_unsent_locked()
             return "Speech paused." if self.paused else "Speech resumed."
 
     def repeat_last_spoken(self) -> Optional[UtteranceRecord]:
@@ -516,21 +512,38 @@ class SpeechEngine:
 
     # -------------------------------------------------------------- recovery
     def restart_speech(self) -> str:
-        """Restart the voice you chose (Kasa+Ctrl+K, or Ctrl+Alt+K while Kasa runs). Unlike a reset it keeps
-        your voice, rate and settings, and goes back to your first choice of synthesizer if Kasa had fallen back."""
+        """Restart the chosen voice without holding the speech lock during driver startup."""
         with self._lock:
-            self.current_utterance = None
-            self.paused = False
+            self._stop_current()
             self.synth_healthy = True
             self.deferred_queue.clear()
-            name = "none"
-            if self._backend_factories:
-                self._backend_index = 0
-                self._last_hang_index, self._last_hang_at = None, 0.0
-                self._left_preferred_at = None
-                name = self._start_backend()
+            self._backend_index = self._preferred_index = 0
+            self._last_hang_index, self._last_hang_at = None, 0.0
+            self._left_preferred_at = None
+            self._next_recovery_at = 0.0
+            old, self.worker = self.worker, None
+            if old is not None:
+                old.close()
+            # Supersede earlier automatic recovery and let navigation replace the
+            # unsent utterance while the requested driver starts.
+            token = self._recovery_token = object()
+            factories = tuple(self._backend_factories)
+        worker, index = self._make_backend(factories, 0)
+        with self._lock:
+            if self._recovery_token is not token:
+                if worker is not None:
+                    worker.close()
+                return self.backend_name
+            self._recovery_token = None
+            name = self._install_backend(worker, index)
+            if worker is None and factories:
+                self._next_recovery_at = time.monotonic() + 5.0
+            elif worker is not None:
+                if index != self._preferred_index:
+                    self._left_preferred_at = time.monotonic()
+                self._resume_unsent_locked()
             self.recovery_events.append(f"Speech restarted on request ({name}).")
-        return name
+            return name
 
     def reset_speech(self, preserve_state_cb: Optional[Callable[[], Dict[str, object]]] = None) -> Dict[str, object]:
         """Reset speech engine and audio routing while preserving active task, caret, and draft."""
@@ -598,6 +611,26 @@ class SpeechEngine:
             threading.Thread(target=self._complete_recovery, args=(job,),
                              name="kasa-speech-recovery", daemon=True).start()
 
+    def _resume_unsent_locked(self) -> None:
+        """Recheck current speech policy before playing text held during startup."""
+        if self._unsent is not None:
+            rec, pitch_delta = self._unsent
+            if self.current_utterance is rec:
+                if not rec.force and self.silenced(rec.priority):
+                    rec.status = UtteranceStatus.SILENCED
+                    self._unsent = None
+                    self.current_utterance = None
+                    self.paused = False
+                    self._on_backend_idle()
+                elif not self.paused:
+                    rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
+                    rec.audio_device = self.active_audio_device
+                    self._emit(rec, pitch_delta)
+            else:
+                self._unsent = None
+        elif self.current_utterance is None:
+            self._on_backend_idle()
+
     def _complete_recovery(self, job) -> Optional[str]:
         token, factories, start, reason = job
         # Driver startup can take seconds; keyboard/navigation remains free to update the latest
@@ -620,14 +653,7 @@ class SpeechEngine:
                 self._left_preferred_at = time.monotonic()
             else:
                 self._left_preferred_at = None
-            if self._unsent is not None and not self.paused:
-                rec, pitch_delta = self._unsent
-                if self.current_utterance is rec:
-                    rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
-                    rec.audio_device = self.active_audio_device
-                    self._emit(rec, pitch_delta)
-            elif self.current_utterance is None:
-                self._on_backend_idle()
+            self._resume_unsent_locked()
             msg = f"Recovered from '{reason}' using {self.fallback_audio_device} ({worker.backend_name})."
             self.recovery_events.append(msg)
             return msg

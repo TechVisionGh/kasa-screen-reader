@@ -403,11 +403,18 @@ Pictures, stickers and GIFs are described when you reach them, without a key.
 
 | Keys | What it does |
 | --- | --- |
-| Kasa+O | Read the words in the window or item you are on (text recognition). Arrows read line by line; Enter clicks the words; Escape finishes. |
+| Kasa+O | Read the words in the window or item you are on (text recognition). Arrows read line by line; Enter clicks the words in ordinary local window scans; Escape finishes. |
 | Kasa+Shift+O | Keep reading new words that appear in this window (for programs that do not talk, such as some terminals). On or off. |
 | Kasa+Alt+P | Read a scanned PDF, every page. Arrows read; Escape closes. |
 | Kasa+Shift+P | Document Reader: read a page with the camera, a handwritten page, a Word or text file, or a picture or PDF. |
 | Kasa+Alt+D | Describe the scene of the video you are watching. |
+
+**Remote Desktop, Citrix and Horizon:** Kasa+O reads a snapshot of the visible remote text locally.
+Use the arrows to review it, then Escape to return keyboard control to the session. Recognised remote text
+is read only; Kasa cannot verify native controls or hidden remote password fields from a picture. Avoid
+screen recognition during credential entry. Use Kasa+Shift+O only when you want monitoring of new visible
+text. For full native control access, install a compatible screen reader inside the remote session if your
+organisation permits it.
 
 **Reading a paper page with the camera** (Kasa+Shift+P)
 

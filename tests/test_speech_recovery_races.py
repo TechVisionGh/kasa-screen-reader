@@ -268,5 +268,121 @@ class TestRecoveryRaces(unittest.TestCase):
         self.assertTrue(wait_for(lambda: ("speak", "keep reading") in fallback.calls))
 
 
+class TestExplicitRestartSafety(unittest.TestCase):
+    def test_manual_restart_keeps_navigation_responsive(self):
+        first, replacement = ControlledVoice(), ControlledVoice()
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+        def factory():
+            calls.append(1)
+            if len(calls) == 1:
+                return first
+            entered.set()
+            release.wait(3)
+            return replacement
+        engine = SpeechEngine()
+        engine.attach_backends([factory])
+        self.addCleanup(release.set)
+        self.addCleanup(lambda: engine.worker.close() if engine.worker else None)
+        restart = threading.Thread(target=engine.restart_speech, daemon=True)
+        restart.start()
+        self.assertTrue(entered.wait(1))
+        written = threading.Event()
+        def navigate():
+            engine.speak("old", SpeechPriority.KEYBOARD_NAV)
+            engine.speak("new", SpeechPriority.KEYBOARD_NAV)
+            written.set()
+        threading.Thread(target=navigate, daemon=True).start()
+        self.assertTrue(written.wait(0.5))
+        release.set()
+        restart.join(2)
+        self.assertTrue(wait_for(lambda: ("speak", "new") in replacement.calls))
+        self.assertNotIn(("speak", "old"), replacement.calls)
+
+    def test_recovery_rechecks_speech_mode_before_sending_unsent(self):
+        old, replacement = ControlledVoice(), ControlledVoice()
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+        def factory():
+            calls.append(1)
+            if len(calls) == 1:
+                return old
+            entered.set()
+            release.wait(3)
+            return replacement
+        engine = SpeechEngine()
+        engine.attach_backends([factory])
+        self.addCleanup(release.set)
+        self.addCleanup(lambda: engine.worker.close() if engine.worker else None)
+        engine.worker.start_error = "test audio failure"
+        recovery = threading.Thread(target=engine.check_health, daemon=True)
+        recovery.start()
+        self.assertTrue(entered.wait(1))
+        pending = engine.speak("not while muted", SpeechPriority.KEYBOARD_NAV)
+        engine.speech_mode = "off"
+        release.set()
+        recovery.join(2)
+        self.assertEqual(pending.status, UtteranceStatus.SILENCED)
+        self.assertIsNone(engine.current_utterance)
+        self.assertNotIn(("speak", "not while muted"), replacement.calls)
+
+    def test_watchdog_keeps_one_speech_check_in_flight(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from types import SimpleNamespace
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.log = Mock()
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        def health():
+            entered.set()
+            release.wait(2)
+            return None
+        worker = SimpleNamespace(backend_name="test", is_healthy=lambda: True)
+        speech = SimpleNamespace(check_health=Mock(side_effect=health), worker=worker, _recovery_token=None)
+        rt.sr = SimpleNamespace(speech=speech)
+        rt._watch_speech()
+        self.assertTrue(entered.wait(1))
+        rt._watch_speech()
+        speech.check_health.assert_called_once()
+        release.set()
+        self.assertTrue(wait_for(lambda: "speech_engine" in rt._watch_health().snapshot()))
+        self.assertEqual(rt._watch_health().snapshot()["speech_engine"].state, "ok")
+
+
+class TestRuntimeRestartAnnouncement(unittest.TestCase):
+    def test_navigation_during_restart_does_not_get_replaced_by_welcome(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from types import SimpleNamespace
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._speech_restart_lock = threading.Lock()
+        rt._stop = threading.Event()
+        rt._wake = threading.Event()
+        rt.log = Mock()
+        rt._last_nav_key = 10
+        speech = Mock()
+        def restart():
+            rt._last_nav_key = 20
+            return "test"
+        speech.restart_speech.side_effect = restart
+        rt.sr = SimpleNamespace(settings=SimpleNamespace(startup_sound=False), speech=speech)
+        rt._restart_speech()
+        speech.speak.assert_not_called()
+        self.assertTrue(rt._wake.is_set())
+
+    def test_failed_restart_never_claims_ready(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from types import SimpleNamespace
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._speech_restart_lock = threading.Lock()
+        rt._stop = threading.Event()
+        rt._wake = threading.Event()
+        rt.log = Mock()
+        speech = Mock()
+        speech.restart_speech.return_value = "none"
+        rt.sr = SimpleNamespace(settings=SimpleNamespace(startup_sound=False), speech=speech)
+        rt._restart_speech()
+        speech.speak.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

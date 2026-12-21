@@ -29,7 +29,7 @@ Status words: **Built** = code in v0.10.0, unit-tested; **Verified** = confirmed
 | Windows Terminal | PowerShell 7, WSL, cmd tabs | UIA text pattern + UIA notifications for new output | Speaks notifications; review buffer | Built |
 | Inaccessible terminals | PuTTY, Git Bash (mintty), MobaXterm, ConEmu | Draw text themselves; no accessible text | OCR review (Kasa+O) and automatic OCR reading of new text (Kasa+Shift+O) | Built |
 | Mainframe 3270/5250 emulators | IBM Personal Communications, Rumba, Reflection | Emulator windows; programmable through EHLLAPI | OCR now; EHLLAPI reader planned | Partial / Gap |
-| Remote desktop, Citrix, VMware | RDP, Citrix Workspace | Only pictures of the remote screen reach the PC | Local OCR with stale-capture rejection; best: install Kasa inside the remote session | Partial |
+| Remote desktop, Citrix, VMware | RDP, Citrix Workspace | Only pictures of the remote screen reach the PC | Read-only local OCR snapshot for known native clients and foreground-bound monitoring with stale-capture rejection; best: install Kasa inside the remote session | Partial |
 | PDF | Adobe Reader, Edge PDF, Foxit | Tagged PDF through MSAA/UIA; scanned PDFs are images | UIA; scanned pages via OCR | Partial |
 | Games and fully custom-drawn apps | Canvas apps, kiosks | Nothing exposed | OCR; AI screen recognition (Kasa+Shift+R) turns the picture into clickable buttons and fields | Partial |
 | Any app with unlabelled controls | Employer-built forms, icon-only toolbars | Controls without names | AI or nearby-text label suggestion, approved labels remembered per app | Built |
