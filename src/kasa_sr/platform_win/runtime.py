@@ -208,6 +208,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("sound_recorder", self._recorder_request)
         im.register_handler("studio_review", self._studio_review_request)
         im.register_handler("access_field_navigation", self._access_field_navigation_request)
+        im.register_handler("access_object_navigation", lambda: self._access_field_navigation_request(catalog=True))
         im.register_handler("capcut_visual_review", lambda: self._studio_review_request("capcut_visual"))
         im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
         im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
@@ -7795,26 +7796,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             on_line(line)
         vmix.watch(refresh_names, self._stop)
 
-    def _access_field_navigation_request(self) -> str:
+    def _access_field_navigation_request(self, *, catalog=False) -> str:
         from .winevents import foreground_window
         from .uia_adapter import foreground_process_id, process_name
+        title = "Access object navigation" if catalog else "Access field navigation"
         hwnd, pid = foreground_window(), foreground_process_id()
         if not hwnd or not pid or (process_name(pid) or "").casefold().removesuffix(".exe") != "msaccess":
-            return "Open a Microsoft Access form first."
+            return "Open a Microsoft Access database first." if catalog else "Open a Microsoft Access form first."
         if (self._focus_state()[0] or self.sr.speech.asleep or getattr(self, "secure", False)
                 or getattr(self.sr.speech, "_viewer_path", None)):
-            return "Access field navigation is unavailable in a protected session or while the speech transcript viewer is on."
-        if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == "Access field navigation":
-            self._close_transient_mode("Access field navigation closed")
-            return "Access field navigation closed."
+            return title + " is unavailable in a protected session or while the speech transcript viewer is on."
+        if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == title:
+            self._close_transient_mode(title + " closed")
+            return title + " closed."
         if self.mode not in ("app", "focus", "browse"):
             return "Close the current review first."
-        return self._access_field_navigation_start(hwnd, pid)
+        return self._access_field_navigation_start(hwnd, pid, catalog=True) if catalog else self._access_field_navigation_start(hwnd, pid)
 
-    def _access_field_navigation_start(self, hwnd, pid, selected=None) -> str:
+    def _access_field_navigation_start(self, hwnd, pid, selected=None, *, catalog=False) -> str:
         from .winevents import foreground_window
         from .uia_adapter import foreground_process_id
         from ..enterprise.access_navigation import review_access_fields, focus_access_field
+        from ..enterprise.access_catalog import review_access_objects, select_access_object, LABELS
         from ..apps.studio_review import ReviewDeadline
         from ..core.histories import PickList
 
@@ -7822,11 +7825,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         lock = self.__dict__.setdefault("_studio_review_lock", threading.Lock())
         if not lock.acquire(blocking=False):
             return "Control review is still busy. Try again in a moment."
+        title = "Access object navigation" if catalog else "Access field navigation"
         sequence = getattr(self, "_key_event_sequence", 0)
         epoch = getattr(self, "_keyboard_profile_epoch", 0)
         deadline = time.monotonic() + 4.0
         attempt = ReviewDeadline(deadline, lambda ok, reason: self._watch_health().record(
-            "access_field_navigation", ok, reason), clock=time.monotonic)
+            ("access_object_navigation" if catalog else "access_field_navigation"), ok, reason), clock=time.monotonic)
 
         def scope():
             try:
@@ -7846,8 +7850,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def report_timeout():
             if attempt.check() and current():
-                self.say("Access field navigation timed out. "
-                         + ("Focus may have moved; check the active field. " if selected is not None else "")
+                self.say(title + " timed out. "
+                         + ("Focus may have moved; check the current Access object or field. " if selected is not None else "")
                          + "Kasa will not retry until the original request returns.")
 
         def run():
@@ -7859,6 +7863,89 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 pythoncom.CoInitialize()
                 initialized = True
                 if not valid():
+                    return
+                if catalog:
+                    if selected is not None:
+                        snapshot, item = selected
+                        status = select_access_object(hwnd, snapshot, item, valid)
+                        outcome = status != "unconfirmed"
+                        reason = "unconfirmed_object_selection" if not outcome else ""
+                        report_timeout()
+                        attempt.finish(outcome, reason)
+                        if valid():
+                            self.say({
+                                "selected": "Access confirms the requested object is selected in the Navigation Pane. Nothing opened. Use Access's own keys to open it if desired.",
+                                "already": "That object is already selected. No request sent.",
+                                "stale": "The database or object state changed, or an object is open. No selection request sent.",
+                                "unconfirmed": "Access did not confirm selection. No retry. Check the Navigation Pane.",
+                            }.get(status, "Access selection could not be verified."))
+                        return
+                    snapshot = review_access_objects(hwnd, valid)
+                    if not valid():
+                        return
+                    outcome = True
+                    attempt.finish(True)
+                    if snapshot is None:
+                        self.say("The foreground Access database catalog is unavailable. Use the ordinary Navigation Pane.")
+                        return
+                    entries = snapshot.objects
+                    self.log(f"access object navigation objects={len(entries)} partial={int(snapshot.partial)}")
+                    if not entries:
+                        self.say("No eligible saved tables, queries, forms or reports were found." +
+                                 (" Partial catalog." if snapshot.partial else ""))
+                        return
+
+                    self_runtime = self
+
+                    class AccessObjectPick(PickList):
+                        explicit_adjustment_confirmation = True
+                        pending = None
+
+                        def key(self, key):
+                            if not scope():
+                                self.pending = None
+                                return "Access window changed. Review closed.", True
+                            if key in ("t", "q", "f", "r"):
+                                self.pending = None
+                                kind = "tqfr".index(key)
+                                matches = [i for i, obj in enumerate(self.entries) if obj.kind == kind]
+                                if not matches:
+                                    return f"No {LABELS[kind]} objects in this catalog.", False
+                                self.pos = next((i for i in matches if i > self.pos), matches[0])
+                                return self.current(), False
+                            if key not in ("enter", "space", "x", "y"):
+                                self.pending = None
+                                return super().key(key)
+                            if not snapshot.can_select:
+                                self.pending = None
+                                return ("Review only. Close open database objects and select a saved object in the Navigation Pane first. "
+                                        "A partial catalog cannot select objects."), False
+                            item = self.entries[self.pos]
+                            if key == "y":
+                                pending, self.pending = self.pending, None
+                                if pending is None or pending[0] is not item or time.monotonic() >= pending[1]:
+                                    return "No active object preview. Press Enter or X first.", False
+                                return self_runtime._access_field_navigation_start(hwnd, pid, (snapshot, item), catalog=True), True
+                            self.pending = None
+                            if item.current:
+                                return "That object was already selected in the snapshot.", False
+                            self.pending = (item, time.monotonic() + 30)
+                            return (f"Preview selecting {item.speech()} in the Navigation Pane. "
+                                    "No opening or query execution. Press Y within 30 seconds to confirm, or navigate to cancel."), False
+
+                    hint = ("Up and Down read objects. T tables, Q queries, F forms, R reports. Escape closes. "
+                            + ("Enter or X previews selection, Y confirms." if snapshot.can_select else
+                               "Review only: select an object with all tables, queries, forms and reports closed to enable selection."))
+                    if snapshot.partial:
+                        hint = "Partial catalog. " + hint
+                    pick = AccessObjectPick(title, entries, lambda item: item.speech(),
+                                            lambda item: "Press Enter to preview.", help_text=hint)
+                    pick.review_scope = scope
+                    current = [i for i, item in enumerate(entries) if item.current]
+                    if len(current) == 1:
+                        pick.pos = current[0]
+                    if valid():
+                        self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
                     return
                 if selected is not None:
                     status = focus_access_field(hwnd, selected, valid)
@@ -7933,7 +8020,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception as exc:
                 outcome, reason = False, type(exc).__name__
                 if valid():
-                    self.say("Native Access field navigation is unavailable. Use Tab or ordinary control review.")
+                    self.say("Native " + title + " is unavailable. Use Tab or ordinary control review.")
             finally:
                 try:
                     report_timeout()
@@ -7947,8 +8034,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             self._studio_review_timeout = report_timeout
             if selected is None:
-                self.say("Reading Access native fields.")
-            threading.Thread(target=run, name="kasa-access-field-navigation", daemon=True).start()
+                self.say("Reading Access saved objects." if catalog else "Reading Access native fields.")
+            threading.Thread(target=run, name="kasa-access-object-navigation" if catalog else "kasa-access-field-navigation", daemon=True).start()
         except Exception:
             self._studio_review_timeout = None
             lock.release()

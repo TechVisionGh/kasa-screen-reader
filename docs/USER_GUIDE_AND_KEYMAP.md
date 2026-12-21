@@ -548,6 +548,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
 | Kasa+Alt+Shift+E | Supported studio and video applications: review visible screen text locally, including text not exposed to Windows. |
 | Kasa+Alt+Shift+G | Access native field navigation on an existing clean form record. |
+| Kasa+Alt+Shift+N | Access native database object catalog and guarded Navigation Pane selection. |
 | Kasa+Alt+Shift+B | Banking control review (read only). |
 | Kasa+Alt+Shift+T | Telecom control review (read only). |
 | Kasa+Alt+Shift+L | Loops, stems and live music control review. |
@@ -707,6 +708,31 @@ If the request cannot be verified, Kasa does not retry. To read the newly focuse
 field, use Kasa+Ctrl+Shift+E. The original general review and Tab navigation remain
 available for unsupported forms, datasheets and subforms. The watchdog stores only
 counts and failure categories, not field names, database paths, bookmarks or values.
+
+**Microsoft Access: database object navigation**
+
+Press Kasa+Alt+Shift+N in the foreground Microsoft Access database. Up/Down
+review saved tables, queries, forms and reports; T, Q, F and R cycle the
+corresponding object type. Each item reports its name and open/closed state and
+whether Access identifies it as the current object. Escape closes. This uses the
+saved-object collections rather than the Navigation Pane's current filter, so
+the catalog is not a literal copy of the pane. Objects marked hidden, system
+objects and credential-labelled names are excluded. No table rows, SQL, report
+contents or database file paths are read aloud.
+
+For safe selection, first close tables, queries, forms and reports using Access
+itself, and select one saved object in the Navigation Pane. Kasa must have a
+complete, unchanged catalog and confirm the current object is closed. Enter or X
+previews selecting the chosen object; Y within 30 seconds confirms. Navigation
+cancels the preview. The native SelectObject call selects in the Navigation Pane
+without opening the object; Kasa checks the resulting selection and never
+retries an uncertain action. Use Access's own keyboard commands if you choose
+to open it. Kasa never executes a query or macro, opens a form/report, saves,
+changes hidden attributes or invokes actions on database records. Partial or
+unavailable catalogs are reported and cannot select. Live Windows validation
+with a disposable database is required, including custom Navigation Pane groups
+and Access Runtime configurations.
+
 
 **Microsoft Access: focused field and datasheet**
 

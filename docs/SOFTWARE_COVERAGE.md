@@ -226,3 +226,23 @@ required; navigation of multiple database objects and subforms remains future wo
 
 - https://learn.microsoft.com/en-us/office/vba/api/access.form.setfocus
 - https://learn.microsoft.com/en-us/office/vba/api/access.form.bookmark
+
+## Access native object catalog (0.55.78)
+
+Kasa+Alt+Shift+N reviews saved table, query, form and report names and loaded
+states using CurrentData and CurrentProject. Hidden/system and credential-labelled
+objects are excluded; the catalog is not a literal view of Navigation Pane
+filters. Up/Down and T/Q/F/R navigate its entries. Kasa permits a confirmed
+SelectObject(..., True) call only when the bounded catalog is complete, none of
+the four supported object types is loaded, a closed current object is identified
+and the catalog is unchanged on recheck. No objects are opened, queries/macros
+executed, records inspected, or database settings changed. Partial and uncertain
+results are announced without retry. The watchdog bounds review time and logs only
+counts and failure types. Real Windows acceptance testing of current Access
+versions, custom groups, datasheets and report contents remains outstanding.
+
+- https://learn.microsoft.com/en-us/office/vba/api/access.currentdata
+- https://learn.microsoft.com/en-us/office/vba/api/access.currentproject
+- https://learn.microsoft.com/en-us/office/vba/api/access.docmd.selectobject
+- https://learn.microsoft.com/en-us/office/vba/api/access.application.gethiddenattribute
+- https://learn.microsoft.com/en-us/office/vba/api/access.application.currentobjectname
