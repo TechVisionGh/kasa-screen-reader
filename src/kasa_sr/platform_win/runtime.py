@@ -454,7 +454,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if answer not in (send, copy):
             self._say_after_box("Report canceled.")
             return
-        words = self._ask_user("What went wrong? You can leave this empty.", "Kasa problem report")
+        words = self._ask_user("What went wrong? Avoid names, passwords and sensitive information. You can leave this empty.",
+                               "Kasa problem report")
         report = self._diag_report("problem", words)
         if answer == copy:
             self._copy_problem_report(report)
@@ -1686,8 +1687,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         i = best_match([n for n, _ in controls], wanted)
         if i is None:
             if self.sr.settings.debug_log:
-                self.log(f"whatsapp: no {label} button among {len(controls)} controls: "
-                         + "; ".join(sorted({n[:30] for n, _ in controls if n})[:40]))
+                self.log(f"whatsapp: no {label} button among {len(controls)} controls")
             return False
         if guard is not None and not guard():
             return False
@@ -3043,7 +3043,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if opened is not False:
                     return bool(opened)
             else:
-                self.log("whatsapp: no menu button inside the message; its buttons: " + "; ".join(names[:12]))
+                self.log(f"whatsapp: no menu button inside the message; controls={len(names)}")
         except Exception:
             self.log("whatsapp: message menu button:\n" + traceback.format_exc())
         # Newer WhatsApp: "For more options, press left or right arrow key to access context menu". Right arrow
@@ -3059,9 +3059,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             here = self._focus_node()
             if here is None:
                 continue
-            names.append(f"{here.role.value}:{(here.name or '')[:30]}")
+            names.append(here.role.value)
             if step_outcome(here, original, walking=True) == "elsewhere":
-                self.log("whatsapp: Right Arrow left the message; stopped: " + "; ".join(names))
+                self.log(f"whatsapp: Right Arrow left the message; stopped; controls={len(names)}")
                 return False
             if here.role in (Role.BUTTON, Role.MENU_ITEM) and is_message_menu_button(here.name):
                 self.hook.send_key(0x0D)
@@ -3070,7 +3070,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if opened is not False:
                     return bool(opened)
                 break
-        self.log("whatsapp: buttons passed on the way to the message menu: " + "; ".join(names))
+        self.log(f"whatsapp: buttons passed on the way to the message menu; controls={len(names)}")
         b = getattr(node, "bounds", None)
         if b is None or b.width < 2 or b.height < 2:
             return False
@@ -3339,7 +3339,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 name = speech.restart_speech()
             self.log(f"speech restarted on request: {name}" + (" (Ctrl+Alt+K)" if from_shortcut else ""))
             busy = getattr(self, "_focus_busy_since", None)
-            if busy is not None and time.monotonic() - busy > 1.5:
+            worker = getattr(self, "_focus_worker", None)
+            if ((busy is not None and time.monotonic() - busy > 1.5)
+                    or (worker is not None and not worker.is_alive())):
                 self._restart_focus("Ctrl+Alt+K")  # silence can be focus tracking stuck, not the voice
             self._loading_said = time.monotonic()
             self._loading_rec = speech.speak("Loading Kasa Screen Reader, please wait.",
@@ -3891,7 +3893,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     continue  # never echo old typing after moving to another control
                 key_context = (hwnd, received)
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
-                self.log(f"key gesture={gesture} action={action} mode={self.mode}")
+                # A queued action can be a tuple containing typed text or a user-defined label.
+                # Log only the event shape; do not log key payloads.
+                self.log(f"key dispatch: gesture={bool(gesture)} action={bool(action)} mode={self.mode}")
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
                     self._speak_current_key_feedback(action[1], action[2])
@@ -5250,8 +5254,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass
         # Never the answer itself: only whether there was one (keys and passwords stay out of the log).
-        self.log(f"box '{title}' closed: answered={bool(answer.strip())} exit={proc.returncode}"
-                 + (f" error={problem}" if problem else ""))
+        self.log(f"box closed: answered={bool(answer.strip())} exit={proc.returncode}"
+                 + (" stderr present" if problem else ""))
         if restore and before:
             self._return_to(before)  # back to your window, not the next one Windows picks
         return answer.strip()
@@ -6959,13 +6963,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         gen = getattr(self, "_focus_gen", 0)
         self._focus_thread_id = threading.get_ident()
         self._focus_busy_since = None
+        self._publish_focus_health(gen, "starting")
         try:
             from .uia_adapter import UIAReader
             reader = UIAReader()
             self._uia_reader = reader
         except Exception as exc:
+            self._publish_focus_health(gen, "failed", "uia_init_failed")
             self.log("UIA init failed:\n" + traceback.format_exc())
-            self.say(f"UI Automation is unavailable: {exc}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
+            self.say(f"UI Automation is unavailable: {type(exc).__name__}. Keyboard commands still work.", SpeechPriority.URGENT_ALERT)
             return
         # Windows sometimes refuses right after sign in or an update ("Unspecified error", owner's log 20 December);
         # without these events focus is only noticed by looking, which is slower. Try again a few times.
@@ -7026,8 +7032,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("suggestion reading error:\n" + traceback.format_exc())
             try:
                 self._focus_iteration(reader, pipe)
+                self._publish_focus_health(gen, "ok")
                 errors = 0
             except Exception:
+                self._publish_focus_health(gen, "failed", "focus_iteration_failed")
                 errors += 1
                 if errors <= 5 or errors % 100 == 0:
                     self.log(f"focus loop error #{errors}:\n" + traceback.format_exc())
@@ -8554,7 +8562,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not text:
             return
         if self.sr.settings.debug_log:
-            self.log(f"suggestion ({kind}): {text[:60]}")
+            self.log(f"suggestion ({'uia' if kind == 'uia' else 'win'}): chars={len(text)}")
         # Just after a typed letter, the suggestion follows the letter; after an arrow it replaces what is said.
         typing = time.monotonic() - getattr(self, "_last_char_time", 0.0) < 0.6
         self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name, after=typing)
@@ -8898,8 +8906,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._page_changed = time.monotonic()
         last_node = getattr(self, "_loop_state", {}).get("last_node")
         if self.sr.settings.debug_log:
-            self.log(f"app notice: app={last_node.app_name if last_node else '?'} activity={activity[:60]} "
-                     f"kind={kind} chars={len(text)}")
+            self.log(f"app notice: kind={kind} chars={len(text)}")
         if last_node is not None and last_node.app_name.upper() == "WINWORD" \
                 and time.monotonic() - getattr(self, "_last_nav_key", 0.0) < 1.5 \
                 and not self.sr.settings.report_formatting:
@@ -11609,11 +11616,48 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return bool(prev.value)
 
     # ---------------------------------------------------------------- watchdog
+    def _publish_focus_health(self, gen: int, state: str, reason: str = "") -> None:
+        # A retired worker can return after its replacement has started. It must
+        # not report a recovery for the replacement generation.
+        lock = self.__dict__.setdefault("_focus_health_lock", threading.Lock())
+        with lock:
+            if gen == getattr(self, "_focus_gen", 0):
+                previous = getattr(self, "_focus_health_state", None)
+                if previous is None or previous[:3] != (gen, state, reason):
+                    self._focus_health_state = (gen, state, reason, time.monotonic())
+
     def _check_focus_thread(self) -> None:
-        from ..core.focus_watch import focus_stuck
-        if focus_stuck(getattr(self, "_focus_busy_since", None), getattr(self, "_last_key_time", 0.0),
-                       time.monotonic(), getattr(self, "_focus_restarted_at", 0.0)):
-            self._restart_focus("stuck while keys were pressed")
+        from ..core.focus_watch import focus_stuck, RESTART_GAP_S
+        if getattr(self, "_stop", None) is not None and self._stop.is_set():
+            return
+        now = time.monotonic()
+        gen = getattr(self, "_focus_gen", 0)
+        last_key = getattr(self, "_last_key_time", 0.0)
+        last_restart = getattr(self, "_focus_restarted_at", float("-inf"))
+        health = self._watch_health()
+        ready = now - last_restart >= RESTART_GAP_S
+        # Report a stall even during the restart cooldown. A repair is not a recovery.
+        if focus_stuck(getattr(self, "_focus_busy_since", None), last_key, now, float("-inf")):
+            health.record("focus_tracking", False, "stalled")
+            if ready:
+                self._restart_focus("stuck while keys were pressed")
+            return
+        status = getattr(self, "_focus_health_state", None)
+        current = status if status and status[0] == gen else None
+        worker = getattr(self, "_focus_worker", None)
+        if worker is not None and not worker.is_alive():
+            reason = current[2] if current and current[1] == "failed" else "worker_exited"
+            health.record("focus_tracking", False, reason)
+            # Retry only when a user is waiting; do not repeatedly restart an
+            # unavailable provider while the computer is idle.
+            if ready and last_key > max(last_restart, current[3] if current else 0.0):
+                self._restart_focus("focus worker exited while keys were pressed")
+            return
+        if current and current[1] == "failed":
+            health.record("focus_tracking", False, current[2])
+        elif current and current[1] == "ok":
+            health.record("focus_tracking", True)
+        # Starting a new worker is not proof it can complete a focus iteration.
 
     def _restart_focus(self, reason: str) -> None:
         """Start a fresh focus thread; the old one leaves when (if ever) its stuck call returns."""
@@ -11627,10 +11671,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"focus tracking restarted ({reason}; step running {stuck_s:.1f}s). The old thread was at:\n"
                      + thread_stack(getattr(self, "_focus_thread_id", None)))
             self._focus_restarted_at = time.monotonic()
-            self._focus_gen = getattr(self, "_focus_gen", 0) + 1
-            self._focus_busy_since = None
+            lock_health = self.__dict__.setdefault("_focus_health_lock", threading.Lock())
+            with lock_health:
+                self._focus_gen = getattr(self, "_focus_gen", 0) + 1
+                self._focus_health_state = (self._focus_gen, "starting", "", self._focus_restarted_at)
+                self._focus_busy_since = None
             self._wake.set()  # a healthy old thread notices at once and leaves
-            threading.Thread(target=self._focus_watcher, name="kasa-focus", daemon=True).start()
+            self._focus_worker = threading.Thread(target=self._focus_watcher, name="kasa-focus", daemon=True)
+            self._focus_worker.start()
             self._watch_health().note_repair("focus_tracking")
         finally:
             lock.release()
@@ -11687,7 +11735,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _watchdog_tick(self) -> None:
         health = self._watch_health()
-        for name, check in (("keyboard_hook", self._watch_keyboard), ("focus_tracking", self._check_focus_thread),
+        for name, check in (("keyboard_hook", self._watch_keyboard), ("focus_watch_scheduler", self._check_focus_thread),
                             ("speech_engine", self._watch_speech), ("dictionaries", self._watch_dictionaries),
                             ("clipboard", self._watch_clipboard)):
             health.guard(name, check)
@@ -11794,6 +11842,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in workers]
         for t in threads:
+            if t.name == "kasa-focus":
+                self._focus_worker = t
             t.start()
         if self._mouse_on():
             self._start_mouse_thread()

@@ -649,8 +649,13 @@ requests a read-only deck status; it backs off if the bridge is unavailable and 
 and token on later attempts. It records connection, partial read and load-verification failures and observed
 recoveries as local component/reason codes, not music names, paths, passwords or audio. Press Kasa+Alt+Shift+H
 for the current session summary. To send a problem report, press Kasa+Ctrl+F12 and explicitly approve.
-Automatic diagnostics remain controlled by the existing opt-in setting. The watchdog never replays a load,
-restarts VirtualDJ, changes the mixer, or replaces the bridge DLL while VirtualDJ is running.
+Automatic diagnostics remain controlled by the existing opt-in setting. Focus tracking reports a stalled or
+exited worker as failed, and retries an exited or stuck worker with a cooldown when you are using the keyboard.
+A replacement must complete a focus iteration before Kasa reports recovery; a repair attempt alone does not
+prove speech is working. Problem reports include numeric timing and watchdog counters and omit known legacy
+content-bearing debug records. Avoid including personal information in your own report description.
+The watchdog never replays a load, restarts VirtualDJ, changes the mixer, or replaces the bridge DLL while
+VirtualDJ is running.
 
 **Studio and video programs: Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve, CapCut**
 

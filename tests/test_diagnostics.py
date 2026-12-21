@@ -1,5 +1,7 @@
 """Diagnostics never carry screen content, names or keys; error places are found in tracebacks."""
 import json
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
@@ -25,6 +27,44 @@ class TestDiagnostics(unittest.TestCase):
                        "0244123456", "bank.example.com"):
             self.assertNotIn(secret, text)
         self.assertIn("role=edit", text)  # the useful parts stay
+
+    def test_legacy_debug_payloads_and_continuations_removed(self):
+        lines = [
+            "2026-12-20T10:00:00.000 suggestion (uia): Confidential text with a name",
+            "Second line with private words",
+            "2026-12-20T10:00:01.000 app notice: app=WhatsApp activity=Private activity kind=1 chars=22",
+            "2026-12-20T10:00:02.000 whatsapp: no close button among 3 controls: Alice; Bob",
+            "2026-12-20T10:00:03.000 whatsapp: no menu button inside the message; its buttons: Private title",
+            "2026-12-20T10:00:04.000 whatsapp: Right Arrow left the message; stopped: text:Personal message",
+            "2026-12-20T10:00:05.000 whatsapp: buttons passed on the way to the message menu: button:Private label",
+            "2026-12-20T10:00:06.000 key gesture=a action=typed secret mode=app",
+            "2026-12-20T10:00:07.000 box 'Settings' closed: answered=True exit=1 error=private data",
+            "2026-12-20T10:00:08.000 suggestion (uia): chars=15",
+            "2026-12-20T10:00:09.000 app notice: kind=1 chars=22",
+            "2026-12-20T10:00:10.000 focus failed:",
+            '  File "C:/app/kasa_sr/platform_win/runtime.py", line 20, in _focus_watcher',
+            "RuntimeError: private exception detail",
+            "2026-12-20T10:00:11.000 watchdog component=focus_tracking state=failed reason=stalled failures=1 recoveries=0",
+        ]
+        report = d.build_report("problem", "0.55.73", UserSettings(), lines)
+        body = "\n".join(report["log"])
+        for secret in ("Confidential", "private", "Private", "Alice", "Bob", "Personal message", "typed secret"):
+            self.assertNotIn(secret, body)
+        self.assertIn("suggestion (uia): chars=15", body)
+        self.assertIn("app notice: kind=1 chars=22", body)
+        self.assertIn("RuntimeError", body)
+        self.assertEqual(report["errors"], {"kasa_sr/platform_win/runtime.py:20 _focus_watcher: RuntimeError": 1})
+        self.assertEqual(report["performance"]["watchdog_focus_tracking_failures"], 1)
+
+    def test_truncated_tail_skips_incomplete_multiline_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "kasa.log"
+            path.write_text(
+                "2026-12-20T10:00:00.000 suggestion (uia): " + "secret " * 100 +
+                "\nprivate continuation\n2026-12-20T10:00:01.000 slow focus query: 601ms\n",
+                encoding="utf-8")
+            lines = d.read_log_tail(path, 100)
+            self.assertEqual(lines, ["2026-12-20T10:00:01.000 slow focus query: 601ms"])
 
     def test_error_places(self):
         self.assertEqual(d.error_places(LOG),

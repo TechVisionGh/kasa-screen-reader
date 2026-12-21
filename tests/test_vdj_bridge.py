@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from kasa_sr.apps.virtualdj import (KEYS, bridge_info, install_bridge, install_message, not_connected_message,
                                     virtualdj_folders)
@@ -110,7 +111,7 @@ class TestFreeEdition(unittest.TestCase):
             self.assertEqual(install_bridge(source, [folder]), "installed")
             for sub in ("SoundEffect", "AutoStart"):
                 self.assertTrue(os.path.isfile(os.path.join(folder, "Plugins64", sub, "Kasa Bridge.dll")))
-            text = open(os.path.join(folder, "settings.xml"), encoding="utf-8").read()
+            text = (Path(folder) / "settings.xml").read_text(encoding="utf-8")
             self.assertIn(f"<masterEffects>{BRIDGE_EFFECT}</masterEffects>", text)
             self.assertTrue(os.path.isfile(os.path.join(folder, "settings.xml.kasa-backup")))
             self.assertEqual(install_bridge(source, [folder]), "current")
@@ -120,13 +121,13 @@ class TestFreeEdition(unittest.TestCase):
             folder, source = self.vdj(root, "<masterEffects>Echo</masterEffects>")
             install_bridge(source, [folder])
             self.assertIn("<masterEffects>Echo,Kasa Bridge</masterEffects>",
-                          open(os.path.join(folder, "settings.xml"), encoding="utf-8").read())
+                          (Path(folder) / "settings.xml").read_text(encoding="utf-8"))
 
     def test_waits_for_virtualdj_to_close_before_touching_its_settings(self):
         with tempfile.TemporaryDirectory() as root:
             folder, source = self.vdj(root)
             self.assertEqual(install_bridge(source, [folder], vdj_running=True), "close virtualdj")
-            self.assertIn("<masterEffects />", open(os.path.join(folder, "settings.xml"), encoding="utf-8").read())
+            self.assertIn("<masterEffects />", (Path(folder) / "settings.xml").read_text(encoding="utf-8"))
             self.assertIn("Close VirtualDJ", install_message("close virtualdj"))
             self.assertEqual(install_bridge(source, [folder]), "installed")
 

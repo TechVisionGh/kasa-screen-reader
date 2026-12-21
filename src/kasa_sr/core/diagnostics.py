@@ -7,9 +7,9 @@ Two ways, both by consent:
 * **Share diagnostics (off unless you turn it on)**: when Kasa starts, it sends a short health summary (version,
   Windows, voice, whether the last run ended in a crash, how many errors and where in Kasa's code they happened).
 
-What is never sent: what is on your screen, what you type or hear, page or window titles, file names, message
-text, passwords or keys. Every line goes through ``redact`` first; quoted text, numbers longer than four digits,
-e-mail addresses, web addresses and the user folder name are removed.
+Reports omit known content-bearing debug records (including legacy forms) and redact quoted text, long
+numbers, email and web addresses, and the user folder name. Free-text problem descriptions should not
+include personal or sensitive information. Error types and timings are retained.
 """
 from __future__ import annotations
 
@@ -32,6 +32,18 @@ _LONG_NUMBER = re.compile(r"(?<![\w.])\d{5,}(?![\w.])")
 _KEYLIKE = re.compile(r"\b[A-Za-z0-9_\-]{30,}\b")
 #: log lines that can carry personal words even after redaction
 _DROP = ("reading page", "window title", "title=", "name=", "notes=")
+_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)? +")
+# Older releases logged control labels, suggestions, activity IDs and dispatch
+# payloads. Those may contain words supplied by applications or the user.
+_LEGACY_CONTENT = re.compile(
+    r"^(?:suggestion \(.*?\):|app notice:|key gesture=|box '.*?'.*? error=|"
+    r"whatsapp: no .*? button among \d+ controls:|"
+    r"whatsapp: no menu button inside the message; its buttons:|"
+    r"whatsapp: Right Arrow left the message; stopped:|"
+    r"whatsapp: buttons passed on the way to the message menu:)", re.IGNORECASE)
+_SAFE_SUGGESTION = re.compile(r"suggestion \((?:uia|win)\): chars=\d+")
+_SAFE_NOTICE = re.compile(r"app notice: kind=\d+ chars=\d+")
+_EXCEPTION = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception|Warning))(?::.*)?$")
 
 
 def redact(line: str) -> str:
@@ -45,11 +57,29 @@ def redact(line: str) -> str:
 
 def safe_lines(lines: Iterable[str], limit: int = MAX_LINES) -> List[str]:
     out = []
+    discard_continuation = False
     for raw in lines:
-        low = raw.lower()
-        if any(d in low for d in _DROP):
+        line = raw.rstrip("\r\n")
+        timestamp = _TIMESTAMP.match(line)
+        if timestamp:
+            discard_continuation = False
+        elif discard_continuation:
             continue
-        out.append(redact(raw.rstrip("\r\n"))[:400])
+        payload = line[timestamp.end():] if timestamp else line
+        # Keep only numeric forms for these formerly content-bearing events.
+        if (_LEGACY_CONTENT.match(payload)
+                and not (_SAFE_SUGGESTION.fullmatch(payload) or _SAFE_NOTICE.fullmatch(payload))):
+            discard_continuation = bool(timestamp)
+            continue
+        if any(d in payload.lower() for d in _DROP):
+            discard_continuation = bool(timestamp)
+            continue
+        # Traceback exception messages may include provider data; retain the
+        # exception class, not the message. Frame locations remain in errors.
+        error = _EXCEPTION.fullmatch(payload)
+        if error:
+            line = (line[:timestamp.end()] if timestamp else "") + error.group(1)
+        out.append(redact(line)[:400])
     return out[-limit:]
 
 
@@ -101,11 +131,10 @@ def build_report(kind: str, version: str, settings, log_lines: List[str], speech
         "install": install_id(settings),
         "system": system_summary(version, settings, speech),
         "errors": error_places(log_lines),
+        "performance": performance_summary(log_lines),
     }
     if crashed is not None:
         report["last_run_crashed"] = crashed
-    if kind == "health":
-        report["performance"] = performance_summary(log_lines)
     if kind == "problem":
         report["description"] = redact(description.strip())[:1000]
         report["log"] = lines
@@ -143,8 +172,17 @@ def read_log_tail(path: Path, max_bytes: int = 200_000) -> List[str]:
         with open(path, "rb") as f:
             f.seek(0, 2)
             size = f.tell()
-            f.seek(max(0, size - max_bytes))
-            return f.read().decode("utf-8", "replace").splitlines()
+            start = max(0, size - max_bytes)
+            f.seek(start)
+            lines = f.read().decode("utf-8", "replace").splitlines()
+            if start:
+                # A bounded tail can begin in the middle of a multi-line
+                # sensitive debug record. Wait for the next dated log entry.
+                if lines:
+                    lines = lines[1:]
+                index = next((i for i, line in enumerate(lines) if _TIMESTAMP.match(line)), len(lines))
+                lines = lines[index:]
+            return lines
     except OSError:
         return []
 
