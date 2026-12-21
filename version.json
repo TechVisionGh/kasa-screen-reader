@@ -1,6 +1,6 @@
 {
-  "version": "0.55.83",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.83/KasaSetup-0.55.83-x64.exe",
-  "sha256": "02e0ae953953618181f8c4f83a8ed6bdb12e721fe96d5d35e6d1f836fed119d2",
-  "notes": "Changing synthesizers, resetting speech and recovering lost audio no longer hold the speech engine lock during startup. Recent navigation is kept, canceled speech stays canceled, and a late driver cannot replace a newer choice."
+  "version": "0.55.84",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.84/KasaSetup-0.55.84-x64.exe",
+  "sha256": "e899b912bf8f7c31d82c7b20eddce0b249ead80e159c2e6900e7819a0c420d76",
+  "notes": "When a slow focus read is still waiting in a window you have left, Kasa can start following the new window without waiting for the old answer. Recovery reads the new window before retrying accessibility event subscriptions."
 }
