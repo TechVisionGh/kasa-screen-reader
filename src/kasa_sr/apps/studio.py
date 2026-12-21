@@ -21,6 +21,8 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
+        if self.key == "cubase":
+            return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls."
         return f"{self.name}. Kasa plus J lists its main keys."
 
     def help(self) -> str:
@@ -39,7 +41,10 @@ PROGRAMS = (
         "C turns the metronome on or off. R record enables the track, M mutes, S solos. "
         "F2 shows the transport panel, F3 the MixConsole, F4 VST Connections, F11 VST Instruments. "
         "T adds a track. Control S saves.",
-        "Cubase 12 and later work with screen readers: buttons Cubase does not name, Kasa reads from the screen."),
+        "In MixConsole, Tab or Shift Tab moves between sections; arrows move within a focused section. "
+        "Return operates the focused switch or opens a slot. Escape closes a menu or plugin panel. "
+        "Kasa plus Alt plus Shift plus J reviews the controls exposed in this window, including values and states "
+        "when available. It can focus a control without activating it."),
     StudioProgram(
         "fl", "FL Studio", lambda n: n in ("fl", "fl64") or n.startswith("fl studio"),
         "Space plays and stops. R turns recording on or off. L switches between pattern and song. "

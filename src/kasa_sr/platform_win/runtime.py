@@ -206,6 +206,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("assistant_wake_phrase", self._assistant_wake_toggle)
         im.register_handler("assistant_summon", self._assistant_summon)
         im.register_handler("sound_recorder", self._recorder_request)
+        im.register_handler("studio_review", self._studio_review_request)
         im.register_handler("open_dictionary", self._dictionary_request)
         im.register_handler("open_community", self._open_community)
         for cmd, op in (("wa_answer_call", "answer"), ("wa_end_call", "end"), ("wa_play_voice", "play"),
@@ -7643,6 +7644,113 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._vmix_state = None
             on_line(line)
         vmix.watch(refresh_names, self._stop)
+
+    def _studio_review_request(self) -> str:
+        """Open a local, on-demand review without tying up the focus or dispatcher threads."""
+        from ..apps.studio import studio_program
+        from .uia_adapter import foreground_process_id, process_name
+        from .winevents import foreground_window
+        hwnd, pid = foreground_window(), foreground_process_id()
+        program = studio_program(process_name(pid))
+        if not hwnd or not pid or program is None or program.key != "cubase":
+            return "Studio control review is currently available in Cubase and Nuendo."
+        if self._focus_state()[0] or self.sr.speech.asleep:
+            return "Control review is unavailable in a protected session."
+        title = "Cubase and Nuendo control review"
+        if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == title:
+            self._close_transient_mode("studio review closed")
+            return title + " closed."
+        if self.mode not in ("app", "focus", "browse"):
+            return "Close the current review first."
+        return self._studio_review_start(hwnd, pid, title)
+
+    def _studio_review_start(self, hwnd, pid, title, selected=None) -> str:
+        from ..apps.studio_review import SECTION_KEYS, ordered
+        from ..core.histories import PickList
+        from .studio_review import focus_item, scan
+        from .uia_adapter import UIAReader, foreground_process_id
+        from .winevents import foreground_window
+
+        # Keep at most one worker, even if a provider hangs. Never retain UIA elements in a PickList.
+        lock = self.__dict__.setdefault("_studio_review_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return "Control review is still busy. Try again in a moment."
+        sequence = getattr(self, "_key_event_sequence", 0)
+        profile_epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        deadline = time.monotonic() + 4.0
+
+        def current():
+            return (not self._stop.is_set() and foreground_window() == hwnd
+                    and foreground_process_id() == pid
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                    and not self._focus_state()[0] and not self.sr.speech.asleep)
+
+        def valid():
+            return current() and time.monotonic() < deadline
+
+        def choose(item):
+            if not item.can_focus:
+                return "This control is available for review only. Its focus cannot be moved."
+            if foreground_window() != hwnd or foreground_process_id() != pid:
+                return "The original studio window is no longer in front."
+            return self._studio_review_start(hwnd, pid, title, selected=item)
+
+        def run():
+            try:
+                if not valid():
+                    return
+                reader = UIAReader()
+                if selected is not None:
+                    moved = focus_item(reader, hwnd, pid, selected, valid)
+                    if current():
+                        self.say("Focus moved." if moved else
+                                 "That control is no longer safe to focus. Open control review again.")
+                    return
+                found, limited = scan(reader, hwnd, pid, valid)
+                if not current():
+                    return
+                if not valid():
+                    self.say("The studio did not respond in time. Try again after its window is ready.")
+                    return
+                entries = ordered(item for item, _ in found)
+                if not entries:
+                    self.say("No named or reviewable controls were exposed in this window. Try opening "
+                             "MixConsole with F3, or use Tab and Kasa's existing screen text recognition.")
+                    return
+                def jump(letter, item):
+                    section = SECTION_KEYS.get(letter)
+                    if section is None:
+                        return None
+                    for index, entry in enumerate(pick.entries):
+                        if entry.section == section:
+                            pick.pos = index
+                            return pick.current()
+                    return "No exposed " + section.lower() + "."
+                hint = ("Up and Down review the snapshot. T tracks, M mixer, R transport, O other. "
+                        "Enter or Space moves focus only, never activates. Escape closes. "
+                        "Reopen to read current values.")
+                if limited:
+                    hint = "Partial review. " + hint
+                pick = PickList(title, entries, lambda item: item.speech(), choose,
+                                on_letter=jump, help_text=hint)
+                if valid():
+                    self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
+            except Exception as exc:
+                if current():
+                    self.say("Kasa could not read these studio controls. Try another window or use Tab.")
+                    self.log(f"studio review failed: {type(exc).__name__}")
+            finally:
+                lock.release()
+
+        try:
+            if selected is None:
+                self.say("Reading studio controls.")
+            threading.Thread(target=run, name="kasa-studio-review", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
+        return ""
 
     @staticmethod
     def _is_kasa_j(gesture: str) -> bool:

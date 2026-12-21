@@ -162,6 +162,7 @@ class InputManager:
             GestureBinding("Kasa+Alt+I", "vdj_install_bridge",
                            "VirtualDJ: install Kasa Bridge, the helper that lets Kasa read VirtualDJ"),
             GestureBinding("Kasa+Alt+J", "open_community", "Join the Kasa testers community on WhatsApp to share issues"),
+            GestureBinding("Kasa+Alt+Shift+J", "studio_review", "Cubase or Nuendo: review exposed tracks, mixer and transport controls"),
             GestureBinding("Kasa+Alt+F12", "toggle_share_diagnostics", "Share a small health summary when Kasa starts (on/off)"),
             GestureBinding("Kasa+Q", "quit", "Turn Kasa off (press twice to confirm)"),
             GestureBinding("Kasa+U", "check_update", "Check for a Kasa update and install it"),

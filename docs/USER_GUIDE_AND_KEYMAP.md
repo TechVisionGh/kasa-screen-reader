@@ -545,6 +545,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+End | Terminal: read the last line of output. |
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
+| Kasa+Alt+Shift+J | Cubase or Nuendo: review exposed track, mixer and transport controls and move focus without activating. |
 | Kasa+Alt+K | VirtualDJ: your keyboard shortcuts; add, change or remove one. |
 | Kasa+Alt+I | Install Kasa Bridge, the helper that lets Kasa read VirtualDJ, in the free and Pro editions. Kasa finds VirtualDJ's folder itself, copies the helper into its sound effects and adds "Kasa Bridge" to VirtualDJ's master effects (keeping a copy of VirtualDJ's settings), then tells you the result. VirtualDJ must be closed for that last step; if it is open, Kasa finishes by itself once you close it. Kasa Bridge passes the sound through untouched. You can also say "install VirtualDJ bridge" to the assistant. |
 
@@ -575,6 +576,34 @@ name; when focus lands on one, Kasa reads the words shown on it from the screen,
 works in any program, banking software too, and can be turned off in Settings, Object presentation, "Read the
 words on buttons a program leaves unnamed". Ableton Live 12 and Cubase 12 and later are built to work with screen
 readers: in Live's preferences, turn on Use Tab to Move Focus.
+
+**Cubase and Nuendo: track, mixer and transport control review**
+
+Open the Project window, MixConsole (F3), or a Channel Settings window. Press Kasa+Alt+Shift+J
+in any keyboard profile to review the named or otherwise reviewable controls Windows UI Automation exposes in
+that foreground window. This does not use a cloud service or a MIDI bridge. It is a snapshot, not live meters;
+if a control or its value is not exposed by Cubase, it cannot be reported reliably. Reopen the list for fresh values.
+
+| Key in the review | Action |
+| --- | --- |
+| Up / Down, Ctrl+Home / Ctrl+End, Page Up / Page Down | Read controls, including exposed values and states. |
+| T | First exposed track or channel control. |
+| M | First exposed mixer or effects control. |
+| R | First exposed transport or timeline control. |
+| O | First other control. |
+| Enter / Space | Move keyboard focus to the named, available control, if it still matches. Does not press or change it. |
+| Escape | Leave review without changing the project. |
+
+Where exposed, parent names distinguish similarly named controls on different tracks. A missing value or
+toggle state is not assumed to be zero or off. Hidden/protected controls are omitted, and very large windows
+can produce a partial review. Unavailable items are review only. If the window exposes no controls, use
+the existing OCR command for visible text; it cannot confirm a parameter value or pressed state.
+
+In Cubase 15 MixConsole, Tab and Shift+Tab cycle focused sections; arrows navigate within a focused section;
+Return operates a switch or opens a slot, and Escape closes a pop-up or plug-in panel. These are Cubase keys,
+not Kasa commands, and depend on focus and the user's key configuration. See the
+[Steinberg MixConsole navigation manual](https://www.steinberg.help/r/cubase-pro/15.0/en/cubase_nuendo/topics/mixconsole/mixconsole_navigating_t.html).
+The control review uses the same Windows API in Nuendo; versions and plug-in accessibility may vary.
 
 **vMix (live video production and streaming)**
 
