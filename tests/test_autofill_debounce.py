@@ -18,7 +18,7 @@ class TestAutofillDebounce(unittest.TestCase):
         self.rt._loop_state = {"last_node": self.node}
         self.rt._focused_hwnd = 10
         self.rt.sr.speech.speak = Mock()
-        self.rt.sr.speech.stop = Mock()
+        self.rt.sr.speech.stop_for_typing = Mock()
         self.rt.say = Mock()
         self.reader = SimpleNamespace(focus_event_count=1, read_selection=Mock(return_value="tube.com"))
 

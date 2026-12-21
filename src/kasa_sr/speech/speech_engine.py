@@ -489,6 +489,20 @@ class SpeechEngine:
                 self.deferred_queue.clear()
             self._stop_current()
 
+    def stop_for_typing(self) -> None:
+        """Cancel existing audio and old navigation/reading queued before typing.
+
+        Unlike repeated generic stop(), send only one cancellation and preserve
+        queued alerts and background messages.
+        """
+        with self._lock:
+            stale = [r for r in self.deferred_queue
+                     if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
+            for rec in stale:
+                self.deferred_queue.remove(rec)
+                rec.status = UtteranceStatus.INTERRUPTED
+            self._stop_current()
+
     def _stop_current(self) -> None:
         """Stop audio and update the active record while holding the speech lock."""
         if self.current_utterance is not None:

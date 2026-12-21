@@ -153,6 +153,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.hook = None
         self._wake = threading.Event()  # set on every key so focus is checked immediately
         self._speech_restart_lock = threading.Lock()
+        from ..core.speech_output import SpeechOutput
+        # Braille should follow the latest item; remote help retains a short
+        # ordered backlog but may not freeze local speech on a slow connection.
+        self._braille_output = SpeechOutput(self._deliver_braille, capacity=1, name="kasa-braille-output",
+                                            on_error=self.log)
+        self._remote_speech_output = SpeechOutput(self._deliver_remote_speech, capacity=16,
+                                                  name="kasa-remote-speech", on_error=self.log)
+        self._braille_io_lock = threading.Lock()
         self._wa_close_lock = threading.Lock()
         self._offline_assistant_lock = threading.Lock()
         self._assistant_summoned = threading.Event()
@@ -3637,7 +3645,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._backspace_unsaid = False
             self._last_char_time = time.monotonic()
             if self.sr.settings.interrupt_on_typing:
-                self.sr.speech.stop()  # you are typing: stop reading the long message, like NVDA does
+                self.sr.speech.stop_for_typing()  # stop stale reading and character feedback, not pending alerts
             res = self.echo.on_char(action[5:], protected=protected)
             if not protected and node is not None and node.role in (Role.EDIT, Role.COMBOBOX) \
                     and self.mode not in ("browse", "ocr"):
@@ -5015,19 +5023,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          SpeechPriority.DIRECT_REQUEST)
             return
         old = getattr(self, "_braille_display", None)
-        if old is not None:
-            old.close()
+        self._braille_output.discard()
         self._braille_display = display
         self._braille_view = BrailleView(display.cells)
+        self._braille_route_context = None
         self.log(f"braille display: {display.cells} cells")
         self.say(f"Braille display connected, {display.cells} cells.", SpeechPriority.DIRECT_REQUEST)
+        if old is not None:
+            old.close()
 
     def _on_spoken(self, text: str) -> None:
         self._braille_follow(text)
         remote = getattr(self, "_remote", None)
-        if remote is not None and getattr(self, "_remote_role", "") == "controlled":
-            from ..remote.session import speak_message
-            remote.send(speak_message(text))
+        if (remote is not None and getattr(self, "_remote_role", "") == "controlled"
+                and not self.sr.security.private_mode and not getattr(self, "_secret_box_open", False)):
+            self._remote_speech_output.offer(remote, text)
+        elif self.sr.security.private_mode or getattr(self, "_secret_box_open", False):
+            self._remote_speech_output.discard()
+
+    def _deliver_remote_speech(self, remote, text: str) -> None:
+        # Jobs belong only to their original, explicitly authorized session.
+        if (self._stop.is_set() or remote is not getattr(self, "_remote", None)
+                or getattr(self, "_remote_role", "") != "controlled"
+                or self.sr.security.private_mode or getattr(self, "_secret_box_open", False)):
+            return
+        from ..remote.session import speak_message
+        remote.send(speak_message(text))
 
     # ------------------------------------------------------------------ remote help (as NVDA Remote)
     def _remote_menu(self) -> str:
@@ -5131,6 +5152,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _remote_end(self, reason: str) -> None:
         remote, self._remote = getattr(self, "_remote", None), None
+        if getattr(self, "_remote_speech_output", None) is not None:
+            self._remote_speech_output.discard()
         if self.hook is not None:
             self.hook.remote_capture = None
         if remote is not None:
@@ -5144,12 +5167,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _braille_follow(self, text: str, cursor: Optional[int] = None) -> None:
         display, view = getattr(self, "_braille_display", None), getattr(self, "_braille_view", None)
-        if display is None or view is None or not text:
-            return
-        try:
+        if display is not None and view is not None and text:
+            from .winevents import foreground_window
+            buffer = self.buffer if self.mode in ("browse", "focus") else None
+            item = buffer.current if buffer is not None else None
+            context = (foreground_window(), buffer, item)
+            self._braille_output.offer(display, view, text, cursor, context)
+
+    def _deliver_braille(self, display, view, text, cursor, context) -> None:
+        with self._braille_io_lock:
+            if (self._stop.is_set() or display is not getattr(self, "_braille_display", None)
+                    or view is not getattr(self, "_braille_view", None)):
+                return
+            self._braille_route_context = None
             display.write(view.show(text, cursor))
-        except Exception:
-            self.log("braille write:\n" + traceback.format_exc())
+            self._braille_route_context = (display, *context)
 
     def _braille_keys(self, keys, routers) -> None:
         """Keys on the display, as NVDA maps the HID standard: thumb keys pan, routing keys act, the joystick and
@@ -5160,16 +5192,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         what, value = braille_action(keys, routers)
         if what == "pan":
-            cells = view.pan(value)
-            if cells is not None:
-                display.write(cells)
+            with self._braille_io_lock:
+                if display is not getattr(self, "_braille_display", None):
+                    return
+                cells = view.pan(value)
+                if cells is not None:
+                    display.write(cells)
         elif what == "route":
-            pos = view.route(value)
+            with self._braille_io_lock:
+                if display is not getattr(self, "_braille_display", None):
+                    return
+                pos = view.route(value)
+                text = view.text
+                context = getattr(self, "_braille_route_context", None)
             if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
+                from .winevents import foreground_window
+                # Do not activate a different web control just because a slow
+                # physical display still shows the item that you left.
+                if (context is None or context[0] is not display or context[1] != foreground_window()
+                        or context[2] is not self.buffer or context[3] is not self.buffer.current):
+                    return
                 self._request("activate", self.buffer.line_action_item())
-            elif pos is not None and pos < len(view.text):
+            elif pos is not None and pos < len(text):
                 from ..core.braille_keys import word_at
-                self.say(word_at(view.text, pos), SpeechPriority.DIRECT_REQUEST)
+                self.say(word_at(text, pos), SpeechPriority.DIRECT_REQUEST)
         elif what == "keys" and self.hook is not None:
             self.hook.send_chord(value)
         elif what == "type" and self.hook is not None:
@@ -12714,11 +12760,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     pass
             self._release_mouse_buttons()  # never leave a mouse button held down
             self._stop.set()
+            self._braille_output.close()
+            self._remote_speech_output.close()
             self._audio_awake.stop()
+            if getattr(self, "_remote", None) is not None:
+                self._remote.stop()  # withdraw consent before any hardware shutdown can block
             if getattr(self, "_braille_display", None) is not None:
                 self._braille_display.close()
-            if getattr(self, "_remote", None) is not None:
-                self._remote.stop()  # closing Kasa ends remote help at once
             try:
                 from .ps_spare import SPARE
                 if SPARE is not None:

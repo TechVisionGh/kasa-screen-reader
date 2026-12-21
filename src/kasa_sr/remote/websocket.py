@@ -93,6 +93,8 @@ class WebSocket:
         if self.closed:
             raise WebSocketClosed("closed")
         with self._send_lock:
+            if self.closed:
+                raise WebSocketClosed("closed")
             self.sock.sendall(encode_frame(payload, opcode))
 
     def recv(self) -> Optional[str]:
@@ -110,12 +112,13 @@ class WebSocket:
     def close(self) -> None:
         if self.closed:
             return
+        # A blocked sendall must never prevent withdrawing remote consent.
+        # Close transport immediately rather than waiting for a close frame.
+        self.closed = True
         try:
-            with self._send_lock:
-                self.sock.sendall(encode_frame(b"\x03\xe8", 8))
+            self.sock.shutdown(socket.SHUT_RDWR)
         except Exception:
             pass
-        self.closed = True
         try:
             self.sock.close()
         except Exception:
