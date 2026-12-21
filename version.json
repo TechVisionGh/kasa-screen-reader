@@ -1,6 +1,6 @@
 {
-  "version": "0.55.89",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.89/KasaSetup-0.55.89-x64.exe",
-  "sha256": "90426138e28f2b859eb0f6e45d303cc4f3900b1b39a08c8fd7f2923ffb403934",
-  "notes": "Kasa Assistant understands next control and previous control, rejects spoken prohibitions, and asks before Enter, cutting text, closing tabs or refreshing. Prompts wait for their own speech completion and microphone recovery retries the current device. Unidentified mouse clicks are blocked in voice commands."
+  "version": "0.55.92",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.92/KasaSetup-0.55.92-x64.exe",
+  "sha256": "afef8bbcf87e79553ae5876554117f841d1f69b9bb440c2e8d739b57389435c4",
+  "notes": "Kasa Assistant continues listening after WhatsApp sending, battery queries and speech-rate changes. Command matching skips impossible matches and rejects ambiguous ties. When a recognizer fails, it repeats the original question rather than accepting a confirmation without context and retries transient background failures promptly."
 }
