@@ -1,6 +1,6 @@
 {
-  "version": "0.55.76",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.76/KasaSetup-0.55.76-x64.exe",
-  "sha256": "d09b4160e22c7d7f3e4b160870830a9dc6c33e5379a5495213e5015d943814ff",
-  "notes": "CapCut: native control review now reads available selection states. Press Kasa plus Alt plus Shift plus J, T for timeline, S for exposed selected timeline items, X to preview selecting an exposed item and Y to confirm. In visible text review, Enter locates rechecked text with the pointer without clicking."
+  "version": "0.55.78",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.78/KasaSetup-0.55.78-x64.exe",
+  "sha256": "9f06eee022ea434add30ff6328513ce0ec2ca2f25d1c12d365ad0dd5cc7c245f",
+  "notes": "Microsoft Access: Kasa plus Alt plus Shift plus N reviews saved tables, queries, forms and reports. T, Q, F and R move by object type. With no open database objects and a complete catalog, Enter or X previews a Navigation Pane selection and Y confirms. Kasa does not open or run the object."
 }
