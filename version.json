@@ -1,6 +1,6 @@
 {
-  "version": "0.55.88",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.88/KasaSetup-0.55.88-x64.exe",
-  "sha256": "bf0aed63fade38a4f7a5092eb0006a0180577ce08c2bbfebbf16246826fb8cbe",
-  "notes": "When speech is busy, important announcements are kept ahead of lower priority messages. Canceled readings are marked correctly and waiting readers wake promptly. With typing echo off, pending alerts can resume instead of waiting for another spoken key."
+  "version": "0.55.89",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.89/KasaSetup-0.55.89-x64.exe",
+  "sha256": "90426138e28f2b859eb0f6e45d303cc4f3900b1b39a08c8fd7f2923ffb403934",
+  "notes": "Kasa Assistant understands next control and previous control, rejects spoken prohibitions, and asks before Enter, cutting text, closing tabs or refreshing. Prompts wait for their own speech completion and microphone recovery retries the current device. Unidentified mouse clicks are blocked in voice commands."
 }
