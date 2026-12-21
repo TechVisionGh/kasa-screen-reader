@@ -27,7 +27,7 @@ class ReaperKeys(unittest.TestCase):
                               ("shift+down", "param_fine_down"), ("shift+enter", "param_apply"),
                               ("shift+escape", "param_cancel"),
                               ("r", "transport_monitor"), ("c", "position"), ("s", "selection"),
-                              ("i", "items"), ("a", "armed")):
+                              ("i", "items"), ("a", "armed"), ("n", "markers"), ("g", "tempo"), ("d", "routing")):
             self.assertEqual(router.route("kasa+z", 5, active=True, enabled=True), "reaper:layer")
             self.assertEqual(router.route(key, 5, active=True, enabled=True), "reaper:" + expected)
         monitor = reaper.CompressorFeedback()
@@ -39,6 +39,60 @@ class ReaperKeys(unittest.TestCase):
         self.assertEqual(monitor.update("REAPER is busy. Try again.", 4), "")
         self.assertEqual(monitor.update(sample(-6), 5), "")
         self.assertIn("-1.0", monitor.update(sample(-1), 6))
+
+    def test_universal_layer_preserves_profile_keys_and_is_only_active_in_reaper(self):
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        for profile in ("standard", "navigator", "classic"):
+            rt = runtime(profile, AccessibleNode("a", "Track", Role.LIST_ITEM, "reaper"))
+            with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+                if profile != "classic":
+                    self.assertIsNone(rt._reaper_key("kasa+z"))
+                    self.assertIsNone(rt._reaper_key("kasa+tab"))
+                    self.assertIsNone(rt._reaper_key("n"))
+                self.assertEqual(rt._reaper_key(reaper.UNIVERSAL_LAYER), "reaper:layer")
+                self.assertEqual(rt._reaper_key("n"), "reaper:markers")
+                self.assertIsNone(rt._reaper_key("n"))
+                self.assertEqual(rt._reaper_key(reaper.UNIVERSAL_LAYER), "reaper:layer")
+                rt._focus_state.return_value = True, False
+                self.assertIsNone(rt._reaper_key("d"))
+                rt._focus_state.return_value = False, False
+                rt._focus_node.return_value = AccessibleNode("b", "Other", Role.WINDOW, "chrome")
+                self.assertIsNone(rt._reaper_key(reaper.UNIVERSAL_LAYER))
+            for layout in ("desktop", "laptop"):
+                im = InputManager()
+                im.apply_profile(profile, layout)
+                self.assertFalse(im.is_bound(reaper.UNIVERSAL_LAYER))
+
+    def test_all_profiles_dispatch_read_only_reaper_layer(self):
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        for profile in ("standard", "navigator", "classic"):
+            rt = runtime(profile, AccessibleNode("a", "Track", Role.LIST_ITEM, "reaper"))
+            rt._key_event_sequence = 12
+            rt._reaper_bridge = Mock()
+            rt._reaper_bridge.request.return_value = "Edit cursor 2: 120 BPM"
+            def inline(*args, target, **kwargs):
+                return Mock(start=target)
+            with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10), \
+                 patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline):
+                rt._reaper_dispatch("tempo", (10, 12))
+                rt._reaper_bridge.request.assert_called_once()
+                self.assertEqual(rt._reaper_bridge.request.call_args.args, ("tempo",))
+                rt._reaper_bridge.request.reset_mock()
+                rt._reaper_dispatch("tempo", (10, 11))
+                rt._reaper_bridge.request.assert_not_called()
+                rt.sr.speech.asleep = True
+                rt._reaper_dispatch("tempo", (10, 12))
+                rt._reaper_bridge.request.assert_not_called()
+
+    def test_watchdog_only_records_health_metadata(self):
+        self.assertEqual(reaper.bridge_health(reaper.NOT_CONNECTED), (False, "not_connected"))
+        self.assertEqual(reaper.bridge_health("Unsupported REAPER command."), (False, "unsupported_command"))
+        self.assertEqual(reaper.bridge_health("The REAPER command could not be completed."), (False, "command_failed"))
+        self.assertEqual(reaper.bridge_health("Routing for Private Project. Track Send 1."), (True, ""))
+        self.assertIsNone(reaper.bridge_health("REAPER is busy. Try again."))
+        self.assertIsNone(reaper.bridge_health(""))
 
     def test_transport_feedback_retries_latest_only_when_idle(self):
         feedback = reaper.TransportFeedback()
@@ -329,7 +383,7 @@ class LuaSyntax(unittest.TestCase):
 local selected, project, now, playing, count, envelopes, override = "a", "project", 1, 0, 1, 0, -1
 local values = {D_VOL=1, D_PAN=0, I_AUTOMODE=0, I_PANMODE=3}
 local ext, deferred, changes, undo, guid = "", nil, 0, 0, "effect1"
-local repeat_setting, item_count = 0, 1
+local repeat_setting, item_count, marker_count = 0, 1, 2
 local fxvalue, fxwrites, revision, step, is_toggle = .25, 0, 0, 0, false
 local ident, enabled, offline, fxenv = "param-id", true, false, false
 reaper = {
@@ -341,6 +395,23 @@ reaper = {
   GetTrackName=function(t) return true, t end, GetTrackGUID=function(t) return "guid-"..t end,
   GetMediaTrackInfo_Value=function(_,k) return values[k] or 0 end,
   GetPlayStateEx=function() return playing end, CountSelectedTracks2=function() return count end,
+  EnumProjectMarkers3=function(_,i)
+    assert(i<=100)
+    if i>=marker_count then return 0 end
+    if i==0 then return 1,false,1,0,"Start",7 end
+    return 1,true,2,6,"Chorus",i+10
+  end,
+  TimeMap_GetTimeSigAtTime=function(_,t) if t==2 then return 4,4,120 else return 3,4,130 end end,
+  GetMasterTrack=function() return "master" end, GetParentTrack=function() return nil end,
+  GetTrackNumSends=function(_,cat) if cat==1 then return 2 else return 1 end end,
+  GetTrackSendName=function(_,i) return true,({ "Headphones 1/2", "Speakers 3/4", "Reverb" })[i+1] end,
+  GetTrackReceiveName=function(_,i) assert(i==0); return true,"Vocal" end,
+  GetTrackSendInfo_Value=function(_,cat,i,k)
+    if k=="D_VOL" then return cat==-1 and .5 or 1 end
+    if k=="B_MUTE" then return cat==1 and i==1 and 1 or 0 end
+    if k=="I_SENDMODE" then return cat==0 and 3 or 0 end
+    error("unexpected property")
+  end,
   GetSetRepeatEx=function(_,v) assert(v==-1); return repeat_setting end,
   GetCursorPositionEx=function() return 2 end, GetPlayPositionEx=function() return 7 end,
   format_timestr_pos=function(t) return tostring(t) end, GetProjectName=function() return "Test" end,
@@ -414,6 +485,23 @@ assert(execute("items"):find("Audio") and execute("items"):find("length 4.000 se
 item_count=21; assert(execute("items"):find("First 20")); item_count=0; assert(execute("items"):find("No media"))
 assert(execute("armed"):find("No record armed")); values.I_RECARM=1; assert(execute("armed"):find("Track 1"))
 assert(changes==2 and undo==2)
+assert(execute("markers"):find("Marker 7, Start"))
+assert(execute("markers"):find("Region 11, Chorus") and execute("markers"):find("contains edit cursor"))
+marker_count=101; assert(execute("markers"):find("First 100")); marker_count=0
+assert(execute("markers"):find("No project markers")); marker_count=2
+assert(execute("tempo"):find("120.00 BPM, 4 over 4",1,true))
+assert(not execute("tempo"):find("Play position"))
+playing=1; assert(execute("tempo"):find("130.00 BPM, 3 over 4",1,true)); playing=0
+values.B_MAINSEND=1
+local route=execute("routing")
+assert(route:find("Master send: enabled",1,true))
+assert(route:find("Track send 1, Reverb",1,true) and route:find("post effects",1,true))
+assert(route:find("Receive 1, Vocal",1,true) and route:find("-6.0 decibels",1,true))
+assert(route:find("Hardware output 1, Headphones 1/2",1,true))
+assert(route:find("Hardware output 2, Speakers 3/4, 0.0 decibels, muted",1,true))
+selected="master"; assert(not execute("routing"):find("Master send")); selected="a"
+count=2; assert(execute("routing"):find("Select exactly one")); count=1
+assert(changes==2 and undo==2 and fxwrites==0)
 
 -- The effect edit is separate from read-only review. Preview never writes.
 execute("param_first")

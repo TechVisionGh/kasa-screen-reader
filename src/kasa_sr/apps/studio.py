@@ -61,7 +61,7 @@ PROGRAMS = (
         "Alt 2 Arrangement View, Alt 3 Clip View. Control T adds an audio track, Control Shift T a MIDI track. "
         "Tab and Shift Tab move between controls, Control Tab to the next control in the same row. "
         "Control S saves.",
-        "In Live 12, enable Use Tab Key to Move Focus in Display and Input settings. Control comma opens settings. Alt O opens Options, including Accessibility."),
+        "In Live 12, enable Use Tab Key to Move Focus in Display and Input settings. Control comma opens settings. Alt O opens Options, including Accessibility. Kasa plus Alt plus Shift plus J reviews exposed controls; S selects scenes and loops, B browser and samples."),
     StudioProgram(
         "protools", "Pro Tools", lambda n: n.startswith(("protools", "pro tools")),
         "Space plays and stops. Control Space records. Control equals switches between the Edit and Mix windows. "

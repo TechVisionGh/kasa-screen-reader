@@ -29,7 +29,8 @@ SECTIONS = ("Tracks and channels", "Mixer and effects", "Transport and timeline"
 SECTION_KEYS = dict(zip("tmro", SECTIONS))
 PRO_TOOLS_SECTIONS = ("Tracks and clips", "Mixer and inserts", "Edit timeline and transport", "Other controls")
 RESOLVE_SECTIONS = ("Media and bins", "Timeline and playback", "Inspector and effects", "Other controls")
-ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arrangement", "Other controls")
+ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arrangement",
+                    "Scenes and loops", "Browser and samples", "Other controls")
 FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Other controls")
 VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties",
                   "Projects and navigation", "Text and captions", "Audio and music",
@@ -70,7 +71,7 @@ PROFILES = {
                               "Try the Edit or Mix window."),
     "resolve": ReviewProfile(RESOLVE_SECTIONS, "btio", "B media and bins, T timeline and playback, I inspector and effects, O other.",
                              "Try the Media, Edit, Fairlight or Inspector panel."),
-    "ableton": ReviewProfile(ABLETON_SECTIONS, "tmro", "T tracks and clips, M mixer and devices, R transport and arrangement, O other.",
+    "ableton": ReviewProfile(ABLETON_SECTIONS, "tmrsbo", "T tracks and clips, M mixer and devices, R transport and arrangement, S scenes and loops, B browser and samples, O other.",
                              "Try the Session, Arrangement, Clip or Device view."),
     "fl": ReviewProfile(FL_SECTIONS, "cmro", "C channels and patterns, M mixer and plugins, R playlist and transport, O other.",
                         "Try the Channel Rack, Playlist or Mixer."),
@@ -187,8 +188,24 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
         if role in (50012, 50020):
             return WORK_SECTIONS[3]
         return WORK_SECTIONS[4]
-    if program in ("ableton", "fl"):
-        sections = ABLETON_SECTIONS if program == "ableton" else FL_SECTIONS
+    if program == "ableton":
+        # Browser results may be named after instruments/effects; keep them in
+        # the actual browser panel. Otherwise prefer the exposed control label.
+        if re.search(r"\b(browser|places|collections|library|samples?|packs?|presets?)\b", words):
+            return ABLETON_SECTIONS[4]
+        groups = (
+            (3, r"\b(scenes?|loops?|looping|clip launch|launch quantiz\w*|launch quantis\w*|follow actions?|clip slots?)\b"),
+            (1, r"\b(mixer|devices?|plug.?ins?|effects?|volume|pan|gain|fader|mute|solo|sends?|returns?|routing|record arm|record enable|monitor(?:ing)?)\b"),
+            (2, r"\b(transport|timeline|arrangement|tempo|bpm|play|stop|record|metronome|position|playhead|timecode)\b"),
+            (0, r"\b(tracks?|clips?|session|instruments?)\b"),
+        )
+        for label in (name.casefold(), " ".join(context).casefold()):
+            for index, pattern in groups:
+                if re.search(pattern, label):
+                    return ABLETON_SECTIONS[index]
+        return ABLETON_SECTIONS[-1]
+    if program == "fl":
+        sections = FL_SECTIONS
         if re.search(r"\b(mixer|device|devices|plugin|plug-in|effects?|volume|pan|gain|fader|mute|solo|sends?|returns?|routing|record arm|record enable)\b", words):
             return sections[1]
         if re.search(r"\b(transport|timeline|playlist|arrangement|tempo|play|stop|record|metronome|position|playhead|loop|timecode)\b", words):
@@ -284,6 +301,8 @@ class ReviewItem:
     row_headers: tuple[str, ...] = ()
     column_headers: tuple[str, ...] = ()
     read_only: bool | None = None
+    item_status: str = ""
+    expand_state: int | None = None
 
     @property
     def section(self) -> str:
@@ -319,6 +338,13 @@ class ReviewItem:
             parts.append(state)
         if self.selected is True:
             parts.append("selected")
+        elif self.selected is False and self.program in ("ableton", "live_music"):
+            parts.append("not selected")
+        if self.item_status and self.item_status.casefold() not in {p.casefold() for p in parts}:
+            parts.append(self.item_status)
+        expanded = {0: "collapsed", 1: "expanded", 2: "partially expanded"}.get(self.expand_state)
+        if expanded and expanded not in parts:
+            parts.append(expanded)
         if self.read_only is True:
             parts.append("read only")
         elif self.read_only is False:

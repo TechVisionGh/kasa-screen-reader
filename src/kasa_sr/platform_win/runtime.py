@@ -7159,21 +7159,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ REAPER studio accessibility
     def _reaper_key(self, gesture: str):
-        from ..apps.reaper import Router, is_reaper, dialog_key, dialog_command
+        from ..apps.reaper import Router, is_reaper, dialog_key, dialog_command, UNIVERSAL_LAYER
         from .winevents import foreground_window
         router = getattr(self, "_reaper_router", None)
         if router is None:
             router = self._reaper_router = Router()
-        # Fast path for other profiles/apps. Only inspect cached focus in the keyboard hook.
-        node = self._focus_node() if self._active_profile() == "classic" else None
+        # Other profiles retain native gestures; only the explicit universal layer
+        # (or its next key) queries cached focus. Never contact the bridge in the hook.
+        classic = self._active_profile() == "classic"
+        if not classic and router.window is None and gesture != UNIVERSAL_LAYER:
+            return None
+        node = self._focus_node()
         active = bool(node and is_reaper(node.app_name) and self._keyboard_focus_is_current())
         enabled = (active and self.mode in ("app", "focus", "browse")
-                   and not self.sr.speech.asleep and not self._focus_state()[0])
+                   and not self.sr.speech.asleep and not self._focus_state()[0]
+                   and not getattr(self, "secure", False))
         hwnd = foreground_window() if active else 0
         preview = getattr(self, "_reaper_preview_ready", None)
         if preview and (not enabled or preview[0] != hwnd):
             self._reaper_preview_ready = None
-        if gesture in ("ctrl+win+tab", "win+tab"):
+        if classic and gesture in ("ctrl+win+tab", "win+tab"):
             router.window = None
             dialog = getattr(self, "_last_dialog_key", None)
             key = dialog_key(node)
@@ -7184,12 +7189,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return "reaper:dialog_goto"
             return None
         dialog = getattr(self, "_last_dialog_key", None)
-        if enabled and dialog and dialog[0] == hwnd and router.window is None:
+        if classic and enabled and dialog and dialog[0] == hwnd and router.window is None:
             action = dialog_command(gesture, node)
             if action:
                 return "reaper:" + action
         return router.route(gesture, hwnd, active=active, enabled=enabled,
-                            editable=bool(node and (node.role in _TEXT_ROLES or is_spin_field(node))))
+                            editable=bool(node and (node.role in _TEXT_ROLES or is_spin_field(node))), classic=classic)
 
     def _reaper_dispatch(self, command, context):
         from .winevents import foreground_window
@@ -7197,9 +7202,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not context:
             return
         hwnd, sequence = context
+        profile = self._active_profile()
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
         def valid():
             return (hwnd == foreground_window() and self._keyboard_focus_is_current()
-                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and self._active_profile() == profile
+                    and epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                    and not self._focus_state()[0] and not self.sr.speech.asleep
+                    and not getattr(self, "secure", False)
                     and sequence == getattr(self, "_key_event_sequence", 0)
                     and reaper.is_reaper(getattr(self._focus_node(), "app_name", "")))
         if not valid():
@@ -7216,6 +7226,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                      SpeechPriority.DIRECT_REQUEST)
             return
         if command.startswith("dialog_") or command in ("monitor_save", "monitor_read"):
+            if profile != "classic":
+                self.say("REAPER dialog bookmarks and dialog monitoring are available in Kasa Classic.", SpeechPriority.DIRECT_REQUEST)
+                return
             self._request("reaper_dialog", command, sequence)
             return
         if command == "pass":
@@ -7251,6 +7264,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def worker():
             result = bridge.request(command, valid=valid)
             if result and valid():
+                health = reaper.bridge_health(result)
+                if health is not None:
+                    self._watch_health().record("reaper_bridge", *health)
+                if result == "Unsupported REAPER command." and command in ("markers", "tempo", "routing"):
+                    result = "This REAPER bridge may be outdated. Stop the old companion, copy the new script with the REAPER layer then O, and run the updated companion."
                 if command == "param_apply" and result == reaper.NOT_CONNECTED:
                     result = "Effect edit result not confirmed. Review the current value and Undo before trying again."
                 if "\n" in result:
@@ -7275,15 +7293,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         stop = self._reaper_monitor_stop = threading.Event()
         feedback = CompressorFeedback()
+        profile = self._active_profile()
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
         meter_source = "kasa-reaper-meter-" + str(id(stop))
         def active():
             return (not stop.is_set() and not self._stop.is_set()
                     and hwnd == foreground_window() and self._keyboard_focus_is_current()
-                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and self._active_profile() == profile
+                    and epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                    and not self._focus_state()[0] and not getattr(self, "secure", False)
                     and not self.sr.speech.asleep
                     and is_reaper(getattr(self._focus_node(), "app_name", "")))
         def worker():
-            self.say("REAPER compressor monitoring on. Press modifier plus Z then M to stop.",
+            self.say("REAPER compressor monitoring on. Press modifier plus Alt plus Shift plus Z then M to stop.",
                      SpeechPriority.DIRECT_REQUEST)
             misses = 0
             try:
@@ -7325,15 +7347,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         stop = self._reaper_transport_stop = threading.Event()
         feedback = TransportFeedback()
+        profile = self._active_profile()
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
         source = "kasa-reaper-transport-" + str(id(stop))
         def active():
             return (not stop.is_set() and not self._stop.is_set()
                     and hwnd == foreground_window() and self._keyboard_focus_is_current()
-                    and self._active_profile() == "classic" and not self._focus_state()[0]
+                    and self._active_profile() == profile
+                    and epoch == getattr(self, "_keyboard_profile_epoch", 0)
+                    and not self._focus_state()[0] and not getattr(self, "secure", False)
                     and not self.sr.speech.asleep
                     and is_reaper(getattr(self._focus_node(), "app_name", "")))
         def worker():
-            self.say("REAPER transport announcements on. Press modifier plus Z then R to stop.",
+            self.say("REAPER transport announcements on. Press modifier plus Alt plus Shift plus Z then R to stop.",
                      SpeechPriority.DIRECT_REQUEST)
             misses = 0
             try:

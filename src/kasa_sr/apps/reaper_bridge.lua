@@ -345,6 +345,91 @@ local function armed_tracks(p)
   return table.concat(lines, "\n")
 end
 
+-- Read the DAW's actual marker and region names; do not seek or change loop points.
+local function marker_words(p)
+  if not r.EnumProjectMarkers3 then return "Project markers are unavailable in this REAPER version." end
+  local lines, cursor_pos = {}, r.GetCursorPositionEx(p)
+  local seen = 0
+  for i = 0, 99 do
+    local ok, region, first, last, name, number = r.EnumProjectMarkers3(p, i)
+    if not ok or ok <= 0 then break end
+    seen = seen + 1
+    if finite(first) and (not region or (finite(last) and last >= first)) then
+      local label = region and "Region" or "Marker"
+      name = type(name) == "string" and name:gsub("[%c]", " "):sub(1, 180) or ""
+      local words = label .. " " .. tostring(number) .. ", " .. (name ~= "" and name or "Unnamed")
+        .. ", start " .. position(p, first)
+      if region then
+        words = words .. ", end " .. position(p, last) .. string.format(", duration %.3f seconds", last-first)
+        if finite(cursor_pos) and first <= cursor_pos and cursor_pos < last then words = words .. ", contains edit cursor" end
+      end
+      lines[#lines+1] = words
+    end
+  end
+  if seen == 0 then return "No project markers or regions." end
+  if #lines == 0 then return "Marker and region positions are unavailable." end
+  table.insert(lines, 1, "Project markers and regions." .. (finite(cursor_pos) and " Edit cursor " .. position(p, cursor_pos) .. "." or ""))
+  if seen == 100 and r.EnumProjectMarkers3(p,100) > 0 then lines[#lines+1] = "First 100 markers and regions shown." end
+  return table.concat(lines, "\n")
+end
+
+local function tempo_at(p, t, label)
+  if not finite(t) then return label .. ": position unavailable." end
+  local numerator, denominator, bpm = r.TimeMap_GetTimeSigAtTime(p, t)
+  if not finite(bpm) or bpm <= 0 or not finite(numerator) or numerator <= 0
+      or not finite(denominator) or denominator <= 0 then return label .. ": tempo or time signature unavailable." end
+  return label .. " " .. position(p, t) .. string.format(": %.2f BPM, %d over %d.", bpm, numerator, denominator)
+end
+
+local function tempo_words(p)
+  if not r.TimeMap_GetTimeSigAtTime then return "Tempo information is unavailable in this REAPER version." end
+  local words = tempo_at(p, r.GetCursorPositionEx(p), "Edit cursor")
+  if (r.GetPlayStateEx(p) & 7) ~= 0 then
+    words = words .. " " .. tempo_at(p, r.GetPlayPositionEx(p), "Play position")
+  end
+  return words
+end
+
+-- Track sends, receives and interface output names are read directly from REAPER.
+-- In particular, a hardware output is not assumed to be a headphone or speaker.
+local function routing_words(p, tr)
+  if not tr or r.CountSelectedTracks2(p,true) ~= 1 then return "Select exactly one track or the master to review routing." end
+  if not r.GetTrackNumSends or not r.GetTrackSendInfo_Value or not r.GetTrackSendName
+      or not r.GetTrackReceiveName then return "Track routing is unavailable in this REAPER version." end
+  local lines = {"Routing for " .. track_name(tr) .. "."}
+  if tr ~= r.GetMasterTrack(p) then
+    local main = r.GetMediaTrackInfo_Value(tr,"B_MAINSEND")
+    local parent = r.GetParentTrack(tr)
+    lines[#lines+1] = (parent and "Parent track " .. track_name(parent) or "Master send") ..
+      (main == 1 and ": enabled." or main == 0 and ": disabled." or ": unknown.")
+  end
+  local hardware = r.GetTrackNumSends(tr,1)
+  for _, cat in ipairs({0,-1,1}) do
+    local count = cat == 1 and hardware or r.GetTrackNumSends(tr,cat)
+    local label = cat == 0 and "Track send" or cat == -1 and "Receive" or "Hardware output"
+    lines[#lines+1] = label .. " count: " .. count .. "."
+    for i = 0,math.min(count,20)-1 do
+      local ok,name
+      if cat == -1 then ok,name = r.GetTrackReceiveName(tr,i)
+      else ok,name = r.GetTrackSendName(tr,cat == 0 and hardware+i or i) end
+      name = ok and type(name) == "string" and name:gsub("[%c]", " "):sub(1,180) or ""
+      local words = label .. " " .. (i+1) .. ", " .. (name ~= "" and name or "Name unavailable")
+      local vol = r.GetTrackSendInfo_Value(tr,cat,i,"D_VOL")
+      local mute = r.GetTrackSendInfo_Value(tr,cat,i,"B_MUTE")
+      local mode = r.GetTrackSendInfo_Value(tr,cat,i,"I_SENDMODE")
+      if finite(vol) and vol >= 0 then
+        words = words .. (vol == 0 and ", minus infinity decibels" or string.format(", %.1f decibels",20*math.log(vol,10)))
+      end
+      if mute == 1 then words = words .. ", muted" elseif mute == 0 then words = words .. ", unmuted" end
+      local modes = {[0]="post fader", [1]="pre effects", [2]="post effects", [3]="post effects", [8]="pre receive"}
+      if finite(mode) and modes[mode] then words = words .. ", " .. modes[mode] end
+      lines[#lines+1] = words
+    end
+    if count > 20 then lines[#lines+1] = "First 20 " .. label:lower() .. " entries shown." end
+  end
+  return table.concat(lines,"\n")
+end
+
 local function execute(command)
   local p = r.EnumProjects(-1, "")
   if not p then mix, cursor, param_edit = nil, nil, nil; return "No REAPER project is open." end
@@ -373,6 +458,12 @@ local function execute(command)
     return selected_items(p)
   elseif command == "armed" then
     return armed_tracks(p)
+  elseif command == "markers" then
+    return marker_words(p)
+  elseif command == "tempo" then
+    return tempo_words(p)
+  elseif command == "routing" then
+    return routing_words(p,tr)
   elseif command == "status" then
     return project_name(p) .. ". " .. position_words(p)
       .. ". " .. r.CountTracks(p) .. " tracks. Selected: " .. track_name(tr)

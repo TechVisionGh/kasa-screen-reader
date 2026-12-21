@@ -148,3 +148,26 @@ by this review. Vendor environments still need manual acceptance tests.
 Microsoft UIA reference:
 - https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids
 - https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-control-pattern-propids
+
+
+## Studio routing, marker and scene review (0.55.71)
+
+The REAPER bridge adds local read-only queries for project markers and regions,
+tempo and meter at the edit/play position, and track/master routing (sends,
+receives and hardware-output names with exposed levels, mute and modes). It uses
+documented ReaScript calls, bounded enumeration and no automatic routing changes.
+The universal foreground layer Kasa+Alt+Shift+Z works across profiles; existing
+Classic and application shortcuts remain intact. Stop, reinstall and restart
+the companion when upgrading. The watchdog records bounded request failures and
+recoveries, not project content.
+
+Ableton Live and the loops/stems profile now review provider-supplied ItemStatus,
+expand/collapse and selection states. Ableton adds scene/loop and browser/sample
+sections. This is not a proprietary Ableton project bridge, nor a guarantee that
+a plug-in provides those accessibility properties. Test a sample project on
+Windows; verify hardware output versus actual headphone/speaker signal, and
+verify that reviewing while playing does not trigger clips or change routing.
+
+- https://www.reaper.fm/sdk/reascript/reascripthelp.html
+- https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/
+- https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids

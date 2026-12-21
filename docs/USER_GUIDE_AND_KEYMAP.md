@@ -739,10 +739,10 @@ Reopen the review to refresh. See [the research and acceptance plan](ACCESSIBILI
 
 **Additional music and video review**
 
-The same shortcut now supports Ableton Live (T tracks/clips, M mixer/devices, R transport/arrangement),
+The same shortcut now supports Ableton Live (T tracks/clips, M mixer/devices, R transport/arrangement, S scenes/loops, B browser/samples, O other),
 FL Studio (C channels/patterns, M mixer/plugins, R playlist/transport), REAPER and Studio One
 (T tracks, M mixer, R transport), and CapCut (B media, T timeline, I effects, P projects, C captions, A audio, E export). O is other controls.
-REAPER's existing ReaScript integration remains unchanged and is the deeper project-level option.
+REAPER's ReaScript integration provides the deeper project-level option. In 0.55.71 Ableton and loops/stems review reads item status and collapse/expand/selection states when explicitly supplied by UI Automation; a clip is not declared playing or queued based on its name. Scene/loop and browser/sample review sections categorize exposed labels, not inferred project structure.
 For Live 12, open Settings using Control comma and enable keyboard focus navigation in Display & Input;
 the Accessibility submenu is under Options (Alt+O). See the [Ableton accessibility manual](https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/).
 These are snapshot reviews of exposed controls; they do not replace native plugin support or confirm
@@ -990,17 +990,23 @@ files before you download them.
 
 The longer notes from earlier versions are in **RELEASE_NOTES_AND_DETAILS.md** in the same folder.
 
-### REAPER music production (Kasa Classic)
+### REAPER music production (all profiles)
 
-Kasa now includes an original REAPER ReaScript bridge. No JAWS installation or
-JAWS scripts are required. While REAPER has focus in Kasa Classic, press Insert
-or Caps Lock + Z, then O to copy the companion into the REAPER Scripts folder
+Kasa includes an original REAPER ReaScript bridge. No JAWS installation or
+JAWS scripts are required. While REAPER has focus, press Kasa+Alt+Shift+Z, then O
+to copy the companion into the REAPER Scripts folder
 and hear setup instructions. In REAPER's Actions list (Question Mark in the
 default keymap), choose New action, Load ReaScript, select
 `Kasa REAPER Bridge.lua` in that folder, and run the action once per REAPER
 session. Running the companion again stops it. This does not change your REAPER
 keymap, start recording, or enable any web interface. If you use a portable
 copy of REAPER, load the script from the location Kasa announces.
+Stop the existing bridge action before copying the new script, then load/run the
+updated script. The new universal layer is available in Standard, Navigator and
+Classic; the shorter Modifier+Z layer, direct Modifier+Tab/Page Down commands
+and advanced dialog shortcuts remain Classic-only. Every layer command is one-shot.
+For other profiles, reopen Kasa+Alt+Shift+Z before each command; ordinary screen
+reader and REAPER keys are preserved outside this explicit layer.
 
 | Key | Action |
 | --- | --- |
@@ -1031,6 +1037,9 @@ copy of REAPER, load the script from the location Kasa announces.
 | Modifier + Z then S | Read time selection and loop points (start, end and duration) |
 | Modifier + Z then I | Review up to 20 selected audio/MIDI items, their positions, lengths and lock/mute states |
 | Modifier + Z then A | Review record-armed tracks |
+| Layer then N | Read project marker and region names, numbers, positions, lengths and regions containing the edit cursor (up to 100) |
+| Layer then G | Read tempo and time signature at the edit cursor and, during playback/recording/pause, the play position |
+| Layer then D | Review one selected track or master's sends, receives, hardware-output names, levels, mute states, and send mode (up to 20 of each) |
 | Modifier + Z then O | Install companion and hear setup instructions |
 | Modifier + Z then Escape | Close the layer |
 | Shift + Alt + Home | Pass the next key through |
@@ -1049,6 +1058,11 @@ or protected controls. Ctrl+Tab and Ctrl+Shift+Tab remain native to REAPER.
 Ordinary effect parameter review never writes values; optional editing requires a separate preview and confirmation. Compressor monitoring is opt-in, uses only foreground REAPER,
 announces changes of at least two decibels at most every two seconds, and only speaks when the speech engine is idle, without queuing old meter readings. Shift+M gives a one-off reading. Take FX, custom inaccessible effect controls,
 nudge autoplay and full plug-in editing still require additional work. The dialog commands rely on recognizable English window titles and UI Automation metadata. A missing, protected or ambiguous control is never guessed or activated. The monitor object is bound to the open dialog and is not carried over to another dialog.
+The new commands N, G and D do not change transport, markers, track selection,
+levels or routing. The hardware names are reported by REAPER itself; verify
+physical headphone/main speaker assignments before relying on them. The watchdog
+records bridge response failures and recoveries without storing project contents
+(Kasa+Alt+Shift+H); it never retries or applies edits on its own.
 Bridge availability and UIA dialog support depend on the installed REAPER version
 and plug-in. Real Windows/REAPER testing is required.
 

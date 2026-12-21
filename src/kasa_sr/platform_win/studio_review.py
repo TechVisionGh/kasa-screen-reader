@@ -10,6 +10,8 @@ RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
 VALUE, RANGE, SELECTED, TOGGLE = 30045, 30047, 30079, 30086
 AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN = 30011, 30018, 30046, 30064, 30065
 ROW_HEADERS, COLUMN_HEADERS = 30084, 30085
+ITEM_STATUS, EXPAND_STATE = 30026, 30070
+MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
 BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS)
 PROPS = (RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN,
          VALUE, RANGE, SELECTED, TOGGLE)
@@ -133,7 +135,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         return [], False
     request = uia.CreateCacheRequest()
     business = program in READ_ONLY_PROFILES
-    for prop in PROPS + (BUSINESS_PROPS if business else ()):
+    music = program in ("ableton", "live_music")
+    for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()):
         request.AddProperty(prop)
     request.TreeScope = 7  # element and subtree
     request.TreeFilter = uia.ControlViewCondition
@@ -186,13 +189,16 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         focusable = _get(el, FOCUSABLE) is True
         enabled = _get(el, ENABLED) is True
         value = value_text(_get(el, VALUE, explicit=True), _get(el, RANGE, explicit=True))
-        if depth and type(role) is int and role in ROLES and (name or focusable or value or position):
+        status = clean(_get(el, ITEM_STATUS, explicit=True)) if music else ""
+        expand = _get(el, EXPAND_STATE, explicit=True) if music else None
+        expand = expand if type(expand) is int and expand in (0, 1, 2) else None
+        if depth and type(role) is int and role in ROLES and (name or focusable or value or position or status):
             # Pro Tools and Resolve may expose useful clip names or timecode only as text.
             # Include those labels in known panel contexts, not arbitrary project prose.
             panel_label = (bool(name) and (program in WORK_PROFILES or program == "capcut" or
                            (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "live_music") and
                             section_for(name, context, program, role) != review_profile(program).sections[-1])))
-            if role != 50020 or focusable or value or panel_label:
+            if role != 50020 or focusable or value or status or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
                 selected = _get(el, SELECTED, explicit=True)
                 item = ReviewItem(_key(_get(el, RUNTIME)), role, name, context, value,
@@ -200,7 +206,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                                   selected if type(selected) is bool else None, enabled,
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
-                                  position, row_headers, column_headers, read_only)
+                                  position, row_headers, column_headers, read_only, status, expand)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context

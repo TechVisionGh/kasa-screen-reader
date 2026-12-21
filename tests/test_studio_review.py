@@ -376,6 +376,32 @@ class StudioReviewTests(unittest.TestCase):
             self.assertTrue(all(not i.can_focus for i in items))
         self.assertNotIn("External label", " ".join(i.speech() for i in items))
 
+    def test_ableton_scene_browser_and_provider_status_are_not_guessed(self):
+        from kasa_sr.apps.studio_review import ABLETON_SECTIONS
+        scene = Element(1, "Scene 2", 50007, item_status="Queued", selected=True)
+        loop = Element(2, "Loop", 50002, toggle=1)
+        sample = Element(3, "Instrument Rack", 50024, expand_state=0, selected=False)
+        invalid = Element(4, "Unknown", 50024, expand_state=False, item_status=123)
+        sample_status = Element(5, "", 50020, focusable=False, item_status="Preview playing")
+        reader, _ = reader_for(scene, loop, Element(7,"Browser",50026,sample,invalid,sample_status))
+        found, _ = adapter.scan(reader, 100, 42, lambda: True, program="ableton")
+        items = {i.key[-1]: i for i, _ in found}
+        self.assertEqual(items[1].section, ABLETON_SECTIONS[3])
+        self.assertIn("Queued", items[1].speech())
+        self.assertEqual(items[2].section, ABLETON_SECTIONS[3])
+        self.assertEqual(items[3].section, ABLETON_SECTIONS[4])
+        self.assertIn("collapsed", items[3].speech())
+        self.assertIn("not selected", items[3].speech())
+        self.assertNotIn("collapsed", items[4].speech())
+        self.assertFalse(items[4].item_status)
+        self.assertIn("Preview playing", items[5].speech())
+        self.assertEqual(review_profile("ableton").keys["s"], ABLETON_SECTIONS[3])
+        self.assertEqual(review_profile("ableton").keys["b"], ABLETON_SECTIONS[4])
+        generic = adapter.scan(reader, 100, 42, lambda: True, program="cubase")[0]
+        self.assertTrue(all(not i.item_status and i.expand_state is None for i, _ in generic))
+        self.assertFalse(scene.Invoke.called)
+        self.assertFalse(sample.Invoke.called)
+
     def test_live_music_sections_and_explicit_values(self):
         from kasa_sr.apps.studio_review import MUSIC_SECTIONS
         controls = [

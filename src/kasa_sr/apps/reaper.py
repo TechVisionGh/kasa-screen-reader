@@ -15,13 +15,13 @@ import uuid
 from ..core.input_manager import canonical_gesture
 
 HELP = ("REAPER commands. Modifier plus Tab reports the last touched track or effect parameter. "
-        "Modifier plus Page Down reports project and transport status. Modifier plus Z opens a layer. "
+        "Modifier plus Page Down reports project and transport status. In Classic, modifier plus Z opens a layer. In every profile, modifier plus Alt plus Shift plus Z opens it. "
         "Then H reads help, T lists track bookmarks, Shift plus a number saves a bookmark, "
         "a number recalls it, V reads effect parameters, M toggles compressor monitoring, Shift M reports a single reading, L lists tracks, U reports undo and redo, "
-        "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. Shift P prepares an edit, Control Shift Up or Down previews a one percent step, Shift Up or Down previews a fine step, Shift Enter applies, Shift Escape cancels. R toggles transport announcements, C reads cursor and play position, S reads time and loop selection, I reviews selected items, A reads record armed tracks. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
+        "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. Shift P prepares an edit, Control Shift Up or Down previews a one percent step, Shift Up or Down previews a fine step, Shift Enter applies, Shift Escape cancels. R toggles transport announcements, C reads cursor and play position, S reads time and loop selection, I reviews selected items, A reads record armed tracks, N reviews markers and song regions, G reads tempo and time signature, D reviews selected track routing. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
         "Control Tab and Control Shift Tab remain REAPER's native project or dialog shortcuts. "
-        "In a supported dialog, Control Windows Tab saves a named control; Windows Tab returns to it. "
-        "In the layer, Shift Home saves a monitor control, and Control Home reads it without moving focus.")
+        "In Classic, in a supported dialog, Control Windows Tab saves a named control; Windows Tab returns to it. "
+        "In Classic, in the layer, Shift Home saves a monitor control, and Control Home reads it without moving focus.")
 LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "fx",
          "shift+home": "monitor_save", "ctrl+home": "monitor_read", "m": "monitor", "shift+m": "compressor", "l": "tracks", "u": "undo_status", "b": "mixer", "ctrl+up": "volume_up", "ctrl+down": "volume_down",
          "ctrl+left": "pan_left", "ctrl+right": "pan_right", "f": "param_first",
@@ -29,13 +29,29 @@ LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "f
          "ctrl+shift+up": "param_preview_up", "ctrl+shift+down": "param_preview_down",
          "shift+up": "param_fine_up", "shift+down": "param_fine_down",
          "shift+enter": "param_apply", "shift+escape": "param_cancel", "r": "transport_monitor", "c": "position",
-         "s": "selection", "i": "items", "a": "armed", **{str(i): f"goto:{i}" for i in range(10)},
+         "s": "selection", "i": "items", "a": "armed", "n": "markers", "g": "tempo", "d": "routing", **{str(i): f"goto:{i}" for i in range(10)},
          **{f"shift+{i}": f"save:{i}" for i in range(10)}}
-DIRECT = {"kasa+z": "layer", "kasa+tab": "last", "kasa+pagedown": "status",
+UNIVERSAL_LAYER = "kasa+alt+shift+z"
+DIRECT = {"kasa+z": "layer", UNIVERSAL_LAYER: "layer", "kasa+tab": "last", "kasa+pagedown": "status",
           "alt+shift+home": "pass"}
 BRIDGE_NAME = "Kasa REAPER Bridge.lua"
-NOT_CONNECTED = ("REAPER is not connected to Kasa. Press the screen reader modifier plus Z, then O, "
+NOT_CONNECTED = ("REAPER is not connected to Kasa. Press the screen reader modifier plus Alt plus Shift plus Z, then O, "
                  "for instructions to start the REAPER bridge.")
+
+
+def bridge_health(report: str):
+    """Metadata only for watchdog: no project names, routing labels or values."""
+    if not report or report == "REAPER is busy. Try again.":
+        return None
+    codes = {
+        NOT_CONNECTED: "not_connected",
+        "Kasa could not communicate with REAPER.": "mailbox_error",
+        "Unsupported REAPER command.": "unsupported_command",
+        "The REAPER command could not be completed.": "command_failed",
+        "REAPER response is too large.": "response_limit",
+    }
+    code = codes.get(report)
+    return (False, code) if code else (True, "")
 
 
 def is_reaper(name: str) -> bool:
@@ -48,13 +64,21 @@ class Router:
     def __init__(self):
         self.window = None
 
-    def route(self, gesture: str, hwnd: int, *, active: bool, enabled: bool, editable=False) -> str | None:
+    def route(self, gesture: str, hwnd: int, *, active: bool, enabled: bool, editable=False, classic=True) -> str | None:
         key = canonical_gesture(gesture)
         if not active or not enabled or not hwnd:
             self.window = None
             return None
         if self.window != hwnd:
             self.window = None
+        if not classic and key.startswith("kasa+") and key != UNIVERSAL_LAYER:
+            self.window = None
+            return None  # preserve ordinary modifier gestures in other profiles
+        if key == UNIVERSAL_LAYER:
+            self.window = hwnd
+            return "reaper:layer"
+        if not classic and self.window is None:
+            return None
         if key in ("kasa+ctrl+shift+k", "kasa+q", "kasa+ctrl+k", "kasa+3", "kasa+1"):
             self.window = None
             return None
@@ -100,7 +124,7 @@ class Bridge:
                             "param_first", "param_prev", "param_next", "param_read",
                             "param_prepare", "param_preview_up", "param_preview_down",
                             "param_fine_up", "param_fine_down", "param_apply", "param_cancel",
-                            "transport", "position", "selection", "items", "armed") and not (
+                            "transport", "position", "selection", "items", "armed", "markers", "tempo", "routing") and not (
                 command.startswith(("save:", "goto:")) and command[-1:] in "0123456789"
                 and len(command) in (6,)):
             return "Unsupported REAPER command."
