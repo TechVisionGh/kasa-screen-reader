@@ -1,6 +1,6 @@
 {
-  "version": "0.55.81",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.81/KasaSetup-0.55.81-x64.exe",
-  "sha256": "a77fcde2dc64ecfa0740c32527a11e0a17d48146a397597ba7cea27445a9a750",
-  "notes": "Java accessibility starts without blocking initial speech. Banking and workplace review can read exposed Java controls without activating them. Automatic screen recognition discards outdated captures after window or focus changes, and a timed-out OCR helper is restarted on the next request."
+  "version": "0.55.83",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.83/KasaSetup-0.55.83-x64.exe",
+  "sha256": "02e0ae953953618181f8c4f83a8ed6bdb12e721fe96d5d35e6d1f836fed119d2",
+  "notes": "Changing synthesizers, resetting speech and recovering lost audio no longer hold the speech engine lock during startup. Recent navigation is kept, canceled speech stays canceled, and a late driver cannot replace a newer choice."
 }
