@@ -539,7 +539,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Keys | What it does |
 | --- | --- |
 | Kasa+Shift+F | Excel: read the formula of the cell you are on. |
-| Kasa+Ctrl+Shift+E | Excel or Access: read the cell's or field's context (column, row, heading). |
+| Kasa+Ctrl+Shift+E | Excel: cell context. Access: focused field, its displayed text or native check state, record and datasheet position. |
 | Kasa+Alt+Up Arrow | Terminal: read the previous line of output. |
 | Kasa+Alt+Down Arrow | Terminal: read the next line of output. |
 | Kasa+Alt+End | Terminal: read the last line of output. |
@@ -675,6 +675,34 @@ In Access, if UIA exposes no form fields, Kasa also tries the active form's nati
 This fallback lists eligible native fields by attached label or control name, with availability when exposed.
 It reads no record values or bound expressions and does not focus controls; use native Tab navigation.
 It is not a datasheet reader or a guarantee that every defined field is on the visible tab.
+
+**Microsoft Access: focused field and datasheet**
+
+With a real Access form or datasheet field focused, press Kasa+Control+Shift+E.
+Kasa asks the running Access instance for its active native field, label, record
+number and (when a datasheet supplies it) focused data-column position or starting
+selection position. It can also report new records, unsaved changes and an active
+filter. It reads the focused native textbox or combo box's current displayed Text
+property rather than raw stored values, including text not yet saved. Empty displayed
+text is called blank, not assumed to be a database NULL. An exposed native
+checkbox/option/toggle state is also read. It never changes focus, opens a table,
+queries data, sends a payment, saves, moves a recordset or modifies the database.
+
+Protected, credential-labelled, hidden, disabled, unknown-mask or unsupported
+controls are not read through this fallback. The shortcut is on demand; if the
+focus, foreground window or actual Access record changes, discard the old result.
+The watchdog bounds the wait and prevents new requests stacking behind a stalled
+provider. Use Tab and Shift+Tab for the app's own field navigation. Reopen
+Kasa+Alt+Shift+J for its control review, or Kasa+O for visible screen text.
+Use an offline voice and approved test records, as the speech history can contain
+information you deliberately request. Access's DAO RecordCount can be incomplete:
+Kasa does not present that number as a total or fetch all records to count them.
+The design/SQL editor and custom ActiveX widgets still depend on native UIA or
+other supported access methods.
+
+Microsoft documents the active record, [focused Text](https://learn.microsoft.com/en-us/office/vba/api/access.textbox.text),
+[datasheet selection](https://learn.microsoft.com/en-us/office/vba/api/access.form.selleft) and
+[partial DAO RecordCount](https://learn.microsoft.com/en-us/office/client-developer/access/desktop-database-reference/recordset-recordcount-property-dao).
 
 The same review works with Excel, Word, PowerPoint, Outlook, OneNote, Publisher, Visio, Project and
 other foreground UIA applications, including employer tools. Java programs still require their existing

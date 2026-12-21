@@ -5726,29 +5726,81 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _office_context_request(self) -> str:
         node = self._focus_node()
-        if node is None or self._focus_state()[0] or not self._keyboard_focus_is_current():
+        if (node is None or self._focus_state()[0] or not self._keyboard_focus_is_current()
+                or getattr(self, "secure", False) or self.sr.speech.asleep):
             return "Office context is unavailable here."
         app = node.app_name.casefold().removesuffix(".exe")
         if app not in ("excel", "msaccess"):
             return "Open an Excel cell or an Access field first."
         from .winevents import foreground_window
-        threading.Thread(target=self._speak_office_context, args=(node, app, foreground_window()),
-                         name="kasa-office-context", daemon=True).start()
-        return ""
+        lock = self.__dict__.setdefault("_office_context_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return "Office context is still busy. Wait for the current request."
+        hwnd = foreground_window()
+        sequence = getattr(self, "_key_event_sequence", 0)
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        from ..apps.studio_review import ReviewDeadline
+        deadline = time.monotonic() + 4.0
+        attempt = ReviewDeadline(deadline, lambda ok, reason: self._watch_health().record(
+            "office_context_" + app, ok, reason), clock=time.monotonic)
 
-    def _speak_office_context(self, node, app: str, hwnd: int) -> None:
-        import pythoncom
-        from .winevents import foreground_window
-        from ..enterprise.office_com import office_context
-        pythoncom.CoInitialize()
+        def current():
+            try:
+                return (not self._stop.is_set() and self._focus_node() is node
+                        and not self._focus_state()[0] and self._keyboard_focus_is_current()
+                        and hwnd == foreground_window() and not getattr(self, "secure", False)
+                        and not self.sr.speech.asleep and sequence == getattr(self, "_key_event_sequence", 0)
+                        and epoch == getattr(self, "_keyboard_profile_epoch", 0))
+            except Exception:
+                return False
+
+        def valid():
+            return current() and not attempt.expired and time.monotonic() < deadline
+
+        def report_timeout():
+            if attempt.check() and current():
+                self.say("Office did not respond in time. Kasa will not start another request until this one returns.")
+
+        def run():
+            initialized = False
+            outcome, reason = None, ""
+            try:
+                if not valid():
+                    return
+                import pythoncom
+                from ..enterprise.office_com import office_context
+                pythoncom.CoInitialize()
+                initialized = True
+                if not valid():
+                    return
+                words = office_context(app, expected_hwnd=hwnd, include_display=app == "msaccess", valid=valid)
+                if valid():
+                    outcome = True
+                    self.say(words, SpeechPriority.DIRECT_REQUEST)
+            except Exception as exc:
+                outcome, reason = False, type(exc).__name__
+                if valid():
+                    self.say("Office context is unavailable. Use Tab or screen recognition.")
+            finally:
+                try:
+                    if initialized:
+                        pythoncom.CoUninitialize()
+                finally:
+                    try:
+                        report_timeout()
+                        attempt.finish(outcome, reason)
+                    finally:
+                        self._office_context_timeout = None
+                        lock.release()
+
         try:
-            if self._focus_node() is not node or self._focus_state()[0] or hwnd != foreground_window():
-                return
-            words = office_context(app, expected_hwnd=hwnd)
-            if self._focus_node() is node and not self._focus_state()[0] and hwnd == foreground_window():
-                self.say(words)
-        finally:
-            pythoncom.CoUninitialize()
+            self._office_context_timeout = report_timeout
+            threading.Thread(target=run, name="kasa-office-context", daemon=True).start()
+        except Exception:
+            self._office_context_timeout = None
+            lock.release()
+            return "Office context could not start."
+        return ""
 
     def _office_header_registry(self):
         from ..enterprise.office_headers import OfficeHeaders
@@ -7927,6 +7979,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         report_timeout = getattr(self, "_studio_review_timeout", None)
         if report_timeout is not None:
             report_timeout()
+        office_timeout = getattr(self, "_office_context_timeout", None)
+        if office_timeout is not None:
+            office_timeout()
 
     @staticmethod
     def _is_kasa_j(gesture: str) -> bool:

@@ -20,7 +20,7 @@ Status words: **Built** = code in v0.10.0, unit-tested; **Verified** = confirmed
 | Electron / WebView2 apps | WhatsApp Desktop, Teams, Slack, Discord, Spotify, Outlook (new) | Chromium inside a desktop window | Browse mode like a web page; apps marked role="application" stay in focus mode; per-app memory | Built |
 | VS Code, Cursor | Code editors on Electron | role="application", own screen-reader mode | No browse mode (as VS Code recommends); caret reading, typing echo; terminal via live regions | Built |
 | Microsoft Office | Word, Excel, PowerPoint, Outlook classic | UIA + Office object model | UIA; Excel: header, value, address, "has formula" via Excel's object model; Kasa+Shift+F formula | Built |
-| Microsoft Access | Tables, queries, forms, reports | UIA in datasheets; legacy/custom forms expose little | UIA cells with headers; Access object model gives field name, data source and record N of M for unlabelled controls | Built |
+| Microsoft Access | Tables, queries, forms, reports | UIA in datasheets; legacy/custom forms expose little | UIA cells with headers; Access object model gives native field name, displayed text, record and datasheet position on request; no guessed total | Built; Windows acceptance pending |
 | Java desktop (Swing/AWT) | Oracle Forms clients, Java banking/telecom back-office, SAP GUI for Java, IntelliJ, Android Studio | Java Access Bridge, not UIA | Java Access Bridge client: name, role, states, text value | Built (needs `jabswitch -enable`) |
 | Qt applications | VLC, OBS, KeePassXC, many engineering tools | UIA in Qt 6, MSAA in Qt 5 | UIA | Built |
 | GTK, Delphi/VCL custom controls | Older engineering and accounting software | Often little or no MSAA | UIA where present; OCR (Kasa+O) otherwise | Partial |
@@ -116,3 +116,17 @@ place/select a clip, move the playhead, split/undo, edit a caption, read audio s
 and export a local copy. Report the application build and exact inaccessible step
 using Kasa+F12 or an approved sanitized problem report. Do not declare a complete
 editor integration from synthetic tests alone.
+
+
+## Access focused field and datasheet context (0.55.69)
+
+Kasa+Ctrl+Shift+E reads the active native field's exposed display/checkbox state,
+record number, selection start/column, unsaved/new record and filter status when
+available. This is a focused, foreground-verified snapshot: no database query,
+recordset enumeration, underlying raw value fallback, field modification or
+automatic save. Credential labels and password/unknown masks exclude values.
+A blocked COM provider holds a single worker until it returns; the watchdog
+reports a timeout and discards late results. Existing native navigation remains
+unchanged. Test a real Windows sample form, a standalone query/table datasheet,
+edited-but-unsaved text, checkbox states, new/filtered records and password masking
+in a sanitized local database before claiming support.

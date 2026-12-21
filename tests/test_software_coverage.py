@@ -79,7 +79,7 @@ class TestOfficeHelpers(unittest.TestCase):
         tracker = AccessTracker(lambda: app)
         info = tracker.info("")
         self.assertEqual(info.replace_name, "CustPhone")
-        self.assertEqual(info.suffix, "record 4 of 120")
+        self.assertEqual(info.suffix, "record 4")
         self.assertIsNone(tracker.info("Phone"))  # labelled control, same record: nothing to add
 
 

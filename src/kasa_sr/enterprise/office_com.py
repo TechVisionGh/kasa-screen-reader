@@ -136,8 +136,61 @@ def access_window_matches(app: Any, expected_hwnd: Optional[int]) -> bool:
         return False
 
 
+def _access_attr(obj, name, default=None):
+    try:
+        return getattr(obj, name)
+    except Exception:
+        return default
+
+
+def _access_view(screen):
+    """Use the active form or datasheet, never open another database object."""
+    form = _access_attr(screen, "ActiveForm")
+    mode = _access_attr(form, "CurrentView")
+    if form is not None and mode == 1:
+        return form, "form"
+    sheet = _access_attr(screen, "ActiveDatasheet")
+    if sheet is not None:
+        return sheet, "datasheet"
+    if form is not None and mode in (None, 2):
+        return form, "datasheet" if mode == 2 else "form"
+    return None, ""
+
+
+def _positive_record(view):
+    value = _access_attr(view, "CurrentRecord")
+    return value if type(value) is int and value > 0 else None
+
+
+def _access_field_labels(control):
+    from ..apps.studio_review import clean
+    label = ""
+    try:
+        label = clean(control.Controls(0).Caption)
+    except Exception:
+        pass
+    name = clean(_access_attr(control, "Name"))
+    source = clean(_access_attr(control, "ControlSource"))
+    # Expressions are definitions, not on-screen labels. Don't read their contents.
+    field = source if source and not source.startswith("=") else ""
+    return label, name, field
+
+
+def _access_credential(*names):
+    import re
+    from ..apps.studio_review import credential_label
+    # Include common compact/camel-case field identifiers (PasswordBox, txtPIN).
+    for name in names:
+        words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).replace("_", " ")
+        if credential_label(words) or re.search(
+                r"password|passcode|securitycode|verificationcode|authenticationcode|secretkey|"
+                r"(?:^|txt|ctl|field|box)(?:pin|otp|cvv|cvc)(?:$|box|code|field|number)", name.casefold()):
+            return True
+    return False
+
+
 class AccessTracker:
-    """Remembers the last form and record so 'record 4 of 120' is only said when it changes."""
+    """Announce the actual record number, without opening or counting a DAO recordset."""
 
     def __init__(self, get_app: Callable[[], Any] = lambda: _get_active("Access.Application")) -> None:
         self.get_app = get_app
@@ -148,46 +201,132 @@ class AccessTracker:
             app = self.get_app()
             if not access_window_matches(app, expected_hwnd):
                 return None
+            screen = app.Screen
         except Exception:
             return None
         out = OfficeInfo()
-        try:
-            ctl = app.Screen.ActiveControl
-        except Exception:
-            ctl = None
+        ctl = _access_attr(screen, "ActiveControl")
         if ctl is not None and not current_name.strip():
-            label = ""
-            try:
-                label = str(ctl.Controls(0).Caption or "")  # attached label
-            except Exception:
-                pass
-            source = ""
-            try:
-                source = str(ctl.ControlSource or "")
-            except Exception:
-                pass
-            name = ""
-            try:
-                name = str(ctl.Name or "")
-            except Exception:
-                pass
+            label, name, source = _access_field_labels(ctl)
             best = label or source or name
             if best:
                 out.replace_name = best + (f" (field {source})" if source and source != best else "")
-        try:
-            form = app.Screen.ActiveForm
-            record = int(form.CurrentRecord)
-            try:
-                total = int(form.RecordsetClone.RecordCount)
-            except Exception:
-                total = 0
-            key = (str(form.Name), record)
-            if key != self._last_record:
-                self._last_record = key
-                out.suffix = f"record {record}" + (f" of {total}" if total else "")
-        except Exception:
-            pass
+        view, kind = _access_view(screen)
+        record = _positive_record(view)
+        new = _access_attr(view, "NewRecord") is True
+        key = (expected_hwnd, _access_attr(view, "Name"), kind, record, new)
+        if (record is not None or new) and key != self._last_record:
+            self._last_record = key
+            out.suffix = "new record" if new else f"record {record}"
+            # DAO RecordCount is partial before enumeration, and enumerating may block.
+            # Never move a recordset or infer the total from an incomplete count.
+        elif view is None:
+            self._last_record = None
+        if not access_window_matches(app, expected_hwnd):
+            return None
         return out if (out.replace_name or out.suffix) else None
+
+
+def _access_position(view, kind):
+    """Report only the selection/position actually supplied by Access."""
+    record = _positive_record(view)
+    parts = []
+    if record is not None:
+        parts.append(f"Record {record}.")
+    if kind == "datasheet":
+        top = _access_attr(view, "SelTop")
+        left = _access_attr(view, "SelLeft")
+        width = _access_attr(view, "SelWidth")
+        height = _access_attr(view, "SelHeight")
+        if type(top) is int and top > 0 and type(left) is int and left >= 2:
+            # Access uses two leading selector columns; its first data column is 2.
+            if type(width) is int and width == 0 and (height is None or height == 0):
+                if top != record:
+                    parts.append(f"Focused row {top}.")
+                parts.append(f"Data column {left - 1}.")
+            elif type(width) is int and width > 0:
+                parts.append(f"Selection starts at row {top}, data column {left - 1}.")
+    if _access_attr(view, "NewRecord") is True:
+        parts.append("New record.")
+    if _access_attr(view, "Dirty") is True:
+        parts.append("Unsaved record changes.")
+    if _access_attr(view, "FilterOn") is True:
+        parts.append("Filter active.")
+    return parts
+
+
+def _access_signature(screen):
+    control = _access_attr(screen, "ActiveControl")
+    view, kind = _access_view(screen)
+    # Native focus may change without a fresh UIA event. Recheck actual field and row too.
+    return (control, view, kind, (_access_attr(control, "Name"), _access_attr(control, "ControlType"),
+                                  _access_attr(view, "Name"), kind, _positive_record(view),
+                                  _access_attr(view, "SelTop") if kind == "datasheet" else None,
+                                  _access_attr(view, "SelLeft") if kind == "datasheet" else None,
+                                  _access_attr(view, "SelWidth") if kind == "datasheet" else None,
+                                  _access_attr(view, "SelHeight") if kind == "datasheet" else None))
+
+
+def access_focused_context(app, expected_hwnd=None, valid=lambda: True) -> str:
+    """Read the focused native Access control's display, not fields in its recordset.
+
+    Text is the current focused Text property (including uncommitted typed text).
+    Never fall back to Value for text boxes/combos, which can differ from the display.
+    Do not read protected, masked, hidden, unknown, non-native or multi-selected controls.
+    """
+    unavailable = "The active Access field has changed or is unavailable."
+    if not valid() or not access_window_matches(app, expected_hwnd):
+        return unavailable
+    try:
+        screen = app.Screen
+        control, view, kind, signature = _access_signature(screen)
+        if control is None or view is None or not signature[0] or not valid():
+            return unavailable
+        label, name, field = _access_field_labels(control)
+        role = signature[1]
+        identity = label or field or name
+        parts = [str(_access_attr(view, "Name") or "Access")]
+        if identity:
+            parts.append(f"Field {identity}" if field or label else f"Control {identity}")
+        if field and field != identity:
+            parts.append(f"Bound field {field}")
+        words = ". ".join(parts) + ". " + " ".join(_access_position(view, kind))
+        display = "Displayed value unavailable."
+        if _access_credential(label, name, field):
+            display = "Protected or credential field; value not read."
+        elif (role in (109, 110, 105, 106, 122) and
+              _access_attr(control, "Visible") is True and
+              _access_attr(control, "Enabled") is True and
+              _access_attr(control, "ColumnHidden") is not True and
+              (kind != "datasheet" or (_access_attr(view, "SelWidth") == 0 and
+                                      _access_attr(view, "SelHeight") == 0))):
+            if not valid() or not access_window_matches(app, expected_hwnd) or _access_signature(screen)[3] != signature:
+                return unavailable
+            if role in (109, 110):  # TextBox, ComboBox
+                mask = _access_attr(control, "InputMask")
+                if not isinstance(mask, str) or "password" in mask.casefold():
+                    display = "Protected or unknown input mask; value not read."
+                else:
+                    value = _access_attr(control, "Text")
+                    if isinstance(value, str):
+                        display = ("Displayed text: " + value[:1000] + (". Text truncated." if len(value) > 1000 else "")
+                                   if value else "Displayed text is blank.")
+            else:  # checkbox, radio or toggle; actual native state only
+                unknown = object()
+                state = _access_attr(control, "Value", unknown)
+                if state is None:
+                    display = "State: indeterminate (Null)."
+                elif state is True or (type(state) is int and state == -1):
+                    display = "State: checked."
+                elif state is False or (type(state) is int and state == 0):
+                    display = "State: not checked."
+                else:
+                    display = "Check state unavailable."
+        if not valid() or not access_window_matches(app, expected_hwnd) or _access_signature(screen)[3] != signature:
+            return unavailable
+        return (words.strip() + " " + display).strip()
+    except Exception:
+        return unavailable
 
 
 def word_document_path(get_app: Callable[[], Any] = lambda: _get_active("Word.Application")) -> str:
@@ -260,7 +399,7 @@ def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Ap
     return out
 
 
-def office_context(app: str, get_app=None, *, expected_hwnd=None) -> str:
+def office_context(app: str, get_app=None, *, expected_hwnd=None, include_display=False, valid=lambda: True) -> str:
     """Read the active object's address or field identity on request."""
     try:
         if app == "excel":
@@ -273,17 +412,14 @@ def office_context(app: str, get_app=None, *, expected_hwnd=None) -> str:
         access = (get_app or (lambda: _get_active("Access.Application")))()
         if not access_window_matches(access, expected_hwnd):
             return "The foreground Access database is unavailable."
+        if include_display:
+            return access_focused_context(access, expected_hwnd, valid)
         screen = access.Screen
         control = screen.ActiveControl
         source = str(getattr(control, "ControlSource", "") or "").strip()
         name = str(getattr(control, "Name", "") or "").strip()
         field = f"Field {source}" if source and not source.startswith("=") else f"Control {name}"
-        try:
-            view = screen.ActiveForm
-        except Exception:
-            view = None
-        if view is None:
-            view = screen.ActiveDatasheet
+        view, _ = _access_view(screen)
         if view is None:
             return f"{field}."
         return f"{view.Name}. {field}. Record {view.CurrentRecord}."
