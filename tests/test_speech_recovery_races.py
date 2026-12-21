@@ -299,6 +299,101 @@ class TestExplicitRestartSafety(unittest.TestCase):
         self.assertTrue(wait_for(lambda: ("speak", "new") in replacement.calls))
         self.assertNotIn(("speak", "old"), replacement.calls)
 
+    def test_switch_reset_and_device_drop_do_not_block_navigation(self):
+        for operation in ("switch", "reset", "drop"):
+            with self.subTest(operation=operation):
+                old, replacement = ControlledVoice(), ControlledVoice()
+                entered, release = threading.Event(), threading.Event()
+                count = []
+                def factory():
+                    count.append(1)
+                    if len(count) == 1:
+                        return old
+                    entered.set()
+                    release.wait(3)
+                    return replacement
+                engine = SpeechEngine()
+                engine.attach_backends([factory])
+                def slow():
+                    entered.set()
+                    release.wait(3)
+                    return replacement
+                change = {"switch": lambda: engine.switch_backends([slow]),
+                          "reset": engine.reset_speech,
+                          "drop": lambda: engine.handle_audio_device_drop("Headset")}[operation]
+                thread = threading.Thread(target=change, daemon=True)
+                thread.start()
+                try:
+                    self.assertTrue(entered.wait(1))
+                    written = threading.Event()
+                    def navigate():
+                        engine.speak("previous item", SpeechPriority.KEYBOARD_NAV)
+                        engine.speak("current item", SpeechPriority.KEYBOARD_NAV)
+                        written.set()
+                    threading.Thread(target=navigate, daemon=True).start()
+                    self.assertTrue(written.wait(0.5))
+                finally:
+                    release.set()
+                    thread.join(2)
+                    if engine.worker is not None:
+                        self.addCleanup(engine.worker.close)
+                self.assertTrue(wait_for(lambda: ("speak", "current item") in replacement.calls))
+                self.assertFalse(any(c[0] == "speak" and c[1] != "current item" for c in replacement.calls))
+
+    def test_newer_switch_retires_late_driver(self):
+        engine = SpeechEngine()
+        engine.attach_backends([ControlledVoice])
+        obsolete, latest = ControlledVoice(), ControlledVoice()
+        entered, release = threading.Event(), threading.Event()
+        def slow():
+            entered.set()
+            release.wait(3)
+            return obsolete
+        thread = threading.Thread(target=lambda: engine.switch_backends([slow]), daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            engine.switch_backends([lambda: latest])
+            current = engine.speak("latest driver")
+        finally:
+            release.set()
+            thread.join(2)
+            self.addCleanup(engine.worker.close)
+        self.assertIs(engine.worker.backend, latest)
+        self.assertIs(engine.current_utterance, current)
+        self.assertTrue(wait_for(lambda: ("speak", "latest driver") in latest.calls))
+        self.assertFalse(any(c[0] == "speak" for c in obsolete.calls))
+
+    def test_switch_muted_or_stopped_during_start_never_replays(self):
+        for action in ("stop", "mute"):
+            with self.subTest(action=action):
+                engine = SpeechEngine()
+                engine.attach_backends([ControlledVoice])
+                entered, release = threading.Event(), threading.Event()
+                replacement = ControlledVoice()
+                def slow():
+                    entered.set()
+                    release.wait(3)
+                    return replacement
+                thread = threading.Thread(target=lambda: engine.switch_backends([slow]), daemon=True)
+                thread.start()
+                try:
+                    self.assertTrue(entered.wait(1))
+                    engine.speak("discard this", SpeechPriority.KEYBOARD_NAV)
+                    if action == "stop":
+                        engine.stop(clear_pending=True)
+                    else:
+                        engine.speech_mode = "off"
+                finally:
+                    release.set()
+                    thread.join(2)
+                    self.addCleanup(engine.worker.close)
+                self.assertIsNone(engine.current_utterance)
+                self.assertFalse(any(c[0] == "speak" for c in replacement.calls))
+                engine.speech_mode = "talk"
+                engine.speak("next key")
+                self.assertTrue(wait_for(lambda: ("speak", "next key") in replacement.calls))
+
     def test_recovery_rechecks_speech_mode_before_sending_unsent(self):
         old, replacement = ControlledVoice(), ControlledVoice()
         entered, release = threading.Event(), threading.Event()
@@ -350,6 +445,43 @@ class TestExplicitRestartSafety(unittest.TestCase):
 
 
 class TestRuntimeRestartAnnouncement(unittest.TestCase):
+    def test_synthesizer_ring_and_reset_return_while_driver_starts(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from types import SimpleNamespace
+        for kind in ("ring", "reset"):
+            with self.subTest(kind=kind):
+                rt = WindowsRuntime.__new__(WindowsRuntime)
+                rt._speech_restart_lock = threading.Lock()
+                rt._wake = threading.Event()
+                rt._last_nav_key = 1
+                rt._save_settings_soon = Mock()
+                rt._speak_result = Mock()
+                rt.log = Mock()
+                entered, release = threading.Event(), threading.Event()
+                def slow(*args, **kwargs):
+                    entered.set()
+                    release.wait(2)
+                    return "Voice changed"
+                ring = SimpleNamespace(item="synthesizer", change=Mock(side_effect=slow))
+                speech = SimpleNamespace(reset_speech=Mock(side_effect=slow))
+                rt.sr = SimpleNamespace(settings_ring=ring, speech=speech)
+                command = (lambda: rt._change_ring_value(1)) if kind == "ring" else rt._reset_speech_request
+                completed = threading.Event()
+                def dispatch():
+                    command()
+                    completed.set()
+                threading.Thread(target=dispatch, daemon=True).start()
+                try:
+                    self.assertTrue(entered.wait(1))
+                    self.assertTrue(completed.wait(.4))
+                    command()  # duplicate request must not start another driver
+                    rt._last_nav_key = 2
+                finally:
+                    release.set()
+                self.assertTrue(rt._wake.wait(1))
+                (ring.change if kind == "ring" else speech.reset_speech).assert_called_once()
+                rt._speak_result.assert_not_called()
+
     def test_navigation_during_restart_does_not_get_replaced_by_welcome(self):
         from kasa_sr.platform_win.runtime import WindowsRuntime
         from types import SimpleNamespace

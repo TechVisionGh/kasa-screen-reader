@@ -3317,6 +3317,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 continue
 
+    def _reset_speech_request(self) -> str:
+        if not self._speech_restart_lock.acquire(blocking=False):
+            return ""
+        def reset():
+            try:
+                self.sr.speech.reset_speech()
+            except Exception:
+                self.log("speech reset failed:\n" + traceback.format_exc())
+            finally:
+                self._speech_restart_lock.release()
+                self._wake.set()
+        threading.Thread(target=reset, name="kasa-reset-speech", daemon=True).start()
+        return ""
+
+    def _change_ring_value(self, step: int) -> str:
+        ring = self.sr.settings_ring
+        if ring.item != "synthesizer":
+            return ring.change(step)
+        # Driver initialization can take seconds. Never hold the keyboard dispatcher
+        # for it, and don't start multiple simultaneous settings-ring changes.
+        if not self._speech_restart_lock.acquire(blocking=False):
+            return ""
+        navigation = getattr(self, "_last_nav_key", 0.0)
+        def change():
+            try:
+                result = ring.change(step, item="synthesizer")
+                self._save_settings_soon()
+                if navigation == getattr(self, "_last_nav_key", 0.0) and ring.item == "synthesizer":
+                    self._speak_result(result)
+            except Exception:
+                self.log("synthesizer change failed:\n" + traceback.format_exc())
+            finally:
+                self._speech_restart_lock.release()
+                self._wake.set()
+        threading.Thread(target=change, name="kasa-switch-speech", daemon=True).start()
+        return ""
+
     def _restart_speech_request(self) -> str:
         threading.Thread(target=self._restart_speech, name="kasa-restart-speech", daemon=True).start()
         return ""
@@ -11089,6 +11126,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("elements_combos", lambda: self._elements_of("combo box"))
         im.register_handler("elements_edits", lambda: self._elements_of("edit"))
         im.register_handler("elements_checkboxes", lambda: self._elements_of("checkbox"))
+        im.register_handler("reset_speech", self._reset_speech_request)
+        im.register_handler("settings_ring_increase", lambda: self._change_ring_value(1))
+        im.register_handler("settings_ring_decrease", lambda: self._change_ring_value(-1))
         im.register_handler("settings_ring_increase_big", lambda: self._ring_steps("settings_ring_increase"))
         im.register_handler("settings_ring_decrease_big", lambda: self._ring_steps("settings_ring_decrease"))
 

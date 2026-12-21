@@ -124,13 +124,16 @@ class SpeechEngine:
     # ------------------------------------------------------------- backends
     def attach_backends(self, factories: Sequence[Callable[[], SpeechBackend]]) -> str:
         """Start the first working backend in ``factories``; later entries are fallbacks."""
+        return self._replace_backends(factories, clear_override=False)
+
+    def _replace_backends(self, factories, *, clear_override: bool) -> str:
         with self._lock:
+            if clear_override:
+                self.system_voice_override = None
             self._backend_factories = list(factories)
             self._backend_index = 0
-            self._preferred_index = 0
-            self._left_preferred_at = None
-            self._last_hang_index, self._last_hang_at = None, 0.0
-            return self._start_backend()
+            job = self._prepare_explicit_change_locked(0)
+        return self._finish_explicit_change(job) or self.backend_name
 
     def _make_backend(self, factories, start):
         """Start a driver candidate; no speech-engine lock is required."""
@@ -151,27 +154,37 @@ class SpeechEngine:
         worker.set_volume(self.volume)
         return worker.backend_name
 
-    def _start_backend(self) -> str:
-        # Explicit driver changes/restarts supersede any automatic recovery in flight.
-        self._recovery_token = None
+    def _prepare_explicit_change_locked(self, start):
+        """Retire the old worker and reserve this change before releasing the lock."""
+        self._stop_current()
+        self._preferred_index = 0
+        self._left_preferred_at = None
+        self._last_hang_index, self._last_hang_at = None, 0.0
         self._next_recovery_at = 0.0
-        self._unsent = None
+        self.synth_healthy = True
         old, self.worker = self.worker, None
         if old is not None:
             old.close()
-        if self.current_utterance is not None:
-            self.current_utterance.status = UtteranceStatus.INTERRUPTED
-            self.last_interrupted = self.current_utterance
-            self.current_utterance = None
-        self.paused = False
-        name = self._install_backend(*self._make_backend(self._backend_factories, self._backend_index))
-        if self.worker is None and self._backend_factories:
-            self._next_recovery_at = time.monotonic() + 5.0
-        elif sys.platform == "win32" and name == "console" and self._backend_index != self._preferred_index:
-            # Console is silent on a Windows desktop. Retry the chosen audio driver later rather
-            # than remaining permanently silent after a transient startup failure.
-            self._left_preferred_at = time.monotonic()
-        return name
+        token = self._recovery_token = object()
+        return token, tuple(self._backend_factories), start
+
+    def _finish_explicit_change(self, job) -> Optional[str]:
+        token, factories, start = job
+        worker, index = self._make_backend(factories, start)
+        with self._lock:
+            if self._recovery_token is not token:
+                if worker is not None:
+                    worker.close()
+                return None
+            self._recovery_token = None
+            name = self._install_backend(worker, index)
+            if worker is None and factories:
+                self._next_recovery_at = time.monotonic() + 5.0
+            elif worker is not None:
+                if index != self._preferred_index:
+                    self._left_preferred_at = time.monotonic()
+                self._resume_unsent_locked()
+            return name
 
     def _apply_voice_to_backend(self) -> None:
         if self.worker is not None:
@@ -211,9 +224,7 @@ class SpeechEngine:
 
     def switch_backends(self, factories) -> str:
         """Change speech driver (e.g. Windows voices -> Eloquence). Falls back if it fails to start."""
-        with self._lock:
-            self.system_voice_override = None
-            return self.attach_backends(factories)
+        return self._replace_backends(factories, clear_override=True)
 
     def _effective_rate(self) -> int:
         mult = self.rate_multiplier or self.studio.get_active_voice().default_rate
@@ -514,69 +525,52 @@ class SpeechEngine:
     def restart_speech(self) -> str:
         """Restart the chosen voice without holding the speech lock during driver startup."""
         with self._lock:
-            self._stop_current()
-            self.synth_healthy = True
             self.deferred_queue.clear()
-            self._backend_index = self._preferred_index = 0
-            self._last_hang_index, self._last_hang_at = None, 0.0
-            self._left_preferred_at = None
-            self._next_recovery_at = 0.0
-            old, self.worker = self.worker, None
-            if old is not None:
-                old.close()
-            # Supersede earlier automatic recovery and let navigation replace the
-            # unsent utterance while the requested driver starts.
-            token = self._recovery_token = object()
-            factories = tuple(self._backend_factories)
-        worker, index = self._make_backend(factories, 0)
-        with self._lock:
-            if self._recovery_token is not token:
-                if worker is not None:
-                    worker.close()
-                return self.backend_name
-            self._recovery_token = None
-            name = self._install_backend(worker, index)
-            if worker is None and factories:
-                self._next_recovery_at = time.monotonic() + 5.0
-            elif worker is not None:
-                if index != self._preferred_index:
-                    self._left_preferred_at = time.monotonic()
-                self._resume_unsent_locked()
+            job = self._prepare_explicit_change_locked(0)
+        name = self._finish_explicit_change(job)
+        if name is not None:
             self.recovery_events.append(f"Speech restarted on request ({name}).")
-            return name
+        return name or self.backend_name
 
     def reset_speech(self, preserve_state_cb: Optional[Callable[[], Dict[str, object]]] = None) -> Dict[str, object]:
         """Reset speech engine and audio routing while preserving active task, caret, and draft."""
         preserved = preserve_state_cb() if preserve_state_cb else {}
         with self._lock:
-            self.current_utterance = None
-            self.paused = False
-            self.synth_healthy = True
             self.deferred_queue.clear()
             self.active_audio_device = self.fallback_audio_device
             self.studio.select_voice(self.studio.fallback_voice_id)
             self.system_voice_override = None
-            if self._backend_factories:
-                self._backend_index = 0
-                self._start_backend()
-            self.recovery_events.append("Speech engine reset; fallback voice & audio device active.")
-        self.speak("Speech reset. Task and cursor preserved.", priority=SpeechPriority.URGENT_ALERT)
-        return {
-            "status": "reset_complete",
-            "voice_id": self.studio.active_voice_id,
-            "audio_device": self.active_audio_device,
-            "preserved_state": preserved,
-        }
+            job = self._prepare_explicit_change_locked(0)
+            next_id = self._next_id
+        name = self._finish_explicit_change(job)
+        with self._lock:
+            if name is not None:
+                self.recovery_events.append(f"Speech engine reset ({name}); fallback voice requested.")
+                # A confirmation must not interrupt focus requested during driver startup.
+                if (self._next_id == next_id and self._recovery_token is None
+                        and (name != "none" or not job[1])
+                        and not (sys.platform == "win32" and name == "console")):
+                    self.speak("Speech reset. Task and cursor preserved.", priority=SpeechPriority.URGENT_ALERT)
+            return {
+                "status": ("superseded" if name is None else
+                           "recovery_pending" if name == "none" and job[1] else "reset_complete"),
+                "voice_id": self.studio.active_voice_id,
+                "audio_device": self.active_audio_device,
+                "preserved_state": preserved,
+            }
 
     def handle_audio_device_drop(self, dropped_device: str) -> str:
-        """Recover when a Bluetooth headset drops or audio routing changes (recreates the audio output)."""
+        """Recreate audio output on device loss without blocking speech requests."""
         with self._lock:
             self.active_audio_device = self.fallback_audio_device
             self.studio.select_voice(self.studio.fallback_voice_id)
-            if self._backend_factories:
-                self._start_backend()
-            msg = (f"Audio device '{dropped_device}' disconnected. Switched to {self.fallback_audio_device} "
-                   f"with {self.studio.get_active_voice().display_name}.")
+            self.system_voice_override = None
+            job = self._prepare_explicit_change_locked(self._backend_index)
+        name = self._finish_explicit_change(job)
+        with self._lock:
+            msg = (f"Audio device '{dropped_device}' disconnected. "
+                   f"Requested {self.fallback_audio_device}. "
+                   f"Speech backend: {name or 'superseded'}.")
             self.recovery_events.append(msg)
             return msg
 

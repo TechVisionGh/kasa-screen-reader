@@ -47,8 +47,8 @@ class SettingsRing:
         self.index = (self.index + (1 if step > 0 else -1)) % len(ITEMS)
         return f"{self.item.capitalize()}: {self._value()}"
 
-    def change(self, step: int) -> str:
-        e, item = self.engine, self.item
+    def change(self, step: int, *, item: Optional[str] = None) -> str:
+        e, item = self.engine, item or self.item
         if item == "rate":
             return e.adjust_rate(step)
         if item == "pitch":

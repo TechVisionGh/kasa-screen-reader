@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.83": "Changing synthesizers, resetting speech and recovering lost audio no longer hold the speech engine lock during startup. Recent navigation is kept, canceled speech stays canceled, and a late driver cannot replace a newer choice.",
     "0.55.82": "Speech restart no longer blocks navigation while the driver starts, and other watchdog checks continue during recovery. Remote Desktop, Citrix and Horizon window recognition is read only; Escape restores keyboard control to the session.",
     "0.55.81": "Java accessibility starts without blocking initial speech. Banking and workplace review can read exposed Java controls without activating them. Automatic screen recognition discards outdated captures after window or focus changes, and a timed-out OCR helper is restarted on the next request.",
     "0.55.80": "Banking and telecom review: F returns to the captured focus, M finds marked required fields, V finds fields reported invalid, and G cycles verified grids. In a grid, arrows review adjacent exposed cells, H reads the row, and K reads the column. No changes or transactions are sent.",
