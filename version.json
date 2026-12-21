@@ -1,6 +1,6 @@
 {
-  "version": "0.55.86",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.86/KasaSetup-0.55.86-x64.exe",
-  "sha256": "6ce873c2695572fe2bfba5b74a45f378afaf4ad29427b6472b82c1f791c30939",
-  "notes": "Rapid typing now schedules only the latest autocomplete check, and Kasa discards suggestions when focus or input changes. When a focus event has not yet been verified, Kasa does not echo the raw typed character. Continuous reading fixes from the previous build are included."
+  "version": "0.55.87",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.87/KasaSetup-0.55.87-x64.exe",
+  "sha256": "6bec9720bf343b42595df272cc0e0ce427c8bf901a3f18ca585c8a5892f40ade",
+  "notes": "Braille and remote-help speech outputs no longer block local speech. Slow displays receive the latest item and remote speech has a bounded queue. Typing discards outdated navigation and reading feedback without discarding queued alerts."
 }
