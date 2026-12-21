@@ -171,3 +171,25 @@ verify that reviewing while playing does not trigger clips or change routing.
 - https://www.reaper.fm/sdk/reascript/reascripthelp.html
 - https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/
 - https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids
+
+
+## Studio visual review and exposed control states (0.55.72)
+
+The local foreground-window OCR review extends to FL Studio, Cubase/Nuendo,
+Pro Tools, Ableton, Studio One, REAPER and DaVinci Resolve. Alongside the
+existing native control review (Kasa+Alt+Shift+J), Kasa+Alt+Shift+E reads actual
+visible text with program-specific categories. Outside CapCut, Enter/Space
+rechecks the selected text at the same location and moves only the pointer
+if the point belongs to the same foreground window and no mouse button is held.
+No click, drag, audio/transport operation, or project change is requested.
+CapCut retains its previous read-only behavior. Native review includes explicit
+provider-supplied selection, item and expansion states, and F returns to the
+unique focused item in the snapshot if available.
+
+OCR text is not proof of a control or its state. Icon-only controls, meters
+without text and unexposed values still need dedicated accessibility support.
+This is not a native FL Studio, Cubase or Pro Tools bridge. Manual vendor
+application and multi-monitor acceptance tests remain outstanding.
+
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor

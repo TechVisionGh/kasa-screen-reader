@@ -546,7 +546,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
 | Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
-| Kasa+Alt+Shift+E | CapCut Desktop: read and review visible screen text locally, even when a control has no accessible label. |
+| Kasa+Alt+Shift+E | Supported studio and video applications: review visible screen text locally, including text not exposed to Windows. |
 | Kasa+Alt+Shift+B | Banking control review (read only). |
 | Kasa+Alt+Shift+T | Telecom control review (read only). |
 | Kasa+Alt+Shift+L | Loops, stems and live music control review. |
@@ -787,6 +787,9 @@ if a control or its value is not exposed by Cubase, it cannot be reported reliab
 | T | First exposed track or channel control. |
 | M | First exposed mixer or effects control. |
 | R | First exposed transport or timeline control. |
+| I | Instruments and MIDI. |
+| B | Media and loops. |
+| F | Return to the uniquely focused item in this snapshot, if available. |
 | O | First other control. |
 | Enter / Space | Move keyboard focus to the named, available control, if it still matches. Does not press or change it. |
 | Escape | Leave review without changing the project. |
@@ -810,7 +813,7 @@ control without activating it, and Escape closes the review. The available short
 
 | Program | Category keys |
 | --- | --- |
-| Pro Tools | T tracks and clips, M mixer and inserts, R edit timeline and transport, O other. |
+| Pro Tools | T tracks and clips, M mixer and inserts, R edit timeline and transport, D routing/recording setup, A automation/edit tools, B import/export, O other. |
 | DaVinci Resolve | B media and bins, T timeline and playback, I inspector and effects, O other. |
 
 Names, values, units and states depend on the application's Windows accessibility provider. Categories
@@ -821,6 +824,30 @@ A delayed control review is detected by Kasa's local watchdog. It reports the ti
 seconds if that window is still current and does not start another scan while the original call is blocked.
 Kasa+Alt+Shift+H reports monitored failures. The log stores counts and error codes, not track or clip names
 or parameter values. Live acceptance testing in these applications is still required.
+
+**FL Studio and other studio windows: local visible-text review**
+
+In FL Studio, Kasa+Alt+Shift+J includes C channel rack, M mixer, R transport,
+P piano roll and note editing, B browser/samples and O other. Use F to return
+to the uniquely focused item in a native control-review snapshot when available.
+Across supported studio profiles, Kasa reads explicit exposed item, selection
+and expansion states; reopen the review for fresh values.
+
+Kasa+Alt+Shift+E opens local OCR text review in FL Studio, Cubase/Nuendo, Pro
+Tools, Ableton Live, Studio One, REAPER and DaVinci Resolve, as well as CapCut.
+Up/Down review actual recognized text and approximate locations; section
+letters jump to relevant groups. Outside CapCut, Enter or Space rechecks the
+same text and location in the foreground window and attempts to move the
+mouse pointer there without clicking. If the text is missing, moved, ambiguous,
+or the pointer is not safe to move, Kasa refuses. Escape closes the review.
+CapCut retains its read-only Enter/Space/Escape behavior.
+
+OCR cannot prove the meaning of unlabelled icons, the value of unmarked knobs,
+the actual playback state, or whether text is a clickable control. Text from
+a preview can also be recognized. Use manual activation only when you have
+verified the destination. The native UI Automation review remains separate.
+These additions require manual acceptance testing on Windows in the installed
+studio programs.
 
 **vMix (live video production and streaming)**
 

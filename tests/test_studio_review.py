@@ -397,10 +397,34 @@ class StudioReviewTests(unittest.TestCase):
         self.assertIn("Preview playing", items[5].speech())
         self.assertEqual(review_profile("ableton").keys["s"], ABLETON_SECTIONS[3])
         self.assertEqual(review_profile("ableton").keys["b"], ABLETON_SECTIONS[4])
-        generic = adapter.scan(reader, 100, 42, lambda: True, program="cubase")[0]
+        generic = adapter.scan(reader, 100, 42, lambda: True, program="capcut")[0]
         self.assertTrue(all(not i.item_status and i.expand_state is None for i, _ in generic))
         self.assertFalse(scene.Invoke.called)
         self.assertFalse(sample.Invoke.called)
+
+    def test_studio_editing_sections_and_explicit_status(self):
+        for program, cases in (
+            ("fl", (("Piano roll","p"),("Browser","b"),("Pattern 2","c"))),
+            ("cubase", (("VST Instruments","i"),("MediaBay","b"),("Gain","m"))),
+            ("protools", (("I/O Setup","d"),("Smart Tool","a"),("Bounce Mix","b")))):
+            profile = review_profile(program)
+            for i,(name,letter) in enumerate(cases):
+                el = Element(1,name,50025, item_status="Exposed state", expand_state=0, selected=False)
+                reader,_ = reader_for(el)
+                found,limited=adapter.scan(reader,100,42,lambda:True,program=program)
+                self.assertFalse(limited)
+                item=found[0][0]
+                self.assertEqual(item.section,profile.keys[letter])
+                self.assertEqual(section_for(name,(),program+"_visual"),profile.keys[letter])
+                self.assertIn("Exposed state",item.speech())
+                self.assertIn("collapsed",item.speech())
+                self.assertIn("not selected",item.speech())
+                el.Invoke.assert_not_called()
+        unknown=Element(2,"Plugin",50025, item_status=None, expand_state=False)
+        reader,_=reader_for(unknown)
+        item=adapter.scan(reader,100,42,lambda:True,program="fl")[0][0][0]
+        self.assertNotIn("collapsed",item.speech())
+        self.assertNotIn("not selected",item.speech())
 
     def test_live_music_sections_and_explicit_values(self):
         from kasa_sr.apps.studio_review import MUSIC_SECTIONS

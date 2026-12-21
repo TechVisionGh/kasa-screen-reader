@@ -24,13 +24,15 @@ class StudioProgram:
         if self.key == "capcut":
             return "CapCut. Kasa plus J lists its keys. Kasa plus Alt plus Shift plus J reviews controls; E instead of J reads visible text."
         if self.key in ("cubase", "protools", "resolve", "ableton", "fl", "studioone", "capcut"):
-            return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls."
+            return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text."
         return f"{self.name}. Kasa plus J lists its main keys."
 
     def help(self) -> str:
         words = f"{self.name} keys. {self.keys}" + (f" {self.tip}" if self.tip else "")
         if "Alt plus Shift plus J" not in words:
             words += " Kasa plus Alt plus Shift plus J reviews exposed controls."
+        if self.key != "capcut":
+            words += " Kasa plus Alt plus Shift plus E reviews visible text. Enter locates text with the pointer without clicking."
         return words
 
 

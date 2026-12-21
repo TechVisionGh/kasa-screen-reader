@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..apps.studio_review import (CONTAINERS, MAX_DEPTH, MAX_ITEMS, MAX_NODES, ROLES,
-                                  ReviewItem, WORK_PROFILES, READ_ONLY_PROFILES, clean, credential_label, review_profile, section_for, value_text)
+                                  ReviewItem, WORK_PROFILES, READ_ONLY_PROFILES, STUDIO_STATUS_PROFILES, clean, credential_label, review_profile, section_for, value_text)
 
 # UI Automation property IDs from UIAutomationClient.
 RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN = (
@@ -135,7 +135,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         return [], False
     request = uia.CreateCacheRequest()
     business = program in READ_ONLY_PROFILES
-    music = program in ("ableton", "live_music")
+    music = program in STUDIO_STATUS_PROFILES
     for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()):
         request.AddProperty(prop)
     request.TreeScope = 7  # element and subtree

@@ -7786,7 +7786,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _studio_review_request(self, task_profile=None) -> str:
         """Open a local, on-demand review without tying up the focus or dispatcher threads."""
         from ..apps.studio import studio_program
-        from ..apps.studio_review import READ_ONLY_PROFILES, SPECIAL_PROFILES
+        from ..apps.studio_review import READ_ONLY_PROFILES, SPECIAL_PROFILES, STUDIO_VISUAL_PROFILES
         from .uia_adapter import foreground_process_id, process_name
         from .winevents import foreground_window
         hwnd, pid = foreground_window(), foreground_process_id()
@@ -7804,9 +7804,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         "powerpnt": "PowerPoint", "outlook": "Outlook", "onenote": "OneNote",
                         "mspub": "Publisher", "visio": "Visio", "winproj": "Project"}
         if task_profile == "capcut_visual":
-            if not studio or studio.key != "capcut":
-                return "Open CapCut Desktop first."
-            program, title = "capcut_visual", "CapCut visible text"
+            # Keep the existing gesture and CapCut behavior; extend it only to
+            # identified studio applications, not arbitrary confidential windows.
+            key = studio.key if studio else "reaper" if app in ("reaper", "reaper64") else ""
+            program = key + "_visual"
+            if program not in STUDIO_VISUAL_PROFILES:
+                return "Open CapCut Desktop or a supported studio application first."
+            title = (studio.name if studio else "REAPER") + " visible text"
         elif task_profile in SPECIAL_PROFILES:
             program, title = task_profile, SPECIAL_PROFILES[task_profile]
         elif studio:
@@ -7829,24 +7833,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._studio_review_start(hwnd, pid, title, program=program)
 
     def _studio_review_start(self, hwnd, pid, title, selected=None, *, program="cubase") -> str:
-        from ..apps.studio_review import READ_ONLY_PROFILES, ReviewDeadline, ordered, review_profile
+        from ..apps.studio_review import (READ_ONLY_PROFILES, STUDIO_VISUAL_PROFILES, STUDIO_STATUS_PROFILES,
+                                          ReviewDeadline, ordered, review_profile)
         from ..core.histories import PickList
         from .studio_review import focus_item, scan
         from .uia_adapter import UIAReader, foreground_process_id
         from .winevents import foreground_window
 
-        visual = program == "capcut_visual"
+        visual = program in STUDIO_VISUAL_PROFILES
+        route_visual = visual and program != "capcut_visual"
+        visual_name = title.removesuffix(" control review").removesuffix(" visible text")
         if visual:
-            from ..apps.capcut_visual import visible_area, visual_entries
+            from ..apps.capcut_visual import visible_area, visual_entries, revalidated_point
             from ..vision_comm.windows_ocr import foreground_window_rect, virtual_screen_rect
             try:
                 target = foreground_window_rect()
                 desktop = virtual_screen_rect()
                 area = visible_area(target, desktop)
             except Exception:
-                return "CapCut window is unavailable."
+                return f"{visual_name} window is unavailable."
             if target[0] != hwnd or not area:
-                return "CapCut window is not visible."
+                return f"{visual_name} window is not visible."
+            if selected is not None and (not route_visual or selected.area != area or not selected.bounds):
+                return "That text cannot be located safely. Open visible text review again."
 
         # Keep at most one worker, even if a provider hangs. Never retain UIA elements in a PickList.
         lock = self.__dict__.setdefault("_studio_review_lock", threading.Lock())
@@ -7880,13 +7889,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def report_timeout():
             if attempt.check() and current():
-                self.say(("CapCut text recognition did not respond in time. " if visual else "The application did not respond in time. ") +
+                self.say((f"{visual_name} text recognition did not respond in time. " if visual else "The application did not respond in time. ") +
                          "Kasa will not retry until the original request returns. "
                          "You can continue using the program or press Kasa plus O to read visible text.")
 
         def choose(item):
             if visual:
-                return "Visible text review closed. To activate a recognized line, use Kasa plus O and verify its position."
+                if not route_visual:
+                    return "Visible text review closed. To activate a recognized line, use Kasa plus O and verify its position."
+                if not item.bounds or not scope() or getattr(self, "_mouse_held", set()):
+                    return "That text cannot be located safely. Open visible text review again."
+                return self._studio_review_start(hwnd, pid, title, selected=item, program=program)
             if program in READ_ONLY_PROFILES or not item.can_focus:
                 return "This control is available for review only. Its focus cannot be moved."
             if not scope():
@@ -7899,15 +7912,31 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if not valid():
                     return
                 if visual:
-                    if selected is not None:
-                        return
                     ocr = self._get_ocr()
                     if not valid():
                         return
                     lines = ocr.recognize(*area, timeout=8.0)
                     if not valid():
                         return
-                    entries, limited = visual_entries(lines, area)
+                    if selected is not None:
+                        from . import mouse
+                        point = revalidated_point(selected, lines, area)
+                        # Re-recognize and verify the destination is not an overlapping
+                        # window or a held mouse button. Only move; do not activate.
+                        outcome = True
+                        attempt.finish(True)
+                        if not point or not valid() or getattr(self, "_mouse_held", set()) or not mouse.pointer_target_is_safe(hwnd, point):
+                            if valid():
+                                self.say("The text moved or is not safely targetable. No pointer move or click.", SpeechPriority.DIRECT_REQUEST)
+                            return
+                        if not valid():
+                            return
+                        moved = mouse.move(*point)
+                        if valid():
+                            self.say("Pointer moved to " + selected.name + ". No click sent. This is recognized text, not a verified control."
+                                     if moved else "Pointer move failed. No click sent.", SpeechPriority.DIRECT_REQUEST)
+                        return
+                    entries, limited = visual_entries(lines, area, program=program)
                     entries = ordered(entries)
                 else:
                     reader = UIAReader()
@@ -7947,11 +7976,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"studio review app={program} controls={len(entries)} partial={int(limited)}")
                 if not entries:
                     self.say(("Partial review. " if limited else "") +
-                             ("No visible text was recognized in CapCut. Reopen the intended panel and scan again." if visual else
+                             (f"No visible text was recognized in {visual_name}. Reopen the intended panel and scan again." if visual else
                               "No named or reviewable controls were exposed in this window. " + profile.empty_tip +
                               " Use Tab or Kasa plus O to read visible text."))
                     return
+                focused = [index for index, entry in enumerate(entries) if getattr(entry, "focused", False)]
                 def jump(letter, item):
+                    if not visual and program in STUDIO_STATUS_PROFILES and letter == "f":
+                        if len(focused) != 1:
+                            return "No unique focused control in this snapshot."
+                        pick.pos = focused[0]
+                        return pick.current()
                     section = profile.keys.get(letter)
                     if section is None:
                         return None
@@ -7960,27 +7995,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             pick.pos = index
                             return pick.current()
                     return ("No recognized " if visual else "No exposed ") + section.lower() + "."
-                action_hint = (" Visible text only. Enter, Space or Escape closes; no clicks. " if visual else
+                action_hint = (" Enter or Space locates recognized text with the pointer after rechecking. No clicks. Escape closes. " if route_visual else
+                               " Visible text only. Enter, Space or Escape closes; no clicks. " if visual else
                                " Read only. Enter or Escape closes; no focus or transaction changes."
                                if program in READ_ONLY_PROFILES else
                                " Enter or Space moves focus only, never activates. Escape closes.")
                 hint = ("Up and Down review the snapshot. " + profile.hint + action_hint +
                         " Reopen to read current values.")
-                if program == "capcut":
+                if program in STUDIO_STATUS_PROFILES:
+                    hint += " F returns to the focused control in this snapshot."
+                if program == "capcut" or program + "_visual" in STUDIO_VISUAL_PROFILES:
                     hint += " For inaccessible drawn text, press Kasa plus Alt plus Shift plus E."
                 if limited:
                     hint = "Partial review. " + hint
                 pick = PickList(title, entries, lambda item: item.speech(), choose,
                                 on_letter=jump, help_text=hint)
                 pick.review_scope = scope
+                if not visual and program in STUDIO_STATUS_PROFILES and len(focused) == 1:
+                    pick.pos = focused[0]
                 if valid():
                     self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
             except Exception as exc:
                 outcome, reason = False, type(exc).__name__
                 if valid():
-                    self.say("CapCut visible text recognition failed. Check Windows OCR and try again." if visual else
+                    self.say(f"{visual_name} visible text recognition failed. Check Windows OCR and try again." if visual else
                              "Kasa could not read these application controls. " +
-                             ("Use Kasa plus Alt plus Shift plus E to read visible CapCut text." if program == "capcut" else
+                             ("Use Kasa plus Alt plus Shift plus E to read visible studio text." if program + "_visual" in STUDIO_VISUAL_PROFILES else
                               "Try another window or use Tab."))
             finally:
                 try:
@@ -7993,7 +8033,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             self._studio_review_timeout = report_timeout
             if selected is None:
-                self.say("Reading visible CapCut text." if visual else "Reading application controls.")
+                self.say(f"Reading visible {visual_name} text." if visual else "Reading application controls.")
             threading.Thread(target=run, name="kasa-studio-review", daemon=True).start()
         except Exception:
             self._studio_review_timeout = None

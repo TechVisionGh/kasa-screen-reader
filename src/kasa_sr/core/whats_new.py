@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.72": "Studio applications: Kasa plus Alt plus Shift plus E reviews visible text. Outside CapCut, Enter locates rechecked text with the pointer without clicking. Kasa plus Alt plus Shift plus J reads available control states; F returns to the focused item in the snapshot.",
     "0.55.71": "REAPER: Kasa plus Alt plus Shift plus Z opens the command layer in all profiles; N reads markers and regions, G tempo, D routing. Reinstall the bridge with O and restart its action. Ableton review adds scenes, loops, browser and samples, including exposed item status.",
     "0.55.70": "Banking and telecom review now reads explicitly linked field labels, table row and column positions, linked headers and read-only or editable states when available. Telecom review also has D for records and tables. No control is activated or data changed.",
     "0.55.69": "Microsoft Access: Kasa plus Control plus Shift plus E reads the focused field, displayed text or check state, record and datasheet position when exposed. Kasa also reports unsaved record changes and avoids incorrect record totals. No records are changed.",

@@ -27,11 +27,13 @@ MAX_ITEMS = 160
 MAX_DEPTH = 32
 SECTIONS = ("Tracks and channels", "Mixer and effects", "Transport and timeline", "Other controls")
 SECTION_KEYS = dict(zip("tmro", SECTIONS))
-PRO_TOOLS_SECTIONS = ("Tracks and clips", "Mixer and inserts", "Edit timeline and transport", "Other controls")
+CUBASE_SECTIONS = (*SECTIONS[:3], "Instruments and MIDI", "Media and loops", "Other controls")
+PRO_TOOLS_SECTIONS = ("Tracks and clips", "Mixer and inserts", "Edit timeline and transport",
+                      "Routing and recording setup", "Automation and edit tools", "Import and export", "Other controls")
 RESOLVE_SECTIONS = ("Media and bins", "Timeline and playback", "Inspector and effects", "Other controls")
 ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arrangement",
                     "Scenes and loops", "Browser and samples", "Other controls")
-FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Other controls")
+FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Piano roll and note editing", "Browser and samples", "Other controls")
 VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties",
                   "Projects and navigation", "Text and captions", "Audio and music",
                   "Export and progress", "Other controls")
@@ -42,6 +44,9 @@ TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billi
                     "Cases and requests", "Messages and status", "Records and tables", "Other controls")
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
+STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music"))
+STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
+                          ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve")}
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
 WORK_PROFILES = frozenset(("access", "office", "workplace")) | READ_ONLY_PROFILES
 SPECIAL_PROFILES = {
@@ -65,15 +70,15 @@ class ReviewProfile:
 
 
 PROFILES = {
-    "cubase": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
+    "cubase": ReviewProfile(CUBASE_SECTIONS, "tmribo", "T tracks, M mixer, R transport, I instruments and MIDI, B media and loops, O other.",
                             "Try opening MixConsole with F3."),
-    "protools": ReviewProfile(PRO_TOOLS_SECTIONS, "tmro", "T tracks and clips, M mixer and inserts, R timeline and transport, O other.",
+    "protools": ReviewProfile(PRO_TOOLS_SECTIONS, "tmrdabo", "T tracks and clips, M mixer and inserts, R timeline, D routing and recording setup, A automation and edit tools, B import and export, O other.",
                               "Try the Edit or Mix window."),
     "resolve": ReviewProfile(RESOLVE_SECTIONS, "btio", "B media and bins, T timeline and playback, I inspector and effects, O other.",
                              "Try the Media, Edit, Fairlight or Inspector panel."),
     "ableton": ReviewProfile(ABLETON_SECTIONS, "tmrsbo", "T tracks and clips, M mixer and devices, R transport and arrangement, S scenes and loops, B browser and samples, O other.",
                              "Try the Session, Arrangement, Clip or Device view."),
-    "fl": ReviewProfile(FL_SECTIONS, "cmro", "C channels and patterns, M mixer and plugins, R playlist and transport, O other.",
+    "fl": ReviewProfile(FL_SECTIONS, "cmrpbo", "C channels and patterns, M mixer and plugins, R playlist and transport, P piano roll and notes, B browser and samples, O other.",
                         "Try the Channel Rack, Playlist or Mixer."),
     "studioone": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                                "Try the arrangement or console."),
@@ -99,7 +104,7 @@ PROFILES = {
 
 
 def review_profile(program: str) -> ReviewProfile:
-    return PROFILES.get("capcut" if program == "capcut_visual" else program, PROFILES["cubase"])
+    return PROFILES.get(STUDIO_VISUAL_PROFILES.get(program, program), PROFILES["cubase"])
 
 
 class ReviewDeadline:
@@ -137,6 +142,7 @@ def clean(value) -> str:
 
 def section_for(name: str, context: tuple[str, ...], program: str = "cubase", role: int = 0) -> str:
     """Categories are navigation aids only. Never turn an ambiguous label into a control name."""
+    program = STUDIO_VISUAL_PROFILES.get(program, program)
     words = " ".join((*context, name)).casefold()
     if program in SPECIAL_PROFILES:
         # These are optional task-oriented headings. Never infer actual customer data or
@@ -206,13 +212,17 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
         return ABLETON_SECTIONS[-1]
     if program == "fl":
         sections = FL_SECTIONS
+        if re.search(r"\b(browser|sample library|packs?|presets?|samples?|plugin picker)\b", words):
+            return sections[4]
+        if re.search(r"\b(piano roll|note properties|note velocity|snap to grid|quantiz\w*|quantis\w*|note length)\b", words):
+            return sections[3]
         if re.search(r"\b(mixer|device|devices|plugin|plug-in|effects?|volume|pan|gain|fader|mute|solo|sends?|returns?|routing|record arm|record enable)\b", words):
             return sections[1]
         if re.search(r"\b(transport|timeline|playlist|arrangement|tempo|play|stop|record|metronome|position|playhead|loop|timecode)\b", words):
             return sections[2]
         if re.search(r"\b(tracks?|clips?|session|channel rack|channels?|patterns?|piano roll|instruments?)\b", words):
             return sections[0]
-        return sections[3]
+        return sections[-1]
     if program in ("capcut", "capcut_visual"):
         # A label wins over the enclosing panel; unknown text is still reviewable.
         # Categories describe words, not actual control roles or inferred UI states.
@@ -242,6 +252,15 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
             return RESOLVE_SECTIONS[0]
         return RESOLVE_SECTIONS[3]
     if program == "protools":
+        for label in (name.casefold(), " ".join(context).casefold()):
+            if re.search(r"\b(i/o setup|audio input|audio output|input assignment|output assignment|recording mode|hardware setup|playback engine)\b", label):
+                return PRO_TOOLS_SECTIONS[3]
+            if re.search(r"\b(automation|trim tool|selector tool|grabber tool|smart tool|edit mode|elastic audio|fades?)\b", label):
+                # Automation mode within the mixer remains a mixer control.
+                if "automation mode" not in label:
+                    return PRO_TOOLS_SECTIONS[4]
+            if re.search(r"\b(import audio|import session|bounce|export|render)\b", label):
+                return PRO_TOOLS_SECTIONS[5]
         if re.search(r"\b(mixer|mix window|inserts?|sends?|fader|volume|pan|mute|solo|"
                      r"record enable|record arm|input monitoring|automation mode|plug-in|plugin|routing)\b", words):
             return PRO_TOOLS_SECTIONS[1]
@@ -250,7 +269,13 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
             return PRO_TOOLS_SECTIONS[2]
         if re.search(r"\b(track|tracks|clip|clips|region|regions|playlist|playlists|channel|channels)\b", words):
             return PRO_TOOLS_SECTIONS[0]
-        return PRO_TOOLS_SECTIONS[3]
+        return PRO_TOOLS_SECTIONS[-1]
+    if program == "cubase":
+        for label in (name.casefold(), " ".join(context).casefold()):
+            if re.search(r"\b(vst instruments?|instrument rack|midi editor|key editor|drum editor|piano roll|note expression)\b", label):
+                return CUBASE_SECTIONS[3]
+            if re.search(r"\b(media bay|mediabay|media rack|loop browser|sample library|import audio|loop browser|audio pool)\b", label):
+                return CUBASE_SECTIONS[4]
     if re.search(r"\b(play|stop|record|cycle|metronome|tempo|transport|locator|playhead|timecode|timeline|position)\b", words):
         # A track's Record Enable is not the transport's Record control.
         if not re.search(r"\b(record enable|record arm|record ready|track|channel)\b", words):
@@ -338,7 +363,7 @@ class ReviewItem:
             parts.append(state)
         if self.selected is True:
             parts.append("selected")
-        elif self.selected is False and self.program in ("ableton", "live_music"):
+        elif self.selected is False and self.program in STUDIO_STATUS_PROFILES:
             parts.append("not selected")
         if self.item_status and self.item_status.casefold() not in {p.casefold() for p in parts}:
             parts.append(self.item_status)

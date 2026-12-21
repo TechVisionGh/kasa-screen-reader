@@ -53,3 +53,23 @@ def click(x: Optional[int] = None, y: Optional[int] = None, button: str = "left"
         if i + 1 < count:
             time.sleep(0.05)
     return True
+
+
+def pointer_target_is_safe(hwnd: int, point: Tuple[int, int]) -> bool:  # pragma: no cover - Windows only
+    """Only route into the same visible foreground window; never drag a held button."""
+    from ctypes import wintypes
+    u32 = ctypes.WinDLL("user32")
+    u32.GetForegroundWindow.restype = wintypes.HWND
+    u32.WindowFromPoint.argtypes = [wintypes.POINT]
+    u32.WindowFromPoint.restype = wintypes.HWND
+    u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    u32.GetAncestor.restype = wintypes.HWND
+    u32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    u32.GetAsyncKeyState.restype = ctypes.c_short
+    if not hwnd or int(u32.GetForegroundWindow() or 0) != hwnd or not on_screen(point):
+        return False
+    if any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6)):
+        return False
+    target = u32.WindowFromPoint(wintypes.POINT(*point))
+    return bool(target and int(u32.GetAncestor(target, 2) or 0) == hwnd
+                and int(u32.GetForegroundWindow() or 0) == hwnd)
