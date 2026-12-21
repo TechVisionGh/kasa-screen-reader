@@ -1,6 +1,6 @@
 {
-  "version": "0.55.67",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.67/KasaSetup-0.55.67-x64.exe",
-  "sha256": "38d2d9005c3bb26ae2ea208b028ce6b68a3bbd175c818073740e0838ac0b98a2",
-  "notes": "Kasa plus Alt plus Shift plus B reviews banking controls; T reviews telecom controls; both are read only. L reviews loops, stems, tempo, routing and setlists. Use arrows and section letters to review exposed controls, Escape to close."
+  "version": "0.55.68",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.68/KasaSetup-0.55.68-x64.exe",
+  "sha256": "13766adc5c38144c005e444a2c0e3b2f4f9c5045d1f47df78d83b5f36d9839b0",
+  "notes": "CapCut: Kasa plus Alt plus Shift plus E reads visible text, including text not exposed to Windows. Kasa plus Alt plus Shift plus J reviews accessible controls, and Kasa plus J lists editing keys. Use arrows and section letters, Escape to close."
 }
