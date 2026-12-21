@@ -1,6 +1,6 @@
 {
-  "version": "0.55.71",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.71/KasaSetup-0.55.71-x64.exe",
-  "sha256": "b13335725eef15747608c02da94481e16e895c45943a6af0e7669678b12019de",
-  "notes": "REAPER: Kasa plus Alt plus Shift plus Z opens the command layer in all profiles; N reads markers and regions, G tempo, D routing. Reinstall the bridge with O and restart its action. Ableton review adds scenes, loops, browser and samples, including exposed item status."
+  "version": "0.55.72",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.72/KasaSetup-0.55.72-x64.exe",
+  "sha256": "9936c852779d979ac31151267ffaff5e6aa5b6c046a5243a894d57daed89f4f1",
+  "notes": "Studio applications: Kasa plus Alt plus Shift plus E reviews visible text. Outside CapCut, Enter locates rechecked text with the pointer without clicking. Kasa plus Alt plus Shift plus J reads available control states; F returns to the focused item in the snapshot."
 }
