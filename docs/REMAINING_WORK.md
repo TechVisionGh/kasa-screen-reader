@@ -1,0 +1,29 @@
+# Kasa completion roadmap (source audit, 0.55.86)
+
+This is a planning baseline, not a claim that any untested application is fully accessible.
+The shipped features and automated checks are distinct from Windows, device and user acceptance.
+The keyboard catalogue as of this release has 791 entries: 685 implemented, 62 app-owned,
+30 product-specific, and 14 marked "needs capability" across desktop and laptop layouts.
+The 14 entries represent seven distinct functions. Drag-and-drop and live-region filtering
+already have alternative Kasa commands; remaining commands concern mouse-over activation,
+touch-style review, restricted cursor movement, language switching and interactive math review.
+The app-owned and competing-product-specific rows are not missing Kasa features.
+
+## Ten completion workstreams
+
+| Workstream | Remaining scope and acceptance criterion |
+| --- | --- |
+| Speech and responsiveness | Verify short and long utterances, typing echo, focus handoffs, interrupts, audio device recovery and low-resource operation on actual Windows hardware. |
+| Ghanaian pronunciation and Asante Twi | Validate local Twi model training and voice quality, integrate with the synthesizer picker and offline fallback, test mixed-language text and names with native speakers. |
+| Keyboard profiles | Resolve the missing capabilities and alternative mappings above; verify desktop and laptop workflows and keyboard help rather than merely mapping a shortcut. |
+| Voice assistant | Check wake, microphone and subsequent commands, offline/online fallback, explicit confirmation and safe handling of protected input. |
+| OCR and paper | Verify printed and handwritten documents, real camera capture and recognition correction, fully custom interfaces, privacy and cancellation. |
+| Workplace accessibility | Subject to vendor access, test legitimate bank, telecom, SQL and Access workflows and studio tools. Add a native EHLLAPI mainframe adapter where supported, retain read-only fallback elsewhere. |
+| Office and mathematics | Extend Word revision/spelling and Outlook message metadata where exposed; add structured interactive mathematics and verify keyboard/table navigation in live documents. |
+| Braille and low vision | Verify supported HID displays and cursor routing on actual hardware, expand additional drivers where necessary, and test magnifier tracking, region pinning and screen curtain. |
+| Browser, communications and remote apps | Exercise the embedded browser, WhatsApp, terminal and remote desktop workflows; verify media and downloads, control labels and stale-result rejection. |
+| Release and security | Complete signed installer and uiAccess acceptance, secure desktop testing, update rollback/recovery, privacy and user acceptance. Do not assert all applications are usable without evidence. |
+
+A runnable automated suite is necessary but not sufficient. Each workstream can contain multiple
+tasks and new vendor-specific gaps may emerge. Final release readiness requires live acceptance
+results, not a fixed percentage inferred from the number of shortcuts.

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.86": "Rapid typing now schedules only the latest autocomplete check, and Kasa discards suggestions when focus or input changes. When a focus event has not yet been verified, Kasa does not echo the raw typed character. Continuous reading fixes from the previous build are included.",
     "0.55.85": "Continuous reading follows each phrase’s completion instead of waiting for the entire speech queue. Shift pauses and resumes reading; leaving a window or interrupting speech stops at the current item. Native dialog checks use fewer accessibility calls where supported.",
     "0.55.84": "When a slow focus read is still waiting in a window you have left, Kasa can start following the new window without waiting for the old answer. Recovery reads the new window before retrying accessibility event subscriptions.",
     "0.55.83": "Changing synthesizers, resetting speech and recovering lost audio no longer hold the speech engine lock during startup. Recent navigation is kept, canceled speech stays canceled, and a late driver cannot replace a newer choice.",

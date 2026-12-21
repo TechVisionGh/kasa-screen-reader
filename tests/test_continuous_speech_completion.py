@@ -83,8 +83,11 @@ class TestCompletion(unittest.TestCase):
         engine.attach_backends([lambda: ConsoleBackend(stream=None)])
         self.addCleanup(engine.worker.close)
         self.assertEqual(engine.worker.start_grace_s, 0)
-        rec = engine.speak("short")
-        self.assertTrue(engine.wait_for_utterance(rec, .4))
+        # Console is a legitimate simulation sink on Linux but must NOT
+        # count as audible completion on Windows (see the separate test).
+        with patch("kasa_sr.speech.speech_engine.sys.platform", "linux"):
+            rec = engine.speak("short")
+            self.assertTrue(wait_for(lambda: engine.wait_for_utterance(rec, 0) is True))
 
     def test_windows_silent_console_cannot_complete_reading(self):
         engine = SpeechEngine()

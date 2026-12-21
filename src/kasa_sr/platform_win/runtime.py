@@ -174,6 +174,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.mode = "app"          # "browse" | "focus" (inside a web page) | "app"
         self.buffer = None         # BrowseBuffer of the current page
         self._uia_requests: "queue.Queue[tuple]" = queue.Queue()
+        self._autofill_lock = threading.Lock()
+        self._pending_autofill = None
         self._char_pos = -1
         self._override_text: Optional[str] = None
         from ..enterprise.office_headers import OfficeHeaders
@@ -3621,6 +3623,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if action == "char: " and node.role in (Role.CHECKBOX, Role.RADIO):
                 return  # Space operates the control; it is not typed into an editor.
         if action.startswith("char:"):
+            reader = getattr(self, "_uia_reader", None)
+            observed = getattr(self, "_focus_observed_event_count", None)
+            if (observed is not None and reader is not None
+                    and observed != getattr(reader, "focus_event_count", 0)):
+                # Focus may have moved to a protected field in the same window.
+                # Never retain or speak raw keys from an unverified new focus.
+                self.echo.reset()
+                self._wake.set()
+                return
             self._last_edit_selection = None
             self._char_before_caret = self._text_before_caret = None
             self._backspace_unsaid = False
@@ -3632,8 +3643,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and self.mode not in ("browse", "ocr"):
                 # Address bars and search boxes fill in the rest and select it ("tube.com" after "you").
                 # NVDA and JAWS read it; look a moment after the letter, when the box has filled it in.
-                threading.Timer(0.15, self._request, args=("autofill_check", node.runtime_id,
-                                                           self._last_char_time)).start()
+                self._schedule_autofill(node.runtime_id, self._last_char_time, key_context)
         else:
             _, key, *modifiers = action.split(":")
             vk = int(key)
@@ -3691,24 +3701,74 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._request("edit_selection", node.runtime_id)
         return ""
 
-    def _autofill_check(self, reader, runtime_id, typed_at: float) -> None:
-        """Say what the box filled in after the letter just typed (only for the latest letter)."""
-        if typed_at != getattr(self, "_last_char_time", 0.0) or self._focus_state()[0]:
-            return  # another letter came: its own check will say the newer suggestion
-        node = self._focus_node()
-        if node is None or node.runtime_id != runtime_id:
+    def _schedule_autofill(self, runtime_id, typed_at: float, key_context=None) -> None:
+        """Replace the previous suggestion check rather than spawn a timer per character."""
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        if key_context is not None and (key_context[0] != hwnd or
+                key_context[1] != getattr(self, "_last_key_time", 0.0)):
+            return  # the dispatcher was catching up to a newer key
+        lock = self.__dict__.setdefault("_autofill_lock", threading.Lock())
+        with lock:
+            self._pending_autofill = (hwnd, runtime_id, typed_at, typed_at + .15,
+                                      getattr(self, "_key_event_sequence", 0))
+        self._wake.set()
+
+    def _check_pending_autofill(self, reader, node, hwnd) -> None:
+        lock = self.__dict__.setdefault("_autofill_lock", threading.Lock())
+        with lock:
+            pending = getattr(self, "_pending_autofill", None)
+            if pending is None:
+                return
+            target, runtime_id, typed_at, due, sequence = pending
+            if (target != hwnd or sequence != getattr(self, "_key_event_sequence", 0)
+                    or time.monotonic() - typed_at >= 1.5):
+                self._pending_autofill = None
+                return
+            if time.monotonic() < due:
+                return
+            self._pending_autofill = None
+        if node is None or node.runtime_id != runtime_id or node.is_protected:
+            return
+        self._autofill_check(reader, runtime_id, typed_at, hwnd=target, sequence=sequence)
+
+    def _autofill_check(self, reader, runtime_id, typed_at: float, *, hwnd=None, sequence=None) -> None:
+        """Announce the newest suggestion only after verifying the same non-protected editor."""
+        from .winevents import foreground_window
+        hwnd = foreground_window() if hwnd is None else hwnd
+        sequence = getattr(self, "_key_event_sequence", 0) if sequence is None else sequence
+        events = getattr(reader, "focus_event_count", 0)
+        gen = getattr(self, "_focus_gen", 0)
+        def current():
+            node = self._focus_node()
+            return (hwnd == foreground_window() and self._keyboard_focus_is_current()
+                    and gen == getattr(self, "_focus_gen", 0)
+                    and events == getattr(reader, "focus_event_count", 0)
+                    and events == getattr(self, "_focus_observed_event_count", events)
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and typed_at == getattr(self, "_last_char_time", 0.0)
+                    and time.monotonic() - typed_at < 1.5
+                    and not self._focus_state()[0] and node is not None
+                    and node.runtime_id == runtime_id and node.role in (Role.EDIT, Role.COMBOBOX)
+                    and not node.is_protected)
+        if not current():
             return
         from ..core.suggestions import autofill_to_say
-        text = autofill_to_say(reader.read_selection() or "", time.monotonic() - typed_at < 1.5)
+        app = self._focus_node().app_name
+        text = autofill_to_say(reader.read_selection() or "", True)
+        if not current():
+            return
         if not text:
-            self._last_autofill = ""  # nothing filled in now: the same suggestion later is said again
+            self._last_autofill = ""
             return
-        if typed_at != getattr(self, "_last_char_time", 0.0) or text == getattr(self, "_last_autofill", ""):
+        key = (hwnd, runtime_id, text)
+        if key == getattr(self, "_last_autofill", None):
             return
-        self._last_autofill = text
+        self._last_autofill = key
         if self.sr.settings.debug_log:
             self.log(f"autofill: {len(text)} letters")
-        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name, after=True)
+        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV,
+                             app_name=app, after=True)
 
     def _read_edit_selection_now(self, reader, runtime_id) -> None:
         node = reader.focused_node()
@@ -6341,8 +6401,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say(node.to_summary() if node is not None else "No focused control.", SpeechPriority.DIRECT_REQUEST)
                 elif op == "state_check":
                     self._state_check(reader, req[1])
-                elif op == "autofill_check":
-                    self._autofill_check(reader, req[1], req[2])
                 elif op == "browse_check_state":
                     _, buffer, item, request, *rest = req
                     if (self.buffer is buffer and buffer is not None and self.mode == "browse"
@@ -7289,6 +7347,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Pending live events cannot be resolved without calling the same hung
             # provider. In backoff, avoid spinning continuously on those events.
             return 0.25
+        pending = getattr(self, "_pending_autofill", None)
+        if pending is not None:
+            from .winevents import foreground_window
+            if self._focus_query_allowed(getattr(self, "_loop_state", {}), foreground_window()):
+                return max(0.0, min(0.07, pending[3] - time.monotonic()))
         if getattr(self, "_pending_paste", None):
             return 0.08
         retry_at = getattr(getattr(self, "_uia_reader", None), "activation_retry_at", 0.0)
@@ -9200,6 +9263,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if entering_window:
                 self._caret_requests.clear()
                 self._pending_paste = None
+                lock = self.__dict__.setdefault("_autofill_lock", threading.Lock())
+                with lock:
+                    pending = getattr(self, "_pending_autofill", None)
+                    if pending is not None and pending[0] != hwnd:
+                        self._pending_autofill = None
             elif self._caret_requests:
                 time.sleep(0.03)  # allow the app to finish moving the caret
                 try:
@@ -9484,6 +9552,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         st["last_node"] = node
                     self.sr.place_tracker.set_cursor(CursorKind.FOCUS, st["last_node"])
                 self._focus_observed_at = started
+                self._focus_observed_event_count = event_count
                 pipe.drain_ready(self._handle_event)
                 self._check_paste_feedback(node, previous_hwnd, hwnd)
                 if request is not None:
@@ -9494,6 +9563,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("focus: Windows reports no focused element")
             # Terminals (Windows Terminal and the classic console): compare the visible text for new output and
             # read it, like NVDA. Windows Terminal's own announcements are then skipped to avoid hearing it twice.
+            self._check_pending_autofill(reader, node, hwnd)
             self._drain_live_regions(reader)
             now = time.monotonic()
             pending_paste = getattr(self, "_pending_paste", None)
