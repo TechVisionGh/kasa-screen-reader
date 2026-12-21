@@ -649,16 +649,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             settings.assistant_wake_phrase = False
             self._save_settings_soon()
             return "Hello Assistant listening off."
-        if not settings.offline_assistant:
-            return "Enable the Kasa Assistant microphone in Kasa settings first."
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
         if blocked:   # say why now, instead of listening to silence for Hello Kasa
             return blocked
+        # This explicit hands-free toggle authorizes microphone access and background wake listening.
+        settings.offline_assistant = True
         settings.assistant_wake_phrase = True
         self._save_settings_soon()
-        return "Hello Assistant listening on."
+        return "Hands-free listening on. Say Hey Kasa, Hi Kasa, or Hello Kasa to start."
 
     def _assistant_microphone_allowed(self) -> bool:
         security = self.sr.security
@@ -677,7 +677,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         retry_at = 0.0
         last_error = ""
-        while not self._stop.wait(0.25):
+        while not self._stop.wait(0.10):
             manual = self._assistant_summoned.is_set()
             if getattr(self, "_assistant_action_pending", False):
                 continue
@@ -703,7 +703,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     words = str(getattr(utterance, "original_text", "") or "").casefold()
                     if "hello assistant" in words or "hello kasa" in words:
                         continue  # don't listen to Kasa's own wake-phrase instruction
-                    stop_waiting = lambda: self._assistant_summoned.is_set() or self._assistant_wake_canceled()
+                    def stop_waiting():
+                        # Prevent a wake phrase spoken by Kasa itself from starting a session.
+                        reading = getattr(self.sr.speech, "current_utterance", None)
+                        spoken = str(getattr(reading, "original_text", "") or "").casefold()
+                        self_wake = any(f"{greeting} {name}" in spoken for greeting in ("hello", "hi", "hey")
+                                        for name in ("kasa", "assistant"))
+                        return self._assistant_summoned.is_set() or self._assistant_wake_canceled() or self_wake
                     from . import offline_dictation as _od
                     if self._accurate_listening() and _od.accurate_mic_usable():
                         # The accurate recognizer hears "Hello Kasa" far better than Windows' desktop recognizer
@@ -724,7 +730,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         heard = listen("", wake=True, canceled=stop_waiting)
                         if stop_waiting():
                             continue
-                        if heard.casefold() not in ("hello assistant", "hello kasa"):
+                        from ..speech.natural_listen import wake_words
+                        if not heard or wake_words(heard) != "":
                             continue
                     self._alog("assistant woke on the wake phrase")
                 self._assistant_busy = True
@@ -837,8 +844,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .offline_dictation import last as heard_info
 
         from .offline_dictation import ATTENTION
-        prompt = ATTENTION  # a "talk now" tone with the accurate recognizer, these words with Windows'
+        prompt = ATTENTION  # greet once, then use the ready tone when the recording device is open
         listen = self._assistant_turn_listener(listen)
+        from ..speech.assistant_actions import typed_text, wants_dictation
         retry = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
@@ -882,11 +890,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         return
                 if retry:
                     settings = getattr(getattr(self, "sr", None), "settings", None)
-                    self.say("I'll wait for Hello Assistant." if getattr(settings, "assistant_wake_phrase", True)
-                             else "Listening ended. Press the Kasa Assistant shortcut to start again.")
+                    if not getattr(settings, "assistant_wake_phrase", True):
+                        self.say("Listening ended. Press the Kasa Assistant shortcut to start again.")
+                    # In hands-free mode return silently to the wake listener. Do not speak the
+                    # wake phrase, create more echo, or keep reopening command recognition.
                     return
                 retry = True
-                prompt = "I didn't catch the request. Try a short command like, what time is it. I'm listening."
+                prompt = ("I didn't catch that. Try a short command, like what time is it."
+                          if heard_info.get("unsure") else "I'm listening. Please speak after the tone.")
+                continue
+            inline = typed_text(request)
+            if wants_dictation(request) or inline is not None:
+                reply = self._assistant_dictation_turn(listen, inline)
+                if self._assistant_wake_canceled():
+                    return
+                prompt, retry = f"{reply} Anything else?", False
                 continue
             intent = interpret_request(request)
             self._alog(f"assistant understood: {intent or 'no built-in intent'}")  # the intent's name, never words
@@ -985,6 +1003,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             retry = False
             prompt = f"{reply} Anything else?"
+
+    def _assistant_dictation_turn(self, listen, inline: str | None) -> str:
+        """Keep instructions separate from the dictated payload and pin the destination."""
+        protected, editable = self._focus_state()
+        if protected or not editable or not self._assistant_focus_verified():
+            return "Move to a verified, unprotected text box first."
+        context = self._assistant_target()
+        if context[1] is None or not self._assistant_target_current(context, editor=True):
+            return "I couldn't confirm the text box. Nothing was typed."
+        text = inline
+        if text is None:
+            question = "What do you want to type?"
+            text = listen(question, canceled=self._assistant_wake_canceled)
+            # Dictation is content, not another command; preserve even words like "type" and "please".
+            # Reject only an exact echo of the prompt, not a fuzzy partial match that could eat real words.
+            if not text or text.casefold().strip(" .!?") in ("cancel", "cancel dictation", "stop dictation",
+                                                            question.casefold().strip(" .!?")):
+                return "Nothing was typed."
+        if not self._assistant_target_current(context, editor=True):
+            return "The focused field changed. Nothing was typed."
+        if "\n" in text or "\r" in text:
+            answer = listen("This contains a new line. Enter could submit a form or send a message. Say yes to type it, or no.",
+                            confirm=True, confirmation="yes_no", canceled=self._assistant_wake_canceled)
+            if not self._assistant_yes(answer) or not self._assistant_target_current(context, editor=True):
+                return "Nothing was typed."
+        return self._assistant_type(text)
 
     def _assistant_do_request(self, request: str) -> str | None:
         import datetime
@@ -1114,7 +1158,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         text = typed_text(request)
         if text is not None:
             if getattr(self, "_assistant_busy", False):
-                if self._assistant_wake_canceled() or not self._keyboard_focus_is_current():
+                if self._assistant_wake_canceled() or not self._assistant_focus_verified():
                     return "The focused field changed. I did not type anything."
                 return self._assistant_type(text)
             self._assistant_later(lambda: self._assistant_type(text))
@@ -2313,6 +2357,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if settings.kasa_keys != layout:
                 settings.kasa_keys = layout
                 self._apply_setting("layout")
+        had_mic = settings.offline_assistant
+        had_wake = settings.assistant_wake_phrase
         for key, _ in SWITCHES:
             if key not in draft["switches"]:
                 continue
@@ -2325,6 +2371,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     from ..apps import chat_rows
                     chat_rows.HIDE_SENDER_NUMBERS = value
                 self._apply_setting(key)
+        if had_mic and not settings.offline_assistant:
+            settings.assistant_wake_phrase = False  # explicit microphone revocation always wins
+        elif settings.assistant_wake_phrase and not had_wake:
+            settings.offline_assistant = True  # explicitly enabling hands-free listening grants permission
         self._save_settings_soon()
         self.say(result)
 
@@ -2451,7 +2501,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         for seconds before talking, and talked in a different voice from Kasa)."""
         engine = self.sr.speech
         record = engine.speak(text, priority=SpeechPriority.DIRECT_REQUEST)
-        deadline = time.monotonic() + min(30.0, 3.0 + len(text) / 6.0)
+        from .offline_dictation import ATTENTION
+        budget = 5.0 if text == ATTENTION else min(30.0, 3.0 + len(text) / 6.0)
+        deadline = time.monotonic() + budget
         while time.monotonic() < deadline and not stop():
             completed = engine.wait_for_utterance(record, 0.05)
             if completed is not None:

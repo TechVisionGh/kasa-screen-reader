@@ -100,7 +100,7 @@ _TYPE = re.compile(r"^(?:type|write|enter|input|dictate|key in|put)[\s,:;.-]+(.+
 # Polite and filler words people say before the command ("hello assistant, can you please type ...").
 _TYPE_LEAD = re.compile(
     r"^(?:(?:hey|hi|hello|ok|okay|please|kindly|just|now|so|kasa|assistant|"
-    r"could you|can you|would you|will you|i want you to|i would like you to|i'd like you to|i need you to|"
+    r"could you|can you|would you|will you|i want you to|i want to|i would like to|i need to|i would like you to|i'd like you to|i need you to|"
     r"help me|go ahead and|let's)[\s,.:;!]+)+", re.IGNORECASE)
 # Words between the command and the message ("type for me the following: ...").
 _TYPE_GAP = re.compile(
@@ -200,16 +200,30 @@ def close_target(text: str) -> Optional[str]:
     return match[1]
 
 
+def wants_dictation(text: str) -> bool:
+    """A request to start dictating, not the literal instruction to put in the editor."""
+    words = normalize_request(text)
+    return bool(re.fullmatch(
+        r"(?:type|write|enter|input|dictate|key in|put)(?: (?:something|some text|a message|a sentence|"
+        r"a note|the text|the following|for me|it|it for me|this))?", words))
+
+
 def typed_text(text: str) -> Optional[str]:
     """The words to type for "type ..." or "write ...", with spoken punctuation turned into marks."""
     # Only the message is typed: the command and the polite words around it are left out (19 December, Kasa
     # typed "for me hello how are you" when asked to "type for me hello how are you").
+    if wants_dictation(text):
+        return None
     raw = text.strip()
     lowered = _TYPE_LEAD.sub("", raw)
-    match = _TYPE.match(lowered.casefold())
+    match = re.match(_TYPE.pattern, lowered, re.S | re.IGNORECASE)
     if not match:
         return None
-    words = lowered[len(lowered) - len(match[1]):].strip()
+    words = lowered[match.start(1):].strip()
+    # A duplicated command can be produced by the recognizer. Do not remove "type"
+    # from a separate dictation turn, which deliberately preserves literal words.
+    if re.match(r"^type[ ,:]+type[ ,:]+", lowered, re.IGNORECASE):
+        words = re.sub(r"^type[ ,:]+", "", words, count=1, flags=re.IGNORECASE)
     words = _TYPE_GAP.sub("", words).strip()
     words = _TYPE_TAIL.sub("", words).strip() or words
     words = words.strip("\"'“”‘’").strip()  # "type, quote, hello" is often heard with the quote marks

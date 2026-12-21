@@ -127,10 +127,11 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
             on_ready()  # model, VAD and actual microphone are ready before the talk cue
             mic.discard_buffered()
         return listen_from(mic.chunks(canceled), canceled, pause=pause,
+                           wait_for_speech=10.0 if dictation else 6.0,
                            longest=30.0 if dictation else 12.0, vad=vad)
 
 
-_WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello|okay|ok|yo)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
+_WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
                    re.IGNORECASE | re.S)
 
 
@@ -140,7 +141,7 @@ def wake_words(text: str) -> Optional[str]:
     match = _WAKE.match(text.strip())
     if not match:
         return None
-    if not re.match(r"^\W*(?:hey|hi|hello|okay|ok|yo)\b", text.strip(), re.IGNORECASE):
+    if not re.match(r"^\W*(?:hey|hi|hello)\b", text.strip(), re.IGNORECASE):
         return None
     return match[1].strip(" ,.!?")
 

@@ -3,6 +3,9 @@ import re
 
 
 COMMAND_PHRASES = {
+    "dictation_request": {"type", "type something", "write something", "dictate something", "type some text",
+                          "type a message", "type a sentence", "type for me", "i want to type something",
+                          "i want to write something", "can you type something"},
     "cancel": {"thank you", "thanks", "no thank you kasa", "that will be all", "cancel that", "never mind that", "no", "no thank you", "that is all", "nothing else", "i am done", "goodbye", "bye", "exit", "quit", "stop listening", "cancel", "never mind", "nothing", "stop", "forget it", "no thanks"},
     "help": {"help", "what can you do", "what can i ask you", "list commands", "what can i say", "how do i use this computer", "teach me how to use the computer", "help me get started"},
     "focus": {"read what is focused", "read the focused control", "where am i", "read current control"},

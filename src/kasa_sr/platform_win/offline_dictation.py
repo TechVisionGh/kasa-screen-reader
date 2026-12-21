@@ -37,11 +37,12 @@ try {
     $engine = if ($preferred.Count) { $preferred[0] } else { $english[0] }
     $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($engine)
     $stage = 'grammar'
-    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8)
-    $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds(9)
+    $shortTurn = $request.commands -or $request.confirm -or $request.activate
+    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds($(if ($shortTurn) { 6 } else { 8 }))
+    $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds($(if ($shortTurn) { 7 } else { 9 }))
     $recognizer.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(900)
     if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
-        $phrases = if ($request.wake) { @('hello assistant', 'hello kasa') }
+        $phrases = if ($request.wake) { @('hello assistant', 'hello kasa', 'hey assistant', 'hey kasa', 'hi assistant', 'hi kasa', 'kasa', 'assistant', 'hello', 'hey', 'hi') }
                    elseif ($request.activate) { @('activate control', 'cancel') }
                    elseif ($request.confirm -and $request.confirmation -eq 'send_message') { @('send message', 'cancel') }
                    elseif ($request.confirm -and $request.confirmation -eq 'yes_no') { @('yes', 'no', 'cancel') }
@@ -91,7 +92,7 @@ try {
         $best = 0.0
         $wakeDeadline = [DateTime]::UtcNow.AddSeconds(25)
         do {
-            $result = $recognizer.Recognize([TimeSpan]::FromSeconds(9))
+            $result = $recognizer.Recognize([TimeSpan]::FromSeconds($(if ($shortTurn) { 7 } elseif ($request.wake) { 9 } else { 25 })))
             if ($result -and $result.Confidence -gt $best) { $best = [double] $result.Confidence }
         } while ($request.wake -and [DateTime]::UtcNow -lt $wakeDeadline -and
                  (-not $result -or $result.Confidence -lt $threshold))
@@ -122,7 +123,7 @@ NATURAL_VOICE: str | None = None
 SPEAK_PROMPT: "Callable[[str, Callable[[], bool]], bool] | None" = None
 # The opening prompt: a tone instead of words, so the microphone opens at once. On 15 December the spoken
 # "Yes. How may I help you?" took seconds to start and people spoke before Kasa was listening (0 words heard).
-ATTENTION = "Yes. How may I help you?"
+ATTENTION = "I'm here. How may I help you?"
 
 
 def listening_tone(first: bool = False) -> None:
@@ -254,8 +255,6 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         except Exception as exc:
             note_recognizer_failure(exc)
             accurate = False
-    if accurate and prompt == ATTENTION:
-        prompt = ""  # the ready tone replaces the greeting only after the actual microphone opens
     prompt_spoken = False
     kasa_voice = SPEAK_PROMPT is not None and emulate is None
     if prompt and kasa_voice:
@@ -409,10 +408,13 @@ def _session_timeout(payload: str) -> float:
     # A follow-up answer can be much longer than the opening greeting. Give it time to finish
     # before the recognizer's own listen timeout, while still bounding stalled processes.
     try:
-        prompt = json.loads(payload).get("prompt", "")
+        request = json.loads(payload)
+        prompt = request.get("prompt", "")
+        short = bool(request.get("commands") or request.get("confirm") or request.get("activate"))
     except (ValueError, AttributeError):
-        prompt = ""
-    return min(180.0, 35.0 + len(prompt or "") / 8.0)
+        prompt, short = "", False
+    # Bound command and confirmation stalls without truncating long spoken prompts or dictation.
+    return min(180.0, (15.0 if short else 35.0) + len(prompt or "") / 8.0)
 
 
 def _listen_cancellable(args, payload, flags, canceled, wake) -> str | None:

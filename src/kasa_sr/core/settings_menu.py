@@ -79,7 +79,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
     ]),
     ("Assistant", [
         ("offline_assistant", "Allow microphone for Kasa Assistant on request"),
-        ("assistant_wake_phrase", "Listen for Hello Assistant or Hello Kasa"),
+        ("assistant_wake_phrase", "Hands-free listening: Hey Kasa, Hi Kasa, or Hello Kasa"),
         ("natural_listening", "Accurate offline speech recognition (one-time download)"),
     ]),
     ("Advanced", [

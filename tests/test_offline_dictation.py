@@ -105,8 +105,8 @@ class TestOfflineDictation(unittest.TestCase):
         runtime._assistant_conversation(listen)
 
         prompts = [call.args[0] for call in listen.call_args_list]
-        self.assertEqual(prompts[0], "Yes. How may I help you?")
-        self.assertIn("didn't catch", prompts[1])
+        self.assertEqual(prompts[0], "I'm here. How may I help you?")
+        self.assertIn("Please speak after the tone", prompts[1])
         self.assertEqual(prompts[2:], ["Downloads opened. Anything else?", "Today is Monday. Anything else?"])
         runtime.say.assert_called_once_with("Okay.")
 

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.90": "Ask Kasa to type something and it asks what to type. Inline typing keeps only the message. Hands-free listening responds to Hey, Hi, or Hello Kasa, greets you, and returns quietly to wake listening. Command listening has shorter time limits and checks that the original editor is still focused.",
     "0.55.89": "Kasa Assistant understands next control and previous control, rejects spoken prohibitions, and asks before Enter, cutting text, closing tabs or refreshing. Prompts wait for their own speech completion and microphone recovery retries the current device. Unidentified mouse clicks are blocked in voice commands.",
     "0.55.88": "When speech is busy, important announcements are kept ahead of lower priority messages. Canceled readings are marked correctly and waiting readers wake promptly. With typing echo off, pending alerts can resume instead of waiting for another spoken key.",
     "0.55.87": "Braille and remote-help speech outputs no longer block local speech. Slow displays receive the latest item and remote speech has a bounded queue. Typing discards outdated navigation and reading feedback without discarding queued alerts.",
