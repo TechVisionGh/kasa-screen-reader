@@ -2,7 +2,7 @@
 
 No inferred mixer values, simulated clicks, shortcuts or background polling. This is a
 snapshot of the foreground window, not a complete DAW project or an audio-engine bridge.
-Only explicitly confirmed, verified native slider steps and named mixer switches may change a control.
+Only explicitly confirmed native adjustments and verified timeline-item selection may change a control.
 """
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billi
                     "Cases and requests", "Messages and status", "Records and tables", "Other controls")
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
-STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music"))
-ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music"}
+STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music", "capcut"))
+ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music", "capcut"}
 # Deliberately narrow: no record arm, transport, delete, export, routing or
 # ambiguous/custom names. Role, provider pattern and live state must also match.
 MIXER_SWITCH_NAMES = frozenset(("mute", "solo", "bypass", "track mute", "track solo",
@@ -378,9 +378,12 @@ class ReviewItem:
     expand_state: int | None = None
     range_info: NumericRange | None = None
     toggle_available: bool = False
+    timeline_container: tuple[tuple[int, ...], str, int] | None = None
 
     @property
     def section(self) -> str:
+        if self.is_timeline_item:
+            return VIDEO_SECTIONS[1]
         section = section_for(self.name, self.context, self.program, self.role)
         if self.grid_position and section == review_profile(self.program).sections[-1]:
             if self.program == "banking":
@@ -428,6 +431,10 @@ class ReviewItem:
             parts.append("adjustable slider")
         if self.can_toggle:
             parts.append("adjustable mixer switch")
+        if self.is_timeline_item:
+            parts.append("exposed timeline item")
+            if self.can_select_timeline:
+                parts.append("selection available")
         if self.focused:
             parts.append("focused")
         if not self.enabled:
@@ -452,6 +459,15 @@ class ReviewItem:
         return (self.program in ADJUSTMENT_PROFILES and self.role in (50000, 50002)
                 and self.name.casefold() in MIXER_SWITCH_NAMES and self.can_focus
                 and self.toggle_available is True and type(self.toggle) is int and self.toggle in (0, 1))
+
+    @property
+    def is_timeline_item(self) -> bool:
+        return (self.program == "capcut" and self.role in (50007, 50029) and bool(self.key and self.name)
+                and self.timeline_container is not None and type(self.selected) is bool)
+
+    @property
+    def can_select_timeline(self) -> bool:
+        return self.is_timeline_item and self.can_focus and self.selected is False
 
     def same_control(self, other: ReviewItem) -> bool:
         return (bool(self.key) and self.key == other.key and self.role == other.role

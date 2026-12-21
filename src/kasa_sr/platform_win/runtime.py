@@ -7847,17 +7847,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..apps.studio_review import (READ_ONLY_PROFILES, STUDIO_VISUAL_PROFILES, STUDIO_STATUS_PROFILES,
                                           ADJUSTMENT_PROFILES, ReviewDeadline, native_number, toggle_state_text, ordered, review_profile)
         from ..core.histories import PickList
-        from .studio_review import adjust_item, toggle_item, focus_item, scan
+        from .studio_review import adjust_item, toggle_item, select_timeline_item, focus_item, scan
         from .uia_adapter import UIAReader, foreground_process_id
         from .winevents import foreground_window
 
         visual = program in STUDIO_VISUAL_PROFILES
-        route_visual = visual and program != "capcut_visual"
+        route_visual = visual
         switch_adjustment = adjustment == "toggle"
+        clip_selection = adjustment == "select_clip"
         if adjustment is not None:
-            if program not in ADJUSTMENT_PROFILES or selected is None or selected.program != program:
+            if selected is None or selected.program != program:
                 return "This control is not available for native adjustment."
-            if switch_adjustment:
+            if clip_selection:
+                if program != "capcut" or not selected.can_select_timeline:
+                    return "This control is not available for native timeline selection."
+            elif program not in ADJUSTMENT_PROFILES:
+                return "This control is not available for native adjustment."
+            elif switch_adjustment:
                 if not selected.can_toggle:
                     return "This control is not available for native mixer switch adjustment."
             elif type(adjustment) is not int or adjustment not in (-1, 1) or not selected.can_adjust:
@@ -7910,7 +7916,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def report_timeout():
             if attempt.check() and current():
                 if adjustment is not None:
-                    self.say(("Mixer switch" if switch_adjustment else "Slider") + " adjustment timed out. The result is unknown. Kasa will not retry. "
+                    self.say(("Timeline selection" if clip_selection else "Mixer switch adjustment" if switch_adjustment else "Slider adjustment") + " timed out. The result is unknown. Kasa will not retry. "
                              "Reopen control review after the provider responds to check the actual value.")
                     return
                 self.say((f"{visual_name} text recognition did not respond in time. " if visual else "The application did not respond in time. ") +
@@ -7966,13 +7972,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     reader = UIAReader()
                     if selected is not None:
                         if adjustment is not None:
-                            status, result = (toggle_item(reader, hwnd, pid, selected, valid) if switch_adjustment
+                            status, result = (select_timeline_item(reader, hwnd, pid, selected, valid) if clip_selection
+                                              else toggle_item(reader, hwnd, pid, selected, valid) if switch_adjustment
                                               else adjust_item(reader, hwnd, pid, selected, adjustment, valid))
                             outcome = status != "unconfirmed"
                             reason = "unconfirmed_adjustment" if not outcome else ""
                             report_timeout()
                             attempt.finish(outcome, reason)
-                            if valid():
+                            if valid() and clip_selection:
+                                self.say({
+                                    "changed": "Application confirms the timeline item is selected. No editing command sent.",
+                                    "different": "The application reports the timeline item is not selected. No retry.",
+                                    "stale": "Timeline item changed or is not safely selectable. No selection sent.",
+                                    "unconfirmed": "Timeline selection could not be confirmed. No retry.",
+                                }.get(status, "Timeline selection not confirmed.") + " Reopen control review to verify selection and focus.")
+                            elif valid():
                                 control = "Mixer switch" if switch_adjustment else "Slider"
                                 words = {
                                     "changed": "Mixer switch state confirmed: " if switch_adjustment else "Slider value confirmed at ",
@@ -8026,7 +8040,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                               " Use Tab or Kasa plus O to read visible text."))
                     return
                 focused = [index for index, entry in enumerate(entries) if getattr(entry, "focused", False)]
+                selected_timeline = [index for index, entry in enumerate(entries)
+                                     if program == "capcut" and entry.is_timeline_item and entry.selected is True]
                 def jump(letter, item):
+                    if program == "capcut" and letter == "s":
+                        if not selected_timeline:
+                            return "No exposed selected timeline items in this snapshot. Selection may not be accessible."
+                        index = next((i for i in selected_timeline if i > pick.pos), selected_timeline[0])
+                        pick.pos = index
+                        return f"Exposed selected timeline item {selected_timeline.index(index) + 1} of {len(selected_timeline)}. " + pick.current()
                     if not visual and program in STUDIO_STATUS_PROFILES and letter == "f":
                         if len(focused) != 1:
                             return "No unique focused control in this snapshot."
@@ -8057,6 +8079,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             hint += " Q previews a lower slider value, W previews a higher value, Y confirms."
                         if any(item.can_toggle for item in entries):
                             hint += " X previews one mute, solo or bypass switch change, Y confirms."
+                if program == "capcut":
+                    hint += " S cycles exposed selected timeline items."
+                    if not limited and any(item.can_select_timeline for item in entries):
+                        hint += " X previews selecting an exposed timeline item, Y confirms."
                 if program == "capcut" or program + "_visual" in STUDIO_VISUAL_PROFILES:
                     hint += " For inaccessible drawn text, press Kasa plus Alt plus Shift plus E."
                 if limited:
@@ -8068,7 +8094,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     def key(self, key):
                         # Any other navigation or action cancels the preview, even if
                         # the user eventually returns to exactly the same control.
-                        if key not in ("q", "w", "x", "y"):
+                        if key not in (("x", "y") if program == "capcut" else ("q", "w", "x", "y")):
                             self.pending = None
                             return super().key(key)
                         if not scope():
@@ -8081,11 +8107,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if key == "y":
                             pending, self.pending = self.pending, None
                             if pending is None or pending[0] is not item or time.monotonic() >= pending[2]:
-                                return "No active preview. Press Q or W for a slider, X for a mixer switch.", False
+                                return ("No active preview. Press X for a timeline item." if program == "capcut"
+                                        else "No active preview. Press Q or W for a slider, X for a mixer switch."), False
                             return choose_adjustment(item, pending[1]), True
                         self.pending = None
                         location = ", ".join((*item.context, item.name))
                         if key == "x":
+                            if program == "capcut":
+                                if item.is_timeline_item and item.selected is True:
+                                    return "This timeline item is reported selected already. No selection sent.", False
+                                if not item.can_select_timeline:
+                                    return "This control does not expose a selectable timeline item.", False
+                                self.pending = (item, "select_clip", time.monotonic() + 30)
+                                return (f"{location}. Preview selecting this timeline item. "
+                                        "This replaces the current selection within its selection container. "
+                                        "Press Y within 30 seconds to confirm, or navigate to cancel. No edit or selection yet."), False
                             if not item.can_toggle:
                                 return "This control does not expose an adjustable mute, solo or bypass switch.", False
                             self.pending = (item, "toggle", time.monotonic() + 30)
@@ -8111,7 +8147,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return self._studio_review_start(hwnd, pid, title, selected=item,
                                                      program=program, adjustment=direction)
 
-                pick_type = StudioAdjustmentPick if program in ADJUSTMENT_PROFILES else PickList
+                pick_type = StudioAdjustmentPick if program in ADJUSTMENT_PROFILES or program == "capcut" else PickList
                 pick = pick_type(title, entries, lambda item: item.speech(), choose,
                                  on_letter=jump, help_text=hint)
                 pick.review_scope = scope

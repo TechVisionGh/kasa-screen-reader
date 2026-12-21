@@ -397,7 +397,7 @@ class StudioReviewTests(unittest.TestCase):
         self.assertIn("Preview playing", items[5].speech())
         self.assertEqual(review_profile("ableton").keys["s"], ABLETON_SECTIONS[3])
         self.assertEqual(review_profile("ableton").keys["b"], ABLETON_SECTIONS[4])
-        generic = adapter.scan(reader, 100, 42, lambda: True, program="capcut")[0]
+        generic = adapter.scan(reader, 100, 42, lambda: True, program="workplace")[0]
         self.assertTrue(all(not i.item_status and i.expand_state is None for i, _ in generic))
         self.assertFalse(scene.Invoke.called)
         self.assertFalse(sample.Invoke.called)
@@ -903,6 +903,127 @@ class NativeMixerSwitchTests(unittest.TestCase):
             self.assertNotIn("Vocals", str(rt.log.call_args_list))
             self.assertIn("No active", pick.key("y")[0])
             pattern.Toggle.assert_called_once_with()
+
+
+class CapCutTimelineTests(unittest.TestCase):
+    def fixture(self, *, container_name="Timeline", track_name="Video track 1", name="Interview.mp4",
+                selected=False, available=True, role=50007, program="capcut"):
+        clip = Element(1, name, role, selected=selected, selection_item_available=available)
+        track = Element(2, track_name, 50008, clip)
+        timeline = Element(3, container_name, 50026, track)
+        clip.props[adapter.SELECTION_CONTAINER] = track
+        reader, _ = reader_for(timeline)
+        rows, limited = adapter.scan(reader, 100, 42, lambda: True, program=program)
+        self.assertFalse(limited)
+        item = next(i for i, _ in rows if i.key == (1, 1))
+        pattern = NS(CurrentIsSelected=selected, CurrentSelectionContainer=track)
+        pattern.Select = Mock(side_effect=lambda: setattr(pattern, "CurrentIsSelected", True))
+        return reader, clip, track, item, pattern
+
+    def test_native_timeline_identity_and_state_not_filename_guess(self):
+        _, _, _, item, _ = self.fixture(name="Export.mp4")
+        self.assertTrue(item.can_select_timeline)
+        self.assertEqual(item.section, review_profile("capcut").keys["t"])
+        self.assertIn("not selected", item.speech())
+        self.assertIn("selection available", item.speech())
+        _, _, _, selected, _ = self.fixture(selected=True)
+        self.assertTrue(selected.is_timeline_item)
+        self.assertFalse(selected.can_select_timeline)
+        self.assertIn("selected", selected.speech())
+        for kwargs in (dict(container_name="Media"), dict(track_name="Media bin"), dict(available=False),
+                       dict(selected=None), dict(selected=0), dict(role=50000), dict(program="resolve")):
+            with self.subTest(kwargs=kwargs):
+                _, _, _, item, _ = self.fixture(**kwargs)
+                self.assertFalse(item.is_timeline_item)
+                self.assertFalse(item.can_select_timeline)
+        reader, clip, track, item, _ = self.fixture()
+        clip.props[adapter.SELECTION_CONTAINER] = Element(7, "Video track 1", 50008)
+        item = adapter.scan(reader, 100, 42, lambda: True, program="capcut")[0][0][0]
+        self.assertFalse(item.can_select_timeline)
+
+    def test_selection_once_verified_no_activate_focus_or_clip_edit(self):
+        reader, clip, _, item, pattern = self.fixture()
+        with patch.object(adapter, "_selection_pattern", return_value=pattern):
+            self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), ("changed", True))
+        pattern.Select.assert_called_once_with()
+        clip.SetFocus.assert_not_called()
+        clip.Invoke.assert_not_called()
+
+    def test_stale_item_container_or_partial_scan_never_sends_selection(self):
+        reader, clip, track, item, pattern = self.fixture()
+        with patch.object(adapter, "_selection_pattern", return_value=pattern):
+            pattern.CurrentIsSelected = True
+            self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            pattern.CurrentIsSelected = False
+            pattern.CurrentSelectionContainer = Element(9, "Video track 1", 50008)
+            self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            pattern.CurrentSelectionContainer = track
+            with patch.object(adapter, "scan") as scan:
+                for rows, partial in [([(item, clip), (item, clip)], False), ([(item, clip)], True)]:
+                    scan.return_value = rows, partial
+                    self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), ("stale", None))
+            pattern.Select.assert_not_called()
+
+    def test_uncertain_selection_or_unselected_result_never_retries(self):
+        reader, clip, track, item, pattern = self.fixture()
+        with patch.object(adapter, "_selection_pattern", return_value=pattern):
+            for after, outcome in [(False, ("different", False)), (None, ("unconfirmed", None))]:
+                pattern.Select.reset_mock()
+                pattern.CurrentIsSelected = False
+                pattern.Select.side_effect = lambda: setattr(pattern, "CurrentIsSelected", after)
+                self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), outcome)
+                pattern.Select.assert_called_once_with()
+            pattern.CurrentIsSelected = False
+            pattern.Select.reset_mock()
+            pattern.Select.side_effect = RuntimeError("provider disconnected")
+            self.assertEqual(adapter.select_timeline_item(reader, 100, 42, item, lambda: True), ("unconfirmed", None))
+            pattern.Select.assert_called_once_with()
+
+    def test_runtime_selection_review_preview_and_confirmation(self):
+        import threading
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt._stop = threading.Event()
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt.say, rt.log = Mock(), Mock()
+        rt._key_event_sequence = 1
+        rt._keyboard_profile_epoch = 0
+        reader, clip, track, item, pattern = self.fixture()
+        other = Element(6, "Second clip.mp4", 50007, selected=True,
+                        selection_item_available=True, selection_container=track)
+        track.children += (other,)
+        clock = Mock(return_value=100)
+        def inline(*args, target, **kwargs):
+            return NS(start=target)
+        with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
+             patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+             patch("kasa_sr.platform_win.uia_adapter.UIAReader", return_value=reader), \
+             patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline), \
+             patch("kasa_sr.platform_win.runtime.time.monotonic", clock), \
+             patch.object(adapter, "_selection_pattern", return_value=pattern):
+            rt._studio_review_start(100, 42, "CapCut control review", program="capcut")
+            pick = rt._pick
+            self.assertIn("Exposed selected timeline item 1 of 1", pick.key("s")[0])
+            self.assertIn("reported selected already", pick.key("x")[0])
+            self.assertIn("Interview.mp4", pick.key("t")[0])
+            self.assertIn("replaces the current selection", pick.key("x")[0])
+            rt._handle_browse("shift+y")
+            self.assertIn("No active", pick.key("y")[0])
+            pick.key("x")
+            pick.key("s")
+            self.assertIn("No active", pick.key("y")[0])
+            pick.key("t")
+            pick.key("x")
+            clock.return_value = 131
+            self.assertIn("No active", pick.key("y")[0])
+            pattern.Select.assert_not_called()
+            pick.key("x")
+            self.assertTrue(pick.key("y")[1])
+            pattern.Select.assert_called_once_with()
+            self.assertIn("confirms the timeline item is selected", rt.say.call_args.args[0])
+            self.assertNotIn("Interview", str(rt.log.call_args_list))
 
 
 if __name__ == "__main__":

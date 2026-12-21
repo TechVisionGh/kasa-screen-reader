@@ -762,12 +762,30 @@ If a panel is drawn without accessible names, close the review and press
 Kasa+Alt+Shift+E. Kasa uses the local Windows OCR engine to read the visible
 foreground window. Use Up and Down for recognized text and its approximate
 screen location, or B media, T timeline, I effects/properties, P projects,
-C captions, A audio, E export and O other. The OCR version is read-only; Enter,
-Space and Escape close it. It cannot establish an icon-only control's meaning,
-actual playhead position, selected state or clickability. The ordinary Kasa+O
-screen recognition mode is separately available for deliberate clicks on recognized
-lines; verify the screen and location first. Reopen the review when the screen
-changes. Text visible in the video preview may also be recognized.
+C captions, A audio, E export and O other. In the OCR review, Enter or Space
+rechecks the same text and location and moves the pointer without clicking.
+Escape closes. Kasa cannot establish an icon-only control's meaning, actual
+playhead position, selected state or clickability from OCR alone. The ordinary
+Kasa+O screen recognition mode is separately available for deliberate clicks on
+recognized lines; verify the screen and location first. Reopen the review when
+the screen changes. Text visible in the video preview may also be recognized.
+
+In the native review (Kasa+Alt+Shift+J), F returns to the uniquely focused item,
+T opens the timeline category, and S cycles the exposed selected timeline items
+in the snapshot. Names of files alone do not prove that they are timeline items.
+If a named, available list or data item explicitly exposes the SelectionItem
+pattern and its selection container matches an identified Timeline or track
+within that timeline, Kasa announces an exposed timeline item. Press X to preview
+selection and Y within 30 seconds to confirm; moving to another item cancels.
+Kasa announces that selection may replace other selected items in that container.
+It rechecks the visible foreground window, item and selection-container identities
+and selection state before calling the documented native
+[SelectionItem Select operation](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomationselectionitempattern)
+once, then verifies the reported state. Kasa never sends a split, delete, export,
+click or focus command as part of selection. If partial, unavailable or unconfirmed,
+reopen the review; do not assume a clip was selected. Confirm focus and selection
+before using editing shortcuts. This is provider-dependent, not a complete
+CapCut timeline bridge or a guarantee that every clip is exposed.
 The watchdog records only counts and failure categories; use private test media
 when reporting a problem.
 
@@ -880,11 +898,10 @@ and expansion states; reopen the review for fresh values.
 Kasa+Alt+Shift+E opens local OCR text review in FL Studio, Cubase/Nuendo, Pro
 Tools, Ableton Live, Studio One, REAPER and DaVinci Resolve, as well as CapCut.
 Up/Down review actual recognized text and approximate locations; section
-letters jump to relevant groups. Outside CapCut, Enter or Space rechecks the
+letters jump to relevant groups. Enter or Space rechecks the
 same text and location in the foreground window and attempts to move the
 mouse pointer there without clicking. If the text is missing, moved, ambiguous,
 or the pointer is not safe to move, Kasa refuses. Escape closes the review.
-CapCut retains its read-only Enter/Space/Escape behavior.
 
 OCR cannot prove the meaning of unlabelled icons, the value of unmarked knobs,
 the actual playback state, or whether text is a clickable control. Text from

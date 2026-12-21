@@ -182,7 +182,7 @@ visible text with program-specific categories. Outside CapCut, Enter/Space
 rechecks the selected text at the same location and moves only the pointer
 if the point belongs to the same foreground window and no mouse button is held.
 No click, drag, audio/transport operation, or project change is requested.
-CapCut retains its previous read-only behavior. Native review includes explicit
+At 0.55.72 CapCut was still read-only. Native review includes explicit
 provider-supplied selection, item and expansion states, and F returns to the
 unique focused item in the snapshot if available.
 
@@ -193,3 +193,20 @@ application and multi-monitor acceptance tests remain outstanding.
 
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor
+
+
+## CapCut timeline selection and visual pointer location (0.55.76)
+
+CapCut's existing local text review now supports the same rechecked pointer-only
+location as other studio apps. The native review exposes item state and focused
+control; S cycles exposed selected timeline items, X previews single-item
+selection, and Y confirms. The native UI Automation SelectionItem pattern,
+explicit selection state and matching named timeline/track ancestor are required.
+The select operation may replace the provider's selection; no automatic edit or
+transport action follows. The provider's result is checked and unclear outcomes
+are not retried. This does not identify the meaning of icon-only buttons or
+establish selection for unavailable controls. Manual CapCut Desktop acceptance
+testing with a disposable project remains outstanding.
+
+- https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nn-uiautomationclient-iuiautomationselectionitempattern
+- https://www.capcut.com/resource/capcut-desktop-tutorial

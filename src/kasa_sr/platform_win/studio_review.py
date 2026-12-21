@@ -1,6 +1,8 @@
 """Foreground-only cached UIA studio review. COM objects never leave the worker thread."""
 from __future__ import annotations
 
+import re
+
 from ..apps.studio_review import (CONTAINERS, MAX_DEPTH, MAX_ITEMS, MAX_NODES, ROLES,
                                   ReviewItem, NumericRange, ADJUSTMENT_PROFILES, WORK_PROFILES, READ_ONLY_PROFILES, STUDIO_STATUS_PROFILES, clean, credential_label, review_profile, section_for, value_text)
 
@@ -14,6 +16,8 @@ ITEM_STATUS, EXPAND_STATE = 30026, 30070
 MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
 RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP = 30048, 30049, 30050, 30052
 TOGGLE_AVAILABLE = 30041
+SELECTION_ITEM_AVAILABLE, SELECTION_CONTAINER = 30036, 30080
+CAPCUT_PROPS = (SELECTION_ITEM_AVAILABLE, SELECTION_CONTAINER)
 ADJUST_PROPS = (RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP, TOGGLE_AVAILABLE)
 BUSINESS_PROPS = (AUTOMATION_ID, LABELED_BY, READ_ONLY, GRID_ROW, GRID_COLUMN, ROW_HEADERS, COLUMN_HEADERS)
 PROPS = (RUNTIME, PID, TYPE, NAME, FOCUSED, FOCUSABLE, ENABLED, PASSWORD, OFFSCREEN,
@@ -128,6 +132,22 @@ def _relationships(el, names):
     return tuple(resolved)
 
 
+def _timeline_ancestor(ancestors, target):
+    timeline_seen = False
+    matches = []
+    for key, name, role in ancestors:
+        label = name.casefold()
+        is_timeline = label in ("timeline", "timeline clips", "timeline items")
+        timeline_seen = timeline_seen or is_timeline
+        is_track = bool(re.fullmatch(r"(?:main |video |audio |caption |text )?track(?: [0-9]+)?", label))
+        if key == target:
+            if is_timeline or (timeline_seen and is_track):
+                matches.append((key, name, role))
+            else:
+                return None
+    return matches[0] if len(matches) == 1 else None
+
+
 def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase"):
     """Return [(item, cached element)] and whether the scan was limited. Caller owns COM."""
     if not valid():
@@ -140,7 +160,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
     business = program in READ_ONLY_PROFILES
     music = program in STUDIO_STATUS_PROFILES
     adjust = program in ADJUSTMENT_PROFILES
-    for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()) + (ADJUST_PROPS if adjust else ()):
+    capcut = program == "capcut"
+    for prop in PROPS + (BUSINESS_PROPS if business else ()) + (MUSIC_PROPS if music else ()) + (ADJUST_PROPS if adjust else ()) + (CAPCUT_PROPS if capcut else ()):
         request.AddProperty(prop)
     request.TreeScope = 7  # element and subtree
     request.TreeFilter = uia.ControlViewCondition
@@ -152,7 +173,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
     visited = 0
     limited = False
 
-    def visit(el, depth, context, in_grid=False):
+    def visit(el, depth, context, in_grid=False, ancestors=()):
         nonlocal visited, limited
         if not valid():
             return
@@ -209,19 +230,30 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                 if adjust and role == 50015 and name and enabled and focusable:
                     numeric = NumericRange.from_provider(*(_get(el, prop, explicit=True) for prop in
                         (RANGE, RANGE_MIN, RANGE_MAX, RANGE_STEP, RANGE_READ_ONLY)))
+                timeline = None
+                if capcut and role in (50007, 50029) and name and type(selected) is bool:
+                    if _get(el, SELECTION_ITEM_AVAILABLE, explicit=True) is True:
+                        target = _related_key(_get(el, SELECTION_CONTAINER, explicit=True))
+                        if target:
+                            timeline = _timeline_ancestor(ancestors, target)
                 item = ReviewItem(_key(_get(el, RUNTIME)), role, name, context, value,
                                   toggle if type(toggle) is int and toggle in (0, 1, 2) else None,
                                   selected if type(selected) is bool else None, enabled,
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
                                   position, row_headers, column_headers, read_only, status, expand, numeric,
-                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True)
+                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True, timeline)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context
         if depth and name and (role in CONTAINERS or role in (50007, 50024, 50029)):
             if not context or context[-1] != name:
                 next_context = (*context, name)[-2:]
+        next_ancestors = ancestors
+        if capcut and role in CONTAINERS:
+            key = _key(_get(el, RUNTIME))
+            if key and name:
+                next_ancestors = (*ancestors, (key, name, role))
         kids = el.GetCachedChildren()
         if kids:
             for i in range(kids.Length):
@@ -231,7 +263,7 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                     limited = True
                     break
                 try:
-                    visit(kids.GetElement(i), depth + 1, next_context, in_grid or role in (50028, 50036))
+                    visit(kids.GetElement(i), depth + 1, next_context, in_grid or role in (50028, 50036), next_ancestors)
                 except Exception:
                     limited = True  # A stale child must not make all other controls unreadable.
 
@@ -347,5 +379,50 @@ def toggle_item(reader, hwnd, pid, selected, valid):
             return "unconfirmed", None
         # Toggle can cycle through mixed. Report actual state; never cycle again.
         return ("changed" if after == expected else "different"), after
+    except Exception:
+        return ("unconfirmed" if attempted else "stale"), None
+
+
+def _selection_pattern(el):
+    from comtypes.gen.UIAutomationClient import IUIAutomationSelectionItemPattern
+    return el.GetCurrentPattern(10010).QueryInterface(IUIAutomationSelectionItemPattern)
+
+
+def _live_timeline_container(pattern, identity, pid):
+    container = pattern.CurrentSelectionContainer
+    key, name, role = identity
+    return (container is not None and container.CurrentProcessId == pid
+            and container.CurrentIsPassword is False and container.CurrentIsOffscreen is False
+            and container.CurrentIsEnabled is True and container.CurrentControlType == role
+            and clean(container.CurrentName) == name and _key(container.GetRuntimeId()) == key)
+
+
+def select_timeline_item(reader, hwnd, pid, selected, valid):
+    """Select one explicitly exposed CapCut timeline item, not an OCR label or media-bin item."""
+    if not selected.can_select_timeline or not valid():
+        return "stale", None
+    attempted = False
+    try:
+        entries, limited = scan(reader, hwnd, pid, valid, program="capcut")
+        matches = [(item, el) for item, el in entries if selected.same_control(item)]
+        if limited or len(matches) != 1 or not valid():
+            return "stale", None
+        item, el = matches[0]
+        if (not item.can_select_timeline or item.timeline_container != selected.timeline_container
+                or not _live_matches(el, selected, pid)):
+            return "stale", None
+        pattern = _selection_pattern(el)
+        if (pattern.CurrentIsSelected is not False
+                or not _live_timeline_container(pattern, selected.timeline_container, pid) or not valid()):
+            return "stale", None
+        attempted = True
+        pattern.Select()  # replaces selection inside the provider's selection container
+        if (not valid() or not _live_matches(el, selected, pid)
+                or not _live_timeline_container(pattern, selected.timeline_container, pid)):
+            return "unconfirmed", None
+        after = pattern.CurrentIsSelected
+        if not valid() or type(after) is not bool:
+            return "unconfirmed", None
+        return ("changed" if after else "different"), after
     except Exception:
         return ("unconfirmed" if attempted else "stale"), None

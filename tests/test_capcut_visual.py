@@ -106,13 +106,17 @@ class CapCutVisualTests(unittest.TestCase):
              patch("kasa_sr.vision_comm.windows_ocr.virtual_screen_rect", return_value=(0, 0, 1000, 900)), \
              patch("kasa_sr.platform_win.runtime.threading.Thread", side_effect=inline), \
              patch("kasa_sr.platform_win.uia_adapter.UIAReader") as reader, \
-             patch("kasa_sr.vision_comm.windows_ocr.click_at") as click:
+             patch("kasa_sr.vision_comm.windows_ocr.click_at") as click, \
+             patch("kasa_sr.platform_win.mouse.pointer_target_is_safe", return_value=True), \
+             patch("kasa_sr.platform_win.mouse.move", return_value=True) as move:
             rt._studio_review_start(100, 42, "CapCut visible text", program="capcut_visual")
             self.assertEqual(rt.mode, "pick")
             reader.assert_not_called()
             self.assertIn("Auto captions", rt._pick.key("c")[0])
             self.assertIn("Export", rt._pick.key("e")[0])
-            self.assertIn("Visible text review closed", rt._pick.key("enter")[0])
+            self.assertEqual(rt._pick.key("enter"), ("", True))
+            move.assert_called_once_with(935,30)
+            self.assertIn("No click sent", str(rt.say.call_args_list))
             click.assert_not_called()
             self.assertNotIn("Auto captions", str(rt.log.call_args_list))
             bounds.return_value = (100, 0, 0, 900, 900)

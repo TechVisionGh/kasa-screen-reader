@@ -86,7 +86,7 @@ PROGRAMS = (
         "Control I imports, Control N creates a project, Control O opens and Control S saves. "
         "Control B splits the selected clip at the playhead. Control Shift B splits all tracks. "
         "Control Z undoes; Control Shift Z redoes. Control T adds text. Shift Z fits the timeline. Control E exports.",
-        "Kasa plus Alt plus Shift plus J reviews accessible controls. Use Kasa plus Alt plus Shift plus E to read visible text even when CapCut has not exposed it to Windows. B media, T timeline, I effects and properties, P projects, C captions, A audio, E export and O other. Use arrows and Escape; Kasa plus O is the ordinary screen recognition mode."),
+        "Kasa plus Alt plus Shift plus J reviews accessible controls. Use Kasa plus Alt plus Shift plus E to read visible text even when CapCut has not exposed it to Windows. B media, T timeline, I effects and properties, P projects, C captions, A audio, E export and O other. Use F for the focused native item, S for exposed selected timeline items, X then Y to request a verified native timeline selection. In visible text review, Enter locates rechecked text with the pointer without clicking. Escape closes; Kasa plus O is the ordinary screen recognition mode."),
 )
 
 
