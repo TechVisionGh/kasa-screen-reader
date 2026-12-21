@@ -1,6 +1,6 @@
 {
-  "version": "0.55.63",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.63/KasaSetup-0.55.63-x64.exe",
-  "sha256": "1823976598e08b79f04e55f1ffdc6a0494b241d6da5a96c67892d5e655031564",
-  "notes": "Pro Tools and DaVinci Resolve join Cubase and Nuendo in Kasa plus Alt plus Shift plus J control review. The watchdog reports stalled studio reviews without retrying a focus action; Kasa reads only the values these programs expose."
+  "version": "0.55.64",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.64/KasaSetup-0.55.64-x64.exe",
+  "sha256": "c430b7252fc2ddb125d06d77cac2d8b81e69bda6851ea93500b41001aa66be6f",
+  "notes": "VirtualDJ: Control Left loads deck 1 and Control Right loads deck 2 through Kasa when guarded load keys are on. Kasa checks the other playing deck afterward; Kasa plus Alt plus Shift plus V lists the keys in every profile."
 }
