@@ -545,7 +545,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Kasa+Alt+End | Terminal: read the last line of output. |
 | Kasa+Alt+F7 | Terminal: search the output, or review errors and prompts. |
 | Kasa+Ctrl+Shift+R | Open Windows Sound Recorder, or check your microphone. |
-| Kasa+Alt+Shift+J | Cubase, Nuendo, Pro Tools or DaVinci Resolve: review exposed studio controls and move focus without activating. |
+| Kasa+Alt+Shift+J | Review exposed controls in the foreground application, including Office and studio software. |
 | Kasa+Alt+Shift+H | Local watchdog: report monitored failures and recorded recoveries. |
 | Kasa+Alt+Shift+1 | VirtualDJ: load and verify the selected track on stopped deck 1. |
 | Kasa+Alt+Shift+2 | VirtualDJ: load and verify the selected track on stopped deck 2. |
@@ -656,6 +656,40 @@ name; when focus lands on one, Kasa reads the words shown on it from the screen,
 works in any program, banking software too, and can be turned off in Settings, Object presentation, "Read the
 words on buttons a program leaves unnamed". Ableton Live 12 and Cubase 12 and later are built to work with screen
 readers: in Live's preferences, turn on Use Tab to Move Focus.
+
+**Workplace control review: Access, Office, banking and telecom applications**
+
+Press Kasa+Alt+Shift+J in the foreground application (any Kasa keyboard profile). This is an on-demand
+UI Automation control list, not an integration with the bank or telecom provider. Up/Down reads each
+item with its exposed label, value and state. Use F for form fields, D for tables and records, A for actions
+and navigation, R for text and status, O for other controls. Enter or Space attempts to move keyboard
+focus to a still-matching named, available control; Kasa never invokes the button or changes a value.
+An application may itself validate or save edits when focus changes: finish or cancel pending edits first.
+Escape closes; reopen to refresh. The review ends if the original window or protection state changes.
+
+In Access, if UIA exposes no form fields, Kasa also tries the active form's native definition using COM.
+This fallback lists eligible native fields by attached label or control name, with availability when exposed.
+It reads no record values or bound expressions and does not focus controls; use native Tab navigation.
+It is not a datasheet reader or a guarantee that every defined field is on the visible tab.
+
+The same review works with Excel, Word, PowerPoint, Outlook, OneNote, Publisher, Visio, Project and
+other foreground UIA applications, including employer tools. Java programs still require their existing
+Java Access Bridge support. Drawing-only screens and inaccessible remote sessions need OCR or
+vendor-specific access. Password and hidden controls are excluded where identifiable; private and
+secure sessions disable review. Diagnostic logs contain counts and component codes, not field content.
+Use an offline speech synthesizer with confidential information and test using synthetic records;
+do not assume a particular banking app is accessible until its employer-approved workflow passes testing.
+
+**Additional music and video review**
+
+The same shortcut now supports Ableton Live (T tracks/clips, M mixer/devices, R transport/arrangement),
+FL Studio (C channels/patterns, M mixer/plugins, R playlist/transport), REAPER and Studio One
+(T tracks, M mixer, R transport), and CapCut (B media, T timeline, I effects). O is other controls.
+REAPER's existing ReaScript integration remains unchanged and is the deeper project-level option.
+For Live 12, open Settings using Control comma and enable keyboard focus navigation in Display & Input;
+the Accessibility submenu is under Options (Alt+O). See the [Ableton accessibility manual](https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/).
+These are snapshot reviews of exposed controls; they do not replace native plugin support or confirm
+audio meters, waveforms or unavailable values. Watchdog status is Kasa+Alt+Shift+H.
 
 **Cubase and Nuendo: track, mixer and transport control review**
 

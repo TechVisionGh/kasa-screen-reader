@@ -21,12 +21,15 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
-        if self.key in ("cubase", "protools", "resolve"):
+        if self.key in ("cubase", "protools", "resolve", "ableton", "fl", "studioone", "capcut"):
             return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls."
         return f"{self.name}. Kasa plus J lists its main keys."
 
     def help(self) -> str:
-        return f"{self.name} keys. {self.keys}" + (f" {self.tip}" if self.tip else "")
+        words = f"{self.name} keys. {self.keys}" + (f" {self.tip}" if self.tip else "")
+        if "Alt plus Shift plus J" not in words:
+            words += " Kasa plus Alt plus Shift plus J reviews exposed controls."
+        return words
 
 
 def _base(app_name: str) -> str:
@@ -56,7 +59,7 @@ PROGRAMS = (
         "Alt 2 Arrangement View, Alt 3 Clip View. Control T adds an audio track, Control Shift T a MIDI track. "
         "Tab and Shift Tab move between controls, Control Tab to the next control in the same row. "
         "Control S saves.",
-        "Live 12 and later are made for screen readers: in Live's preferences, turn on Use Tab to Move Focus."),
+        "In Live 12, enable Use Tab Key to Move Focus in Display and Input settings. Control comma opens settings. Alt O opens Options, including Accessibility."),
     StudioProgram(
         "protools", "Pro Tools", lambda n: n.startswith(("protools", "pro tools")),
         "Space plays and stops. Control Space records. Control equals switches between the Edit and Mix windows. "

@@ -15,11 +15,11 @@ import time
 # interpret their names as a state or write to any property.
 ROLES = {
     50000: "button", 50002: "check box", 50003: "combo box", 50004: "edit",
-    50007: "list item", 50011: "menu item", 50012: "progress bar",
+    50005: "link", 50007: "list item", 50011: "menu item", 50012: "progress bar",
     50013: "radio button", 50015: "slider", 50016: "spin button",
     50019: "tab", 50020: "text", 50024: "tree item",
     50025: "custom control", 50029: "row", 50031: "split button",
-    50035: "column header", 50036: "table",
+    50028: "data grid", 50034: "header", 50035: "column header", 50036: "table",
 }
 CONTAINERS = {50008, 50009, 50010, 50018, 50023, 50026, 50028, 50032, 50033, 50036}
 MAX_NODES = 1000
@@ -29,6 +29,12 @@ SECTIONS = ("Tracks and channels", "Mixer and effects", "Transport and timeline"
 SECTION_KEYS = dict(zip("tmro", SECTIONS))
 PRO_TOOLS_SECTIONS = ("Tracks and clips", "Mixer and inserts", "Edit timeline and transport", "Other controls")
 RESOLVE_SECTIONS = ("Media and bins", "Timeline and playback", "Inspector and effects", "Other controls")
+ABLETON_SECTIONS = ("Tracks and clips", "Mixer and devices", "Transport and arrangement", "Other controls")
+FL_SECTIONS = ("Channels and patterns", "Mixer and plugins", "Playlist and transport", "Other controls")
+VIDEO_SECTIONS = ("Media and clips", "Timeline and playback", "Effects and properties", "Other controls")
+WORK_SECTIONS = ("Form fields", "Tables and records", "Actions and navigation", "Text and status", "Other controls")
+WORK_PROFILES = frozenset(("access", "office", "workplace"))
+
 
 
 @dataclass(frozen=True)
@@ -50,6 +56,20 @@ PROFILES = {
                               "Try the Edit or Mix window."),
     "resolve": ReviewProfile(RESOLVE_SECTIONS, "btio", "B media and bins, T timeline and playback, I inspector and effects, O other.",
                              "Try the Media, Edit, Fairlight or Inspector panel."),
+    "ableton": ReviewProfile(ABLETON_SECTIONS, "tmro", "T tracks and clips, M mixer and devices, R transport and arrangement, O other.",
+                             "Try the Session, Arrangement, Clip or Device view."),
+    "fl": ReviewProfile(FL_SECTIONS, "cmro", "C channels and patterns, M mixer and plugins, R playlist and transport, O other.",
+                        "Try the Channel Rack, Playlist or Mixer."),
+    "studioone": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
+                               "Try the arrangement or console."),
+    "reaper": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
+                            "Try the track or mixer window. Use Kasa's REAPER bridge for deeper project access."),
+    "capcut": ReviewProfile(VIDEO_SECTIONS, "btio", "B media, T timeline, I effects and properties, O other.",
+                            "Try the editing or media panel."),
+    **{key: ReviewProfile(WORK_SECTIONS, "fdaro",
+                           "F fields, D tables and records, A actions and navigation, R text and status, O other.",
+                           "Try opening the form, table, report or dialog itself.")
+       for key in WORK_PROFILES},
 }
 
 
@@ -90,9 +110,37 @@ def clean(value) -> str:
     return " ".join(value.split())[:160] if isinstance(value, str) else ""
 
 
-def section_for(name: str, context: tuple[str, ...], program: str = "cubase") -> str:
+def section_for(name: str, context: tuple[str, ...], program: str = "cubase", role: int = 0) -> str:
     """Categories are navigation aids only. Never turn an ambiguous label into a control name."""
     words = " ".join((*context, name)).casefold()
+    if program in WORK_PROFILES:
+        # Classify by the actual UIA role, not guessed meanings of account or payment labels.
+        if role in (50002, 50003, 50004, 50013, 50015, 50016):
+            return WORK_SECTIONS[0]
+        if role in (50028, 50029, 50034, 50035, 50036):
+            return WORK_SECTIONS[1]
+        if role in (50000, 50005, 50007, 50011, 50019, 50024, 50031):
+            return WORK_SECTIONS[2]
+        if role in (50012, 50020):
+            return WORK_SECTIONS[3]
+        return WORK_SECTIONS[4]
+    if program in ("ableton", "fl"):
+        sections = ABLETON_SECTIONS if program == "ableton" else FL_SECTIONS
+        if re.search(r"\b(mixer|device|devices|plugin|plug-in|effects?|volume|pan|gain|fader|mute|solo|sends?|returns?|routing|record arm|record enable)\b", words):
+            return sections[1]
+        if re.search(r"\b(transport|timeline|playlist|arrangement|tempo|play|stop|record|metronome|position|playhead|loop|timecode)\b", words):
+            return sections[2]
+        if re.search(r"\b(tracks?|clips?|session|channel rack|channels?|patterns?|piano roll|instruments?)\b", words):
+            return sections[0]
+        return sections[3]
+    if program == "capcut":
+        if re.search(r"\b(effects?|inspector|properties|transform|crop|opacity|speed|audio|color|filters?|transitions?)\b", words):
+            return VIDEO_SECTIONS[2]
+        if re.search(r"\b(timeline|playback|playhead|transport|play|pause|stop|trim|timecode|track)\b", words):
+            return VIDEO_SECTIONS[1]
+        if re.search(r"\b(media|clips?|import|library|bin)\b", words):
+            return VIDEO_SECTIONS[0]
+        return VIDEO_SECTIONS[3]
     if program == "resolve":
         # Specific control labels take precedence over broad panel names.
         if re.search(r"\b(inspector|effects?|transform|crop|opacity|zoom|position x|position y|rotation|"
@@ -128,6 +176,12 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase") ->
     return SECTIONS[3]
 
 
+def credential_label(name: str) -> bool:
+    return bool(re.search(r"\b(password|passcode|pin|otp|one.time (?:code|password)|"
+                          r"security code|verification code|authentication code|"
+                          r"cvv|cvc|card security code|secret key)\b", name.casefold()))
+
+
 def value_text(value, numeric) -> str:
     if isinstance(value, str) and clean(value):
         return clean(value)
@@ -152,7 +206,7 @@ class ReviewItem:
 
     @property
     def section(self) -> str:
-        return section_for(self.name, self.context, self.program)
+        return section_for(self.name, self.context, self.program, self.role)
 
     def speech(self) -> str:
         label = self.name or f"Unnamed {ROLES.get(self.role, 'control')}"

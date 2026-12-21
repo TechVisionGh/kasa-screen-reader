@@ -289,3 +289,67 @@ def office_context(app: str, get_app=None, *, expected_hwnd=None) -> str:
         return f"{view.Name}. {field}. Record {view.CurrentRecord}."
     except Exception:
         return "The active Office cell or field did not expose its context."
+
+
+# Access AcControlType constants (Microsoft VBA reference). Only native field controls;
+# no ActiveX, subforms, action buttons, SQL, recordsets, expressions or field values.
+_ACCESS_FIELD_ROLES = {105: 50013, 106: 50002, 109: 50004, 110: 50003,
+                       111: 50003, 122: 50002}
+
+
+def access_form_review(expected_hwnd, valid, get_app=None, *, limit=80):
+    """Read field metadata from the active Access form when UIA misses its fields.
+
+    The collection describes a form, not necessarily the visible portion of its current
+    page. Items are labelled accordingly, and are deliberately never focusable or editable.
+    All COM work stays on the caller's bounded review worker.
+    """
+    from ..apps.studio_review import ReviewItem, clean, credential_label
+    items = []
+    limited = False
+    try:
+        if not valid():
+            return [], False
+        app = (get_app or (lambda: _get_active("Access.Application")))()
+        if not access_window_matches(app, expected_hwnd) or not valid():
+            return [], False
+        form = app.Screen.ActiveForm
+        if int(form.CurrentView) != 1:  # Form view only (not layout, design or datasheet).
+            return [], False
+        controls = form.Controls
+        count = int(controls.Count)
+        # No unbounded traversal, even if there are no native field controls.
+        limited = count > 250
+        for i in range(min(count, 250)):
+            if not valid():
+                return [], False
+            if len(items) >= limit:
+                limited = True
+                break
+            try:
+                ctl = controls(i)
+                role = _ACCESS_FIELD_ROLES.get(int(ctl.ControlType))
+                if role is None or ctl.Visible is not True:
+                    continue
+                # Do not read values or data sources, even for apparently unprotected controls.
+                label = ""
+                try:
+                    label = clean(ctl.Controls(0).Caption)
+                except Exception:
+                    pass
+                name = label or clean(ctl.Name)
+                if not name or credential_label(name):
+                    continue
+                enabled = ctl.Enabled is True
+                items.append(ReviewItem((), role, name, ("Access form definition",),
+                                        enabled=enabled, program="access"))
+            except Exception:
+                limited = True
+        if not valid() or not access_window_matches(app, expected_hwnd):
+            return [], False
+        # The record/form could have switched during a blocking COM call. Discard if it did.
+        if int(form.CurrentView) != 1 or str(form.Name) != str(app.Screen.ActiveForm.Name):
+            return [], False
+        return items, limited
+    except Exception:
+        return [], False

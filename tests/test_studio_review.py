@@ -218,8 +218,9 @@ class StudioReviewTests(unittest.TestCase):
         with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10), \
              patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
              patch("kasa_sr.platform_win.uia_adapter.process_name", return_value="chrome"):
-            self.assertIn("currently available", rt._studio_review_request())
-            rt._studio_review_start.assert_not_called()
+            rt._focus_state.return_value = False, False
+            self.assertEqual(rt._studio_review_request(), "")
+            rt._studio_review_start.assert_called_once_with(10, 42, "Window control review", program="workplace")
 
 
     def test_request_supports_pro_tools_and_resolve_without_a_keyboard_profile_change(self):
@@ -239,6 +240,80 @@ class StudioReviewTests(unittest.TestCase):
                 rt.secure = True
                 self.assertIn("protected", rt._studio_review_request())
                 rt.secure = False
+
+    def test_workplace_and_studio_extensions(self):
+        from kasa_sr.apps.studio_review import WORK_SECTIONS, ABLETON_SECTIONS
+        email = Element(1, "Subscriber number", 50004, value="0240000000")
+        secret = Element(2, "PIN", 50004, value="do not read")
+        hidden = Element(3, "Hidden", 50004, value="do not read", offscreen=True)
+        passwd = Element(4, "Login", 50004, value="do not read", password=True)
+        unknown = Element(5, "Unknown protection", 50004, password=None)
+        button = Element(6, "Submit transaction", 50000)
+        status = Element(7, "Invalid branch code", 50020, focusable=False)
+        cell = Element(8, "Amount", 50029, value="120.50")
+        reader, _ = reader_for(email, secret, hidden, passwd, unknown, button, status, cell)
+        for program in ("access", "office", "workplace"):
+            items = [i for i, _ in adapter.scan(reader, 100, 42, lambda: True, program=program)[0]]
+            self.assertEqual([i.name for i in items], ["Subscriber number", "Submit transaction", "Invalid branch code", "Amount"])
+            self.assertEqual([i.section for i in items], [WORK_SECTIONS[0], WORK_SECTIONS[2], WORK_SECTIONS[3], WORK_SECTIONS[1]])
+            self.assertTrue(adapter.focus_item(reader, 100, 42, items[1], lambda: True))
+            button.Invoke.assert_not_called()
+            self.assertFalse(items[2].can_focus)
+            self.assertNotIn("do not read", " ".join(i.speech() for i in items))
+        reader, _ = reader_for(Element(9, "Session", 50026, Element(10, "Vocals", 50007)),
+                               Element(11, "Devices", 50026, Element(12, "Gain", 50015, range=-3)),
+                               Element(13, "Transport", 50026, Element(14, "Play", 50000)))
+        found, _ = adapter.scan(reader, 100, 42, lambda: True, program="ableton")
+        self.assertEqual([i.section for i, _ in found], list(ABLETON_SECTIONS[:3]))
+
+    def test_all_new_programs_and_office_dispatch(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr = NS(speech=NS(asleep=False))
+        rt.mode = "app"
+        rt._focus_state = Mock(return_value=(False, False))
+        rt._studio_review_start = Mock(return_value="")
+        names = (("MSACCESS.EXE", "access", "Microsoft Access"), ("WINWORD", "office", "Word"),
+                 ("excel", "office", "Excel"), ("SAPLOGON.exe", "workplace", "Window"),
+                 ("CRMClient", "workplace", "Window"), ("reaper.exe", "reaper", "REAPER"),
+                 ("Ableton Live 12 Suite", "ableton", "Ableton Live"), ("FL64", "fl", "FL Studio"),
+                 ("Studio One", "studioone", "Studio One"), ("CapCut", "capcut", "CapCut"))
+        for name, program, title in names:
+            with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
+                 patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
+                 patch("kasa_sr.platform_win.uia_adapter.process_name", return_value=name):
+                self.assertEqual(rt._studio_review_request(), "")
+                rt._studio_review_start.assert_called_with(100, 42, title + " control review", program=program)
+
+    def test_access_form_metadata_only(self):
+        from kasa_sr.enterprise.office_com import access_form_review
+        class Field:
+            Visible = True
+            Enabled = True
+            ControlType = 109
+            Name = "Input"
+            Controls = lambda self, _: NS(Caption="Customer name")
+            @property
+            def Value(self):
+                raise AssertionError("must not access record values")
+            @property
+            def ControlSource(self):
+                raise AssertionError("must not inspect bound data")
+        class Controls:
+            Count = 3
+            def __call__(self, i):
+                return (Field(), NS(Visible=False, ControlType=109), NS(Visible=True, ControlType=104))[i]
+        form = NS(Name="Orders", CurrentView=1, Controls=Controls())
+        app = NS(hWndAccessApp=100, Screen=NS(ActiveForm=form))
+        items, limited = access_form_review(100, lambda: True, lambda: app)
+        self.assertFalse(limited)
+        self.assertEqual(len(items), 1)
+        self.assertIn("Access form definition, Customer name", items[0].speech())
+        self.assertFalse(items[0].can_focus)
+        self.assertEqual(access_form_review(101, lambda: True, lambda: app), ([], False))
+        self.assertEqual(access_form_review(100, lambda: False, lambda: app), ([], False))
+        form.CurrentView = 0
+        self.assertEqual(access_form_review(100, lambda: True, lambda: app), ([], False))
 
     def test_watchdog_timeout_does_not_start_another_worker(self):
         import threading

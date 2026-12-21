@@ -81,3 +81,20 @@ Status words: **Built** = code in v0.10.0, unit-tested; **Verified** = confirmed
 - Windows OCR from Windows PowerShell 5.1: https://learn.microsoft.com/windows/powertoys/text-extractor
 - mintty bypasses the Windows console: https://groups.google.com/g/git-for-windows/c/jgru0i0cDss
 - EHLLAPI for 3270 emulators: https://www.ibm.com/support/knowledgecenter/en/SSEQ5Y_6.0.0/com.ibm.pcomm.doc/books/html/emulator_programming07.htm
+
+## 6. Workplace and studio control review (0.55.66)
+
+Kasa+Alt+Shift+J categorizes foreground UIA controls in Office, general business applications and
+supported studio programs. Access additionally attempts a read-only native form-definition field list
+when no UIA form fields are available. No payment, submission, record edit, plugin edit or auto-retry
+is performed. Kasa does not claim that a particular bank/telecom product or a DAW plugin works
+end-to-end without a real Windows acceptance test.
+
+Next: test with sample Access forms/queries/reports, sanitized bank and telecom training screens,
+and sample DAW projects. Record the exact program/version, inaccessible control or task and
+accessibility provider; verify focus/readback, no unintended actions, keyboard responsiveness and
+watchdog recovery. See the user guide for keys and limitations.
+
+- Access form control types: https://learn.microsoft.com/en-us/office/vba/api/access.accontroltype
+- Access form view: https://learn.microsoft.com/en-us/office/vba/api/access.form.currentview
+- Live 12 keyboard navigation: https://www.ableton.com/en/live-manual/12/accessibility-and-keyboard-navigation/

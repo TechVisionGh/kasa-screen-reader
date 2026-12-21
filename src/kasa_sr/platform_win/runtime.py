@@ -5875,10 +5875,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._elements_key(cmd)
             return
         if self.mode == "pick":
-            said, closes = self._pick.key(cmd.split("+")[-1])
+            pick = self._pick
+            scope = getattr(pick, "review_scope", None)
+            if callable(scope) and not scope():
+                self._close_transient_mode("review context changed")
+                say("Control review closed because the window or protection state changed.")
+                return
+            said, closes = pick.key(cmd.split("+")[-1])
             if closes:
                 self.mode = getattr(self, "_pick_back_mode", "app")
-            if said:
+                if callable(scope) and self._pick is pick:
+                    self._pick = None
+            if said and (not callable(scope) or scope()):
                 say(said, SpeechPriority.KEYBOARD_NAV)
             return
         if self.mode == "explore":
@@ -7696,22 +7704,38 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _studio_review_request(self) -> str:
         """Open a local, on-demand review without tying up the focus or dispatcher threads."""
         from ..apps.studio import studio_program
-        from ..apps.studio_review import PROFILES
         from .uia_adapter import foreground_process_id, process_name
         from .winevents import foreground_window
         hwnd, pid = foreground_window(), foreground_process_id()
-        program = studio_program(process_name(pid))
-        if not hwnd or not pid or program is None or program.key not in PROFILES:
-            return "Studio control review is currently available in Cubase, Nuendo, Pro Tools and DaVinci Resolve."
+        if not hwnd or not pid or pid == os.getpid():
+            return "Open the application you want to review first."
         if self._focus_state()[0] or self.sr.speech.asleep or getattr(self, "secure", False):
             return "Control review is unavailable in a protected session."
-        title = "Cubase and Nuendo control review" if program.key == "cubase" else program.name + " control review"
+        app = (process_name(pid) or "").casefold().removesuffix(".exe")
+        if not app:
+            return "The foreground application could not be identified."
+        studio = studio_program(app)
+        office_names = {"msaccess": "Microsoft Access", "excel": "Excel", "winword": "Word",
+                        "powerpnt": "PowerPoint", "outlook": "Outlook", "onenote": "OneNote",
+                        "mspub": "Publisher", "visio": "Visio", "winproj": "Project"}
+        if studio:
+            program = studio.key
+            title = "Cubase and Nuendo" if program == "cubase" else studio.name
+        elif app == "reaper":
+            program, title = "reaper", "REAPER"
+        elif app in office_names:
+            program, title = ("access" if app == "msaccess" else "office"), office_names[app]
+        else:
+            # All other foreground windows, including employer-specific applications.
+            # No executable-name assumptions about the customer's software.
+            program, title = "workplace", "Window"
+        title += " control review"
         if self.mode == "pick" and getattr(getattr(self, "_pick", None), "title", "") == title:
-            self._close_transient_mode("studio review closed")
+            self._close_transient_mode("control review closed")
             return title + " closed."
         if self.mode not in ("app", "focus", "browse"):
             return "Close the current review first."
-        return self._studio_review_start(hwnd, pid, title, program=program.key)
+        return self._studio_review_start(hwnd, pid, title, program=program)
 
     def _studio_review_start(self, hwnd, pid, title, selected=None, *, program="cubase") -> str:
         from ..apps.studio_review import ReviewDeadline, ordered, review_profile
@@ -7732,27 +7756,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         attempt = ReviewDeadline(deadline, lambda success, reason: self._watch_health().record(component, success, reason),
                                  clock=time.monotonic)
 
-        def current():
+        def scope():
             return (not self._stop.is_set() and foreground_window() == hwnd
                     and foreground_process_id() == pid
-                    and sequence == getattr(self, "_key_event_sequence", 0)
                     and profile_epoch == getattr(self, "_keyboard_profile_epoch", 0)
                     and not self._focus_state()[0] and not self.sr.speech.asleep
                     and not getattr(self, "secure", False))
+
+        def current():
+            return scope() and sequence == getattr(self, "_key_event_sequence", 0)
 
         def valid():
             return current() and not attempt.expired and time.monotonic() < deadline
 
         def report_timeout():
             if attempt.check() and current():
-                self.say("The studio did not respond in time. Kasa will not retry until the original request returns. "
+                self.say("The application did not respond in time. Kasa will not retry until the original request returns. "
                          "You can continue using the program or press Kasa plus O to read visible text.")
 
         def choose(item):
             if not item.can_focus:
                 return "This control is available for review only. Its focus cannot be moved."
-            if foreground_window() != hwnd or foreground_process_id() != pid:
-                return "The original studio window is no longer in front."
+            if not scope():
+                return "The original window is no longer available for review."
             return self._studio_review_start(hwnd, pid, title, selected=item, program=program)
 
         def run():
@@ -7770,16 +7796,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say("Focus moved." if moved else
                                  "That control is no longer safe to focus. Open control review again.")
                     return
-                found, limited = scan(reader, hwnd, pid, valid, program=program)
+                try:
+                    found, limited = scan(reader, hwnd, pid, valid, program=program)
+                except Exception:
+                    if program != "access" or not valid():
+                        raise
+                    found, limited = [], True  # Legacy Access form may still expose its metadata.
+                if not valid():
+                    return
+                entries = ordered(item for item, _ in found)
+                if program == "access":
+                    from ..apps.studio_review import WORK_SECTIONS
+                    if not any(item.section == WORK_SECTIONS[0] for item in entries):
+                        from ..enterprise.office_com import access_form_review
+                        extra, form_limited = access_form_review(hwnd, valid)
+                        if not valid():
+                            return
+                        # Form metadata is explicitly read-only; never select or change a record.
+                        entries = ordered([*entries, *extra])[:160]
+                        limited = limited or form_limited or len(found) + len(extra) > 160
                 if not valid():
                     return
                 outcome = True
                 attempt.finish(True)
-                entries = ordered(item for item, _ in found)
                 # Log counts only, never names, values, track titles or project contents.
                 self.log(f"studio review app={program} controls={len(entries)} partial={int(limited)}")
                 if not entries:
-                    self.say("No named or reviewable controls were exposed in this window. " + profile.empty_tip +
+                    self.say(("Partial review. " if limited else "") + "No named or reviewable controls were exposed in this window. " + profile.empty_tip +
                              " Use Tab or Kasa plus O to read visible text.")
                     return
                 def jump(letter, item):
@@ -7798,12 +7841,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     hint = "Partial review. " + hint
                 pick = PickList(title, entries, lambda item: item.speech(), choose,
                                 on_letter=jump, help_text=hint)
+                pick.review_scope = scope
                 if valid():
                     self.say(self._open_pick(pick), SpeechPriority.DIRECT_REQUEST)
             except Exception as exc:
                 outcome, reason = False, type(exc).__name__
                 if valid():
-                    self.say("Kasa could not read these studio controls. Try another window or use Tab.")
+                    self.say("Kasa could not read these application controls. Try another window or use Tab.")
             finally:
                 try:
                     report_timeout()
@@ -7815,7 +7859,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             self._studio_review_timeout = report_timeout
             if selected is None:
-                self.say("Reading studio controls.")
+                self.say("Reading application controls.")
             threading.Thread(target=run, name="kasa-studio-review", daemon=True).start()
         except Exception:
             self._studio_review_timeout = None
