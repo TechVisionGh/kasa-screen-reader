@@ -1,6 +1,6 @@
 {
-  "version": "0.55.100",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.100/KasaSetup-0.55.100-x64.exe",
-  "sha256": "ef86e5cc5af9cb4124bc280b69a9edc71e25c57da4d32c0c8148c8ac64ee4635",
-  "notes": "After an answered hands-free request, ordinary silence returns Kasa Assistant to wake listening. Recognition startup failures can retry without exposing raw device errors, and overlapping or changed screen reader modifiers no longer lose held-key state."
+  "version": "0.55.101",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.101/KasaSetup-0.55.101-x64.exe",
+  "sha256": "ca81c360c76f3801fa5b9771a17335c60f94a7ae49a5bdc94482d4828b09a040",
+  "notes": "Background notifications wait while speech is paused. Queued assistant actions are canceled if the focused control or keyboard activity changes, and held shortcuts no longer leak repeat presses into a different navigation mode."
 }
