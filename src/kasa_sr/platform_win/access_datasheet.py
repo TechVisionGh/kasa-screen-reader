@@ -111,6 +111,9 @@ def _live_cell(el, pid, key, row, col, grid_key, area):
             and _inside(_bounds(el, cached=False), area)
             and _get(el, GRID_ROW, cached=False, explicit=True) == row - 1
             and _get(el, GRID_COLUMN, cached=False, explicit=True) == col - 1
+            and all(type(span) is int and span == 1 for span in (
+                _get(el, GRID_ROW_SPAN, cached=False, explicit=True),
+                _get(el, GRID_COLUMN_SPAN, cached=False, explicit=True)))
             and _related_key(_get(el, CONTAINING_GRID, cached=False, explicit=True)) == grid_key
             and not any(_access_credential(v) for v in (
                 _get(el, NAME, cached=False), _get(el, AUTOMATION_ID, cached=False)) if isinstance(v, str)))
@@ -220,6 +223,7 @@ def scan_datasheet(reader, hwnd, pid, valid):
             continue
         result.append(DatasheetCell(row, col, header, shown, key == focus_key))
     after_grid, after_focus = _focus_grid(uia, hwnd, pid, valid)
-    if not valid() or after_grid is None or _related_key(after_grid) != grid_key or after_focus != focus_key:
+    if (not valid() or after_grid is None or _related_key(after_grid) != grid_key or after_focus != focus_key
+            or _bounds(after_grid, cached=False) != area):
         return [], False
     return result, limited

@@ -14,7 +14,16 @@ class OfficeTableNavigation(unittest.TestCase):
         target = Mock()
         table = app.Selection.Tables(1)
         table.Rows, table.Columns = NS(Count=3), NS(Count=4)
-        table.Cell = lambda r, c: NS(Range=NS(Text=f"R{r}C{c}\r\x07", Duplicate=target))
+        def cell(r, c):
+            target.Select.side_effect = lambda: setattr(app.Selection, "Cells", selection(r, c))
+            return NS(Range=NS(Text=f"R{r}C{c}\r\x07", Duplicate=target))
+        def selection(r, c):
+            class Cells:
+                Count = 1
+                def __call__(self, i):
+                    return NS(RowIndex=r, ColumnIndex=c)
+            return Cells()
+        table.Cell = cell
         run = lambda op: office_table_command("winword", 10, op, get_app=lambda: app)
         self.assertEqual(run("read row"), "R2C1. R2C2. R2C3. R2C4")
         target.Select.assert_not_called()
@@ -30,14 +39,17 @@ class OfficeTableNavigation(unittest.TestCase):
         sheet = app.ActiveSheet
         sheet.UsedRange = NS(Row=2, Column=2, Rows=NS(Count=100), Columns=NS(Count=3))
         select = Mock()
-        sheet.Cells = lambda r, c: NS(Text=f"R{r}C{c}", Select=select)
+        def cell(r, c):
+            select.side_effect = lambda: (setattr(app.ActiveCell, "Row", r), setattr(app.ActiveCell, "Column", c))
+            return NS(Text=f"R{r}C{c}", Select=select)
+        sheet.Cells = cell
         run = lambda op: office_table_command("excel", 10, op, get_app=lambda: app)
         self.assertIn("Reading limited to 40 cells", run("from column"))
         self.assertTrue(run("from column").startswith("R4C3"))
         select.assert_not_called()
         self.assertEqual(run("down"), "Row 5, column 3, R5C3")
         select.assert_called_once()
-        self.assertEqual(run("current"), "Row 4, column 3, R4C3")
+        self.assertEqual(run("current"), "Row 5, column 3, R5C3")
         self.assertEqual(run("first row"), "Row 2, column 3, R2C3")
 
     def test_wrong_window_and_guard_never_move(self):

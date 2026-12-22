@@ -8,6 +8,8 @@ recognised. Lines come back in reading order, and a page in two columns is read 
 from __future__ import annotations
 
 import os
+import queue
+import tempfile
 import base64
 import re
 import subprocess
@@ -64,12 +66,11 @@ try {
         $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
     } catch {
         # Some folders (OneDrive, synced or protected ones) refuse Windows' file broker: read the bytes ourselves.
-        $first = "$_"
-        $copy = Join-Path ([IO.Path]::GetTempPath()) ("kasa-pdf-" + [Guid]::NewGuid().ToString("N") + ".pdf")
+        $copy = Join-Path $env:KASA_PDF_TEMP "copy.pdf"
         [IO.File]::Copy($path, $copy, $true)
         $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($copy)) ([Windows.Storage.StorageFile])
         $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
-        Say ("NOTE opened from a copy after: " + $first)
+        Say "NOTE opened from a temporary copy"
     }
     Say ("PAGES " + $doc.PageCount)
     for ($i = 0; $i -lt $doc.PageCount; $i++) {
@@ -272,59 +273,136 @@ class PdfReader:  # pragma: no cover - Windows only (the parsing above is unit t
     def stop(self) -> None:
         self._stopped = True
         if self._proc is not None and self._proc.poll() is None:
-            self._proc.kill()
+            try:
+                self._proc.kill()
+            except OSError:
+                pass  # helper may have exited at the same moment
+
+    def _read_stream(self, stream, embedded) -> Optional[str]:
+        """Validate the helper's page protocol before publishing a page or claiming completion."""
+        page_no, width, lines = 0, 0, []
+        active = image_seen = False
+        for raw in stream:
+            if self._stopped:
+                return None
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith("PAGES "):
+                if self.pages or active:
+                    raise ValueError("Unexpected PDF page count.")
+                self.pages = int(line[6:])
+                if self.pages <= 0:
+                    raise ValueError("PDF contains no readable pages.")
+            elif line.startswith("PAGE "):
+                parts = line.split()
+                if active or len(parts) != 3:
+                    raise ValueError("Invalid PDF page header.")
+                page_no, width = int(parts[1]), int(parts[2])
+                if page_no != self.done + 1 or not 1 <= page_no <= self.pages or width < 0:
+                    raise ValueError("PDF page sequence is incomplete.")
+                lines, active, image_seen = [], True, False
+            elif line.startswith("L\t"):
+                if not active or self.image_reader:
+                    raise ValueError("Unexpected PDF text record.")
+                bits = line.split("\t", 3)
+                if len(bits) != 4:
+                    raise ValueError("Invalid PDF text record.")
+                lines.append(PageLine(int(bits[1]), int(bits[2]), bits[3]))
+            elif line.startswith("IMAGE "):
+                if not active or not self.image_reader or image_seen:
+                    raise ValueError("Unexpected PDF image record.")
+                lines = self.image_reader(base64.b64decode(line[6:], validate=True), lambda: self._stopped)
+                image_seen = True
+            elif line.startswith("DONE "):
+                if not active or int(line[5:]) != page_no or (self.image_reader and not image_seen):
+                    raise ValueError("Incomplete PDF page.")
+                if self._stopped:
+                    return None
+                page_text = lines if self.image_reader else (
+                    embedded[page_no] if page_no in embedded else order_lines(lines, width))
+                self.done = page_no
+                active = False
+                self.on_page(page_no, self.pages, page_text)
+            elif line.startswith("NOTE "):
+                self.note = line[5:]
+            elif line.startswith("ERR "):
+                return "PDF recognition helper reported an error."
+            elif line == "FINISHED":
+                return None if self.pages and self.done == self.pages and not active else "PDF reading ended before every page was ready."
+            elif line:
+                raise ValueError("Unexpected PDF helper response.")
+        return None if self._stopped else "PDF recognition ended unexpectedly."
+
+    def _timed_stream(self, source, closed, timeout=60.0):
+        """A stuck PDF renderer must not leave recognition and its UI busy indefinitely."""
+        pending = queue.Queue(maxsize=8)
+        end = object()
+
+        def offer(value):
+            while not closed.is_set() and not self._stopped:
+                try:
+                    pending.put(value, timeout=0.1)
+                    return
+                except queue.Full:
+                    pass
+
+        def pump():
+            try:
+                for raw in source:
+                    if closed.is_set() or self._stopped:
+                        break
+                    offer(raw)
+            finally:
+                offer(end)
+
+        threading.Thread(target=pump, name="kasa-pdf-output", daemon=True).start()
+        while not closed.is_set() and not self._stopped:
+            deadline = time.monotonic() + timeout
+            while not self._stopped and not closed.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("PDF recognition helper stopped responding.")
+                try:
+                    item = pending.get(timeout=min(0.2, remaining))
+                except queue.Empty:
+                    continue
+                if item is end:
+                    return
+                yield item
+                break
 
     def _run(self) -> None:
         if sys.platform != "win32":
-            self.on_end("Reading PDFs needs Windows 10 or 11.")
+            if not self._stopped:
+                self.on_end("Reading PDFs needs Windows 10 or 11.")
             return
         ps = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
         error = None
+        closed = threading.Event()
         try:
             embedded = {} if self.image_reader else read_embedded_pages(self.path, lambda: self._stopped)
             if self._stopped:
                 return
             self.embedded_pages = set(embedded)
-            self._proc = subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script)],
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                          creationflags=0x08000000)
-            mode = b"images" if self.image_reader else ",".join(str(number) for number in embedded).encode("ascii")
-            self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n" + mode + b"\n")
-            self._proc.stdin.close()
-            page_no, width, lines = 0, 0, []
-            for raw in self._proc.stdout:
-                if self._stopped:
-                    break
-                line = raw.decode("utf-8", "replace").rstrip("\r\n")
-                if line.startswith("PAGES "):
-                    self.pages = int(line[6:] or 0)
-                elif line.startswith("PAGE "):
-                    parts = line.split()
-                    page_no, width, lines = int(parts[1]), int(parts[2]) if len(parts) > 2 else 0, []
-                elif line.startswith("L\t"):
-                    bits = line.split("\t", 3)
-                    if len(bits) == 4:
-                        lines.append(PageLine(int(bits[1]), int(bits[2]), bits[3]))
-                elif line.startswith("IMAGE ") and self.image_reader:
-                    lines = self.image_reader(base64.b64decode(line[6:], validate=True), lambda: self._stopped)
-                elif line.startswith("DONE "):
-                    self.done = page_no
-                    if self.image_reader:
-                        page_text = lines
-                    else:
-                        page_text = embedded[page_no] if page_no in embedded else order_lines(lines, width)
-                    self.on_page(page_no, self.pages, page_text)
-                elif line.startswith("NOTE "):
-                    self.note = line[5:]
-                elif line.startswith("ERR "):
-                    error = line[4:]
-                elif line == "FINISHED":
-                    break
+            with tempfile.TemporaryDirectory(prefix="kasa-pdf-") as temporary:
+                env = dict(os.environ, KASA_PDF_TEMP=temporary)
+                try:
+                    self._proc = subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script)],
+                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                                  creationflags=0x08000000, env=env)
+                    if self._stopped:
+                        return
+                    mode = b"images" if self.image_reader else ",".join(str(n) for n in embedded).encode("ascii")
+                    self._proc.stdin.write(base64.b64encode(self.path.encode("utf-16-le")) + b"\n" + mode + b"\n")
+                    self._proc.stdin.close()
+                    error = self._read_stream(self._timed_stream(self._proc.stdout, closed), embedded)
+                finally:
+                    closed.set()
+                    if self._proc is not None:
+                        if self._proc.poll() is None:
+                            self._proc.kill()
+                        self._proc.wait(timeout=5)
         except Exception as exc:
-            error = str(exc)
-        finally:
-            if self._proc is not None and self._proc.poll() is None:
-                self._proc.kill()
+            error = "PDF recognition failed: " + type(exc).__name__
         if not self._stopped:
             self.on_end(error)

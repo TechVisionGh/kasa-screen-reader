@@ -44,6 +44,18 @@ def office_table_command(app_name, hwnd, operation, guard=lambda: True, headers=
         ctx = word_cell_context(app) if app_name == "winword" else excel_cell_context(app)
         if ctx is None:
             return "Not in a table cell."
+        context = word_cell_context if app_name == "winword" else excel_cell_context
+
+        def same_context(*, expected=None):
+            if not guard() or not office_window_matches(app, hwnd):
+                return False
+            try:
+                now = context(app)
+                return bool(now and now.key == ctx.key and
+                            (now.row, now.column) == (expected or (ctx.row, ctx.column)))
+            except Exception:
+                return False
+
         if app_name == "winword":
             table = app.Selection.Tables(1)
             # Some merged/non-uniform tables do not expose Rows or Columns; never guess coordinates.
@@ -53,7 +65,8 @@ def office_table_command(app_name, hwnd, operation, guard=lambda: True, headers=
             rows = (int(used.Row), int(used.Row) + int(used.Rows.Count) - 1)
             cols = (int(used.Column), int(used.Column) + int(used.Columns.Count) - 1)
         if operation.startswith(("read ", "from ")):
-            return _read_line(ctx, operation, rows, cols, guard)
+            result = _read_line(ctx, operation, rows, cols, same_context)
+            return result if same_context() else ""
         row, col = ctx.row, ctx.column
         if operation in MOVES:
             dr, dc = MOVES[operation]
@@ -72,7 +85,7 @@ def office_table_command(app_name, hwnd, operation, guard=lambda: True, headers=
         if operation != "current" and not (rows[0] <= row <= rows[1] and cols[0] <= col <= cols[1]):
             return "Edge of table."
         # Obtain the spoken cell before moving; never change selection when there is no valid target.
-        if not guard():
+        if not same_context():
             return ""
         try:
             words = _text(ctx.read(row, col))
@@ -80,22 +93,24 @@ def office_table_command(app_name, hwnd, operation, guard=lambda: True, headers=
                 if app_name == "winword":
                     target = table.Cell(row, col).Range.Duplicate
                     target.Collapse(1)  # wdCollapseStart
-                    if not guard() or not office_window_matches(app, hwnd):
+                    if not same_context():
                         return ""
                     target.Select()
                 else:
                     target = app.ActiveSheet.Cells(row, col)
-                    if not guard() or not office_window_matches(app, hwnd):
+                    if not same_context():
                         return ""
                     target.Select()
         except Exception:
             return "Cell unavailable or merged."
-        if not guard():
-            return ""
+        if not same_context(expected=(row, col)):
+            return "Office did not confirm the requested cell." if guard() and office_window_matches(app, hwnd) else ""
         prefix = []
         if headers is not None:
             from .office_headers import CellContext
             prefix = headers.labels(CellContext(ctx.key, row, col, ctx.read))
+        if not same_context(expected=(row, col)):
+            return ""
         return ", ".join([f"Row {row}, column {col}", *prefix, words])
     except Exception:
         return "Table layout unavailable. Use the application's native navigation."
