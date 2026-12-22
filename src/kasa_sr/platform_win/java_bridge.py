@@ -77,13 +77,17 @@ def raw_from_info(name: str, description: str, role_en: str, states_en: str, ind
 
 
 def find_bridge_dll() -> Optional[str]:
+    from ..core.arch import process_bits
+    # A DLL must match Kasa's own bitness: the 32-bit Kasa loads WindowsAccessBridge-32.dll (its System32 is the
+    # 32-bit one), the 64-bit Kasa WindowsAccessBridge-64.dll. Both use 64-bit Java object handles.
+    name = "WindowsAccessBridge-32.dll" if process_bits() == 32 else "WindowsAccessBridge-64.dll"
     win = os.environ.get("WINDIR", r"C:\Windows")
-    candidates = [os.path.join(win, "System32", "WindowsAccessBridge-64.dll")]
+    candidates = [os.path.join(win, "System32", name)]
     for base in (os.environ.get("JAVA_HOME", ""), os.environ.get("ProgramFiles", r"C:\Program Files")):
         if base:
-            candidates += glob.glob(os.path.join(base, "bin", "WindowsAccessBridge-64.dll"))
-            candidates += glob.glob(os.path.join(base, "*", "*", "bin", "WindowsAccessBridge-64.dll"))
-            candidates += glob.glob(os.path.join(base, "*", "bin", "WindowsAccessBridge-64.dll"))
+            candidates += glob.glob(os.path.join(base, "bin", name))
+            candidates += glob.glob(os.path.join(base, "*", "*", "bin", name))
+            candidates += glob.glob(os.path.join(base, "*", "bin", name))
     for c in candidates:
         if os.path.isfile(c):
             return c

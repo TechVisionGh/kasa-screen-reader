@@ -17,7 +17,6 @@ Nothing is sent anywhere: text is turned into speech on this computer.
 
 from __future__ import annotations
 
-import platform
 import sys
 import threading
 from dataclasses import dataclass
@@ -109,7 +108,10 @@ def pack_dir() -> Path:
 def unsupported_reason() -> str:
     if sys.platform != "win32":
         return "Natural voices are only available on Windows."
-    if platform.machine().upper() not in ("AMD64", "X86_64"):
+    from ..core.arch import can_use_amd64_packs, process_bits
+    if process_bits() == 32:
+        return "Natural voices need the 64-bit Kasa."
+    if not can_use_amd64_packs():
         return "Natural voices are not yet available on this kind of processor."
     if tuple(sys.version_info[:2]) != (3, 12):
         return "This build of Kasa cannot use natural voices."

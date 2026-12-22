@@ -11,7 +11,6 @@ Printed image files do not need the pack: Windows' own OCR helper decodes and sh
 from __future__ import annotations
 
 import os
-import platform
 import shutil
 import sys
 import uuid
@@ -78,7 +77,10 @@ def unsupported_reason() -> str:
     """Why this computer cannot use the downloadable pack, or '' if it can."""
     if sys.platform != "win32":
         return "The vision pack is only available on Windows."
-    if platform.machine().upper() not in ("AMD64", "X86_64"):
+    from ..core.arch import can_use_amd64_packs, process_bits
+    if process_bits() == 32:
+        return "Camera and handwriting reading need the 64-bit Kasa."
+    if not can_use_amd64_packs():
         return "Camera and handwriting reading are not yet available on this kind of processor."
     if tuple(sys.version_info[:2]) != PYTHON:
         return "This build of Kasa cannot use the vision pack."

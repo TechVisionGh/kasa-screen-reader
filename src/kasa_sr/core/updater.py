@@ -38,9 +38,15 @@ def is_newer(candidate: str, current: str) -> bool:
     return parse_version(candidate) > parse_version(current)
 
 
-def parse_info(data: dict) -> Optional[UpdateInfo]:
+def parse_info(data: dict, arch: str = "x64") -> Optional[UpdateInfo]:
+    """The update for this kind of Kasa. The 32-bit (x86) installer is listed under "x86"; a 32-bit Kasa never
+    takes the 64-bit one (it would not run on 32-bit Windows), and gets no update when none is listed."""
     try:
-        version, url, sha = str(data["version"]), str(data["url"]), str(data["sha256"]).lower()
+        if arch == "x86":
+            entry = data.get("x86") or {}
+            version, url, sha = str(data["version"]), str(entry["url"]), str(entry["sha256"]).lower()
+        else:
+            version, url, sha = str(data["version"]), str(data["url"]), str(data["sha256"]).lower()
     except (KeyError, TypeError):
         return None
     if not url.startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", sha):
@@ -53,7 +59,7 @@ def official_release(info: UpdateInfo) -> bool:
     if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", info.version):
         return False
     base = f"https://github.com/{REPO}/releases/download/v{info.version}/KasaSetup-{info.version}"
-    return info.url in (base + "-x64.exe", base + "-ARM64.exe")
+    return info.url in (base + "-x64.exe", base + "-ARM64.exe", base + "-x86.exe")
 
 
 def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
@@ -62,7 +68,8 @@ def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     url = f"{VERSION_URL}?t={int(time.time())}"
     req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
-        info = parse_info(json.loads(resp.read(65536).decode("utf-8")))
+        from .arch import build_arch
+        info = parse_info(json.loads(resp.read(65536).decode("utf-8")), build_arch())
     return info if info and official_release(info) and is_newer(info.version, current) else None
 
 
