@@ -1,6 +1,6 @@
 {
-  "version": "0.55.101",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.101/KasaSetup-0.55.101-x64.exe",
-  "sha256": "ca81c360c76f3801fa5b9771a17335c60f94a7ae49a5bdc94482d4828b09a040",
-  "notes": "Background notifications wait while speech is paused. Queued assistant actions are canceled if the focused control or keyboard activity changes, and held shortcuts no longer leak repeat presses into a different navigation mode."
+  "version": "0.55.102",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.102/KasaSetup-0.55.102-x64.exe",
+  "sha256": "71488c580348fc72f2c48e2e7e8efbbdb2a1830029982803ba68b71144686e9a",
+  "notes": "PDF reading verifies page completion and stops reporting success for stalled or incomplete recognition. Access grids reject cells that change span or grid bounds, and Word and Excel verify the active document, table and requested cell before and after moving."
 }
