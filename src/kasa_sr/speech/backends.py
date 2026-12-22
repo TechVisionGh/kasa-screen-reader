@@ -427,7 +427,8 @@ class BackendWorker:
                     self._busy_since = None
                 if cmd[0] == "close":
                     break
-            if self._speaking and not self._paused:
+            if self._speaking and not self._paused and self._q.empty():
+                # Do not query a slow driver for status while newer speech/control commands already wait.
                 # This call is also driver code (e.g. SAPI COM). A hung status query must
                 # be visible to the watchdog just like a hung speak() or cancel().
                 self._busy_since = time.monotonic()
@@ -441,8 +442,18 @@ class BackendWorker:
                 if self._stop.is_set():
                     break
                 if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
-                    still = False  # unblock the queue; not proof this phrase was heard
                     self.timed_out_generation = self._active_generation
+                    # Merely marking idle leaves some engines speaking forever. Cancel on the owning
+                    # worker; a blocked cancel is visible to the same watchdog as a blocked speak.
+                    self._busy_since = time.monotonic()
+                    try:
+                        self.backend.cancel()
+                    except Exception as exc:
+                        self.start_error = f"timeout cancellation failed: {type(exc).__name__}"
+                        break
+                    finally:
+                        self._busy_since = None
+                    still = False
                     _trace(f"speech: {self.backend_name} still said speaking after "
                            f"{time.monotonic() - self._speak_started:.1f}s, moving on")
                 if still and not self._seen_speaking:
@@ -482,6 +493,7 @@ class BackendWorker:
                 # resume command was superseded by this newer utterance.
                 b.resume()
                 self._paused = False
+                self._pause_started = None
             idle = time.monotonic() - getattr(self, "_idle_since", time.monotonic())
             if not self._speaking and idle > 20:
                 _trace(f"speech: first phrase after {idle:.0f}s quiet")
@@ -515,13 +527,21 @@ class BackendWorker:
                 b.resume()
                 self._paused = False
             self._speaking = False
+            self._pause_started = None
         elif name == "pause":
             if not self._paused:
                 b.pause()
                 self._paused = True
+                self._pause_started = time.monotonic()
         elif name == "resume":
             if self._paused:
                 b.resume()
+                paused_at = getattr(self, "_pause_started", None)
+                if self._speaking and paused_at is not None:
+                    elapsed = max(0.0, time.monotonic() - paused_at)
+                    self._speak_deadline += elapsed
+                    self._speak_started += elapsed
+                self._pause_started = None
                 self._paused = False
         elif name == "select_voice":
             self.selected_voice = b.select_voice(cmd[1])

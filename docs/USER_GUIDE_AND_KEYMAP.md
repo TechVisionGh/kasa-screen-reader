@@ -515,7 +515,7 @@ it closes a window or locks the computer.
 | Kasa+Alt+Page Down | Remote help, as NVDA Remote: get help (Kasa says a ten digit key and copies it; your helper can then hear and control this computer until you end it here), help someone (type their key: you hear their computer), or end the session. Navigator: also Kasa+Alt+R. |
 | Kasa+Alt+Page Up | Remote help: control the other computer; your keys go there, Kasa's commands too. Kasa key and F11 comes back to your own computer. Navigator: Kasa+Alt+Tab, as in NVDA. |
 | Kasa+Shift+F10 | Native selection mode on or off, as in NVDA: in browse mode Shift and the arrows select on the page itself, so Ctrl+C copies with links and formatting and a sighted helper sees what you selected. Same key in every profile. |
-| Kasa+Ctrl+Alt+M | Equations on web pages are read in words in browse mode (fraction, a plus 1 over 2, end fraction). This opens the one you are on to read word by word. Navigator: Kasa+Alt+M, as in NVDA. |
+| Kasa+Ctrl+Alt+M | Equations on web pages are read in words in browse mode (fraction, a plus 1 over 2, end fraction). Open the equation to navigate its exposed parts: Down enters, Up returns, Left/Right move, Home/End go to edges, 1–9 choose children, Space repeats, Escape closes. Navigator: Kasa+Alt+M, as in NVDA. |
 | Kasa+Alt+Shift+S | Sound split: Kasa in your left ear and other programs in your right, the other way round, or off. Navigator: Kasa+Alt+S. Also in Kasa settings, Speech. |
 
 ---
@@ -1303,3 +1303,7 @@ described above.
 default row/column numbers. Real grid/table cells retain their position. Turn off
 “Say row and column in real table focus announcements” in Document formatting
 if you prefer less verbosity; explicit table navigation still works.
+
+### Classic touch-style keyboard review
+
+Shift+Numpad Plus on the desktop layout or Kasa+Shift+Semicolon on the laptop layout opens touch-style keyboard review. Left and Right walk the exposed objects in reading order within the active window. Up goes to the parent, Down to the first child, Enter explicitly activates, and Escape restores ordinary navigation. Physical touchscreen gestures are not implemented by this mode.

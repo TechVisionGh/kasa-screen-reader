@@ -124,7 +124,7 @@ class ChordTracker:
         if from_kasa or not down or vk not in NAV_VKS or "Alt" in mods:
             return None
         try:
-            if self.mode() in ("browse", "ocr", "elements", "explore", "pick"):
+            if self.mode() in ("browse", "ocr", "elements", "explore", "pick", "math"):
                 return None
         except Exception:
             return None
@@ -297,7 +297,8 @@ class ChordTracker:
                 gesture = pad_gesture
 
         if gesture in {"kasa+f12", "kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",
-                       "kasa+ctrl+numpadslash", "kasa+ctrl+[", "kasa+ctrl+]", "kasa+ctrl+8"} and vk in self._swallowed_down:
+                       "kasa+ctrl+numpadslash", "kasa+ctrl+[", "kasa+ctrl+]", "kasa+ctrl+8",
+                       "shift+numpadplus", "kasa+shift+;"} and vk in self._swallowed_down:
             return True, None, None  # holding the clock or mouse lock key must not trigger repeated commands
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
@@ -341,6 +342,13 @@ class ChordTracker:
             return True, special, None
         # Browse mode: navigation keys move Kasa's browse cursor and never reach the page.
         current_mode = self.mode()
+        if current_mode == "math" and not mods:
+            simple = {0x25: "left", 0x27: "right", 0x26: "up", 0x28: "down",
+                      0x24: "home", 0x23: "end", VK_SPACE: "space", VK_RETURN: "enter", VK_ESCAPE: "escape"}
+            command = simple.get(vk) or (chr(vk) if 0x31 <= vk <= 0x39 else None)
+            if command:
+                self._swallowed_down.add(vk)
+                return True, "browse:" + command, None
         if current_mode in ("ocr", "elements", "explore", "pick") and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None

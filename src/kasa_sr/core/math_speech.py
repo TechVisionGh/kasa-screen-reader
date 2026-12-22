@@ -21,6 +21,7 @@ class MathNode:
     role: str                     # "math", "fraction", "superscript", "subscript", "square root", "root", "row"...
     name: str = ""
     children: List["MathNode"] = field(default_factory=list)
+    incomplete: bool = False
 
 
 def kind_of(role: str) -> str:
@@ -75,3 +76,59 @@ def speak(node: MathNode, depth: int = 0) -> str:
 def equation_words(node: MathNode) -> str:
     words = speak(node).strip()
     return f"math, {words}" if words else "math"
+
+
+class MathReview:
+    """Local read-only navigation of the exact exposed mathematical structure."""
+
+    def __init__(self, root: MathNode):
+        self.root = root
+        self.path: list[int] = []
+
+    def _at(self, path):
+        node = self.root
+        for index in path:
+            node = node.children[index]
+        return node
+
+    def current(self):
+        node = self._at(self.path)
+        words = speak(node) or "unlabelled math part"
+        if not self.path:
+            return "Equation. " + words + (". Partial structure." if self.root.incomplete else "")
+        parent = self._at(self.path[:-1])
+        index = self.path[-1]
+        labels = {"fraction": ("numerator", "denominator"), "superscript": ("base", "exponent"),
+                  "subscript": ("base", "subscript"), "subsup": ("base", "subscript", "exponent"),
+                  "root": ("radicand", "root index")}
+        parts = labels.get(kind_of(parent.role), ())
+        label = parts[index] if index < len(parts) else f"Part {index + 1} of {len(parent.children)}"
+        return f"{label}. {words}"
+
+    def key(self, key: str) -> tuple[str, bool]:
+        if key == "escape":
+            return "Equation review closed.", True
+        if key in ("space", "enter"):
+            return self.current(), False
+        if key == "up":
+            if not self.path:
+                return "Top of equation. " + self.current(), False
+            self.path.pop()
+        elif key == "down" or (len(key) == 1 and key in "123456789"):
+            index = 0 if key == "down" else int(key) - 1
+            children = self._at(self.path).children
+            if index >= len(children):
+                return "No such part inside this mathematical expression.", False
+            self.path.append(index)
+        elif key in ("left", "right", "home", "end"):
+            if not self.path:
+                return "At equation root. Down enters its parts.", False
+            siblings = self._at(self.path[:-1]).children
+            index = {"left": self.path[-1] - 1, "right": self.path[-1] + 1,
+                     "home": 0, "end": len(siblings) - 1}[key]
+            if not 0 <= index < len(siblings):
+                return "First part." if index < 0 else "Last part.", False
+            self.path[-1] = index
+        else:
+            return "", False
+        return self.current(), False

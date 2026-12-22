@@ -104,11 +104,12 @@ class ProfileKeys(unittest.TestCase):
         self.assertIsNone(im.pending_layer)
         self.assertFalse(self.tap(t, 0x54)[0])
 
-    def test_unsupported_command_cannot_run_inherited_standard_action(self):
+    def test_touch_style_cursor_dispatches_new_command(self):
         im, t, calls = self.setup_profile("classic", "laptop", VK_CAPITAL)
-        _, g = self.chord(t, VK_CAPITAL, 0xBA, (VK_SHIFT,))
-        self.assertIn("cannot do this yet", im.process_gesture(g))
-        self.assertEqual(calls, [])
+        swallowed, g = self.chord(t, VK_CAPITAL, 0xBA, (VK_SHIFT,))
+        self.assertTrue(swallowed)
+        im.process_gesture(g)
+        self.assertEqual(calls, ["classic_touch_cursor"])
 
     def test_classic_restrict_review_dispatches_new_command(self):
         im, t, calls = self.setup_profile("classic", "desktop", VK_INSERT)

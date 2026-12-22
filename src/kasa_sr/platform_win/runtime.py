@@ -257,6 +257,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("pc_cursor", self._pc_cursor)
         im.register_handler("review_cursor", self._review_cursor)
         im.register_handler("classic_restrict_review", self._classic_restrict_review_request)
+        im.register_handler("classic_touch_cursor", self._classic_touch_cursor_request)
         im.register_handler("select_speech_language", self._select_speech_language_request)
         im.register_handler("vdj_install_bridge", self._vdj_install_request)
         im.register_handler("vdj_mapper", lambda: (threading.Thread(
@@ -2963,6 +2964,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "app"  # sleep mode: every key goes to the program
         if mode in ("browse", "focus") and (not self._keyboard_focus_is_current() or self._browser_transition_active()):
             return "app"
+        if mode == "math" and not self._math_review_valid():
+            return "app"
+        if mode == "explore" and getattr(self, "_classic_touch", False):
+            from .winevents import foreground_window
+            if getattr(self, "_classic_review_window", 0) != foreground_window() or self._focus_state()[0]:
+                return "app"
         if mode == "ocr":
             from .winevents import foreground_window
             captured, area = getattr(self, "_ocr_review_target", (None, None))
@@ -3075,7 +3082,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if getattr(self, "_native_selection", False) and self.mode == "browse":
                 return None  # native selection: the page's own Ctrl+C copies it, with links and formatting
             return "browse:copy"  # Ctrl+C copies what you selected in browse mode
-        if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick"):
+        if not getattr(self, "_wa_active", False) or self.mode in ("ocr", "explore", "elements", "pick", "math"):
             return None
         if (vk == 0x57 and mods == {"Ctrl"}) or (vk == 0x1B and not mods):
             node = self._focus_node()
@@ -3647,6 +3654,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         steer = getattr(self, "_say_all_skip_key", None)
         if steer is not None and steer(gesture):
             return  # rewind, fast forward or speed during say all (JAWS); say all carries on
+        if getattr(self, "mode", "app") == "math" and action and action not in URGENT_ACTIONS and not gesture:
+            self._math_invalidated = True  # a native key can move focus or change the equation
         if action != "pause_resume_speech":
             self._say_all_run = getattr(self, "_say_all_run", 0) + 1  # Shift pauses/resumes; other keys end reading
         if action and action.startswith(("char:", "nav:", "edit:")):
@@ -4122,6 +4131,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 continue
             if profile_epoch and profile_epoch[0] != getattr(self, "_keyboard_profile_epoch", 0):
                 continue  # A queued shortcut belongs to the keys active when it was pressed.
+            if getattr(self, "mode", "app") == "math" and getattr(self, "_math_invalidated", False):
+                self._math_exit(self._keyboard_focus_is_current() and not self._browser_transition_active())
             browse_seq = None
             clock_double = None
             if isinstance(action, tuple) and action[0] == "clock_context":
@@ -5373,14 +5384,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return ("Native selection mode on: Shift and the arrows select on the page itself; Control C copies it "
                 "with formatting." if self._native_selection else "Native selection mode off.")
 
+    def _math_review_valid(self) -> bool:
+        from .winevents import foreground_window
+        target = getattr(self, "_math_target", None)
+        if not target or getattr(self, "_math_invalidated", False):
+            return False
+        hwnd, buffer, item, focus = target
+        return (self.mode == "math" and hwnd == foreground_window() and self.buffer is buffer
+                and buffer.current is item and self._focus_node() is focus
+                and not self._focus_state()[0] and not self._browser_transition_active())
+
+    def _math_exit(self, restore=True) -> None:
+        self.mode = "browse" if restore else "app"
+        self._math_target = self._math_review = None
+        self._math_invalidated = False
+
     def _math_interact(self) -> str:
-        """NVDA's interact with math: the equation you are on, in a window to read word by word."""
+        """Inspect the cached equation's actual tree, never invent structure from spoken text."""
+        from .winevents import foreground_window
+        from ..core.math_speech import MathNode, MathReview
         b = self.buffer
-        item = b.current if self.mode in ("browse", "focus") and b is not None else None
-        if item is None or "math" not in item.starts:
-            return "Not on an equation. Move to one in browse mode first."
-        self._show_text_for_review("Equation", item.name.removeprefix("math, "))
-        return ""
+        item = b.current if self.mode == "browse" and b is not None else None
+        hwnd = foreground_window()
+        if (item is None or "math" not in item.starts or item.protected or not hwnd
+                or self._focus_state()[0] or not self._keyboard_focus_is_current()
+                or self._browser_transition_active()):
+            return "Not on a current, unprotected equation. Move to one in browse mode first."
+        tree = item.math_tree
+        if tree is None:
+            tree = MathNode("math", item.name.removeprefix("math, "), incomplete=True)
+        self._math_review = MathReview(tree)
+        self._math_target = (hwnd, b, item, self._focus_node())
+        self._math_invalidated = False
+        self.mode = "math"
+        if not tree.children:
+            return self._math_review.current() + " No individual mathematical parts exposed. Escape closes."
+        return (self._math_review.current() + ". Down enters parts, Up goes to parent, Left and Right move "
+                "between parts, Home and End move to edges, numbers choose a child, Space repeats, Escape closes.")
 
     def _selected_picture(self) -> Optional[str]:
         from .winevents import foreground_window
@@ -6296,6 +6336,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def say(words, priority=SpeechPriority.KEYBOARD_NAV):
             if not coalesce or sequence == getattr(self, "_key_event_sequence", 0):
                 self.say(words, priority)
+        if self.mode == "math":
+            if not self._math_review_valid():
+                self._math_exit(False)
+                return
+            words, closes = self._math_review.key(cmd)
+            if closes:
+                self._math_exit()
+            if words and (closes or self._math_review_valid()):
+                say(words, SpeechPriority.KEYBOARD_NAV)
+            return
         if self.mode == "elements":
             self._elements_key(cmd)
             return
@@ -6542,6 +6592,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.buffer.sync_to_key(reader.runtime_key(el))
                 elif op == "explore_start":
                     self._explore_start(reader)
+                elif op == "touch_cursor":
+                    self._classic_touch_cursor_now(reader, hwnd)
                 elif op == "explore_say":
                     if getattr(self, "_explore_el", None) is not None:
                         self.say(reader.describe(self._explore_el), SpeechPriority.DIRECT_REQUEST)
@@ -7087,6 +7139,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _update_document(self, reader, node) -> None:
         """On every focus change: enter, follow or leave browse mode."""
+        if self.mode == "math" and not self._math_review_valid():
+            self._math_exit(True)
         pending = getattr(self, "_browser_refresh_pending", None)
         if pending:
             from .winevents import foreground_window
@@ -10374,6 +10428,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.mode == "explore":
             self.mode = getattr(self, "_explore_back_mode", "app")
             self._classic_review_window = 0
+            self._classic_touch = False
             return "Object navigation off."
         self._request("explore_start")
         return ""
@@ -10385,11 +10440,46 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._explore_el = el
         self._classic_review_window = 0
+        self._classic_touch = False
         self._explore_back_mode, self.mode = self.mode, "explore"
         self.say("Object navigation. " + reader.describe(el) +
                  ". Up for the parent, Down for the first child, Left and Right for neighbours, Enter to "
                  "activate, C to click, R to right click, D to double click, M to move the mouse there, "
                  "Escape to leave.", SpeechPriority.DIRECT_REQUEST)
+
+    def _classic_touch_cursor_request(self) -> str:
+        if self._active_profile() != "classic" or self._focus_state()[0] or not self._keyboard_focus_is_current():
+            return "Touch-style review is unavailable here."
+        self._request("touch_cursor")
+        return ""
+
+    def _classic_touch_cursor_now(self, reader, hwnd) -> None:
+        from .winevents import foreground_window
+        if not hwnd or hwnd != foreground_window() or self._focus_state()[0] or self._active_profile() != "classic":
+            return
+        if self.mode == "explore" and getattr(self, "_classic_touch", False):
+            self._close_transient_mode("touch cursor off")
+            self.say("Touch-style review off.")
+            return
+        if self.mode not in ("app", "browse", "focus", "explore"):
+            self.say("Close the current review first.")
+            return
+        el = reader.focused_element()
+        if not reader.element_in_window(el, hwnd):
+            self.say("No verified review object in this window.")
+            return
+        words = reader.describe(el)
+        if hwnd != foreground_window() or self._focus_state()[0]:
+            return
+        if self.mode != "explore":
+            self._explore_back_mode = self.mode
+        self.mode = "explore"
+        self._explore_el = el
+        self._classic_touch = True
+        self._classic_review_window = hwnd
+        self._navigator_fallback = None
+        self.say("Touch-style review. " + words + ". Left and Right move through objects in reading order. "
+                 "Up goes to the parent, Down to the first child. Enter activates, Escape leaves.")
 
     def _classic_restrict_review_request(self) -> str:
         if self.mode != "explore" or self._active_profile() != "classic":
@@ -10400,6 +10490,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _classic_restrict_review_now(self, reader, hwnd) -> None:
         from .winevents import foreground_window
         if self.mode != "explore" or self._active_profile() != "classic" or hwnd != foreground_window():
+            return
+        if getattr(self, "_classic_touch", False):
+            self.say("Touch-style review stays within the current window.")
             return
         if getattr(self, "_classic_review_window", 0):
             self._classic_review_window = 0
@@ -10428,10 +10521,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return (not restricted or (restricted == foreground_window() and not self._focus_state()[0]
                     and reader.element_in_window(target, restricted) and restricted == foreground_window()
                     and not self._focus_state()[0]))
+        touch = self.mode == "explore" and getattr(self, "_classic_touch", False)
         if key == "escape":
             self.mode = getattr(self, "_explore_back_mode", "app")
             self._classic_review_window = 0
-            self.say("Object navigation off.", SpeechPriority.KEYBOARD_NAV)
+            self._classic_touch = False
+            self.say("Touch-style review off." if touch else "Object navigation off.", SpeechPriority.KEYBOARD_NAV)
             return
         if el is None or not allowed(el):
             self.say("Review object unavailable in the current window.", SpeechPriority.KEYBOARD_NAV)
@@ -10465,7 +10560,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         where = {"up": "parent", "down": "child", "right": "next", "left": "previous"}.get(key)
         if where is None:
             return
-        target = reader.explore_move(el, where)
+        target = reader.explore_flat(el, key == "right") if touch and key in ("left", "right") else reader.explore_move(el, where)
         if target is None:
             self.say({"parent": "No parent object.", "child": "No objects inside.", "next": "No next object.",
                       "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
@@ -10747,6 +10842,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self._screen_review_active():
             self._screen_review = self._screen_review_token = None
             self._navigator_review_mode = "auto"
+        if self.mode == "math":
+            self._math_exit(why != "window switch" and self._math_review_valid())
+            return
         if self.mode not in ("pick", "elements", "explore"):
             return
         back = {"pick": "_pick_back_mode", "explore": "_explore_back_mode",
@@ -10754,6 +10852,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         old, self.mode = self.mode, getattr(self, back, "app")
         if old == "explore":
             self._classic_review_window = 0
+            self._classic_touch = False
         if self.mode in ("pick", "elements", "explore"):
             self.mode = "app"
         self._pick = None
@@ -12167,7 +12266,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sleepers.add(app)
             self._release_mouse_buttons()
             self.sr.speech.asleep = True
-            if self.mode in ("browse", "focus", "explore", "elements", "pick"):
+            if self.mode in ("browse", "focus", "explore", "elements", "pick", "math"):
+                self._close_transient_mode("sleep mode")
                 self.mode = "app"
             words = f"Sleep mode on for {node.app_name}. Kasa is quiet here until you press the same keys again."
         self.sr.speech.speak(words, priority=SpeechPriority.DIRECT_REQUEST, force=True)
@@ -12502,6 +12602,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(words, SpeechPriority.DIRECT_REQUEST)
 
     def _classic_cursor_type(self) -> str:
+        if self.mode == "explore" and getattr(self, "_classic_touch", False):
+            return "Touch-style cursor."
         return "Review cursor." if self.mode == "explore" else "Virtual cursor." if self.mode == "browse" else "PC cursor."
 
     def _classic_pc_to_review(self, reader) -> None:
@@ -12691,7 +12793,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._elements.switch(kind) + ". Up and Down to move, Enter to go, Escape to close."
 
     def _pc_cursor(self) -> str:
-        if self.mode == "explore":
+        if self.mode in ("explore", "math"):
             self._close_transient_mode("pc cursor")
         if self.mode == "focus" and self.buffer is not None:
             self.mode = "browse"
@@ -12705,6 +12807,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _review_cursor(self) -> str:
         if self.mode == "explore":
+            if getattr(self, "_classic_touch", False):
+                self._classic_touch = False
+                self._classic_review_window = 0
+                return "Review cursor on."
             return "Review cursor already on."
         return self._explore_request()
 

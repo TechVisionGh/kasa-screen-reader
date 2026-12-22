@@ -1523,8 +1523,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     continue
                 math_box = None
             if role == "math":
-                words = self.math_words(e)
-                item = BrowseItem(TEXT, words, key=self.runtime_key(e), handle=e)
+                from ..core.math_speech import equation_words
+                tree = self.math_tree(e)
+                words = equation_words(tree) if tree is not None else "math"
+                item = BrowseItem(TEXT, words, key=self.runtime_key(e), handle=e, math_tree=tree)
                 item.starts.append("math")
                 items.append(item)
                 try:
@@ -2041,11 +2043,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             return False
 
-    def math_words(self, el: Any) -> str:
-        """An equation in words, from the parts the browser exposes (see core/math_speech.py)."""
-        from ..core.math_speech import MathNode, equation_words
+    def math_tree(self, el: Any):
+        """Snapshot an exposed MathML tree with a finite traversal budget."""
+        from ..core.math_speech import MathNode
         walker = self._uia.RawViewWalker
         budget = [300]
+        incomplete = [False]
 
         def build(e, depth=0):
             budget[0] -= 1
@@ -2053,6 +2056,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 role = (e.GetCurrentPropertyValue(UIA_ARIA_ROLE) or "") or (e.CurrentLocalizedControlType or "")
                 node = MathNode(str(role), (e.CurrentName or "").strip())
             except Exception:
+                incomplete[0] = True
                 return MathNode("row")
             if depth < 25 and budget[0] > 0:
                 try:
@@ -2060,8 +2064,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     while child and budget[0] > 0:
                         node.children.append(build(child, depth + 1))
                         child = walker.GetNextSiblingElement(child)
+                    if child:
+                        incomplete[0] = True
                 except Exception:
-                    pass
+                    incomplete[0] = True
+            else:
+                incomplete[0] = True
             if node.children and node.name and kind_is_row(node.role):
                 node.name = ""
             return node
@@ -2072,12 +2080,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
         try:
             root = build(el)
-            # A page that gives the equation a spoken label (alt text) wins over its parts.
+            from ..core.math_speech import speak
             label = (el.CurrentName or "").strip()
-            words = equation_words(root)
-            return f"math, {label}" if label and len(label) > 1 and words == "math" else words
+            if not speak(root) and label:
+                root = MathNode("math", label)
+            root.incomplete = incomplete[0]
+            return root
         except Exception:
-            return "math"
+            return None
+
+    def math_words(self, el: Any) -> str:
+        from ..core.math_speech import equation_words
+        tree = self.math_tree(el)
+        return equation_words(tree) if tree is not None else "math"
 
     def _count_position(self, el: Any):
         """(position, count) among the items of the same kind in the item's own list, as NVDA works it out when a

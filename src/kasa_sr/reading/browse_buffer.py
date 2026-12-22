@@ -74,6 +74,7 @@ class BrowseItem:
     line: int = -1                # items with the same number form one line, as in NVDA ("text, link, text")
     rect: Optional[Tuple[float, float, float, float]] = None  # left, top, width, height on screen (to form lines)
     starts: List[str] = field(default_factory=list)  # containers that begin here: "article", "block quote"...
+    math_tree: Any = None          # local MathML tree, when exposed by the accessibility provider
 
     def is_kind(self, kind: str, level: Optional[int] = None) -> bool:
         if kind == "form field":

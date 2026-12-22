@@ -195,7 +195,7 @@ def _rows() -> List[Row]:
     add("classic", "both", "Kasa+Shift+F10", "toggle_native_selection",
         "Native selection mode: select on the web page itself, so Ctrl+C copies with formatting.", "kasa", "Kasa features")
     add("classic", "both", "Kasa+Ctrl+Alt+M", "math_interact",
-        "Equation on a page: open it to read word by word.", "kasa", "Kasa features")
+        "Equation on a page: navigate its exposed mathematical structure.", "kasa", "Kasa features")
     # The Kasa menu on Kasa+K in every profile (owner's request, 20 December), as well as on NVDA's Kasa+N and
     # JAWS's Kasa+J. Navigator's link destination (NVDA's own Kasa+K) moves to Kasa+Shift+K; Classic laptop keeps
     # JAWS's Kasa+K (read word) and opens the menu with Kasa+Ctrl+Shift+J, as JAWS does.
@@ -224,12 +224,14 @@ def _rows() -> List[Row]:
 
 
 _STATUS = {"app": "app owned", "todo": "needs capability", "product": "product specific"}
-_STATUS_WORDS = {"classic_restrict_review": "Toggle Classic review cursor restriction to the current window.",
-          "select_speech_language": "Choose an installed language voice of the current synthesizer.","app owned": "Windows or the program handles this key; Kasa lets it through.",
+_STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa lets it through.",
                  "needs capability": "Kasa cannot do this yet.",
                  "product specific": "This belongs to the other screen reader itself; Kasa has no such tool."}
 # Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
-_WORDS = {"hover_browse_item": "Move the mouse over the current visible mouse-over element without clicking.",
+_WORDS = {"classic_restrict_review": "Toggle Classic review cursor restriction to the current window.",
+          "select_speech_language": "Choose an installed language voice of the current synthesizer.",
+          "classic_touch_cursor": "Touch-style keyboard review in the current window.",
+          "hover_browse_item": "Move the mouse over the current visible mouse-over element without clicking.",
           "read_window": "Read the window from the top: a page from its start, a dialog's text.",
           "read_clipboard": "Say the text on the clipboard.",
           "classic_skim_read": "Read the opening line of each paragraph and headings in browse mode.",
@@ -246,7 +248,8 @@ _WORDS = {"hover_browse_item": "Move the mouse over the current visible mouse-ov
           "read_line_nvda": "Read the current line.", "report_navigator_object": "Say the object you are reviewing.",
           "pc_cursor": "Follow Windows focus again.", "review_cursor": "Review cursor: explore without moving focus.",
           "elements_headings": "List the page's headings.", "elements_links": "List the page's links."}
-_BUILTIN_WORDS = {"classic_table": "Classic table command (in browser tables or table layer help).",
+_BUILTIN_WORDS = {"math_navigation": "In equation review: arrows and Home/End move across mathematical parts; numbers enter children, Space repeats and Escape leaves.",
+                  "classic_table": "Classic table command (in browser tables or table layer help).",
                   "stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
                   "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
                   "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",
