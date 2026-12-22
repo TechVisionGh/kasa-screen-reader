@@ -228,7 +228,8 @@ _STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa let
                  "needs capability": "Kasa cannot do this yet.",
                  "product specific": "This belongs to the other screen reader itself; Kasa has no such tool."}
 # Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
-_WORDS = {"read_window": "Read the window from the top: a page from its start, a dialog's text.",
+_WORDS = {"hover_browse_item": "Move the mouse over the current visible mouse-over element without clicking.",
+          "read_window": "Read the window from the top: a page from its start, a dialog's text.",
           "read_clipboard": "Say the text on the clipboard.",
           "classic_skim_read": "Read the opening line of each paragraph and headings in browse mode.",
           "ocr_selected_control": "Recognize the focused control locally, without clicking.",

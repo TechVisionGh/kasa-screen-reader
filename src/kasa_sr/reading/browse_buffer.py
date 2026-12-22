@@ -311,7 +311,7 @@ class BrowseBuffer:
                     word = "Grammar error" if "grammar error" in self.current.starts else "Spelling error"
                     return self.current, f"{word}. {self.current.speech()}"
                 if kind == "mouse over":
-                    return self.current, f"Mouse over element. {self.current.speech()}. Press Enter to open it."
+                    return self.current, f"Mouse over element. {self.current.speech()}. Press Kasa plus Control plus Enter to move the mouse over it."
                 if kind == "division":
                     return self.current, self.line_speech()
                 return self.current, self.current.speech()

@@ -298,7 +298,7 @@ JAWS: List[Entry] = [
     ("Elements", "Select element", "F8", "F8", "builtin:select_element"),
     ("Elements", "Display element", "SHIFT+INSERT+F1", "CAPS LOCK+SHIFT+F1", "classic_element_display"),
     ("Elements", "Element details", "CTRL+SHIFT+INSERT+F1", "CAPS LOCK+CTRL+SHIFT+F1", "classic_element_details"),
-    ("Elements", "Activate mouse over", "INSERT+CTRL+ENTER", "CAPS LOCK+CTRL+ENTER", "todo"),
+    ("Elements", "Activate mouse over", "INSERT+CTRL+ENTER", "CAPS LOCK+CTRL+ENTER", "hover_browse_item"),
     ("Reading", "Say character", "NUM PAD 5", "CAPS LOCK+COMMA", "read_char"),
     ("Reading", "Prior character", "LEFT ARROW", "CAPS LOCK+M", "review_prev_char"),
     ("Reading", "Next character", "RIGHT ARROW", "CAPS LOCK+PERIOD", "review_next_char"),

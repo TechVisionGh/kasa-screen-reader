@@ -280,6 +280,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("mouse_left_click", lambda: self._mouse_request("left"))
         im.register_handler("mouse_right_click", lambda: self._mouse_request("right"))
         im.register_handler("mouse_to_focus", lambda: self._mouse_request("to_focus"))
+        im.register_handler("hover_browse_item", self._hover_browse_request)
         im.register_handler("copy_mark", self._copy_mark)
         im.register_handler("copy_to_here", self._copy_to_here)
         im.register_handler("read_line", lambda: self._read_unit_request("line"))
@@ -1836,7 +1837,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log(f"whatsapp: pressed {label} ({result})")
         return result != "failed"
 
-    def _wa_close_chat(self, hwnd: int, requested_at=None) -> None:
+    def _wa_close_context(self):
+        node = self._focus_node()
+        chat = getattr(self, "chat", None)
+        return (getattr(node, "runtime_id", None), getattr(node, "name", None),
+                getattr(chat, "pane_key", ""), getattr(chat, "title", ""))
+
+    def _wa_close_chat(self, hwnd: int, requested_at=None, requested_context=None) -> None:
         from .winevents import foreground_window
         from ..apps.wa_actions import close_chat
 
@@ -1844,10 +1851,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if hook is None or not self._wa_close_lock.acquire(blocking=False):
             return
         try:
+            original_context = self._wa_close_context() if requested_context is None else requested_context
             def still_here() -> bool:
                 return bool(hwnd and hwnd == foreground_window() and not self._stop.is_set()
-                            and (requested_at is None or (getattr(self, "_last_move_key", 0.0) <= requested_at
-                                 and self._wa_chat_shortcut_context(self._focus_node()))))
+                            and self._wa_close_context() == original_context
+                            and self._wa_chat_shortcut_context(self._focus_node())
+                            and (requested_at is None or getattr(self, "_last_move_key", 0.0) <= requested_at))
 
             def modifiers_down() -> bool:
                 return any(hook.u32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
@@ -1954,7 +1963,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..apps import wa_actions as wa
         try:
             if op.startswith("close:"):
-                self._wa_close_chat(int(op.partition(":")[2]))
+                if context is not None and self._focus_node() is not context[1]:
+                    return
+                self._wa_close_chat(int(op.partition(":")[2]), context[2] if context else None,
+                                    self._wa_close_context())
                 return
             from .winevents import foreground_window
             def still_here():
@@ -3690,7 +3702,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._urgent.put(action)  # Ctrl and Shift act at once, even while a slow command is running
         else:
             if gesture and gesture.startswith("wa:close:"):
-                threading.Thread(target=self._wa_close_chat, args=(int(gesture.rsplit(":", 1)[1]), self._last_key_time),
+                threading.Thread(target=self._wa_close_chat, args=(int(gesture.rsplit(":", 1)[1]), self._last_key_time, self._wa_close_context()),
                                  name="kasa-wa-close", daemon=True).start()
                 return
             if gesture and gesture.startswith("reaper:"):
@@ -4211,7 +4223,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
 
         hwnd = foreground_window()
-        if req[0] in ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync"):
+        if req[0] in ("scroll", "activate", "hover_browse", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync"):
             hwnd = getattr(self, "_focused_hwnd", 0) or hwnd
         self._uia_requests.put((hwnd, req, getattr(self, "buffer", None)))
         self._wake.set()
@@ -6477,7 +6489,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except queue.Empty:
                 break
             op = req[0]
-            page_ops = ("scroll", "activate", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync")
+            page_ops = ("scroll", "activate", "hover_browse", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync")
             if hwnd != foreground_window() or (op in page_ops and (
                     source_buffer is not getattr(self, "buffer", None) or self._browser_transition_active())):
                 if op in ("refresh_bg", "rebuild_move", "rebuild_sync"):
@@ -6496,6 +6508,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._select_tab(req[1])
                 elif op == "activate":
                     self._activate(reader, req[1])
+                elif op == "hover_browse":
+                    self._hover_browse_now(reader, source_buffer, req[1], hwnd, req[2])
                 elif op == "voice_activate":
                     self._assistant_activate_now(reader, *req[1:])
                 elif op == "refresh_bg":
@@ -9660,7 +9674,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if discard_if_stale():
                         return
                     if node.role == Role.TERMINAL:
-                        self._terminal_lines = split_lines(reader.visible_text())  # baseline, not spoken
+                        self._terminal_lines = None
+                        if not node.is_protected and not self._focus_state()[0]:
+                            baseline = split_lines(reader.visible_text())
+                            if discard_if_stale():
+                                return
+                            self._terminal_lines = baseline  # baseline, not spoken
                     if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
                         self._apply_app_profile(node.app_name)
                     self.sr.speech.asleep = (node.app_name or "").casefold() in getattr(self, "_sleep_apps", ())
@@ -10442,6 +10461,62 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return {("left", 1): "Clicked.", ("right", 1): "Right clicked.",
                 ("left", 2): "Double clicked."}[(button, count)]
 
+    def _hover_browse_request(self) -> str:
+        buffer = getattr(self, "buffer", None)
+        if (self.mode != "browse" or buffer is None or self._focus_state()[0]
+                or not self._keyboard_focus_is_current() or self._browser_transition_active()):
+            return "Mouse over is only available on the current web page."
+        item = buffer.current
+        if item is not None and "mouse over" not in item.starts:
+            item = buffer.line_action_item()
+        if not item or item.protected or not item.handle or "mouse over" not in item.starts:
+            return "No mouse over element here. Use semicolon to find one."
+        self._request("hover_browse", item, getattr(self, "_key_event_sequence", 0))
+        return ""
+
+    def _hover_browse_now(self, reader, buffer, item, hwnd, sequence) -> None:
+        from . import mouse
+        from .winevents import foreground_window
+
+        def current():
+            return (self.mode == "browse" and self.buffer is buffer
+                    and (buffer.current is item or buffer.line_action_item() is item)
+                    and hwnd == foreground_window()
+                    and sequence == getattr(self, "_key_event_sequence", 0)
+                    and not self._browser_transition_active() and not self._focus_state()[0]
+                    and not getattr(self, "_mouse_held", set()))
+
+        failure = "Could not verify the visible mouse over element. No pointer move."
+        try:
+            if not current() or item.protected or "mouse over" not in item.starts:
+                return
+            doc, focused = reader.web_document_for_focus()
+            el = item.handle
+            if (not doc or not focused or focused.CurrentIsPassword or el.CurrentIsPassword
+                    or el.CurrentIsOffscreen or not item.key
+                    or buffer.doc_key != reader.runtime_key(doc) + "|" + (doc.CurrentName or "")
+                    or reader.runtime_key(el) != item.key):
+                self.say(failure, SpeechPriority.KEYBOARD_NAV)
+                return
+            point = mouse.centre(reader.rect_of(el))
+            if not point or not current() or not mouse.pointer_target_is_safe(hwnd, point):
+                self.say(failure, SpeechPriority.KEYBOARD_NAV)
+                return
+            hit = reader.element_at_point(*point)
+            for _ in range(6):
+                if not hit or hit.CurrentIsPassword:
+                    break
+                if reader.runtime_key(hit) == item.key:
+                    if current() and mouse.pointer_target_is_safe(hwnd, point) and mouse.move(*point):
+                        self._page_changed = time.monotonic()
+                        self.say("Mouse moved over " + (item.name or "element") + ".", SpeechPriority.KEYBOARD_NAV)
+                        return
+                    break
+                hit = reader._uia.ControlViewWalker.GetParentElement(hit)
+        except Exception:
+            pass
+        self.say(failure, SpeechPriority.KEYBOARD_NAV)
+
     def _mouse_request(self, what: str) -> str:
         if self.mode == "explore" and self._active_profile() != "navigator" and what in ("left", "right"):
             self._request("explore", "c" if what == "left" else "r")
@@ -10887,10 +10962,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  app_name="WhatsApp chat announcements")
 
     def _check_terminal(self, reader) -> None:
-        if self._focus_state()[0]:
+        from .winevents import foreground_window
+        hwnd = foreground_window()
+        focus_generation = getattr(reader, "focus_event_count", 0)
+
+        def valid():
+            return (foreground_window() == hwnd and getattr(reader, "focus_event_count", 0) == focus_generation
+                    and getattr(self, "_focused_hwnd", 0) in (0, hwnd) and not self._focus_state()[0])
+
+        if not valid():
             self._terminal_lines = None
             return
         current = split_lines(reader.visible_text(getattr(reader, "last_focus_el", None)))
+        if not valid():
+            self._terminal_lines = None
+            return
         previous = getattr(self, "_terminal_lines", [])
         if not current or current == previous:
             return
@@ -10899,6 +10985,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         typed = reader.read_caret(UNIT_LINE)  # line containing the caret = the command being typed
         fresh = new_lines(previous, current, typed_line=typed, limit=None)
+        if not valid():
+            self._terminal_lines = None
+            return
         self._terminal_lines = current
         if fresh:
             self.sr.terminal.append_output_lines(fresh)
