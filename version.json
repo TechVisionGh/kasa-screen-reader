@@ -1,6 +1,6 @@
 {
-  "version": "0.55.97",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.97/KasaSetup-0.55.97-x64.exe",
-  "sha256": "1d5e42a10de0375df516a4233e5fd8e4b0c3f28c0f5eaa115d37814ee92a4134",
-  "notes": "Magnifier synchronization checks that the control is visible in the current window. Browser tabs preserve address input during loading and no longer take focus back when initialization finishes. Update downloads validate resumed byte ranges, and failed sign-in startup changes keep the previous setting."
+  "version": "0.55.98",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.98/KasaSetup-0.55.98-x64.exe",
+  "sha256": "b4f6960160d81ebebf99edb5bf944c3b9e7e13e9a2144842de0fe5b8e325ce93",
+  "notes": "Workplace review reports explicitly blank required fields and unknown validity without submitting anything. Compatible Windows voices receive Akan letters and declared language choices. Web drag commands verify both controls, and keyboard help lists the actual alternative shortcuts without taking Windows keys."
 }
