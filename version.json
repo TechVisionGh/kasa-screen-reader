@@ -1,6 +1,6 @@
 {
-  "version": "0.55.98",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.98/KasaSetup-0.55.98-x64.exe",
-  "sha256": "b4f6960160d81ebebf99edb5bf944c3b9e7e13e9a2144842de0fe5b8e325ce93",
-  "notes": "Workplace review reports explicitly blank required fields and unknown validity without submitting anything. Compatible Windows voices receive Akan letters and declared language choices. Web drag commands verify both controls, and keyboard help lists the actual alternative shortcuts without taking Windows keys."
+  "version": "0.55.99",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.99/KasaSetup-0.55.99-x64.exe",
+  "sha256": "d6e05d3a5d3e3daaa7b4f430a5c38ee9bc826c4eb12cc1b4a120ac88a32eab0b",
+  "notes": "Terminal review is scoped to the monitored window and pane, and failed database queries clear old results. Speech recovery retries after worker startup failures without replaying temporary monitor speech. Diagnostic reports exclude unrecognized log content, and crash markers are written atomically."
 }
