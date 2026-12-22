@@ -175,8 +175,7 @@ def note_mic_failure(exc: BaseException) -> None:
     except Exception:
         MIC_PROBLEM = ""
     if LOG is not None:
-        LOG(f"accurate recognizer could not use the microphone, Windows recognition used instead: {exc}"
-            + (f" Diagnosis: {MIC_PROBLEM}" if MIC_PROBLEM else ""))
+        LOG(f"accurate recognizer could not use the microphone, Windows recognition used instead: {type(exc).__name__}")
 
 # What the last listen heard, for the log and for a helpful answer: never the words or any audio.
 last: dict = {"heard": False, "words": 0, "conf": None, "unsure": False}
@@ -330,7 +329,7 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
                                     timeout=_session_timeout(payload), creationflags=flags, check=True)
         except subprocess.TimeoutExpired:
             return ""  # silence or an expired turn
-        except subprocess.CalledProcessError:
+        except (OSError, subprocess.CalledProcessError):
             raise RecognitionUnavailable("recognizer-response") from None
         output = result.stdout
     else:
@@ -338,7 +337,7 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             return ""
         try:
             output = _listen_cancellable(args, payload, flags, canceled, wake)
-        except subprocess.CalledProcessError:
+        except (OSError, subprocess.CalledProcessError):
             raise RecognitionUnavailable("recognizer-response") from None
         if output is None:
             return ""
@@ -354,7 +353,9 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
         conf = text.get("conf")
         last.update(conf=conf if isinstance(conf, (int, float)) else None, unsure=bool(text.get("unsure")))
         text = text.get("text") if isinstance(text.get("text"), str) else ""
-    heard = " ".join(text.split()) if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        raise RecognitionUnavailable("recognizer-response")
+    heard = " ".join(text.split())
     last.update(heard=bool(heard), words=len(heard.split()))
     return heard
 

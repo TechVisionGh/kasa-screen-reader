@@ -657,7 +657,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if settings.assistant_wake_phrase:
             settings.assistant_wake_phrase = False
             self._save_settings_soon()
-            return "Hello Assistant listening off."
+            return "Hands-free listening off."
         if not self._assistant_microphone_allowed():
             return "Kasa Assistant is unavailable in this session or protected field."
         blocked = self._assistant_mic_blocked()
@@ -671,7 +671,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _assistant_microphone_allowed(self) -> bool:
         security = self.sr.security
-        return not (security.safe_mode or self._focus_state()[0] or getattr(self, "_mic_test_active", False) or
+        return not (security.safe_mode or getattr(self, "secure", False) or self._focus_state()[0] or getattr(self, "_mic_test_active", False) or
                     (security.managed and not security.policy.allow_microphone_voice_control))
 
     def _assistant_wake_canceled(self) -> bool:
@@ -743,6 +743,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if not heard or wake_words(heard) != "":
                             continue
                     self._alog("assistant woke on the wake phrase")
+                if self._assistant_wake_canceled():
+                    continue
+                if not manual and first is not None:
+                    _od.reset_mic_failure()  # the accurate recognizer captured a confirmed wake
                 self._assistant_busy = True
                 self.sr.speech.stop(clear_pending=True)
                 if first:
@@ -863,6 +867,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         listen = self._assistant_turn_listener(listen)
         from ..speech.assistant_actions import typed_text, wants_dictation
         retry = False
+        had_request = False
         while not self._assistant_wake_canceled():
             heard_info.update(heard=False, words=0, conf=None, unsure=False)
             if first_request:
@@ -903,9 +908,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self._alog(f"assistant microphone problem: {problem}")
                         self.say("I can't hear any sound from your microphone. " + problem)
                         return
-                if retry:
-                    settings = getattr(getattr(self, "sr", None), "settings", None)
-                    if not getattr(settings, "assistant_wake_phrase", True):
+                settings = getattr(getattr(self, "sr", None), "settings", None)
+                hands_free = getattr(settings, "assistant_wake_phrase", True)
+                # After a completed turn, ordinary silence means the user is done.
+                # Keep the retry for an unclear answer or the initial greeting.
+                if retry or (had_request and hands_free and not heard_info.get("unsure") and not mic_failed):
+                    if not hands_free:
                         self.say("Listening ended. Press the Kasa Assistant shortcut to start again.")
                     # In hands-free mode return silently to the wake listener. Do not speak the
                     # wake phrase, create more echo, or keep reopening command recognition.
@@ -914,6 +922,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 prompt = ("I didn't catch that. Try a short command, like what time is it."
                           if heard_info.get("unsure") else "I'm listening. Please speak after the tone.")
                 continue
+            had_request = True
             inline = typed_text(request)
             if wants_dictation(request) or inline is not None:
                 reply = self._assistant_dictation_turn(listen, inline)
@@ -11715,9 +11724,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys = {KASA_KEY_CHOICES[k.strip()] for k in modifier.split(",") if k.strip() in KASA_KEY_CHOICES} \
             or {VK_CAPITAL, VK_INSERT}
         if getattr(self, "hook", None) is not None:
-            self.hook.tracker.kasa_vks = keys
-            self.hook.tracker.kasa_down = None
-            self.hook.tracker.kasa_used = False
+            tracker = self.hook.tracker
+            if hasattr(tracker, "set_kasa_keys"):
+                tracker.set_kasa_keys(keys)
+            else:
+                tracker.kasa_vks = keys
+                tracker.kasa_down = None
+                tracker.kasa_used = False
         return keys
 
     def _select_speech_language_request(self) -> str:

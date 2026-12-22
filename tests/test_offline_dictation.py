@@ -293,7 +293,8 @@ class TestAccurateMicrophoneFallback(unittest.TestCase):
                 patch("kasa_sr.platform_win.microphone_check.diagnose", return_value=""):
             self.assertIsNone(offline_dictation._listen_natural("", True, None))
             self.assertFalse(offline_dictation.accurate_mic_usable())
-        self.assertIn("The microphone sent no sound", logged[0])
+        self.assertIn("OSError", logged[0])
+        self.assertNotIn("The microphone sent no sound", logged[0])
 
 
 class TestListeningTimeoutIsSilence(unittest.TestCase):

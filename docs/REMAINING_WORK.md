@@ -1,4 +1,4 @@
-# Kasa completion roadmap (source audit, 0.55.99)
+# Kasa completion roadmap (source audit, 0.55.100)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.
@@ -10,12 +10,12 @@ Classic review can be restricted to the foreground window. Automatic document-la
 Classic mouse-over activation now has a verified-pointer implementation in both layouts; live web acceptance remains.
 The app-owned and competing-product-specific rows are not missing Kasa features.
 
-## Ten completion workstreams
+## Nine active completion workstreams and one deferred
 
 | Workstream | Remaining scope and acceptance criterion |
 | --- | --- |
 | Speech and responsiveness | Verify short and long utterances, typing echo, focus handoffs, interrupts, audio device recovery and low-resource operation on actual Windows hardware. |
-| Ghanaian pronunciation and Asante Twi | Validate local Twi model training and voice quality, integrate with the synthesizer picker and offline fallback, test mixed-language text and names with native speakers. |
+| Ghanaian pronunciation and Asante Twi (deferred at owner request) | Validate local Twi model training and voice quality, integrate with the synthesizer picker and offline fallback, test mixed-language text and names with native speakers. |
 | Keyboard profiles | Verify alternative mappings and unsupported behavior on actual Windows systems; verify desktop and laptop workflows and keyboard help rather than merely mapping a shortcut. |
 | Voice assistant | Check wake, microphone and subsequent commands, offline/online fallback, explicit confirmation and safe handling of protected input. |
 | OCR and paper | Verify printed and handwritten documents, real camera capture and recognition correction, fully custom interfaces, privacy and cancellation. |
@@ -28,3 +28,5 @@ The app-owned and competing-product-specific rows are not missing Kasa features.
 A runnable automated suite is necessary but not sufficient. Each workstream can contain multiple
 tasks and new vendor-specific gaps may emerge. Final release readiness requires live acceptance
 results, not a fixed percentage inferred from the number of shortcuts.
+
+For the current release cycle, language training is deferred; it is not a release blocker. Existing language support remains enabled. The nine other workstreams remain open until their acceptance criteria are met; no numerical feature completion percentage is inferred.

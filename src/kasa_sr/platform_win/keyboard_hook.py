@@ -102,7 +102,9 @@ class ChordTracker:
         self.is_bound = is_bound
         self.help_mode = help_mode
         self.pass_through_armed = pass_through_armed
-        self.kasa_vks: Set[int] = set(kasa_vks or {VK_CAPITAL, VK_INSERT})
+        self.kasa_vks: Set[int] = set({VK_CAPITAL, VK_INSERT} if kasa_vks is None else kasa_vks)
+        self._kasa_pressed: Set[int] = set()
+        self._retired_kasa: Set[int] = set()
         self.mods: Set[str] = set()
         self._mod_keys: Dict[str, Set[int]] = {m: set() for m in ("Ctrl", "Alt", "Shift")}
         self.kasa_down: Optional[int] = None
@@ -116,6 +118,16 @@ class ChordTracker:
         # Set when Kasa kept a key pressed with Alt: Word and other programs open their menus when Alt is let go
         # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
         self.mask_menu = False
+
+    def set_kasa_keys(self, keys: Set[int]) -> None:
+        """Retire held modifiers until physical release; never leak unmatched native key ups."""
+        self._retired_kasa.update(self._kasa_pressed)
+        self._kasa_pressed.clear()
+        self.kasa_vks = set(keys)
+        self.kasa_down = None
+        self.kasa_used = False
+        self._kasa_second_tap = False
+        self._last_tap = (None, 0.0)
 
     def _injected_action(self, vk: int, down: bool, from_kasa: bool, mods: frozenset) -> Optional[str]:
         """Keys sent by another program: the on-screen keyboard, Voice Access, AnyDesk or TeamViewer. They are
@@ -170,22 +182,40 @@ class ChordTracker:
         if injected:
             return False, None, self._injected_action(vk, down, from_kasa, injected_mods)
 
-        # Kasa modifier key
+        # Held keys retired by a profile change remain swallowed until physical release.
+        if vk in self._retired_kasa:
+            if not down:
+                self._retired_kasa.discard(vk)
+            return True, None, None
+
+        # Kasa modifier keys may overlap. Keep the remaining physical key active,
+        # and never interpret an overlap or an autorepeat as a double tap.
         if vk in self.kasa_vks:
             if down:
+                if vk in self._kasa_pressed:
+                    return True, None, None
+                self._kasa_pressed.add(vk)
                 if self.kasa_down is None:
                     self.kasa_down, self.kasa_used = vk, False
                     last_vk, released_at = self._last_tap
                     window = self.CAPS_DOUBLE_TAP_S if vk == VK_CAPITAL else self.DOUBLE_TAP_S
                     self._kasa_second_tap = last_vk == vk and 0 <= now - released_at <= window
                     self._last_tap = (None, 0.0)
+                else:
+                    self.kasa_used = True
+                    self._kasa_second_tap = False
                 return True, None, None
+            was_pressed = vk in self._kasa_pressed
+            self._kasa_pressed.discard(vk)
+            if not was_pressed:
+                return False, None, None
             if self.kasa_down == vk:
-                self.kasa_down = None
-                if not self.kasa_used:
-                    if self._kasa_second_tap:
-                        return True, None, ("toggle_capslock" if vk == VK_CAPITAL else "send_insert")
-                    self._last_tap = (vk, now)
+                self.kasa_down = next(iter(self._kasa_pressed), None)
+            if not self._kasa_pressed and not self.kasa_used:
+                if self._kasa_second_tap:
+                    self._last_tap = (None, 0.0)
+                    return True, None, ("toggle_capslock" if vk == VK_CAPITAL else "send_insert")
+                self._last_tap = (vk, now)
             return True, None, None
 
         if down:
