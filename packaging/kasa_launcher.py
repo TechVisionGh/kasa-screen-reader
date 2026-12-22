@@ -68,7 +68,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--protection-self-test"]:
         from kasa_sr.speech import assistant_actions, assistant_commands, text_cleanup
         from importlib.machinery import EXTENSION_SUFFIXES
-        modules = (assistant_actions, assistant_commands, text_cleanup)
+        from kasa_sr.speech import ghana_lexicon
+        from kasa_sr.core import math_speech, update_signature
+        modules = (assistant_actions, assistant_commands, text_cleanup, ghana_lexicon, math_speech, update_signature)
         if not all(any(module.__file__.endswith(suffix) for suffix in EXTENSION_SUFFIXES) for module in modules):
             raise SystemExit("Native protection module missing.")
         if (assistant_commands.interpret_request("open notepad") != "notepad"

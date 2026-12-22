@@ -68,9 +68,16 @@ def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     url = f"{VERSION_URL}?t={int(time.time())}"
     req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
-        from .arch import build_arch
-        info = parse_info(json.loads(resp.read(65536).decode("utf-8")), build_arch())
-    return info if info and official_release(info) and is_newer(info.version, current) else None
+        manifest = json.loads(resp.read(65536).decode("utf-8"))
+    from .update_signature import authenticate
+    if not authenticate(manifest):
+        return None
+    from .arch import build_arch
+    arch = build_arch()
+    info = parse_info(manifest, arch)
+    suffixes = ("-x86.exe",) if arch == "x86" else (("-x64.exe", "-ARM64.exe") if arch == "ARM64" else ("-x64.exe",))
+    return info if (info and official_release(info) and info.url.endswith(suffixes)
+                    and is_newer(info.version, current)) else None
 
 
 def mirror_urls(url: str) -> list:

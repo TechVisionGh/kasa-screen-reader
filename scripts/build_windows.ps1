@@ -43,7 +43,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip --quiet
 # OpenCV, NumPy, ONNX Runtime, tokenizers and the handwriting model are NOT bundled any more (about 245 MB).
 # Kasa downloads them as the vision pack the first time someone uses the camera or reads handwriting.
-& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7" "Cython>=3.1,<4" "setuptools>=70"
+& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7" "Cython>=3.1,<4" "setuptools>=70" "cryptography>=46.0.5,<47"
 if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
 
 # Unit tests before packaging
@@ -68,6 +68,10 @@ $common = @(
     "--hidden-import", "kasa_sr.speech.assistant_commands",
     "--hidden-import", "kasa_sr.speech.assistant_actions",
     "--hidden-import", "kasa_sr.speech.text_cleanup",
+    "--hidden-import", "kasa_sr.speech.ghana_lexicon",
+    "--hidden-import", "kasa_sr.core.math_speech",
+    "--hidden-import", "kasa_sr.core.update_signature",
+    "--hidden-import", "cryptography.hazmat.primitives.asymmetric.ed25519",
     "--hidden-import", "kasa_sr.speech.emoji_speech",
     "--hidden-import", "difflib",
     "--hidden-import", "unicodedata",
