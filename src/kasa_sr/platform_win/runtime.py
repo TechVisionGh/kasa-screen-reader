@@ -3349,8 +3349,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         # actual controls/rows, but never treat typing or checkbox state changes as focus moves.
         cell = node.table_cell
         name = node.name if node.role not in (Role.DOCUMENT, Role.REGION, Role.TEXT, Role.TERMINAL) else None
-        return (node.app_name, node.window_title, node.role.value, name, node.class_name, node.framework_id,
-                node.automation_id, node.position_in_set,
+        from ..core.focus_context import stable_class
+        return (node.app_name, node.window_title, node.role.value, name, stable_class(node.class_name),
+                node.framework_id, node.automation_id, node.position_in_set,
                 (cell.row, cell.column) if cell else None, node.is_protected)
 
     @staticmethod
