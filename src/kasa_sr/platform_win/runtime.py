@@ -1221,6 +1221,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .winevents import foreground_window
         hwnd = foreground_window()
         guarded = hasattr(self, "_stop") and hasattr(self.sr, "settings")
+        target = self._assistant_target() if guarded else None
+        key_time = getattr(self, "_last_key_time", 0.0)
         self._assistant_action_pending = True
 
         def run() -> None:
@@ -1233,7 +1235,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     time.sleep(0.05)
                 if guarded and (self._stop.is_set() or not self.sr.settings.offline_assistant
-                                or not self._assistant_microphone_allowed() or foreground_window() != hwnd):
+                                or not self._assistant_microphone_allowed() or foreground_window() != hwnd
+                                or self._assistant_target() != target
+                                or getattr(self, "_last_key_time", 0.0) != key_time
+                                or not self._keyboard_focus_is_current()):
                     return
                 try:
                     said = action()
@@ -1244,7 +1249,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say(said, SpeechPriority.DIRECT_REQUEST)
             finally:
                 self._assistant_action_pending = False
-        threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
+        try:
+            threading.Thread(target=run, name="kasa-assistant-action", daemon=True).start()
+        except Exception:
+            self._assistant_action_pending = False
+            self._alog("assistant action worker could not start")
+            self.say("I could not start that command. Try again.", SpeechPriority.DIRECT_REQUEST)
 
     _EDIT_KEYS = {  # what each editing request presses: a list of chords
         "edit_delete_letter": [[0x08]], "edit_delete_word": [[0x11, 0x08]],

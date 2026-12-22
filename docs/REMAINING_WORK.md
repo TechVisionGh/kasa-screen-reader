@@ -1,4 +1,4 @@
-# Kasa completion roadmap (source audit, 0.55.100)
+# Kasa completion roadmap (source audit, 0.55.101)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.
@@ -30,3 +30,5 @@ tasks and new vendor-specific gaps may emerge. Final release readiness requires 
 results, not a fixed percentage inferred from the number of shortcuts.
 
 For the current release cycle, language training is deferred; it is not a release blocker. Existing language support remains enabled. The nine other workstreams remain open until their acceptance criteria are met; no numerical feature completion percentage is inferred.
+
+Round 1 source stabilization (0.55.101): paused-reading notification isolation, cancellation of deferred voice actions when the target or keyboard activity changes, and consistent held-shortcut routing. Automated regression coverage is not a substitute for Windows microphone, audio-device, focus latency and physical keyboard acceptance. Round 2 will focus on OCR, workplace and Office; round 3 on browser/communication, Braille/low vision and release security.

@@ -152,7 +152,12 @@ class ChordTracker:
             self._escape_down = down
         help_on = self.help_mode()
         passthrough = self.pass_through_armed()
+        was_swallowed = not injected and down and vk in self._swallowed_down
         result = self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
+        if was_swallowed and (not result[0] or result[1] == "restart:shortcut"):
+            # A physical key whose original press was consumed must remain consumed
+            # until release. Otherwise focus/mode changes leak an unmatched native press.
+            return True, None, None
         if not down or injected or help_on or passthrough or self.win_down or self.kasa_down is not None:
             return result
         mode = self.feedback_mode()

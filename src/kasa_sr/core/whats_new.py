@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.101": "Background notifications wait while speech is paused. Queued assistant actions are canceled if the focused control or keyboard activity changes, and held shortcuts no longer leak repeat presses into a different navigation mode.",
     "0.55.100": "After an answered hands-free request, ordinary silence returns Kasa Assistant to wake listening. Recognition startup failures can retry without exposing raw device errors, and overlapping or changed screen reader modifiers no longer lose held-key state.",
     "0.55.99": "Terminal review is scoped to the monitored window and pane, and failed database queries clear old results. Speech recovery retries after worker startup failures without replaying temporary monitor speech. Diagnostic reports exclude unrecognized log content, and crash markers are written atomically.",
     "0.55.98": "Workplace review reports explicitly blank required fields and unknown validity without submitting anything. Compatible Windows voices receive Akan letters and declared language choices. Web drag commands verify both controls, and keyboard help lists the actual alternative shortcuts without taking Windows keys.",

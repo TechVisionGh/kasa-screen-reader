@@ -467,14 +467,21 @@ class SpeechEngine:
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
         ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed)."""
-        if not force and self.silenced(priority):
-            with self._lock:
-                return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED, app_name)
         with self._lock:
+            # Check after acquiring the lock, not before waiting behind another speech request.
+            if not force and self.silenced(priority):
+                return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED, app_name)
             if not self.synth_healthy or (self.worker is not None and not self.worker.is_healthy()):
                 self._schedule_recovery_locked("Synthesizer unresponsive before utterance")
 
             norm = self._normalize(text, app_name)
+            # Background notification audio must not unpause a reading the user paused.
+            # Explicit commands, new navigation and urgent alerts can still interrupt it.
+            if self.paused and self.current_utterance is not None and not force and priority == SpeechPriority.BACKGROUND:
+                rec = self._record(norm, priority, UtteranceStatus.DEFERRED, app_name)
+                rec.pitch_delta = pitch_delta
+                self._enqueue_deferred(rec)
+                return rec
             busy = self.current_utterance is not None and (not self.paused or after)
             if busy:
                 current = self.current_utterance
