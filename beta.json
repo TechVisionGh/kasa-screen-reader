@@ -1,10 +1,10 @@
 {
-  "version": "0.55.106",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.106/KasaSetup-0.55.106-x64.exe",
-  "sha256": "eb8108f97a5b58ac30b9a1dc0323b86ff7ecb0efec71f4084bbc1f87dbb94862",
-  "notes": "Kasa no longer reads a web page's message box twice when you switch back to the browser, for example in ChatGPT after Alt plus Tab.",
+  "version": "0.56.0",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.0/KasaSetup-0.56.0-x64.exe",
+  "sha256": "1597363c3a510640af110f3b3333a4c1bdec15aafbc3314106b299a8f8766227",
+  "notes": "New: Kasa reads the amount and number back before you press Send or Pay, Kasa plus Shift plus 4 checks a payment, lessons in the Kasa menu teach the keys, teachers can send spoken notes in remote help, safe add-ons, and a beta updates option.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.106/KasaSetup-0.55.106-x86.exe",
-    "sha256": "b34cb1ca81f80eb875363077806b9db451e505f1bfe93aecd07272b89695e138"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.0/KasaSetup-0.56.0-x86.exe",
+    "sha256": "071e95d5c5be257832438a6d4e661ca8f75148570d4d9dba8cb0f7328042225f"
   }
 }
