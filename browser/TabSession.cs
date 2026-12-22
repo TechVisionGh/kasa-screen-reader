@@ -39,6 +39,8 @@ internal sealed class TabSession : IDisposable
     internal bool Write(Snapshot snapshot)
     {
         if (!OwnsSession) return false;
+        // Enforce privacy at the storage boundary, even if another caller supplies a raw snapshot.
+        snapshot = Capture(snapshot.Addresses, snapshot.Selected);
         string temporary = path + ".tmp";
         try
         {

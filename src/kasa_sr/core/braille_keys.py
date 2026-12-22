@@ -15,7 +15,9 @@ MOVES = {"joystickUp": [VK_UP], "dpadUp": [VK_UP], "rockerUp": [VK_UP],
 def braille_action(keys: List[str], routers: List[int]) -> Tuple[str, object]:
     keys = sorted(keys)
     if routers:
-        return "route", routers[0]
+        return ("route", routers[0]) if len(routers) == 1 and not keys and type(routers[0]) is int and routers[0] >= 0 else ("none", None)
+    if any(k.startswith("dot") and k not in {f"dot{i}" for i in range(1, 9)} for k in keys):
+        return "none", None
     if keys == ["panLeft"]:
         return "pan", -1
     if keys == ["panRight"]:

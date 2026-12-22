@@ -39,7 +39,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip --quiet
 # OpenCV, NumPy, ONNX Runtime, tokenizers and the handwriting model are NOT bundled any more (about 245 MB).
 # Kasa downloads them as the vision pack the first time someone uses the camera or reads handwriting.
-& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7"
+& $py -m pip install --quiet "comtypes>=1.4.0" "pywin32>=306" "pyinstaller>=6.0" "pypdf>=6,<7" "Cython>=3.1,<4" "setuptools>=70"
 if ($LASTEXITCODE -ne 0) { throw "Dependency install failed." }
 
 # Unit tests before packaging
@@ -51,9 +51,22 @@ if ($LASTEXITCODE -ne 0) { throw "Unit tests failed; aborting Windows build." }
 & $py -c "import comtypes.client as c; c.GetModule('UIAutomationCore.dll'); print('UIA typelib wrapper ready')"
 if ($LASTEXITCODE -ne 0) { throw "Could not generate UI Automation wrapper." }
 
+# Compile selected algorithms to native extensions. Fail closed if protection or staged tests fail.
+& $py scripts/protect_release.py
+if ($LASTEXITCODE -ne 0) { throw "Native release protection failed." }
+$env:PYTHONPATH = "build/protected-src"
+& $py -m unittest discover -s tests
+if ($LASTEXITCODE -ne 0) { throw "Protected-source regression tests failed." }
+
 $common = @(
     "--noconfirm", "--clean",
-    "--paths", "src",
+    "--paths", "build/protected-src",
+    "--hidden-import", "kasa_sr.speech.assistant_commands",
+    "--hidden-import", "kasa_sr.speech.assistant_actions",
+    "--hidden-import", "kasa_sr.speech.text_cleanup",
+    "--hidden-import", "kasa_sr.speech.emoji_speech",
+    "--hidden-import", "difflib",
+    "--hidden-import", "unicodedata",
     "--collect-submodules", "comtypes.gen",
     "--hidden-import", "win32com.client",
     "--hidden-import", "pythoncom",
@@ -64,6 +77,7 @@ $common = @(
     "--exclude-module", "win32ui", "--exclude-module", "win32uiole", "--exclude-module", "dde",
     "--exclude-module", "pywin", "--exclude-module", "tkinter",
     "--add-data", "docs;docs",
+    "--add-data", "LICENSE;.",
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
     "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech",
     "--add-data", "src\kasa_sr\apps\reaper_bridge.lua;kasa_sr\apps"
@@ -91,6 +105,9 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller (windowed) failed." }
 & $py -m PyInstaller @common --console --name "KasaConsole" --distpath "build\console-dist" "packaging\kasa_launcher.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller (console) failed." }
 Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReader\" -Force
+$env:PYTHONPATH = "src"
+& "dist\KasaScreenReader\KasaConsole.exe" --protection-self-test
+if ($LASTEXITCODE -ne 0) { throw "Native release modules failed the frozen self-test." }
 
 # Both C# programs target the .NET Framework 4.8 built into Windows 10 and 11: no runtime is bundled
 # (the self-contained .NET 8 builds added about 160 MB).

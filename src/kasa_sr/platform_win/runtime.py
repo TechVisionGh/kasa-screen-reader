@@ -5427,14 +5427,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._braille_output.offer(display, view, text, cursor, context)
 
     def _deliver_braille(self, display, view, text, cursor, context) -> None:
+        from .winevents import foreground_window
+        def target_current():
+            hwnd, buffer, item = context
+            return hwnd == foreground_window() and (buffer is None or (
+                self.mode in ("browse", "focus") and self.buffer is buffer and buffer.current is item))
         with self._braille_io_lock:
             if (self._stop.is_set() or display is not getattr(self, "_braille_display", None)
-                    or view is not getattr(self, "_braille_view", None)):
+                    or view is not getattr(self, "_braille_view", None) or not target_current()):
                 return
             self._braille_route_context = None
             display.write(view.show(text, cursor))
             if (display is getattr(self, "_braille_display", None)
-                    and view is getattr(self, "_braille_view", None)):
+                    and view is getattr(self, "_braille_view", None) and target_current()):
                 self._braille_route_context = (display, *context)
 
     def _braille_keys(self, keys, routers, source_token=None) -> None:
@@ -5478,6 +5483,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return
                 self._request("activate", self.buffer.line_action_item())
             elif pos is not None and pos < len(text):
+                from .winevents import foreground_window
+                if context is None or context[0] is not display or context[1] != foreground_window() or context[2] is not None:
+                    return
                 from ..core.braille_keys import word_at
                 self.say(word_at(text, pos), SpeechPriority.DIRECT_REQUEST)
         elif what == "keys" and self.hook is not None and current():

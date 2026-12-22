@@ -271,10 +271,13 @@ internal sealed class BrowserWindow : Form
 
     /// <summary>Kasa's warnings in words: look-alike and trick sites before they open, certificate errors, program
     /// files before they are saved, and which site asks for the camera, microphone or location.</summary>
-    private void AddSafety(CoreWebView2 core)
+    private void AddSafety(CoreWebView2 core, Func<bool> alive, Func<bool> selected)
     {
+        long safetyNavigation = 0;
         core.NavigationStarting += (_, e) =>
         {
+            long generation = ++safetyNavigation;
+            if (!alive()) { e.Cancel = true; return; }
             var (risk, warning) = SiteSafety.Check(e.Uri);
             if (risk == SiteSafety.Risk.None || !Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)
                 || trustedAnyway.Contains(SiteSafety.Registrable(uri.Host)))
@@ -283,8 +286,10 @@ internal sealed class BrowserWindow : Form
             string address = e.Uri;
             BeginInvoke((Action)(() =>
             {
+                if (!alive() || !selected() || safetyNavigation != generation) return;
                 var answer = MessageBox.Show(this, warning + "\n\nOpen it anyway?", "Kasa safety warning",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (!alive() || !selected() || safetyNavigation != generation) return;
                 if (answer != DialogResult.Yes) { Announce("Not opened. You are still on the previous page."); return; }
                 trustedAnyway.Add(SiteSafety.Registrable(uri.Host));
                 core.Navigate(address);
@@ -292,11 +297,13 @@ internal sealed class BrowserWindow : Form
         };
         core.DOMContentLoaded += async (_, _) =>
         {
-            if (!core.Source.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return;
+            if (!alive() || !selected() || !core.Source.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return;
+            string source = core.Source;
             try
             {
                 if (await core.ExecuteScriptAsync("document.querySelector('input[type=password]') !== null") == "true")
-                    Announce(SiteSafety.Check(core.Source, hasPassword: true).Warning);
+                    if (alive() && selected() && core.Source == source)
+                        Announce(SiteSafety.Check(source, hasPassword: true).Warning);
             }
             catch (Exception) { }
         };
@@ -304,8 +311,13 @@ internal sealed class BrowserWindow : Form
         {
             e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;  // never opened silently, never bypassed
             string host = Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var u) ? u.Host : "this site";
-            BeginInvoke((Action)(() => Announce($"Not opened: the security certificate of {host} is not valid "
-                + "({e.ErrorStatus}). Someone may be pretending to be this site.")));
+            string error = e.ErrorStatus.ToString();
+            BeginInvoke((Action)(() =>
+            {
+                if (alive() && selected())
+                    Announce($"Not opened: the security certificate of {host} is not valid "
+                        + $"({error}). Someone may be pretending to be this site.");
+            }));
         };
         core.PermissionRequested += (_, e) =>
         {
@@ -320,19 +332,31 @@ internal sealed class BrowserWindow : Form
                 CoreWebView2PermissionKind.FileReadWrite => "read and change files on your computer",
                 _ => "",
             };
+            if (!alive() || !selected())
+            {
+                e.State = CoreWebView2PermissionState.Deny;
+                e.Handled = true;
+                return;
+            }
             if (what.Length == 0) return;  // the rest keeps WebView2's own handling
             string site = Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) ? u.Host : "This page";
+            long generation = safetyNavigation;
             var deferral = e.GetDeferral();
+            // Default to denial before yielding to the UI; never grant to a retired navigation.
+            e.State = CoreWebView2PermissionState.Deny;
+            e.Handled = true;
             BeginInvoke((Action)(() =>
             {
                 try
                 {
+                    if (!alive() || !selected() || safetyNavigation != generation) return;
                     var answer = MessageBox.Show(this, $"{site} wants to {what}. Allow it?", "Kasa Browser permission",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-                    e.State = answer == DialogResult.Yes ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
-                    e.Handled = true;
+                    if (answer == DialogResult.Yes && alive() && selected() && safetyNavigation == generation)
+                        e.State = CoreWebView2PermissionState.Allow;
                 }
-                finally { deferral.Complete(); }
+                catch (Exception) { /* The tab may have been disposed by the time the prompt closes. */ }
+                finally { try { deferral.Complete(); } catch (Exception) { } }
             }));
         };
     }
@@ -631,7 +655,7 @@ internal sealed class BrowserWindow : Form
             core.Settings.IsReputationCheckingRequired = true;  // Microsoft Defender SmartScreen: phishing and malware
             try { core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Balanced; }
             catch (Exception) { }  // older WebView2 runtimes
-            AddSafety(core);
+            AddSafety(core, Alive, () => tabs.SelectedTab == tab);
             Directory.CreateDirectory(DocumentFolder);
             core.SetVirtualHostNameToFolderMapping(DocumentsHost, DocumentFolder, CoreWebView2HostResourceAccessKind.Deny);
             string? opening = null;  // the page this tab is opening (never blocked, even on a listed host)
@@ -648,10 +672,12 @@ internal sealed class BrowserWindow : Form
             };
             core.NewWindowRequested += (_, e) =>
             {
+                if (!Alive()) { e.Handled = true; return; }
                 if (!blockAds.Checked) return;
                 e.Handled = true;
-                if (e.IsUserInitiated && IsWebAddress(e.Uri))
-                    BeginInvoke((Action)(() => _ = AddTab(e.Uri)));
+                string destination = e.Uri;
+                if (e.IsUserInitiated && IsWebAddress(destination))
+                    BeginInvoke((Action)(() => { if (Alive() && tabs.SelectedTab == tab) _ = AddTab(destination); }));
             };
             core.DownloadStarting += (_, e) =>
             {

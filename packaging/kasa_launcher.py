@@ -65,5 +65,16 @@ _ensure_streams()
 if __name__ == "__main__":
     if not _quick_start():
         raise SystemExit(0)
+    if sys.argv[1:] == ["--protection-self-test"]:
+        from kasa_sr.speech import assistant_actions, assistant_commands, text_cleanup
+        from importlib.machinery import EXTENSION_SUFFIXES
+        modules = (assistant_actions, assistant_commands, text_cleanup)
+        if not all(any(module.__file__.endswith(suffix) for suffix in EXTENSION_SUFFIXES) for module in modules):
+            raise SystemExit("Native protection module missing.")
+        if (assistant_commands.interpret_request("open notepad") != "notepad"
+                or assistant_actions.typed_text("type how are you doing") != "how are you doing"
+                or text_cleanup.clean_for_speech("hello") != "hello"):
+            raise SystemExit("Protected native module functional check failed.")
+        raise SystemExit(0)
     from kasa_sr.__main__ import main  # noqa: E402
     raise SystemExit(main())

@@ -133,7 +133,9 @@ class ScreenCurtain:  # pragma: no cover - Windows only
             self.on = True
             return "Screen curtain on. The screen is black; Kasa still reads everything."
         identity = [1.0 if i % 6 == 0 else 0.0 for i in range(25)]
-        mag.MagSetFullscreenColorEffect(ctypes.byref(self._matrix(identity)))
+        if not mag.MagSetFullscreenColorEffect(ctypes.byref(self._matrix(identity))):
+            # Do not claim the display is restored or lose the ability to retry.
+            return "Windows did not confirm display restoration. Press the screen curtain shortcut again."
         mag.MagUninitialize()
         self.on = False
         return "Screen curtain off."

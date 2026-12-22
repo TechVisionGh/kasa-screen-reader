@@ -48,6 +48,14 @@ def parse_info(data: dict) -> Optional[UpdateInfo]:
     return UpdateInfo(version, url, sha, str(data.get("notes", "")))
 
 
+def official_release(info: UpdateInfo) -> bool:
+    """The public update feed may name only a version-matched Kasa installer."""
+    if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", info.version):
+        return False
+    base = f"https://github.com/{REPO}/releases/download/v{info.version}/KasaSetup-{info.version}"
+    return info.url in (base + "-x64.exe", base + "-ARM64.exe")
+
+
 def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     """The newer version, or None if Kasa is up to date (or the check could not be made)."""
     # A different query each time skips GitHub's 5 minute cache, so a version published a minute ago is seen.
@@ -55,7 +63,7 @@ def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
     req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
         info = parse_info(json.loads(resp.read(65536).decode("utf-8")))
-    return info if info and is_newer(info.version, current) else None
+    return info if info and official_release(info) and is_newer(info.version, current) else None
 
 
 def mirror_urls(url: str) -> list:

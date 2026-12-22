@@ -79,6 +79,11 @@ internal static class BrowserSelfTest
         if (restored.Selected != 1 || !restored.Addresses.SequenceEqual(
                 ["https://first.invalid/article", "https://www.youtube.com/watch?v=a1B2c3D4e5F"]))
             throw new InvalidDataException("Restoring tabs did not preserve the selected page or protect URL details.");
+        if (!writer.Write(new(["https://site.invalid/page?token=private#secret", "file:///C:/private.txt"], 99)))
+            throw new InvalidOperationException("Could not save the sanitized raw session.");
+        string stored = File.ReadAllText(Path.Combine(directory, "open-tabs.json"));
+        if (stored.Contains("private") || stored.Contains("secret") || writer.Read().Selected != 0)
+            throw new InvalidDataException("Raw session data was not sanitized on write.");
         if (!writer.Clear() || writer.Read().Addresses.Length != 0)
             throw new InvalidOperationException("Turning off session storage did not clear saved URLs.");
     }

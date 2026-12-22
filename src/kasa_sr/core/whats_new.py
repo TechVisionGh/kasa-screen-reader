@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.103": "Browser permission prompts are tied to the current tab and navigation, and saved tabs sanitize addresses before writing. Braille rejects stale display output and ambiguous routing chords; screen curtain restoration can retry on failure. The updater checks official Kasa release addresses, and selected speech and command modules are compiled natively in the Windows build.",
     "0.55.102": "PDF reading verifies page completion and stops reporting success for stalled or incomplete recognition. Access grids reject cells that change span or grid bounds, and Word and Excel verify the active document, table and requested cell before and after moving.",
     "0.55.101": "Background notifications wait while speech is paused. Queued assistant actions are canceled if the focused control or keyboard activity changes, and held shortcuts no longer leak repeat presses into a different navigation mode.",
     "0.55.100": "After an answered hands-free request, ordinary silence returns Kasa Assistant to wake listening. Recognition startup failures can retry without exposing raw device errors, and overlapping or changed screen reader modifiers no longer lose held-key state.",

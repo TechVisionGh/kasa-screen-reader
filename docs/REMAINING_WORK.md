@@ -1,4 +1,4 @@
-# Kasa completion roadmap (source audit, 0.55.102)
+# Kasa completion roadmap (source audit, 0.55.103)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.
@@ -34,3 +34,5 @@ For the current release cycle, language training is deferred; it is not a releas
 Round 1 source stabilization (0.55.101): paused-reading notification isolation, cancellation of deferred voice actions when the target or keyboard activity changes, and consistent held-shortcut routing. Automated regression coverage is not a substitute for Windows microphone, audio-device, focus latency and physical keyboard acceptance. Round 2 will focus on OCR, workplace and Office; round 3 on browser/communication, Braille/low vision and release security.
 
 Round 2 source stabilization (0.55.102): PDF helper protocol and timeout, Access grid layout revalidation, and Office table selection verification. Printed and handwritten recognition, live workplace programs and Office remain subject to Windows and hardware acceptance.
+
+Round 3 source stabilization (0.55.103): current-tab permission and safety checks, session sanitization, Braille output/routing guards, retryable screen curtain restoration, official update feed asset validation, and native compilation of selected speech/command modules with protected-stage and frozen regression gates. The three planned development rounds are complete at source level. Windows CI, device acceptance, signed release identity, and any defects uncovered by final testing are still open. The project remains public MIT; native compilation only raises the effort of inspecting distributed binaries. It cannot conceal the existing public source or guarantee crack resistance. No license, visibility or access policy has been changed.

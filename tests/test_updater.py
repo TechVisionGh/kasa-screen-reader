@@ -29,7 +29,7 @@ class TestFreshCheck(unittest.TestCase):
                 return False
 
             def read(self, n):
-                return b'{"version": "9.0.0", "url": "https://x/y.exe", "sha256": "' + b"a" * 64 + b'"}'
+                return b'{"version": "9.0.0", "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v9.0.0/KasaSetup-9.0.0-x64.exe", "sha256": "' + b"a" * 64 + b'"}'
 
         real = urllib.request.urlopen
         urllib.request.urlopen = lambda req, timeout=0: (seen.update(url=req.full_url), Resp())[1]
