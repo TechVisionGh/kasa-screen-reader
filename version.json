@@ -1,6 +1,6 @@
 {
-  "version": "0.55.93",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.93/KasaSetup-0.55.93-x64.exe",
-  "sha256": "8ec0b2e292571a44f7ae98e130ac236f58091f170e1e9ab66fecce668a6d1a7c",
-  "notes": "Classic mouse-over navigation moves the pointer without clicking. WhatsApp close-chat commands are cancelled when the conversation has changed. Terminal output from a window or focus that changed during reading is discarded."
+  "version": "0.55.95",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.95/KasaSetup-0.55.95-x64.exe",
+  "sha256": "f61b073329c159823060430e6d407bc304ae13d542087dccb12cd7e628749c5c",
+  "notes": "Classic touch-style keyboard review moves through objects in reading order within the current window. Web equations support nested mathematical part navigation when exposed. Speech deadlines now exclude pauses, timed-out audio is cancelled, and queued speech takes priority over driver status polling."
 }
