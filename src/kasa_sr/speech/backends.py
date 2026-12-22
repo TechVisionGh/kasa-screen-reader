@@ -208,6 +208,7 @@ class Sapi5Backend(SpeechBackend):  # pragma: no cover - Windows only
 
     def voice_locales(self) -> dict[str, str]:
         from locale import windows_locale
+        import re
         result = {}
         for token in self._tokens:
             try:
@@ -215,10 +216,15 @@ class Sapi5Backend(SpeechBackend):  # pragma: no cover - Windows only
                 # SAPI Language is a semicolon-separated list of hexadecimal LCIDs.
                 ids = str(token.GetAttribute("Language")).split(";")
                 for value in ids:
-                    try:
-                        tag = windows_locale.get(int(value.strip(), 16))
-                    except ValueError:
-                        continue
+                    value = value.strip()
+                    tag = None
+                    if re.fullmatch(r"[0-9a-fA-F]{3,8}", value):
+                        tag = windows_locale.get(int(value, 16))
+                    elif re.fullmatch(r"[a-zA-Z]{2}[-_][a-zA-Z0-9]{2,8}(?:[-_][a-zA-Z0-9]{2,8})*", value):
+                        # Third-party voices may declare an explicit locale rather than a Windows LCID.
+                        tag = value
+                    elif value.casefold() in ("ak", "tw"):
+                        tag = value.lower()
                     if tag:
                         result.setdefault(name, tag.replace("_", "-"))
                         break

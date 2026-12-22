@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.98": "Workplace review reports explicitly blank required fields and unknown validity without submitting anything. Compatible Windows voices receive Akan letters and declared language choices. Web drag commands verify both controls, and keyboard help lists the actual alternative shortcuts without taking Windows keys.",
     "0.55.97": "Magnifier synchronization checks that the control is visible in the current window. Browser tabs preserve address input during loading and no longer take focus back when initialization finishes. Update downloads validate resumed byte ranges, and failed sign-in startup changes keep the previous setting.",
     "0.55.96": "Camera captures use fresh frames after confirmation, and canceled handwriting scans no longer deliver late text. Braille reconnects reject old key events and incomplete reports. The microphone preserves speech that begins during the ready cue.",
     "0.55.95": "Classic touch-style keyboard review moves through objects in reading order within the current window. Web equations support nested mathematical part navigation when exposed. Speech deadlines now exclude pauses, timed-out audio is cancelled, and queued speech takes priority over driver status polling.",

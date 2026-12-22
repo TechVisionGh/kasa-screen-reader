@@ -55,8 +55,8 @@ def click(x: Optional[int] = None, y: Optional[int] = None, button: str = "left"
     return True
 
 
-def pointer_target_is_safe(hwnd: int, point: Tuple[int, int]) -> bool:  # pragma: no cover - Windows only
-    """Only route into the same visible foreground window; never drag a held button."""
+def point_in_foreground_window(hwnd: int, point: Tuple[int, int]) -> bool:  # pragma: no cover - Windows only
+    """Check screen geometry and the top-level window under a point, including during a drag."""
     from ctypes import wintypes
     u32 = ctypes.WinDLL("user32")
     u32.GetForegroundWindow.restype = wintypes.HWND
@@ -64,12 +64,17 @@ def pointer_target_is_safe(hwnd: int, point: Tuple[int, int]) -> bool:  # pragma
     u32.WindowFromPoint.restype = wintypes.HWND
     u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
     u32.GetAncestor.restype = wintypes.HWND
-    u32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-    u32.GetAsyncKeyState.restype = ctypes.c_short
     if not hwnd or int(u32.GetForegroundWindow() or 0) != hwnd or not on_screen(point):
-        return False
-    if any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6)):
         return False
     target = u32.WindowFromPoint(wintypes.POINT(*point))
     return bool(target and int(u32.GetAncestor(target, 2) or 0) == hwnd
                 and int(u32.GetForegroundWindow() or 0) == hwnd)
+
+
+def pointer_target_is_safe(hwnd: int, point: Tuple[int, int]) -> bool:  # pragma: no cover - Windows only
+    """Only route into the same visible foreground window; never drag a held button."""
+    u32 = ctypes.WinDLL("user32")
+    u32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    u32.GetAsyncKeyState.restype = ctypes.c_short
+    return (not any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6))
+            and point_in_foreground_window(hwnd, point))

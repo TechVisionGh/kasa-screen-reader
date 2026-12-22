@@ -3032,6 +3032,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Runs in the keyboard hook: must only read flags. WhatsApp keys that Kasa handles itself."""
         if vk == 0x4B and mods == {"Ctrl", "Alt"}:
             return "restart:shortcut"
+        drag_lock = getattr(self, "_drag_lock", None)
+        if vk == 0x1B and not mods and (getattr(self, "_drag_source", None) is not None
+                                         or (drag_lock is not None and drag_lock.locked())):
+            return "drag:cancel"
         if not self._keyboard_focus_is_current():
             self._wake.set()
             return None
@@ -3662,6 +3666,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             _, feedback, action = action
         self._last_key_time = time.monotonic()
         self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
+        if action == "nav:27" or gesture in ("browse:escape", "escape", "drag:cancel"):
+            self._drag_source = None
         office_move = bool(gesture and gesture.startswith("office_table:"))
         if not office_move and (gesture or (action and action not in URGENT_ACTIONS)):
             self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
@@ -4212,6 +4218,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if gesture == "restart:shortcut":
                     threading.Thread(target=self._restart_speech, args=(True,), name="kasa-hotkey-restart",
                                      daemon=True).start()
+                elif gesture == "drag:cancel":
+                    self.say("Drag canceled.", SpeechPriority.DIRECT_REQUEST)
                 elif gesture and gesture.startswith("reaper:"):
                     self._reaper_dispatch(gesture[7:], reaper_context)
                 elif gesture and gesture.startswith("vdj:load:"):
@@ -10901,6 +10909,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Lists and object navigation belong to the window they were opened in: leave them when you switch
         window, so arrow keys go back to the program."""
         if why == "window switch":
+            self._drag_source = None
             self._office_table_epoch = getattr(self, "_office_table_epoch", 0) + 1
             self._browse_epoch = getattr(self, "_browse_epoch", 0) + 1
             self._classic_table_previous = None
@@ -12276,44 +12285,116 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return browse_buffer.SMART_NAV_WORDS[st.smart_navigation]
 
     def _drag_and_drop(self) -> str:
-        """JAWS's drag and drop (Windows+Ctrl+Equals): the first press picks up the item you are on, the second
-        drops it on the item you are on then, with a real mouse drag, which web pages and apps all understand."""
+        """Mark then drag two visible items from the same current web snapshot."""
         from ..core.web_tools import item_point
-        target = None
-        if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
-            target = (self.buffer.current.speech(), item_point(self.buffer.current.rect))
-        else:
-            node = self._focus_node()
-            if node is not None and node.bounds is not None and node.bounds.width > 0:
-                target = (node.to_summary(), node.bounds.center)
+        from .winevents import foreground_window
+        from . import mouse
+        hwnd, buffer = foreground_window(), self.buffer
+        item = buffer.current if self.mode == "browse" and buffer is not None else None
+        point = item_point(item.rect) if item is not None and item.key and not item.protected else None
+        if (not hwnd or not point or self._focus_state()[0] or self._browser_transition_active()
+                or not self._keyboard_focus_is_current() or getattr(self, "_mouse_held", set())
+                or not mouse.pointer_target_is_safe(hwnd, point)):
+            self._drag_source = None
+            return "Drag canceled. Move to a visible, unprotected item in the current web page."
         picked = getattr(self, "_drag_source", None)
-        if target is None or target[1] is None:
-            return "Nothing here to drag or drop on. Move to an item on screen first."
-        if picked is None or picked[1] == target[1]:
-            self._drag_source = target
-            return f"Picked up {target[0]}. Move to where it should go and press again to drop it there."
+        if picked is None:
+            self._drag_source = (hwnd, buffer, item, point, time.monotonic())
+            return f"Marked {item.speech()}. Move to the destination and press again. Escape cancels."
         self._drag_source = None
-        threading.Thread(target=self._drag_now, args=(picked[1], target[1]), name="kasa-drag", daemon=True).start()
-        return f"Dropped {picked[0]} on {target[0]}."
+        old_window, old_buffer, source, start, marked = picked
+        if (old_window != hwnd or old_buffer is not buffer or time.monotonic() - marked > 60
+                or not any(entry is source for entry in buffer.items)
+                or source.protected or item_point(source.rect) != start
+                or start == point or not mouse.pointer_target_is_safe(hwnd, start)):
+            return "Drag canceled. Mark the source again in the current page."
+        lock = getattr(self, "_drag_lock", None)
+        if lock is None:
+            lock = self._drag_lock = threading.Lock()
+        if not lock.acquire(blocking=False):
+            return "A drag is already in progress."
+        epoch = getattr(self, "_key_event_sequence", 0)
+        def current():
+            return (not self._stop.is_set() and foreground_window() == hwnd
+                    and self.mode == "browse" and self.buffer is buffer and buffer.current is item
+                    and not self._focus_state()[0] and not self._browser_transition_active()
+                    and getattr(self, "_key_event_sequence", 0) == epoch
+                    and not getattr(self, "_mouse_held", set())
+                    and any(entry is source for entry in buffer.items)
+                    and not source.protected and not item.protected
+                    and item_point(source.rect) == start and item_point(item.rect) == point)
+        def run():
+            try:
+                # Resolve the live elements on a separate COM thread before pressing any mouse button.
+                from .uia_adapter import UIAReader
+                reader = UIAReader()
+                doc, focused = reader.web_document_for_focus()
+                if (not current() or not doc or not focused or focused.CurrentIsPassword
+                        or buffer.doc_key != reader.runtime_key(doc) + "|" + (doc.CurrentName or "")
+                        or not self._drag_target_matches(reader, start, source.key)
+                        or not self._drag_target_matches(reader, point, item.key)):
+                    self.say("Drag canceled. The page controls could not be verified.")
+                    return
+                self._drag_now(hwnd, start, point, current)
+            except Exception:
+                self.say("Drag canceled. The page controls could not be verified.")
+            finally:
+                lock.release()
+        try:
+            threading.Thread(target=run, name="kasa-drag", daemon=True).start()
+        except Exception:
+            lock.release()
+            return "Could not start the drag."
+        return "Dragging. Check the destination after the command completes."
 
-    def _drag_now(self, start, end) -> None:
+    @staticmethod
+    def _drag_target_matches(reader, point, key) -> bool:
+        if not key:
+            return False
+        hit = reader.element_at_point(*point)
+        for _ in range(6):
+            if not hit or hit.CurrentIsPassword or hit.CurrentIsOffscreen:
+                return False
+            if reader.runtime_key(hit) == key:
+                return True
+            hit = reader._uia.ControlViewWalker.GetParentElement(hit)
+        return False
+
+    def _drag_now(self, hwnd, start, end, current) -> None:
         import ctypes
         from . import mouse
+        from .winevents import foreground_window
+        pressed = completed = False
+        u32 = None
         try:
+            if not current() or not mouse.pointer_target_is_safe(hwnd, start) or not mouse.pointer_target_is_safe(hwnd, end):
+                return
             u32 = ctypes.WinDLL("user32")
-            mouse.move(*start)
+            if not mouse.move(*start):
+                return
             time.sleep(0.05)
-            u32.mouse_event(0x0002, 0, 0, 0, 0)  # left button down
-            for step in range(1, 13):  # small moves: browsers start a drag only after the pointer travels
-                x = start[0] + (end[0] - start[0]) * step // 12
-                y = start[1] + (end[1] - start[1]) * step // 12
-                mouse.move(x, y)
+            if not current() or not mouse.pointer_target_is_safe(hwnd, start):
+                return
+            u32.mouse_event(0x0002, 0, 0, 0, 0)
+            pressed = True
+            for step in range(1, 13):
+                point = (start[0] + (end[0] - start[0]) * step // 12,
+                         start[1] + (end[1] - start[1]) * step // 12)
+                if not current() or not mouse.point_in_foreground_window(hwnd, point) or not mouse.move(*point):
+                    return
                 time.sleep(0.025)
-            time.sleep(0.08)
-            u32.mouse_event(0x0004, 0, 0, 0, 0)  # left button up
+            completed = current() and mouse.point_in_foreground_window(hwnd, end)
         except Exception:
-            self._release_mouse_buttons()
-            self.log("drag and drop:\n" + traceback.format_exc())
+            self.log("drag and drop failed")
+        finally:
+            if pressed and u32 is not None:
+                try:
+                    if not completed and foreground_window() == hwnd and self.hook is not None:
+                        self.hook.send_key(0x1B)  # best effort to cancel a native drag before releasing
+                finally:
+                    u32.mouse_event(0x0004, 0, 0, 0, 0)
+            self.say("Drag sent. Check the result in the application." if completed else
+                     "Drag stopped. Check the application before continuing.", SpeechPriority.DIRECT_REQUEST)
 
     def _cycle_speech_mode(self) -> str:
         mode = self.sr.speech.cycle_speech_mode()

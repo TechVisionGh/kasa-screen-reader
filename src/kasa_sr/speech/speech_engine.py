@@ -206,7 +206,7 @@ class SpeechEngine:
             return []
         names = {"en": "English", "fr": "French", "es": "Spanish", "de": "German",
                  "ar": "Arabic", "pt": "Portuguese", "it": "Italian", "zh": "Chinese",
-                 "ja": "Japanese", "ko": "Korean", "hi": "Hindi", "ru": "Russian", "tw": "Twi"}
+                 "ja": "Japanese", "ko": "Korean", "hi": "Hindi", "ru": "Russian", "tw": "Twi", "ak": "Akan"}
         choices = [(f"{names.get(tag.split('-')[0].lower(), tag)} ({tag})", voice)
                    for voice, tag in tags.items() if voice in worker.voice_names]
         return sorted(choices)
@@ -399,7 +399,7 @@ class SpeechEngine:
             return norm
         return NormalizedSpeech(norm.original_text,
                                 clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits,
-                                                 emoji=self.speak_emoji),
+                                                 emoji=self.speak_emoji, preserve_akan=self.backend_name == "sapi5"),
                                 norm.substitutions_applied)
 
     def toggle_speech_viewer(self, path: Path) -> str:

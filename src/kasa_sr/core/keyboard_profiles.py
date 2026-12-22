@@ -7,6 +7,7 @@ and its section), which Kasa action it runs, how repeated presses behave, and it
   implemented        the shortcut runs a Kasa action whose behaviour is verified by tests
   app owned          Windows or the application handles it; Kasa passes the key through
   needs capability   Kasa cannot do this yet; the help says so
+  alternative key    a Kasa shortcut exists; the reference key is left to Windows
   product specific   it belongs to the other screen reader itself (its updater, its own tools)
 
 All descriptions are Kasa's own words, and every action is Kasa's own: the profiles work on a computer where
@@ -162,7 +163,7 @@ def _rows() -> List[Row]:
         add(profile, "both", "Kasa+Ctrl+Shift+L", "cycle_live_regions",
             "Live regions: read all page announcements, only urgent ones, or none.", "kasa", "Kasa features")
         add(profile, "both", "Kasa+Ctrl+Shift+G", "drag_and_drop",
-            "Drag and drop: press on an item to pick it up, then on another to drop it there.", "kasa", "Kasa features")
+            "Web pointer drag: mark a visible item, then choose a verified destination; Escape cancels.", "kasa", "Kasa features")
     add("navigator", "both", "Kasa+Alt+Shift+X", "cycle_smart_navigation",
         "Smart navigation: how much of a row is read as one line.", "kasa", "Kasa features")
     # The magnifier, which JAWS leaves to ZoomText: Classic uses Kasa Standard's keys.
@@ -309,8 +310,17 @@ def _catalog_rows(hand: List[Row]) -> List[Row]:
                     words = f"{name}: Windows moves the caret and Kasa reads where it lands."
                 else:
                     # Kasa has the action on its own key, but does not take this key from Windows or the program.
-                    status, command = "needs capability", action
-                    words = f"{name}: Kasa does this with its own key ({action.replace('_', ' ')}); this key is not taken."
+                    alternatives = {
+                        "drag_and_drop": "Kasa+Ctrl+Shift+G (verified visible pointer drag, not every ARIA implementation)",
+                        "cycle_live_regions": "Kasa+Ctrl+Shift+L",
+                        "select_speech_language": "Kasa+Ctrl+Alt+L",
+                    }
+                    if action in alternatives:
+                        status, command = "alternative key", action
+                        words = f"{name}: use {alternatives[action]}. This Windows key is not taken."
+                    else:
+                        status, command = "needs capability", action
+                        words = f"{name}: this reference key is not taken."
                 out.append(Row(profile, layout, gesture, command, words, source, section, status=status,
                                context=_where(section), test="test_keyboard_profiles.TestCatalogue"))
     return out

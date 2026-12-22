@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "kasa_sr"
 HANDLERS = set(re.findall(r'register_handler\("([a-z_0-9]+)"',
                           (SRC / "platform_win" / "runtime.py").read_text() + (SRC / "__main__.py").read_text()))
 HANDLERS |= {"toggle_keyboard_help", "pass_through_next"}  # handled inside the input manager
-STATUSES = {"implemented", "app owned", "needs capability", "product specific"}
+STATUSES = {"implemented", "app owned", "needs capability", "product specific", "alternative key"}
 
 
 def manager(profile, layout, calls):

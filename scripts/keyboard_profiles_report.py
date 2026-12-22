@@ -13,11 +13,11 @@ out = ["# Kasa keyboard profiles: shortcut manifest and coverage", "",
        "Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kasa+Ctrl+Shift+K).", "",
        "## References", ""]
 out += [f"- `{k}`: {v}" for k, v in SOURCES.items()]
-out += ["", "## Coverage", "", "| Profile | Layout | Implemented | App owned | Needs capability | Product specific |",
-        "| --- | --- | --- | --- | --- | --- |"]
+out += ["", "## Coverage", "", "| Profile | Layout | Implemented | App owned | Alternative key | Needs capability | Product specific |",
+        "| --- | --- | --- | --- | --- | --- | --- |"]
 for (profile, layout), counts in sorted(coverage().items()):
     out.append(f"| {PROFILES[profile][0]} | {layout.capitalize()} | {counts.get('implemented', 0)} | "
-               f"{counts.get('app owned', 0)} | {counts.get('needs capability', 0)} | {counts.get('product specific', 0)} |")
+               f"{counts.get('app owned', 0)} | {counts.get('alternative key', 0)} | {counts.get('needs capability', 0)} | {counts.get('product specific', 0)} |")
 for profile in ("classic", "navigator"):
     for layout in LAYOUTS:
         out += ["", f"## {PROFILES[profile][0]}, {layout.capitalize()} layout", "",

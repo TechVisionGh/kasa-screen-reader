@@ -1,10 +1,10 @@
-# Kasa completion roadmap (source audit, 0.55.97)
+# Kasa completion roadmap (source audit, 0.55.98)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.
 The keyboard catalogue as of this release has 791 entries: 693 implemented, 62 app-owned,
-30 product-specific, and 6 marked "needs capability" across desktop and laptop layouts.
-The six entries represent three functions with alternative Kasa commands: drag-and-drop, live-region filtering and installed Windows voice language selection.
+30 product-specific, and 6 marked "alternative key" across desktop and laptop layouts.
+The six entries represent three functions with alternative Kasa commands: verified visible pointer drag (not full ARIA parity), live-region filtering and installed Windows voice language selection. No rows remain marked "needs capability"; that is catalogue disposition, not comprehensive feature completion.
 Touch-style keyboard review and structured equation navigation are implemented for exposed UIA objects; physical touch gestures, richer math structures, and live acceptance remain open.
 Classic review can be restricted to the foreground window. Automatic document-language switching, additional synthesizer language support, and live acceptance remain open.
 Classic mouse-over activation now has a verified-pointer implementation in both layouts; live web acceptance remains.
@@ -16,7 +16,7 @@ The app-owned and competing-product-specific rows are not missing Kasa features.
 | --- | --- |
 | Speech and responsiveness | Verify short and long utterances, typing echo, focus handoffs, interrupts, audio device recovery and low-resource operation on actual Windows hardware. |
 | Ghanaian pronunciation and Asante Twi | Validate local Twi model training and voice quality, integrate with the synthesizer picker and offline fallback, test mixed-language text and names with native speakers. |
-| Keyboard profiles | Resolve the missing capabilities and alternative mappings above; verify desktop and laptop workflows and keyboard help rather than merely mapping a shortcut. |
+| Keyboard profiles | Verify alternative mappings and unsupported behavior on actual Windows systems; verify desktop and laptop workflows and keyboard help rather than merely mapping a shortcut. |
 | Voice assistant | Check wake, microphone and subsequent commands, offline/online fallback, explicit confirmation and safe handling of protected input. |
 | OCR and paper | Verify printed and handwritten documents, real camera capture and recognition correction, fully custom interfaces, privacy and cancellation. |
 | Workplace accessibility | Subject to vendor access, test legitimate bank, telecom, SQL and Access workflows and studio tools. Add a native EHLLAPI mainframe adapter where supported, retain read-only fallback elsewhere. |

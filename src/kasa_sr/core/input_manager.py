@@ -92,7 +92,7 @@ class InputManager:
               for n, d in enumerate("1234567890", 1)],
             GestureBinding("Kasa+Ctrl+Shift+L", "cycle_live_regions", "Live regions: read all page announcements, only urgent ones, or none"),
             GestureBinding("Kasa+Alt+Shift+X", "cycle_smart_navigation", "Smart navigation: how much of a row on a page is read as one line"),
-            GestureBinding("Kasa+Ctrl+Shift+G", "drag_and_drop", "Drag and drop: pick up the item you are on, then drop it on another"),
+            GestureBinding("Kasa+Ctrl+Shift+G", "drag_and_drop", "Web pointer drag: mark a visible item, then choose a verified destination; Escape cancels"),
             GestureBinding("Kasa+Alt+Shift+F", "describe_picture_file", "Describe the picture file selected in File Explorer"),
             GestureBinding("Kasa+Alt+Shift+C", "describe_camera_picture", "Take a picture with the camera and describe it"),
             GestureBinding("Kasa+Alt+Shift+R", "picture_to_word", "Recognize the text of the selected picture file and open it in Word"),

@@ -43,7 +43,7 @@ def _name_symbol(ch: str) -> str:
 
 
 def clean_for_speech(text: str, charset: str = "cp1252", long_numbers_as_digits: bool = True,
-                     emoji: bool = True) -> str:
+                     emoji: bool = True, preserve_akan: bool = False) -> str:
     if not text:
         return text
     from .emoji_speech import speak_emoji
@@ -54,6 +54,12 @@ def clean_for_speech(text: str, charset: str = "cp1252", long_numbers_as_digits:
     text = "".join(_TYPO.get(ch, ch) for ch in text)
     out = []
     for ch in text:
+        # Unicode-capable Windows voices can receive Akan letters and tone marks intact,
+        # including when an English voice is selected for mixed English/Twi text.
+        if preserve_akan and (ch in "ɛƐɔƆ" or (out and unicodedata.combining(ch)
+                                                   and out[-1] and out[-1][-1].isalpha())):
+            out.append(ch)
+            continue
         if ord(ch) < 128:
             out.append(ch)
             continue

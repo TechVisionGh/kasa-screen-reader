@@ -5,7 +5,8 @@ from ..core.histories import PickList
 
 MAX_GROUP_READ = 20
 BUSINESS_HINT = ("F returns to the captured focus, M cycles marked required fields, "
-                 "V cycles fields reported invalid. G cycles verified grids, then leaves grid mode. "
+                 "V cycles fields reported invalid. J cycles explicitly blank required fields. "
+                 "U summarizes exposed required and invalid fields. G cycles verified grids, then leaves grid mode. "
                  "In grid mode arrows review adjacent exposed cells, H reads the visible row, "
                  "K reads the visible column. Reopen for fresh data. No changes are sent.")
 
@@ -39,11 +40,24 @@ class BusinessReviewPick(PickList):
                 return "No unique focused control in the snapshot.", False
             self.pos = self.focus
             return self.current(), False
-        if key in ("m", "v"):
+        if key == "u":
+            self.grid = None
+            required = [item for item in self.entries if item.required is True]
+            blank = sum(item.explicit_blank for item in required)
+            invalid = sum(item.data_valid is False for item in self.entries)
+            unknown = sum(item.data_valid is None for item in required)
+            return (f"Snapshot only. {len(required)} marked required fields; "
+                    f"{blank} explicitly blank required; {invalid} reported invalid; "
+                    f"{unknown} required with unknown validity. "
+                    "This does not establish form completeness or validity. No changes sent."), False
+        if key in ("m", "v", "j"):
             self.grid = None
             matches = [i for i, item in enumerate(self.entries)
-                       if (item.required is True if key == "m" else item.data_valid is False)]
-            description = "marked required field" if key == "m" else "field reported invalid"
+                       if (item.required is True if key == "m" else
+                           item.data_valid is False if key == "v" else
+                           item.required is True and item.explicit_blank)]
+            description = {"m": "marked required field", "v": "field reported invalid",
+                           "j": "explicitly blank required field"}[key]
             if not matches:
                 return f"No {description} exposed. This does not establish form completeness or validity.", False
             self.pos = next((i for i in matches if i > self.pos), matches[0])
