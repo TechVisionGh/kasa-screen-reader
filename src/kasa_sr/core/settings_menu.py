@@ -30,6 +30,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
     ("Keyboard", [
         ("echo_characters", "Speak typed characters"),
         ("echo_words", "Speak typed words"),
+        ("password_letters", "In password boxes, say the letters I type instead of star"),
         ("classic_escape_feedback", "Classic: announce Escape"),
         ("navigator_command_feedback", "Navigator: speak command keys"),
         ("interrupt_on_typing", "Stop speech when you type"),

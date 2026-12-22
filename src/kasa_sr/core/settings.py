@@ -112,6 +112,9 @@ class UserSettings:
     whatsapp_hide_numbers: bool = True  # "Maybe Ama +233 ..." is read "Ama" (Kasa+Shift+U)
     # Before Send, Pay or Confirm on a money screen: hear the amount in words and the number in groups.
     payment_check: bool = True
+    # In password boxes, say each letter you type (heard once, kept nowhere) instead of "star". The screen still
+    # shows dots. Off like NVDA and JAWS, because people near you can hear it; turn it on with headphones.
+    password_letters: bool = False
     whatsapp_auto_read_more: bool = True  # press "Read more" for you and read the whole long message
     chat_announcements: bool = True
     chat_announce_outgoing: bool = True

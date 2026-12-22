@@ -26,6 +26,12 @@ class SpeechPriority(IntEnum):
     URGENT_ALERT = 50
 
 
+def _masked(rec):
+    """A copy of a password letter's record that says only "star"."""
+    from dataclasses import replace
+    return replace(rec, original_text="star", spoken_text="star", secret=False)
+
+
 class UtteranceStatus(str, Enum):
     SPOKEN = "spoken"
     INTERRUPTED = "interrupted"
@@ -52,6 +58,9 @@ class UtteranceRecord:
     force: bool = False
     # SPOKEN means submitted, not finished. Track actual driver completion separately.
     completed: bool = field(default=False, compare=False, repr=False)
+    # A letter typed in a password box: heard once, but kept nowhere (history, viewer, braille and remote
+    # help get "star"; "repeat" and "copy what was said" cannot bring it back).
+    secret: bool = field(default=False, compare=False, repr=False)
 
 
 class SpeechEngine:
@@ -390,6 +399,10 @@ class SpeechEngine:
             app_name=app_name,
         )
         self._next_id += 1
+        if getattr(self, "_recording_secret", False):
+            rec.secret = True
+            self.history.append(_masked(rec))
+            return rec
         self.history.append(rec)
         return rec
 
@@ -444,13 +457,15 @@ class SpeechEngine:
         rec.voice_id = self.studio.active_voice_id
         rec.audio_device = self.active_audio_device
         self.current_utterance = self.last_spoken = rec
+        if rec.secret:
+            self.last_spoken = _masked(rec)
         self.paused = False
         self.history_review_index = None
         self._emit(rec, rec.pitch_delta, after)
-        self._write_speech_viewer(rec.spoken_text)
+        self._write_speech_viewer("star" if rec.secret else rec.spoken_text)
         if self.on_spoken is not None:
             try:
-                self.on_spoken(rec.original_text)
+                self.on_spoken("star" if rec.secret else rec.original_text)
             except Exception:
                 pass
 
@@ -464,10 +479,22 @@ class SpeechEngine:
         after: bool = False,
         force: bool = False,
         key_feedback: bool = False,
+        secret: bool = False,
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
-        ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed)."""
+        ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed).
+        ``secret``: a password letter: spoken, but recorded everywhere as "star"."""
         with self._lock:
+            self._recording_secret = secret
+            try:
+                return self._speak_locked(text, priority, app_name, defer_if_busy, pitch_delta, after, force,
+                                          key_feedback)
+            finally:
+                self._recording_secret = False
+
+    def _speak_locked(self, text, priority, app_name, defer_if_busy, pitch_delta, after, force,
+                      key_feedback) -> UtteranceRecord:
+        if True:
             # Check after acquiring the lock, not before waiting behind another speech request.
             if not force and self.silenced(priority):
                 return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED, app_name)
