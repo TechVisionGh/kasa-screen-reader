@@ -1,6 +1,10 @@
 {
-  "version": "0.55.103",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.103/KasaSetup-0.55.103-x64.exe",
-  "sha256": "2ace8d333aa6afbc93987063997fd7df30caaa9c9989ff84b817ddd84cc4f693",
-  "notes": "Browser permission prompts are tied to the current tab and navigation, and saved tabs sanitize addresses before writing. Braille rejects stale display output and ambiguous routing chords; screen curtain restoration can retry on failure. The updater checks official Kasa release addresses, and selected speech and command modules are compiled natively in the Windows build."
+  "version": "0.55.104",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.104/KasaSetup-0.55.104-x64.exe",
+  "sha256": "490073a9db52df79b1cfb3e4c87b846dd33c6d0d3e24b2086e82209c36e3b14a",
+  "notes": "Kasa now comes in a 32-bit version for 32-bit Windows 10, as well as the 64-bit one. Each updates itself with its own kind. Camera reading and natural voices still need the 64-bit Kasa.",
+  "x86": {
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.104/KasaSetup-0.55.104-x86.exe",
+    "sha256": "98ea9488ee2df1154de7cb1f56d14e4690f812589466caf42808d40b7a19dea8"
+  }
 }
