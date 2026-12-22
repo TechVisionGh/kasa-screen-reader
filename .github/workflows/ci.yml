@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install manifest verification dependency
+        run: python -m pip install "cryptography>=46.0.5,<47"
       - name: Run unit tests
         env:
           PYTHONPATH: src
@@ -59,7 +61,7 @@ jobs:
             dist/KasaScreenReader.sha256
 
   publish-windows-update:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.repository == 'TechVisionGh/kasa-screen-reader' || (github.repository == 'TechVisionGh/kasa-screen-reader-private' && github.event.repository.private))
     runs-on: ubuntu-latest
     needs: build-windows-exe
     permissions:
@@ -80,46 +82,68 @@ jobs:
         with:
           name: KasaScreenReader-windows-x86
           path: windows-build-x86
+      - name: Checkout public release repository only (private builds)
+        if: github.repository == 'TechVisionGh/kasa-screen-reader-private'
+        uses: actions/checkout@v4
+        with:
+          repository: TechVisionGh/kasa-screen-reader
+          ref: main
+          path: public-feed
+          token: ${{ secrets.KASA_RELEASE_TOKEN }}
+      - name: Install manifest signing dependency
+        run: python -m pip install "cryptography>=46.0.5,<47"
       - name: Publish installer and update feed
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.repository == 'TechVisionGh/kasa-screen-reader' && github.token || secrets.KASA_RELEASE_TOKEN }}
+          KASA_UPDATE_SIGNING_KEY: ${{ secrets.KASA_UPDATE_SIGNING_KEY }}
           PYTHONPATH: src
         run: |
           set -euo pipefail
           version=$(python -c 'from kasa_sr import __version__; print(__version__)')
+          export SOURCE_DIR="$PWD"
+          export PYTHONPATH="$SOURCE_DIR/src:$SOURCE_DIR"
+          export GH_REPO="TechVisionGh/kasa-screen-reader"
+          export KASA_REQUIRE_SIGNING=0
+          git fetch origin main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "A newer source commit will handle the update."
+            exit 0
+          fi
+          if [[ "$GITHUB_REPOSITORY" = "TechVisionGh/kasa-screen-reader-private" ]]; then
+            export KASA_REQUIRE_SIGNING=1
+            cd public-feed
+          fi
+          target_commit=$(git rev-parse HEAD)
           published=$(python -c 'import json; print(json.load(open("version.json"))["version"])')
           if ! python -c 'from kasa_sr.core.updater import is_newer; import sys; sys.exit(not is_newer(*sys.argv[1:]))' "$version" "$published"; then
             exit 0
           fi
-          git fetch origin main
-          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
-            echo "A newer main commit will handle the update."
-            exit 0
-          fi
+          # Check signing configuration before creating or uploading any release.
+          python -c 'import os; from scripts.sign_update import sign; from kasa_sr.core.update_signature import PUBLIC_KEY; key=os.environ.get("KASA_UPDATE_SIGNING_KEY",""); required=os.environ.get("KASA_REQUIRE_SIGNING")=="1"; sign({}, key, PUBLIC_KEY) if required or PUBLIC_KEY or key else None'
           asset="KasaSetup-$version-x64.exe"
-          installer="windows-build/$asset"
+          installer="$SOURCE_DIR/windows-build/$asset"
           test -s "$installer"
           digest=$(sha256sum "$installer" | cut -d' ' -f1)
           asset_x86="KasaSetup-$version-x86.exe"
-          installer_x86="windows-build-x86/$asset_x86"
+          installer_x86="$SOURCE_DIR/windows-build-x86/$asset_x86"
           test -s "$installer_x86"
           digest_x86=$(sha256sum "$installer_x86" | cut -d' ' -f1)
           tag="v$version"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
-            test "$tag_commit" = "$GITHUB_SHA"
+            tag_commit=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            test "$tag_commit" = "$target_commit"
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
             existing=$(mktemp -d)
             gh release download "$tag" --pattern "$asset" --dir "$existing"
-            digest=$(sha256sum "$existing/$asset" | cut -d' ' -f1)
+            test "$(sha256sum "$existing/$asset" | cut -d' ' -f1)" = "$digest"
             if gh release download "$tag" --pattern "$asset_x86" --dir "$existing" 2>/dev/null; then
-              digest_x86=$(sha256sum "$existing/$asset_x86" | cut -d' ' -f1)
+              test "$(sha256sum "$existing/$asset_x86" | cut -d' ' -f1)" = "$digest_x86"
             else
               gh release upload "$tag" "$installer_x86"
             fi
           else
-            gh release create "$tag" "$installer" "$installer_x86" --target "$GITHUB_SHA" \
+            gh release create "$tag" "$installer" "$installer_x86" --target "$target_commit" \
               --title "Kasa Screen Reader $version" --generate-notes
           fi
 
@@ -133,11 +157,11 @@ jobs:
           version = os.environ["KASA_RELEASE_VERSION"]
           tag = os.environ["KASA_RELEASE_TAG"]
           asset = os.environ["KASA_RELEASE_ASSET"]
-          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases"
+          base = f"https://github.com/{os.environ['GH_REPO']}/releases"
           # The spoken "what is new" text: Kasa reads it in the update question and the website shows it
           # (before, both read a web address).
           import sys
-          sys.path.insert(0, "src")
+          sys.path.insert(0, os.path.join(os.environ["SOURCE_DIR"], "src"))
           from kasa_sr.core.whats_new import summary
           notes = summary(version) or f"Kasa Screen Reader {version}."
           manifest = {
@@ -153,6 +177,7 @@ jobs:
           }
           Path("version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
+          python "$SOURCE_DIR/scripts/sign_update.py" version.json
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add version.json

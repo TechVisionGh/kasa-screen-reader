@@ -32,7 +32,10 @@ class TestFreshCheck(unittest.TestCase):
                 return b'{"version": "9.0.0", "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v9.0.0/KasaSetup-9.0.0-x64.exe", "sha256": "' + b"a" * 64 + b'"}'
 
         from unittest import mock
-        from kasa_sr.core import arch
+        from kasa_sr.core import arch, update_signature
+        legacy = mock.patch.object(update_signature, "PUBLIC_KEY", "")
+        legacy.start()
+        self.addCleanup(legacy.stop)
         arch_patch = mock.patch.object(arch, "build_arch", return_value="x64")  # this feed lists only x64
         arch_patch.start()
         self.addCleanup(arch_patch.stop)

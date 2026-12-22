@@ -16,6 +16,9 @@ MODULES = (
     "kasa_sr.speech.assistant_commands",
     "kasa_sr.speech.assistant_actions",
     "kasa_sr.speech.text_cleanup",
+    "kasa_sr.speech.ghana_lexicon",
+    "kasa_sr.core.math_speech",
+    "kasa_sr.core.update_signature",
 )
 ROOT = Path(__file__).resolve().parents[1]
 
