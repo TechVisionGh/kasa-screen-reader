@@ -2987,9 +2987,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             raw["role"] = Role.HEADING.value
             raw["heading_level"] = level - 80050
         pos, size = prop(UIA_POSITION_IN_SET, (int,)), prop(UIA_SIZE_OF_SET, (int,))
+        # Windows Settings and other XAML apps report -1 for "no position": "-1 of -1" was read after every item.
+        pos, size = (pos if pos and pos > 0 else 0), (size if size and size > 0 else 0)
         if not (pos and size) and prop(30003, (int,)) in (50007, 50011):  # a list or menu item with no position
             pos, size = self._count_position(el)  # Kasa's own lists (Windows Forms) say none: "Speech, 2 of 14"
-        if pos and size:
+        if pos and size and pos <= size:
             raw["position_in_set"], raw["set_size"] = pos, size
         # Unsupported numeric UIA properties default to zero; zero is also a real
         # first-cell coordinate. Require actual GridItem support and a semantic table.

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.105": "Kasa no longer says minus 1 of minus 1 after items in Windows Settings and other apps that report no position.",
     "0.55.104": "Kasa now comes in a 32-bit version for 32-bit Windows 10, as well as the 64-bit one. Each updates itself with its own kind. Camera reading and natural voices still need the 64-bit Kasa.",
     "0.55.103": "Browser permission prompts are tied to the current tab and navigation, and saved tabs sanitize addresses before writing. Braille rejects stale display output and ambiguous routing chords; screen curtain restoration can retry on failure. The updater checks official Kasa release addresses, and selected speech and command modules are compiled natively in the Windows build.",
     "0.55.102": "PDF reading verifies page completion and stops reporting success for stalled or incomplete recognition. Access grids reject cells that change span or grid bounds, and Word and Excel verify the active document, table and requested cell before and after moving.",

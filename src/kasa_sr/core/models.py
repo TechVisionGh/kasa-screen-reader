@@ -38,6 +38,12 @@ def set_profile_words(profile: str) -> None:
     STATE_WORDS.update(PROFILE_STATE_WORDS.get((profile or "").lower(), {}))
 
 
+def has_position(node) -> bool:
+    """A real "3 of 7": both numbers known and at least 1 (Windows uses -1 or 0 for "none")."""
+    pos, size = getattr(node, "position_in_set", None), getattr(node, "set_size", None)
+    return isinstance(pos, int) and isinstance(size, int) and 0 < pos <= size
+
+
 def is_spin_field(node: "AccessibleNode") -> bool:
     """A number box (an HTML number input, a spinner with its own text): Windows calls it a spinner and Kasa
     files it with sliders, but you type into it. NVDA and JAWS treat it as an edit field called spin button."""
@@ -213,7 +219,7 @@ class AccessibleNode:
         """Stable identity for a user-approved label (survives restarts better than runtime ids)."""
         if self.automation_id:
             return f"{self.role.value}|{self.class_name}|{self.automation_id}"
-        pos = f"{self.position_in_set}/{self.set_size}" if self.position_in_set else ""
+        pos = f"{self.position_in_set}/{self.set_size}" if has_position(self) else ""
         return f"{self.role.value}|{self.class_name}|{self.window_title}|{pos}"
 
     def is_enabled(self) -> bool:
@@ -288,7 +294,7 @@ class AccessibleNode:
         state_strs = self.describe_states()
         if state_strs:
             parts.append(" ".join(state_strs))
-        if self.position_in_set and self.set_size:
+        if has_position(self):
             parts.append(f"{self.position_in_set} of {self.set_size}")
         if self.tree_level and self.role == Role.TREE_ITEM:
             parts.append(f"level {self.tree_level}")
