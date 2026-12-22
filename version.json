@@ -1,6 +1,6 @@
 {
-  "version": "0.55.96",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.96/KasaSetup-0.55.96-x64.exe",
-  "sha256": "6766b89d3ef9b02b8b6f6d4eda23ad767749ac02c606cdb3d3483db01776fab5",
-  "notes": "Camera captures use fresh frames after confirmation, and canceled handwriting scans no longer deliver late text. Braille reconnects reject old key events and incomplete reports. The microphone preserves speech that begins during the ready cue."
+  "version": "0.55.97",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.97/KasaSetup-0.55.97-x64.exe",
+  "sha256": "1d5e42a10de0375df516a4233e5fd8e4b0c3f28c0f5eaa115d37814ee92a4134",
+  "notes": "Magnifier synchronization checks that the control is visible in the current window. Browser tabs preserve address input during loading and no longer take focus back when initialization finishes. Update downloads validate resumed byte ranges, and failed sign-in startup changes keep the previous setting."
 }
