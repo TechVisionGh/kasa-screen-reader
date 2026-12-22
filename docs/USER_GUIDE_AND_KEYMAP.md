@@ -1332,3 +1332,10 @@ at the top of src/kasa_sr/core/app_addons.py.
 
 Kasa settings, General, "Get test versions (beta) before everyone else". Testers get every new Kasa as soon as it
 is published; everyone else gets the tested version once a week.
+
+## Typing passwords
+
+In a password box Kasa says "star" for each character you type, as NVDA and JAWS do. To hear the letters instead,
+turn on Kasa settings, Keyboard, "In password boxes, say the letters I type instead of star". The screen still shows
+dots. Each letter is spoken once and kept nowhere: speech history, the speech viewer, braille, remote help and
+"repeat what was said" all get "star". Use headphones if other people are near you.

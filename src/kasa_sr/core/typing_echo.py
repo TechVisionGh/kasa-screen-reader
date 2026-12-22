@@ -67,12 +67,14 @@ def speakable_text(text: Optional[str]) -> Optional[str]:
 class EchoResult:
     speak: Optional[str] = None
     caret_unit: Optional[int] = None  # ask the runtime to read this unit at the caret
+    secret: bool = False  # a password letter: speak it, record it nowhere
 
 
 class TypingEcho:
     def __init__(self, echo_characters: bool = True, echo_words: bool = True) -> None:
         self.echo_characters = echo_characters
         self.echo_words = echo_words
+        self.password_letters = False  # say the letters typed in password boxes instead of "star" (a setting)
         self._word: List[str] = []
         self._typed: List[str] = []  # characters typed since the caret last moved, for Backspace
 
@@ -101,6 +103,10 @@ class TypingEcho:
             self._secret()
             self._secret_len += 1
             self._secret_pos += 1
+            if self.password_letters and self.echo_characters:
+                # The letter itself, once, for the person typing: the screen still shows dots, and the letter is
+                # kept nowhere (not here, not in speech history, braille, the viewer or remote help).
+                return EchoResult(speakable_char(c), secret=True)
             return EchoResult("star")
         self._typed.append(c)
         if len(self._typed) > 256:

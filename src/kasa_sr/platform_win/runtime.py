@@ -180,6 +180,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_edit_selection: str | None = None
         self._live_events: deque[tuple] = deque(maxlen=32)
         self.echo = TypingEcho(sr.settings.echo_characters, sr.settings.echo_words)
+        self.echo.password_letters = bool(getattr(sr.settings, "password_letters", False))
         # Browse mode state. Written by the focus thread, read by the keyboard hook (simple attributes).
         self.mode = "app"          # "browse" | "focus" (inside a web page) | "app"
         self.buffer = None         # BrowseBuffer of the current page
@@ -2374,6 +2375,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr._apply_settings()
         self.sr.switch_driver(st.speech_driver)
         self.echo.echo_characters, self.echo.echo_words = st.echo_characters, st.echo_words
+        self.echo.password_letters = bool(getattr(st, "password_letters", False))
         models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
         self._apply_keyboard_profile()
         self._apply_audio_mix()
@@ -3903,6 +3905,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._char_before_caret = self._text_before_caret = None
             self._backspace_unsaid = False
             self._last_char_time = time.monotonic()
+            self.echo.password_letters = bool(getattr(self.sr.settings, "password_letters", False))
             res = self.echo.on_char(action[5:], protected=protected)
             if self.sr.settings.interrupt_on_typing:
                 # With echo disabled, there may be no next utterance to release queued alerts.
@@ -3953,7 +3956,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._backspace_unsaid = False
                 self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
-        if res.speak:
+        if res.speak and res.secret:
+            self.sr.speech.speak(res.speak, priority=SpeechPriority.KEYBOARD_NAV, secret=True)
+        elif res.speak:
             self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
 
     def _edit_selection_request(self) -> str:
