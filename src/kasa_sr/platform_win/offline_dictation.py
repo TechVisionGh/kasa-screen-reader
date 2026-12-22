@@ -42,7 +42,7 @@ try {
     $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds($(if ($shortTurn) { 7 } else { 9 }))
     $recognizer.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(900)
     if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
-        $phrases = if ($request.wake) { @('hello assistant', 'hello kasa', 'hey assistant', 'hey kasa', 'hi assistant', 'hi kasa', 'kasa', 'assistant', 'hello', 'hey', 'hi') }
+        $phrases = if ($request.wake) { @('hello assistant', 'hello kasa', 'hey assistant', 'hey kasa', 'hi assistant', 'hi kasa') }
                    elseif ($request.activate) { @('activate control', 'cancel') }
                    elseif ($request.confirm -and $request.confirmation -eq 'send_message') { @('send message', 'cancel') }
                    elseif ($request.confirm -and $request.confirmation -eq 'yes_no') { @('yes', 'no', 'cancel') }

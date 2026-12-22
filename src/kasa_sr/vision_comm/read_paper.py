@@ -310,6 +310,7 @@ class CameraSession:
         self._cv2, self._time = cv2, time
         self.camera = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
         if not self.camera.isOpened():
+            self.camera.release()
             raise RuntimeError("Windows could not open the camera.")
         self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
@@ -327,6 +328,8 @@ class CameraSession:
         last_check = 0.0
         while not self._stop.is_set():
             ok, frame = self.camera.read()
+            if self._stop.is_set():
+                return
             if not ok or frame is None:
                 time.sleep(0.05)
                 continue
@@ -350,7 +353,7 @@ class CameraSession:
         """The camera's view, with the page Kasa found outlined in green, for the full-screen box: so a
         sighted helper (or low vision) can see what the camera sees. Replaced in place, deleted on close."""
         path = self.preview_path
-        if not path:
+        if not path or self._stop.is_set():
             return
         cv2 = self._cv2
         view = frame.copy()
@@ -368,17 +371,25 @@ class CameraSession:
         try:
             with open(tmp, "wb") as out:
                 out.write(data.tobytes())
-            os.replace(tmp, path)
+            if self._stop.is_set():
+                os.remove(tmp)
+            else:
+                os.replace(tmp, path)
         except OSError:
             pass
 
-    def capture_png(self, max_edge: int) -> bytes:
+    def capture_png(self, max_edge: int, canceled=lambda: False) -> bytes | None:
         cv2, time = self._cv2, self._time
-        deadline = time.monotonic() + 1.5
+        requested = time.monotonic()
+        deadline = requested + 1.5
+        recent = []
+        # Only frames delivered after confirmation, not the sharp desk image before the page was placed.
         while time.monotonic() < deadline:
+            if canceled() or self._stop.is_set():
+                return None
             with self._lock:
-                recent = [f for f in self.frames if time.monotonic() - f[0] < 1.0]
-            if recent:
+                recent = [f for f in self.frames if f[0] >= requested]
+            if recent and time.monotonic() - requested >= 0.25:
                 break
             time.sleep(0.05)
         if not recent:
@@ -392,7 +403,7 @@ class CameraSession:
         ok, encoded = cv2.imencode(".png", best)
         if not ok:
             raise RuntimeError("The camera image could not be transferred to local OCR.")
-        return encoded.tobytes()
+        return None if canceled() or self._stop.is_set() else encoded.tobytes()
 
     def close(self) -> None:
         self._stop.set()

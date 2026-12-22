@@ -123,7 +123,7 @@ class Microphone:  # pragma: no cover - Windows only
         self._next_buffer = (self._next_buffer + 1) % len(self._headers)
 
     def discard_buffered(self) -> None:
-        """Drop completed buffers from the talk cue, not the in-progress buffer with the user's first words."""
+        """Drop completed pre-cue startup buffers, preserving the in-progress buffer and subsequent speech."""
         for _ in range(len(self._headers)):
             hdr, _buf = self._headers[self._next_buffer]
             if not hdr.dwFlags & self.WHDR_DONE:

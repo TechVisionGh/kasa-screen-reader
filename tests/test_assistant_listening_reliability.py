@@ -99,7 +99,7 @@ class TestMicrophoneReadiness(unittest.TestCase):
             def __exit__(self, *exc):
                 order.append("close")
             def discard_buffered(self):
-                order.append("clear cue buffers")
+                order.append("clear startup buffers")
             def chunks(self, stop):
                 return []
         with patch.object(nl, "recognizer", side_effect=lambda: order.append("model")), \
@@ -107,7 +107,7 @@ class TestMicrophoneReadiness(unittest.TestCase):
                 patch.object(wave_in, "Microphone", Mic), \
                 patch.object(nl, "listen_from", side_effect=lambda *a, **k: order.append("listen") or "word"):
             self.assertEqual(nl.listen(on_ready=lambda: order.append("cue")), "word")
-        self.assertEqual(order, ["model", "vad", "open", "cue", "clear cue buffers", "listen", "close"])
+        self.assertEqual(order, ["model", "vad", "open", "clear startup buffers", "cue", "listen", "close"])
 
     def test_long_speech_is_flushed_instead_of_discarded(self):
         class Vad:

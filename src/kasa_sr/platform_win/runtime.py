@@ -161,6 +161,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._remote_speech_output = SpeechOutput(self._deliver_remote_speech, capacity=16,
                                                   name="kasa-remote-speech", on_error=self.log)
         self._braille_io_lock = threading.Lock()
+        self._braille_connect_lock = threading.Lock()
+        self._braille_session = None
         self._wa_close_lock = threading.Lock()
         self._offline_assistant_lock = threading.Lock()
         self._assistant_summoned = threading.Event()
@@ -4327,7 +4329,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
             def canceled():
                 return (self._stop.is_set() or getattr(self, "_say_all_run", 0) != run
-                        or foreground_window() != window or self.sr.security.private_mode)
+                        or foreground_window() != window or self._focus_state()[0]
+                        or self.sr.security.safe_mode or (camera and not self.sr.security.policy.allow_camera_read_paper))
 
             if self._focus_state()[0]:
                 return
@@ -4336,9 +4339,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 title = "Typed document"
             else:
                 if camera:
-                    pixels = self._camera_capture_when_ready()
-                    if pixels is None:
+                    capture = self._camera_capture_when_ready()
+                    if capture is None:
                         return
+                    # The Capture dialog consumes keys and changes focus. Start from the
+                    # confirmed capture baseline, not the one before the dialog.
+                    pixels, run, window = capture
                 else:
                     with path.open("rb") as image:
                         pixels = image.read(20 * 1024 * 1024 + 1)
@@ -4386,9 +4392,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from datetime import datetime
         from pathlib import Path
         from .uia_adapter import foreground_process_id, process_name
+        if getattr(self, "_say_all_run", 0) != run:
+            return
         folder = Path.home() / "Documents" / "Kasa Scans"
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"Scan {datetime.now():%Y-%m-%d %H-%M-%S}.txt"
+        path = folder / f"Scan {datetime.now():%Y-%m-%d %H-%M-%S-%f}.txt"
         text = "\r\n".join(lines)
         path.write_bytes(text.encode("utf-8-sig"))  # exact Windows line ends, never translated twice
         subprocess.Popen(["notepad.exe", str(path)], creationflags=0x08000000)
@@ -4396,17 +4404,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Opened in Notepad and saved in Documents, Kasa Scans. Reading.", SpeechPriority.DIRECT_REQUEST)
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline and "notepad" not in process_name(foreground_process_id()).lower():
+            if getattr(self, "_say_all_run", 0) != run:
+                return
             time.sleep(0.2)
         time.sleep(0.6)  # let Notepad's own window and line be read first
-        run = getattr(self, "_say_all_run", 0)
-        self._say_all_pieces(run, text)
+        if (getattr(self, "_say_all_run", 0) == run
+                and "notepad" in process_name(foreground_process_id()).lower()):
+            self._say_all_pieces(run, text)
 
     def _camera_capture_when_ready(self):
         """Open the camera and guide you while you place the page; capture only when you choose Capture
         (15 December: the picture was taken the moment you chose the kind of document, before the page was
         there). Returns the picture, or None if you cancelled."""
         from ..vision_comm.read_paper import CameraSession
+        from .winevents import foreground_window
         import tempfile
+        window = foreground_window()
         session = CameraSession(self.sr.settings.document_camera_index)
         session.preview_path = os.path.join(tempfile.gettempdir(), f"kasa-camera-{os.getpid()}.jpg")
         done = threading.Event()
@@ -4420,7 +4433,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # Say each change, and repeat the advice every few seconds while it stays the same.
                 if text != said or now - said_at > 6.0:
                     said, said_at = text, now
-                    self.sr.speech.speak(text, priority=SpeechPriority.BACKGROUND, defer_if_busy=True)
+                    self.sr.speech.speak(text, priority=SpeechPriority.BACKGROUND, defer_if_busy=True,
+                                         app_name="Kasa camera guidance")
                     if text.startswith("Page in view"):
                         try:
                             import winsound
@@ -4429,7 +4443,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             pass
                 done.wait(1.0)
 
-        threading.Thread(target=guide, name="kasa-camera-guide", daemon=True).start()
+        guide_thread = threading.Thread(target=guide, name="kasa-camera-guide", daemon=True)
+        guide_thread.start()
         capture, cancel = "Capture", "Cancel"
         try:
             answer = self._ask_user(
@@ -4437,13 +4452,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 "ready. Then press Enter on Capture.", "Kasa camera", choices=[capture, cancel],
                 preview=session.preview_path)
             done.set()
+            guide_thread.join(timeout=0.3)
+            self.sr.speech.drop_from("Kasa camera guidance")
             if answer != capture:
                 self._say_after_box("Camera closed.")
                 return None
+            run = getattr(self, "_say_all_run", 0)
+            def canceled():
+                return (self._stop.is_set() or foreground_window() != window
+                        or getattr(self, "_say_all_run", 0) != run or self._focus_state()[0]
+                        or self.sr.security.safe_mode or not self.sr.security.policy.allow_camera_read_paper)
+            if canceled():
+                return None
             self.sr.speech.speak("Capturing. Hold still.", priority=SpeechPriority.KEYBOARD_NAV)
-            pixels = session.capture_png(1600)
+            pixels = session.capture_png(1600, canceled=canceled)
+            if pixels is None or canceled():
+                return None
             self.say("Captured. Reading the page.")
-            return pixels
+            return pixels, run, window
         finally:
             done.set()
             session.close()
@@ -5167,26 +5193,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _start_braille(self, announce: bool = False) -> None:
         from ..braille_mag.hid_braille import find_display
         from ..core.braille_view import BrailleView
-        try:
-            display = find_display(self._braille_keys)
-        except Exception:
-            display = None
-            self.log("braille:\n" + traceback.format_exc())
-        if display is None:
+        lock = self._braille_connect_lock
+        if not lock.acquire(blocking=False):
             if announce:
-                self.say("No braille display found. Kasa uses displays that follow the HID braille standard, "
-                         "over USB or Bluetooth. Turn the display on and press this key again.",
-                         SpeechPriority.DIRECT_REQUEST)
+                self.say("Braille connection is already in progress.")
             return
-        old = getattr(self, "_braille_display", None)
-        self._braille_output.discard()
-        self._braille_display = display
-        self._braille_view = BrailleView(display.cells)
-        self._braille_route_context = None
-        self.log(f"braille display: {display.cells} cells")
-        self.say(f"Braille display connected, {display.cells} cells.", SpeechPriority.DIRECT_REQUEST)
-        if old is not None:
-            old.close()
+        token = object()
+        def on_keys(keys, routers):
+            if token is getattr(self, "_braille_session", None):
+                self._braille_keys(keys, routers, source_token=token)
+        try:
+            try:
+                display = find_display(on_keys)
+            except Exception:
+                display = None
+                self.log("braille connection failed")
+            if display is None:
+                if announce:
+                    self.say("No braille display found. Turn on your HID braille display and try again.",
+                             SpeechPriority.DIRECT_REQUEST)
+                return
+            if self._stop.is_set():
+                display.close(blank=False)
+                return
+            old = getattr(self, "_braille_display", None)
+            self._braille_session = None  # retire input before publishing the next display
+            self._braille_output.discard()
+            self._braille_route_context = None
+            self._braille_view = BrailleView(display.cells)
+            self._braille_display = display
+            self._braille_session = token
+            self.log(f"braille display: {display.cells} cells")
+            self.say(f"Braille display connected, {display.cells} cells.", SpeechPriority.DIRECT_REQUEST)
+            if old is not None and old is not display:
+                old.close(blank=False)  # don't erase cells just sent to the newly opened physical device
+        finally:
+            lock.release()
 
     def _on_spoken(self, text: str) -> None:
         self._braille_follow(text)
@@ -5337,30 +5379,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             self._braille_route_context = None
             display.write(view.show(text, cursor))
-            self._braille_route_context = (display, *context)
+            if (display is getattr(self, "_braille_display", None)
+                    and view is getattr(self, "_braille_view", None)):
+                self._braille_route_context = (display, *context)
 
-    def _braille_keys(self, keys, routers) -> None:
+    def _braille_keys(self, keys, routers, source_token=None) -> None:
         """Keys on the display, as NVDA maps the HID standard: thumb keys pan, routing keys act, the joystick and
         rocker move, and the braille keyboard types (dot 7 Backspace, dot 8 Enter)."""
         from ..core.braille_keys import braille_action
         view, display = getattr(self, "_braille_view", None), getattr(self, "_braille_display", None)
-        if view is None or display is None:
+        def current():
+            return (not self._stop.is_set() and display is getattr(self, "_braille_display", None)
+                    and view is getattr(self, "_braille_view", None)
+                    and (source_token is None or source_token is getattr(self, "_braille_session", None)))
+        if view is None or display is None or not current():
             return
         what, value = braille_action(keys, routers)
         if what == "pan":
             with self._braille_io_lock:
-                if display is not getattr(self, "_braille_display", None):
+                if not current():
                     return
                 cells = view.pan(value)
                 if cells is not None:
+                    context = getattr(self, "_braille_route_context", None)
+                    self._braille_route_context = None
                     display.write(cells)
+                    if current():
+                        self._braille_route_context = context
         elif what == "route":
             with self._braille_io_lock:
-                if display is not getattr(self, "_braille_display", None):
+                if not current():
                     return
                 pos = view.route(value)
                 text = view.text
                 context = getattr(self, "_braille_route_context", None)
+            if pos is None or pos >= len(text) or not current():
+                return
             if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
                 from .winevents import foreground_window
                 # Do not activate a different web control just because a slow
@@ -5372,9 +5426,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif pos is not None and pos < len(text):
                 from ..core.braille_keys import word_at
                 self.say(word_at(text, pos), SpeechPriority.DIRECT_REQUEST)
-        elif what == "keys" and self.hook is not None:
+        elif what == "keys" and self.hook is not None and current():
             self.hook.send_chord(value)
-        elif what == "type" and self.hook is not None:
+        elif what == "type" and self.hook is not None and current():
             self.hook.send_text(value)
 
     def _toggle_native_selection(self) -> str:

@@ -107,7 +107,8 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
         vad.pop()
     if not speech or canceled():
         return ""
-    return transcribe(speech[: int(longest * RATE)])
+    text = transcribe(speech[: int(longest * RATE)])
+    return "" if canceled() else text
 
 
 def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = False,
@@ -124,8 +125,10 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
         if canceled():
             return ""
         if on_ready:
-            on_ready()  # model, VAD and actual microphone are ready before the talk cue
+            # Discard only audio from startup, before the ready cue; speech starting during
+            # or immediately after the cue must remain in the queue.
             mic.discard_buffered()
+            on_ready()  # model, VAD and actual microphone are ready before the talk cue
         return listen_from(mic.chunks(canceled), canceled, pause=pause,
                            wait_for_speech=10.0 if dictation else 6.0,
                            longest=30.0 if dictation else 12.0, vad=vad)

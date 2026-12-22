@@ -118,6 +118,7 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
         self._k32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
         self._k32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
         self._k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._k32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
         self._hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
         for name in ("HidP_GetCaps", "HidD_FreePreparsedData"):
             getattr(self._hid, name).argtypes = [ctypes.c_void_p] + ([ctypes.c_void_p] if name == "HidP_GetCaps" else [])
@@ -130,25 +131,36 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
         self._hid.HidP_SetUsageValueArray.argtypes = [ctypes.c_int, wintypes.USHORT, wintypes.USHORT, wintypes.USHORT,
                                                       ctypes.c_void_p, wintypes.USHORT, ctypes.c_void_p,
                                                       ctypes.c_void_p, wintypes.ULONG]
-        self._write_handle = self._open()
-        self._read_handle = self._open()
+        self._write_handle = self._read_handle = None
         self._pp = ctypes.c_void_p()
-        if not self._hid.HidD_GetPreparsedData(self._write_handle, byref(self._pp)):
-            raise OSError("no HID description")
-        self.caps = HIDP_CAPS()
-        self._hid.HidP_GetCaps(self._pp, byref(self.caps))
-        if self.caps.UsagePage != BRAILLE_PAGE:
-            raise OSError("not a braille display")
-        self._cell_cap = self._find_cells()
-        if self._cell_cap is None:
-            raise OSError("no braille cells")
-        self.cells = int(self._cell_cap.ReportCount)
-        self.six_dot = self._cell_usage == SIX_DOT_CELL
-        self._buttons = self._find_buttons()
         self._stop = threading.Event()
         self._lock = threading.Lock()
-        self._thread = threading.Thread(target=self._read_loop, name="kasa-braille-keys", daemon=True)
-        self._thread.start()
+        self._close_lock = threading.Lock()
+        self._closed = False
+        self._thread = None
+        try:
+            self._write_handle = self._open()
+            self._read_handle = self._open()
+            if not self._hid.HidD_GetPreparsedData(self._write_handle, byref(self._pp)):
+                raise OSError("no HID description")
+            self.caps = HIDP_CAPS()
+            if self._hid.HidP_GetCaps(self._pp, byref(self.caps)) != 0x00110000:
+                raise OSError("invalid HID description")
+            if self.caps.UsagePage != BRAILLE_PAGE:
+                raise OSError("not a braille display")
+            self._cell_cap = self._find_cells()
+            if self._cell_cap is None:
+                raise OSError("no braille cells")
+            self.cells = int(self._cell_cap.ReportCount)
+            if not 1 <= self.cells <= 512 or not self.caps.OutputReportByteLength:
+                raise OSError("invalid braille output report")
+            self.six_dot = self._cell_usage == SIX_DOT_CELL
+            self._buttons = self._find_buttons()
+            self._thread = threading.Thread(target=self._read_loop, name="kasa-braille-keys", daemon=True)
+            self._thread.start()
+        except Exception:
+            self.close(blank=False)
+            raise
 
     def _open(self):
         h = self._k32.CreateFileW(self.path, 0xC0000000, 3, None, 3, 0, None)  # read+write, shared, existing
@@ -190,10 +202,18 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
         report[0] = bytes([self._cell_cap.ReportID])
         data = (ctypes.c_char * len(cells)).from_buffer_copy(bytes(cells))
         with self._lock:
-            self._hid.HidP_SetUsageValueArray(HidP_Output, BRAILLE_PAGE, self._cell_cap.LinkCollection,
-                                              self._cell_usage, data, len(cells), self._pp, report, size)
-            written = wintypes.DWORD()
-            self._k32.WriteFile(self._write_handle, report, size, byref(written), None)
+            if self._stop.is_set():
+                raise OSError("braille display closed")
+            self._write_report(data, len(cells), report, size)
+
+    def _write_report(self, data, cells, report, size) -> None:
+        status = self._hid.HidP_SetUsageValueArray(HidP_Output, BRAILLE_PAGE, self._cell_cap.LinkCollection,
+                                                 self._cell_usage, data, cells, self._pp, report, size)
+        if status != 0x00110000:
+            raise OSError("braille report could not be encoded")
+        written = wintypes.DWORD()
+        if not self._k32.WriteFile(self._write_handle, report, size, byref(written), None) or written.value != size:
+            raise OSError("braille display did not accept the complete report")
 
     def _read_loop(self) -> None:
         size = self.caps.InputReportByteLength
@@ -203,13 +223,18 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
         while not self._stop.is_set():
             buf = (ctypes.c_char * size)()
             got = wintypes.DWORD()
-            if not self._k32.ReadFile(self._read_handle, buf, size, byref(got), None) or not got.value:
+            if not self._k32.ReadFile(self._read_handle, buf, size, byref(got), None) or got.value != size:
+                # A disconnect or truncated report must not release a chord in another session.
+                held, routers = [], []
                 if self._stop.wait(0.5):
                     return
                 continue
+            if self._stop.is_set():
+                return
             items = (HIDP_DATA * max(1, max_data))()
             count = wintypes.ULONG(max_data)
             if self._hid.HidP_GetData(HidP_Input, items, byref(count), self._pp, buf, size) != 0x00110000:
+                held, routers = [], []
                 continue  # HIDP_STATUS_SUCCESS
             down_keys, down_routers = [], []
             for item in items[:count.value]:
@@ -224,25 +249,52 @@ class HidBrailleDisplay:  # pragma: no cover - Windows and a display needed
             elif held or routers:
                 chord, chord_routers, held, routers = held, routers, [], []
                 try:
-                    self.on_keys(chord, chord_routers)  # on release, like NVDA: a chord is all keys held
+                    if not self._stop.is_set():
+                        self.on_keys(chord, chord_routers)  # on release: a chord is all keys held
                 except Exception:
                     pass
 
-    def close(self) -> None:
-        self._stop.set()
-        try:
-            self.write([0] * self.cells)
-        except Exception:
-            pass
-        for h in (self._read_handle, self._write_handle):
-            try:
-                self._k32.CloseHandle(h)  # ends the pending read
-            except Exception:
-                pass
-        try:
-            self._hid.HidD_FreePreparsedData(self._pp)
-        except Exception:
-            pass
+    def close(self, blank: bool = True) -> None:
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            # Blank only when requested and there is no outstanding write. Reconnect must
+            # never blank the new session on the same physical device.
+            if blank and getattr(self, "cells", 0) and self._lock.acquire(blocking=False):
+                try:
+                    size = self.caps.OutputReportByteLength
+                    report = (ctypes.c_char * size)()
+                    report[0] = bytes([self._cell_cap.ReportID])
+                    data = (ctypes.c_char * self.cells)()
+                    self._write_report(data, self.cells, report, size)
+                except Exception:
+                    pass
+                finally:
+                    self._lock.release()
+            self._stop.set()
+            for h in (self._read_handle, self._write_handle):
+                if h:
+                    try:
+                        self._k32.CancelIoEx(h, None)
+                    except Exception:
+                        pass
+                    try:
+                        self._k32.CloseHandle(h)
+                    except Exception:
+                        pass
+            # The native HID description is shared by the read and write paths.
+            # Do not free it while either may still be using it.
+            def release():
+                thread = self._thread
+                if thread is not None and thread.ident is not None:
+                    thread.join()
+                with self._lock:
+                    if self._pp.value:
+                        self._hid.HidD_FreePreparsedData(self._pp)
+                        self._pp = ctypes.c_void_p()
+            if self._pp.value:
+                threading.Thread(target=release, name="kasa-braille-release", daemon=True).start()
 
 
 class GUID(ctypes.Structure):

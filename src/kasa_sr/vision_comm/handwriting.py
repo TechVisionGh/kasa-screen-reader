@@ -104,9 +104,15 @@ class HandwritingReader:
         import cv2
         import numpy as np
 
+        if canceled():
+            return "", True
         rgb = cv2.cvtColor(cv2.resize(image, (384, 384), interpolation=cv2.INTER_CUBIC), cv2.COLOR_BGR2RGB)
         pixels = np.ascontiguousarray((rgb.astype(np.float32) / 127.5 - 1.0).transpose(2, 0, 1)[None])
+        if canceled():
+            return "", True
         hidden = self.encoder.run(["last_hidden_state"], {"pixel_values": pixels})[0]
+        if canceled():
+            return "", True
         ids = [2]  # decoder start; EOS is also token 2 in this checkpoint
         uncertain = False
         complete = False
@@ -123,12 +129,17 @@ class HandwritingReader:
                 probability = 1.0 / float(np.exp(raw - raw[token]).sum())
                 uncertain |= not math.isfinite(probability) or probability < LOW_TOKEN_PROBABILITY
             ids.append(token)
-        return self.tokenizer.decode(ids[1:], skip_special_tokens=True).strip(), uncertain or not complete
+        if canceled():
+            return "", True
+        words = self.tokenizer.decode(ids[1:], skip_special_tokens=True).strip()
+        return ("", True) if canceled() else (words, uncertain or not complete)
 
     def read_page(self, png: bytes, canceled: Callable[[], bool] = lambda: False) -> list[str]:
         import cv2
         import numpy as np
 
+        if canceled():
+            return []
         image = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError("The selected file did not contain a readable image.")
