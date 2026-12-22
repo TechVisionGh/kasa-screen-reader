@@ -874,6 +874,27 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         return out
 
     # ------------------------------------------------------------- object navigation (Kasa+N)
+    def element_in_window(self, el: Any, hwnd: int) -> bool:
+        """Verify ancestry against the foreground window, not merely a matching process."""
+        if not el or not hwnd:
+            return False
+        try:
+            top = self._uia.ElementFromHandle(hwnd)
+            walker = self._uia.ControlViewWalker
+            cur = el
+            for _ in range(64):
+                if not cur:
+                    return False
+                if self._uia.CompareElements(cur, top):
+                    return True
+                parent = walker.GetParentElement(cur)
+                if not parent or self._uia.CompareElements(parent, cur):
+                    return False
+                cur = parent
+        except Exception:
+            pass
+        return False
+
     def explore_move(self, el: Any, where: str) -> Any:
         """The parent, first child, next or previous object of ``el`` (None when there is none)."""
         try:

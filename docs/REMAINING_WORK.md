@@ -1,12 +1,12 @@
-# Kasa completion roadmap (source audit, 0.55.93)
+# Kasa completion roadmap (source audit, 0.55.94)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.
-The keyboard catalogue as of this release has 791 entries: 687 implemented, 62 app-owned,
-30 product-specific, and 12 marked "needs capability" across desktop and laptop layouts.
-The 12 entries represent six distinct functions. Drag-and-drop and live-region filtering
-already have alternative Kasa commands; remaining commands concern
-touch-style review, restricted cursor movement, language switching and interactive math review.
+The keyboard catalogue as of this release has 791 entries: 689 implemented, 62 app-owned,
+30 product-specific, and 10 marked "needs capability" across desktop and laptop layouts.
+The 10 entries represent five distinct functions. Drag-and-drop, live-region filtering and installed Windows voice language selection
+already have alternative Kasa commands; remaining commands concern touch-style review and interactive math review.
+Classic review can be restricted to the foreground window. Automatic document-language switching, additional synthesizer language support, and live acceptance remain open.
 Classic mouse-over activation now has a verified-pointer implementation in both layouts; live web acceptance remains.
 The app-owned and competing-product-specific rows are not missing Kasa features.
 

@@ -242,6 +242,7 @@ with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
 | Kasa+Ctrl+Down Arrow | Voice settings: lower the setting you are on, or choose the previous value. |
 | Kasa+V | Next named voice (Kwame, Abena and others; only voices installed on your computer). |
 | Kasa+Shift+V | Choose any voice of the speech engine you are using. |
+| Kasa+Ctrl+Alt+L | Choose a language voice exposed by the installed Windows synthesizer. No automatic download or document-language switching. |
 | Kasa+Ctrl+P | Keep the current speech rate and punctuation for this program only. Press again to remove it. |
 | Kasa+Shift+D | Pronunciation dictionary: teach Kasa how to say a word, hear it, and keep it. |
 | Kasa+Ctrl+K | Restart the speech engine with your own voice settings in Standard and Classic. In Navigator it opens Keyboard settings; Ctrl+Alt+K restarts speech instead. |
@@ -546,7 +547,7 @@ Office and the foreground Office document. Native Windows/Office testing remains
 | Keys | What it does |
 | --- | --- |
 | Kasa+Shift+F | Excel: read the formula of the cell you are on. |
-| Kasa+Ctrl+Shift+E | Excel: cell context. Access: focused field, its displayed text or native check state, record and datasheet position. |
+| Kasa+Ctrl+Shift+E | Excel: cell context. Access: focused field, display and record position. Word: tracked-change, spelling and grammar counts for the current selection. |
 | Kasa+Alt+Up Arrow | Terminal: read the previous line of output. |
 | Kasa+Alt+Down Arrow | Terminal: read the next line of output. |
 | Kasa+Alt+End | Terminal: read the last line of output. |

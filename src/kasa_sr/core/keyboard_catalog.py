@@ -350,7 +350,7 @@ JAWS: List[Entry] = [
     ("Cursors", "Say active cursor", "ALT+DELETE", "ALT+DELETE", "classic_cursor_type"),
     ("Cursors", "Say cursor type", "INSERT+CTRL+SHIFT+C", "CAPS LOCK+CTRL+SHIFT+C", "classic_cursor_type"),
     ("Cursors", "Drag and drop", "CTRL+INSERT+NUM PAD SLASH", "CAPS LOCK+CTRL+8", "mouse_lock_left"),
-    ("Cursors", "Restrict JAWS cursor", "INSERT+R", "CAPS LOCK+R", "todo"),
+    ("Cursors", "Restrict JAWS cursor", "INSERT+R", "CAPS LOCK+R", "classic_restrict_review"),
     ("Dialogs", "Default button", "INSERT+E", "CAPS LOCK+E", "default_button"),
     ("Dialogs", "Read window top to bottom", "INSERT+B", "CAPS LOCK+B", "read_window"),
     ("Dialogs", "Word in context", "INSERT+C", "CAPS LOCK+C", "read_word"),
@@ -378,7 +378,7 @@ JAWS: List[Entry] = [
     ("Miscellaneous", "Virtualize window", "ALT+INSERT+W", "ALT+CAPS LOCK+W", "ocr_focused"),
     ("Miscellaneous", "Virtualize control", "ALT+SHIFT+INSERT+W", "ALT+CAPS LOCK+SHIFT+W", "classic_virtual_control"),
     ("Miscellaneous", "Select scheme", "ALT+INSERT+S", "ALT+CAPS LOCK+S", "product"),
-    ("Miscellaneous", "Select language", "CTRL+WINDOWS+L", "CTRL+WINDOWS+L", "todo"),
+    ("Miscellaneous", "Select language", "CTRL+WINDOWS+L", "CTRL+WINDOWS+L", "select_speech_language"),
     ("Miscellaneous", "Voice profile", "CTRL+INSERT+S", "CAPS LOCK+CTRL+S", "cycle_system_voice"),
     *[("Miscellaneous", f"List view column {n}", f"CTRL+INSERT+{d}", f"CAPS LOCK+CTRL+{d}", f"list_column_{n}")
       for n, d in enumerate("1234567890", 1)],

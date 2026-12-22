@@ -63,6 +63,10 @@ class SpeechBackend:
     def list_voices(self) -> List[str]:
         return []
 
+    def voice_locales(self) -> dict[str, str]:
+        """Installed voice names mapped to verified locale tags where the driver exposes them."""
+        return {}
+
     def select_voice(self, hints: Sequence[str]) -> Optional[str]:
         return None
 
@@ -202,7 +206,35 @@ class Sapi5Backend(SpeechBackend):  # pragma: no cover - Windows only
                 pass
         return names
 
+    def voice_locales(self) -> dict[str, str]:
+        from locale import windows_locale
+        result = {}
+        for token in self._tokens:
+            try:
+                name = token.GetDescription()
+                # SAPI Language is a semicolon-separated list of hexadecimal LCIDs.
+                ids = str(token.GetAttribute("Language")).split(";")
+                for value in ids:
+                    try:
+                        tag = windows_locale.get(int(value.strip(), 16))
+                    except ValueError:
+                        continue
+                    if tag:
+                        result.setdefault(name, tag.replace("_", "-"))
+                        break
+            except Exception:
+                continue
+        return result
+
     def select_voice(self, hints: Sequence[str]) -> Optional[str]:
+        for hint in hints:
+            for t in self._tokens:
+                try:
+                    if hint.casefold() == t.GetDescription().casefold():
+                        self.voice.Voice = t
+                        return t.GetDescription()
+                except Exception:
+                    continue
         for hint in hints:
             for t in self._tokens:
                 try:
@@ -271,6 +303,7 @@ class BackendWorker:
         self.backend_name = "starting"
         self.start_error: Optional[str] = None
         self.voice_names: List[str] = []
+        self.voice_locale_tags: dict[str, str] = {}
         self.selected_voice: Optional[str] = None
         self._thread = threading.Thread(target=self._run, name="kasa-speech", daemon=True)
         self._thread.start()
@@ -358,6 +391,13 @@ class BackendWorker:
             if getattr(self.backend, "immediate_completion_status", False) is True:
                 self.start_grace_s = 0.0
             self.voice_names = self.backend.list_voices()
+            try:
+                tags = self.backend.voice_locales()
+                if isinstance(tags, dict):
+                    self.voice_locale_tags = {name: tag for name, tag in tags.items()
+                                              if name in self.voice_names and isinstance(tag, str) and tag}
+            except Exception:
+                pass  # optional voice metadata must not prevent speech from starting
         except Exception as exc:
             self.start_error = f"{type(exc).__name__}: {exc}"
             self._ready.set()

@@ -399,9 +399,47 @@ def word_pictures_here(get_app: Callable[[], Any] = lambda: _get_active("Word.Ap
     return out
 
 
+def word_proofing_context(word, expected_hwnd=None, valid=lambda: True) -> str:
+    """Read revision and proofing counts in just the current selection; never edit the document."""
+    unavailable = "The active Word selection changed or is unavailable."
+    def signature():
+        selection = word.Selection
+        return (str(word.ActiveDocument.FullName), int(selection.Start), int(selection.End))
+    try:
+        if not valid() or not office_window_matches(word, expected_hwnd):
+            return unavailable
+        before = signature()
+        selection = word.Selection
+        reading = selection.Range.Duplicate
+        if (int(reading.Start), int(reading.End)) != before[1:]:
+            return unavailable
+        if not valid() or signature() != before:
+            return unavailable
+        parts = []
+        for prop, label in (("Revisions", "tracked changes"), ("SpellingErrors", "spelling errors"),
+                            ("GrammaticalErrors", "grammar errors")):
+            if not valid():
+                return unavailable
+            try:
+                count = int(getattr(reading, prop).Count)
+                if count >= 0:
+                    parts.append(f"{label}: {count}")
+            except Exception:
+                parts.append(f"{label}: unavailable")
+        if not valid() or not office_window_matches(word, expected_hwnd) or signature() != before:
+            return unavailable
+        scope = "At the caret" if before[1] == before[2] else "In the selected text"
+        return f"{scope}. " + ". ".join(parts) + "."
+    except Exception:
+        return unavailable
+
+
 def office_context(app: str, get_app=None, *, expected_hwnd=None, include_display=False, valid=lambda: True) -> str:
     """Read the active object's address or field identity on request."""
     try:
+        if app == "winword":
+            word = (get_app or (lambda: _get_active("Word.Application")))()
+            return word_proofing_context(word, expected_hwnd, valid)
         if app == "excel":
             excel = (get_app or (lambda: _get_active("Excel.Application")))()
             if not office_window_matches(excel, expected_hwnd):

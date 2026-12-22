@@ -160,7 +160,12 @@ class GhanaSpeechLexicon:
         punctuation: PunctuationLevel = PunctuationLevel.SOME,
         cap_cues: bool = False,
         engine: str = "",
+        voice_locale: str = "",
     ) -> NormalizedSpeech:
+        # English currency, name, punctuation and date expansions corrupt non-English speech.
+        # Keep the original text for a voice declaring another language; never guess from spelling.
+        if voice_locale and voice_locale.split("-")[0].casefold() != "en":
+            return NormalizedSpeech(text, text, 0)
         original = text
         spoken = text
         subs = 0

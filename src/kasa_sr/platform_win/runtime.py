@@ -256,6 +256,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("refresh_browse", self._refresh_browse)
         im.register_handler("pc_cursor", self._pc_cursor)
         im.register_handler("review_cursor", self._review_cursor)
+        im.register_handler("classic_restrict_review", self._classic_restrict_review_request)
+        im.register_handler("select_speech_language", self._select_speech_language_request)
         im.register_handler("vdj_install_bridge", self._vdj_install_request)
         im.register_handler("vdj_mapper", lambda: (threading.Thread(
             target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
@@ -6095,8 +6097,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 or getattr(self, "secure", False) or self.sr.speech.asleep):
             return "Office context is unavailable here."
         app = node.app_name.casefold().removesuffix(".exe")
-        if app not in ("excel", "msaccess"):
-            return "Open an Excel cell or an Access field first."
+        if app not in ("excel", "msaccess", "winword"):
+            return "Open an Excel cell, Access field, or Word document first."
+        if app == "winword" and node.role not in (Role.DOCUMENT, Role.EDIT, Role.TEXT, Role.CELL):
+            return "Move to the Word document text first."
         from .winevents import foreground_window
         lock = self.__dict__.setdefault("_office_context_lock", threading.Lock())
         if not lock.acquire(blocking=False):
@@ -6543,6 +6547,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.say(reader.describe(self._explore_el), SpeechPriority.DIRECT_REQUEST)
                 elif op == "explore":
                     self._explore_key(reader, req[1])
+                elif op == "restrict_review":
+                    self._classic_restrict_review_now(reader, hwnd)
                 elif op == "navigator":
                     self._navigator_key(reader, req[1])
                 elif op == "navigator_flat":
@@ -10367,6 +10373,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _explore_request(self) -> str:
         if self.mode == "explore":
             self.mode = getattr(self, "_explore_back_mode", "app")
+            self._classic_review_window = 0
             return "Object navigation off."
         self._request("explore_start")
         return ""
@@ -10377,26 +10384,70 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Nothing to explore.", SpeechPriority.DIRECT_REQUEST)
             return
         self._explore_el = el
+        self._classic_review_window = 0
         self._explore_back_mode, self.mode = self.mode, "explore"
         self.say("Object navigation. " + reader.describe(el) +
                  ". Up for the parent, Down for the first child, Left and Right for neighbours, Enter to "
                  "activate, C to click, R to right click, D to double click, M to move the mouse there, "
                  "Escape to leave.", SpeechPriority.DIRECT_REQUEST)
 
+    def _classic_restrict_review_request(self) -> str:
+        if self.mode != "explore" or self._active_profile() != "classic":
+            return "Turn on the Classic review cursor first."
+        self._request("restrict_review")
+        return ""
+
+    def _classic_restrict_review_now(self, reader, hwnd) -> None:
+        from .winevents import foreground_window
+        if self.mode != "explore" or self._active_profile() != "classic" or hwnd != foreground_window():
+            return
+        if getattr(self, "_classic_review_window", 0):
+            self._classic_review_window = 0
+            self.say("Review cursor restriction off.")
+            return
+        if not hwnd or self._focus_state()[0]:
+            self.say("Cannot restrict review here.")
+            return
+        el = getattr(self, "_explore_el", None)
+        if not reader.element_in_window(el, hwnd):
+            el = reader.focused_element()
+        if not reader.element_in_window(el, hwnd) or hwnd != foreground_window() or self._focus_state()[0]:
+            self.say("Cannot verify the current window.")
+            return
+        self._classic_review_window = hwnd
+        self._explore_el = el
+        self._navigator_fallback = None
+        self.say("Review cursor restricted to the current window.")
+
     def _explore_key(self, reader, key: str) -> None:
-        el = self._explore_el
+        from .winevents import foreground_window
+        el = getattr(self, "_explore_el", None)
+        restricted = getattr(self, "_classic_review_window", 0) if self.mode == "explore" else 0
+
+        def allowed(target):
+            return (not restricted or (restricted == foreground_window() and not self._focus_state()[0]
+                    and reader.element_in_window(target, restricted) and restricted == foreground_window()
+                    and not self._focus_state()[0]))
         if key == "escape":
             self.mode = getattr(self, "_explore_back_mode", "app")
+            self._classic_review_window = 0
             self.say("Object navigation off.", SpeechPriority.KEYBOARD_NAV)
+            return
+        if el is None or not allowed(el):
+            self.say("Review object unavailable in the current window.", SpeechPriority.KEYBOARD_NAV)
             return
         if key in ("enter", "space"):
             from types import SimpleNamespace
             result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
             if result in ("failed", "none"):
                 # Many drawn controls ignore Invoke but answer a real click: click its middle, like a sighted user.
+                if not allowed(el):
+                    return
                 said = self._click_object(reader, el, "left", 1)
                 if said.startswith("Clicked"):
                     self.say("Clicked.", SpeechPriority.KEYBOARD_NAV)
+                    return
+                if not allowed(el):
                     return
                 result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
             words = ("Activated." if result in ("toggle", "select", "invoke", "clicked") else
@@ -10419,9 +10470,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say({"parent": "No parent object.", "child": "No objects inside.", "next": "No next object.",
                       "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
             return
+        if not allowed(target):
+            self.say("Edge of the restricted review window.", SpeechPriority.KEYBOARD_NAV)
+            return
+        words = reader.describe(target)
+        if not allowed(target):
+            return
         self._explore_el = target
         self._navigator_fallback = None
-        self.say(reader.describe(target), SpeechPriority.KEYBOARD_NAV)
+        self.say(words, SpeechPriority.KEYBOARD_NAV)
 
     # ------------------------------------------------------------- keyboard mouse (Kasa+[ Kasa+] Kasa+\\)
     def _state_check(self, reader, before) -> None:
@@ -10449,6 +10506,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         point = mouse.centre(reader.rect_of(el) if hasattr(reader, "rect_of") else None)
         if point is None or not mouse.on_screen(point):
             return "This object is not on screen, so it cannot be clicked. Scroll to it first."
+        restricted = getattr(self, "_classic_review_window", 0) if self.mode == "explore" else 0
+        if restricted and (not reader.element_in_window(el, restricted)
+                           or not mouse.pointer_target_is_safe(restricted, point) or self._focus_state()[0]):
+            return "The pointer target is outside the restricted review window or unavailable."
         if count == 0:
             return "Could not move the mouse." if mouse.move(*point) is False else "Mouse moved."
         if button in getattr(self, "_mouse_held", set()):
@@ -10691,6 +10752,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         back = {"pick": "_pick_back_mode", "explore": "_explore_back_mode",
                 "elements": "_elements_back_mode"}[self.mode]
         old, self.mode = self.mode, getattr(self, back, "app")
+        if old == "explore":
+            self._classic_review_window = 0
         if self.mode in ("pick", "elements", "explore"):
             self.mode = "app"
         self._pick = None
@@ -11432,6 +11495,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.hook.tracker.kasa_down = None
             self.hook.tracker.kasa_used = False
         return keys
+
+    def _select_speech_language_request(self) -> str:
+        if self._focus_state()[0] or getattr(self, "secure", False):
+            return "Language selection is unavailable in protected input."
+        if not self.sr.speech.language_voice_choices():
+            return "The current synthesizer has no installed language choices. Choose Windows voices in speech settings."
+        if getattr(self, "_language_picker_open", False):
+            return "Speech language selection is already open."
+        self._language_picker_open = True
+        def choose():
+            try:
+                self._select_speech_language()
+            finally:
+                self._language_picker_open = False
+        return self._ai_start(choose, "Choose a speech language.")
+
+    def _select_speech_language(self) -> None:
+        engine = self.sr.speech
+        worker = engine.worker
+        choices = engine.language_voice_choices()
+        labels = [f"{language}: {voice}" for language, voice in choices]
+        if not labels:
+            return
+        answer = self._ask_user("Choose an installed language and voice.", "Kasa speech language", choices=labels)
+        if answer not in labels or self._focus_state()[0] or getattr(self, "secure", False):
+            return
+        language, voice = choices[labels.index(answer)]
+        words = engine.select_language_voice(voice, worker)
+        if words:
+            self._save_settings_soon()
+            self.say(words)
 
     def _profile_settings_request(self, category: str) -> str:
         self._settings_category = category

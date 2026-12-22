@@ -199,6 +199,37 @@ class SpeechEngine:
     def installed_voice_names(self) -> List[str]:
         return list(self.worker.voice_names) if self.worker is not None else []
 
+    def language_voice_choices(self) -> list[tuple[str, str]]:
+        worker = self.worker
+        tags = getattr(worker, "voice_locale_tags", {})
+        if not isinstance(tags, dict):
+            return []
+        names = {"en": "English", "fr": "French", "es": "Spanish", "de": "German",
+                 "ar": "Arabic", "pt": "Portuguese", "it": "Italian", "zh": "Chinese",
+                 "ja": "Japanese", "ko": "Korean", "hi": "Hindi", "ru": "Russian", "tw": "Twi"}
+        choices = [(f"{names.get(tag.split('-')[0].lower(), tag)} ({tag})", voice)
+                   for voice, tag in tags.items() if voice in worker.voice_names]
+        return sorted(choices)
+
+    def select_language_voice(self, voice: str, expected_worker) -> str:
+        with self._lock:
+            worker = self.worker
+            tags = getattr(worker, "voice_locale_tags", {})
+            if worker is None or worker is not expected_worker or not isinstance(tags, dict) or voice not in tags or voice not in worker.voice_names:
+                return "The available speech voices changed. Choose the language again."
+            self._stop_current()
+            self.system_voice_override = voice
+            self._apply_voice_to_backend()
+            return f"Speech voice requested: {voice}."
+
+    def _voice_locale(self) -> str:
+        worker = self.worker
+        tags = getattr(worker, "voice_locale_tags", {})
+        if isinstance(tags, dict):
+            name = getattr(worker, "selected_voice", None)
+            return tags.get(name, "") if isinstance(name, str) else ""
+        return ""
+
     def _slot_available(self, voice) -> bool:
         names = self.installed_voice_names()
         if not names or not voice.system_voice_hints:
@@ -359,8 +390,13 @@ class SpeechEngine:
         return rec
 
     def _normalize(self, text: str, app_name: str) -> NormalizedSpeech:
+        locale = self._voice_locale()
         norm = self.lexicon.normalize(text, app_name=app_name, punctuation=self.punctuation,
-                                      cap_cues=self.cap_cues, engine=self.backend_name)
+                                      cap_cues=self.cap_cues, engine=self.backend_name, voice_locale=locale)
+        if locale and locale.split("-")[0].casefold() != "en":
+            # SAPI accepts Unicode. The English CP1252 cleanup would spell out Arabic,
+            # Cyrillic and Asian scripts as Unicode character names.
+            return norm
         return NormalizedSpeech(norm.original_text,
                                 clean_for_speech(norm.spoken_text, long_numbers_as_digits=self.long_numbers_as_digits,
                                                  emoji=self.speak_emoji),

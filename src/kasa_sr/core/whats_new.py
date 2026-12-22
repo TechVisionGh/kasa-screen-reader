@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.94": "Classic review can be restricted to the active window. Choose an installed Windows language voice; non-English voices avoid English-specific pronunciation rewrites. Office context now reports Word selection proofing and tracked-change counts without editing the document.",
     "0.55.93": "Classic mouse-over navigation moves the pointer without clicking. WhatsApp close-chat commands are cancelled when the conversation has changed. Terminal output from a window or focus that changed during reading is discarded.",
     "0.55.92": "Kasa Assistant continues listening after WhatsApp sending, battery queries and speech-rate changes. Command matching skips impossible matches and rejects ambiguous ties. When a recognizer fails, it repeats the original question rather than accepting a confirmation without context and retries transient background failures promptly.",
     "0.55.91": "Dictation stops when the original field or keyboard activity changes, including between batches of typed text. It does not insert Enter through dictation; ask separately to press Enter. A failed recognizer process can retry once. The missing microphone test now works on Windows build machines.",

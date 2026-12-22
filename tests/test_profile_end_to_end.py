@@ -105,10 +105,17 @@ class ProfileKeys(unittest.TestCase):
         self.assertFalse(self.tap(t, 0x54)[0])
 
     def test_unsupported_command_cannot_run_inherited_standard_action(self):
-        im, t, calls = self.setup_profile("classic", "desktop", VK_INSERT)
-        _, g = self.chord(t, VK_INSERT, 0x52)
+        im, t, calls = self.setup_profile("classic", "laptop", VK_CAPITAL)
+        _, g = self.chord(t, VK_CAPITAL, 0xBA, (VK_SHIFT,))
         self.assertIn("cannot do this yet", im.process_gesture(g))
         self.assertEqual(calls, [])
+
+    def test_classic_restrict_review_dispatches_new_command(self):
+        im, t, calls = self.setup_profile("classic", "desktop", VK_INSERT)
+        swallowed, g = self.chord(t, VK_INSERT, 0x52)
+        self.assertTrue(swallowed)
+        im.process_gesture(g)
+        self.assertEqual(calls, ["classic_restrict_review"])
 
     def test_switch_clears_pending_and_capture_layers(self):
         im, t, _ = self.setup_profile("classic", "desktop", VK_INSERT)

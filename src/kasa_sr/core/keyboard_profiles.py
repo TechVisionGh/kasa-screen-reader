@@ -224,7 +224,8 @@ def _rows() -> List[Row]:
 
 
 _STATUS = {"app": "app owned", "todo": "needs capability", "product": "product specific"}
-_STATUS_WORDS = {"app owned": "Windows or the program handles this key; Kasa lets it through.",
+_STATUS_WORDS = {"classic_restrict_review": "Toggle Classic review cursor restriction to the current window.",
+          "select_speech_language": "Choose an installed language voice of the current synthesizer.","app owned": "Windows or the program handles this key; Kasa lets it through.",
                  "needs capability": "Kasa cannot do this yet.",
                  "product specific": "This belongs to the other screen reader itself; Kasa has no such tool."}
 # Kasa's own words for actions that have no Kasa Standard key to borrow a description from.
