@@ -89,11 +89,20 @@ internal sealed class BrowserWindow : Form
     private DownloadsWindow? downloadsWindow;
     private bool starting = true;
     private bool reopening;
-    private sealed class TabState(string? address)
+    internal sealed class TabState(string? address)
     {
         internal string? Address = address;
         internal bool RetryUsed;
         internal bool NeedsNewView;
+        internal bool Ready;
+        internal string? PendingAddress;
+        internal string? TakeInitialAddress(string? original)
+        {
+            string? target = PendingAddress ?? original;
+            PendingAddress = null;
+            return target;
+        }
+        internal bool CanUpdateAddress(bool selected, bool modified) => selected && !modified;
     }
     private CoreWebView2Environment? environment;
     private WebView2? ActiveView => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
@@ -168,7 +177,9 @@ internal sealed class BrowserWindow : Form
         FormClosed += (_, _) => { closing.Cancel(); session.Dispose(); };
         tabs.SelectedIndexChanged += (_, _) =>
         {
-            address.Text = (tabs.SelectedTab?.Tag as TabState)?.Address ?? "";
+            var state = tabs.SelectedTab?.Tag as TabState;
+            address.Text = state?.PendingAddress ?? state?.Address ?? "";
+            address.Modified = false;
             UpdateTitle();
             SaveSession();
         };
@@ -178,6 +189,8 @@ internal sealed class BrowserWindow : Form
             Navigate(address.Text);
             e.SuppressKeyPress = true;
         };
+        address.ReadOnly = true;
+        status.Text = "Starting Kasa Browser";
         Shown += async (_, _) =>
         {
             try
@@ -187,15 +200,22 @@ internal sealed class BrowserWindow : Form
                 environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
                 var previous = restoreTabs.Checked ? session.Read() : new TabSession.Snapshot([], 0);
                 foreach (var saved in previous.Addresses)
+                {
+                    if (IsDisposed || closing.IsCancellationRequested) return;
                     await AddTab(saved);
+                }
                 if (IsWebAddress(first) || tabs.TabCount == 0)
                     await AddTab(first);
                 else
                     tabs.SelectedIndex = Math.Min(previous.Selected, tabs.TabCount - 1);
+                if (IsDisposed || closing.IsCancellationRequested) return;
                 starting = false;
+                address.ReadOnly = false;
+                if (status.Text == "Starting Kasa Browser") status.Text = "Browser ready";
                 SaveSession();
-                address.Focus();
+                if (ActiveControl is null || address.Focused || tabs.ContainsFocus) address.Focus();
             }
+            catch (Exception) when (IsDisposed || closing.IsCancellationRequested) { }
             catch (Exception)
             {
                 MessageBox.Show(this, "Kasa Browser needs the Microsoft Edge WebView2 Runtime.",
@@ -527,7 +547,8 @@ internal sealed class BrowserWindow : Form
 
     private void FocusPage()
     {
-        if (ActiveView is { CoreWebView2: not null } view) view.Focus();
+        if (tabs.SelectedTab?.Tag is TabState { Ready: true, NeedsNewView: false }
+            && ActiveView is { CoreWebView2: not null } view) view.Focus();
         else address.Focus();
     }
 
@@ -543,6 +564,11 @@ internal sealed class BrowserWindow : Form
     {
         if (reopening || tabs.SelectedTab is not { Tag: TabState state } tab) return;
         state.RetryUsed = false;
+        if (!state.Ready && !state.NeedsNewView)
+        {
+            Announce("This tab is still starting.");
+            return;
+        }
         if (!state.NeedsNewView)
         {
             try
@@ -567,7 +593,12 @@ internal sealed class BrowserWindow : Form
 
     private async Task AddTab(string? location, TabPage? existing = null)
     {
-        if (environment is null) return;
+        if (environment is null || IsDisposed || closing.IsCancellationRequested)
+        {
+            if (!IsDisposed) status.Text = "Browser is still starting. Try again shortly.";
+            return;
+        }
+        if (existing is not null && (existing.IsDisposed || !tabs.TabPages.Contains(existing))) return;
         var tab = existing ?? new TabPage("New tab");
         var state = new TabState(IsWebAddress(location) ? location : null);
         tab.Tag = state;
@@ -581,11 +612,19 @@ internal sealed class BrowserWindow : Form
         }
         var view = new WebView2 { Dock = DockStyle.Fill, AccessibleName = "Web page", TabStop = true };
         tab.Controls.Add(view);
-        if (existing is null) tabs.TabPages.Add(tab);
-        tabs.SelectedTab = tab;
+        if (existing is null)
+        {
+            tabs.TabPages.Add(tab);
+            tabs.SelectedTab = tab;
+            // Focus only as a direct part of creating the tab, never after asynchronous initialization.
+            if (!starting) address.Focus();
+        }
+        bool Alive() => !IsDisposed && !closing.IsCancellationRequested && !tab.IsDisposed
+            && !view.IsDisposed && ReferenceEquals(tab.Tag, state) && tabs.TabPages.Contains(tab);
         try
         {
             await view.EnsureCoreWebView2Async(environment);
+            if (!Alive()) return;
             var core = view.CoreWebView2;
             core.Settings.AreHostObjectsAllowed = false;  // pages can never reach Kasa or the computer
             core.Settings.IsWebMessageEnabled = false;
@@ -596,7 +635,8 @@ internal sealed class BrowserWindow : Form
             Directory.CreateDirectory(DocumentFolder);
             core.SetVirtualHostNameToFolderMapping(DocumentsHost, DocumentFolder, CoreWebView2HostResourceAccessKind.Deny);
             string? opening = null;  // the page this tab is opening (never blocked, even on a listed host)
-            core.NavigationStarting += (_, e) => opening = e.Uri;
+            ulong? navigationId = null;
+            core.NavigationStarting += (_, e) => { opening = e.Uri; navigationId = e.NavigationId; };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
             {
@@ -641,16 +681,24 @@ internal sealed class BrowserWindow : Form
             };
             core.DocumentTitleChanged += (_, _) =>
             {
+                if (!Alive()) return;
                 tab.Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Web page" : core.DocumentTitle;
                 UpdateTitle();
             };
             core.SourceChanged += async (_, e) =>
             {
-                if (tabs.SelectedTab == tab) address.Text = view.Source?.AbsoluteUri ?? "";
-                if (!e.IsNewDocument) await ApplySavedLabels(core, tab);
+                if (!Alive()) return;
+                if (state.CanUpdateAddress(tabs.SelectedTab == tab, address.Modified))
+                    address.Text = view.Source?.AbsoluteUri ?? "";
+                if (!e.IsNewDocument)
+                {
+                    if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession(); }
+                    await ApplySavedLabels(core, tab);
+                }
             };
             core.NavigationCompleted += async (_, e) =>
             {
+                if (!Alive() || navigationId != e.NavigationId) return;
                 if (e.IsSuccess && IsWebAddress(core.Source))
                 {
                     if (state.Address != core.Source) state.RetryUsed = false;
@@ -662,6 +710,7 @@ internal sealed class BrowserWindow : Form
             };
             core.ProcessFailed += (_, e) =>
             {
+                if (!Alive()) return;
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                     state.NeedsNewView = true;
                 if (!state.NeedsNewView && !state.RetryUsed
@@ -684,8 +733,11 @@ internal sealed class BrowserWindow : Form
                 else if (tabs.SelectedTab == tab) status.Text = "The web page stopped responding. Press F5 to reopen it.";
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(YoutubeSkip);
+            if (!Alive()) return;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(FacebookSponsored);
+            if (!Alive()) return;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LabelRepairScript(repairLabels.Checked));
+            if (!Alive()) return;
             blockAds.CheckedChanged += UpdateSkip;
             muteAds.CheckedChanged += UpdateSkip;
             repairLabels.CheckedChanged += UpdateRepair;
@@ -724,12 +776,14 @@ internal sealed class BrowserWindow : Form
                     + "const s = document.createElement('style'); s.id = 'kasa-adguard'; s.textContent = "
                     + JsString(css) + "; (document.head || document.documentElement).appendChild(s); })()");
             }
-            if (IsWebAddress(location)) core.Navigate(location!);
-            address.Focus();
+            state.Ready = true;
+            string? target = state.TakeInitialAddress(location);
+            if (IsWebAddress(target)) core.Navigate(target!);
         }
         catch (Exception)
         {
-            if (tab.IsDisposed) return;
+            if (!Alive()) return;
+            bool selected = tabs.SelectedTab == tab;
             if (existing is null)
             {
                 tabs.TabPages.Remove(tab);
@@ -740,8 +794,7 @@ internal sealed class BrowserWindow : Form
                 state.NeedsNewView = true;
                 view.Dispose();
             }
-            status.Text = "Could not initialize a browser tab.";
-            MessageBox.Show(this, status.Text, "Kasa Browser");
+            if (selected) Announce("Could not initialize a browser tab. Try opening it again.");
         }
     }
 
@@ -870,17 +923,38 @@ internal sealed class BrowserWindow : Form
 
     private void Navigate(string input)
     {
+        if (tabs.SelectedTab?.Tag is not TabState state || starting)
+        {
+            status.Text = "Browser is still starting. Try again shortly.";
+            return;
+        }
         var core = ActiveView?.CoreWebView2;
-        if (core is null) return;
         input = AddressFrom(input);
         if (input.Length == 0) return;
         if (!IsWebAddress(input))
             input = !input.Any(char.IsWhiteSpace) && input.Contains(".") && !input.Contains(":")
                 ? "https://" + input
                 : "https://www.bing.com/search?q=" + Uri.EscapeDataString(input);
-        if (tabs.SelectedTab?.Tag is TabState state) state.RetryUsed = false;
-        core.Navigate(input);
-        ActiveView?.Focus();
+        state.RetryUsed = false;
+        if (state.NeedsNewView)
+        {
+            Announce("This tab needs to be reopened. Press F5.");
+            return;
+        }
+        if (!state.Ready || core is null)
+        {
+            state.PendingAddress = input;
+            address.Modified = false;
+            Announce("Opening when the tab is ready.");
+            return;
+        }
+        try
+        {
+            core.Navigate(input);
+            address.Modified = false;
+            ActiveView?.Focus();
+        }
+        catch (Exception) { Announce("Could not open this address. Check it and try again."); }
     }
 
     private void UpdateTitle() => Text = tabs.SelectedTab is { } tab ? $"{tab.Text} - Kasa Browser" : "Kasa Browser";
@@ -892,6 +966,7 @@ internal sealed class BrowserWindow : Form
         tab.Dispose();
         SaveSession();
         if (tabs.TabCount == 0) Close();
+        else tabs.Focus();
     }
 
     private void PersistPreference(string path, bool enabled)

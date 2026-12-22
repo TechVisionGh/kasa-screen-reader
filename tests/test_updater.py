@@ -74,7 +74,9 @@ class TestResumableDownload(unittest.TestCase):
             if len(calls) == 1:
                 return Resp(data, 200, len(data), fail_after=100000)
             start = int(req.headers["Range"].split("=")[1].rstrip("-"))
-            return Resp(data[start:], 206, len(data) - start)
+            response = Resp(data[start:], 206, len(data) - start)
+            response.headers["Content-Range"] = f"bytes {start}-{len(data)-1}/{len(data)}"
+            return response
 
         from unittest import mock
         with mock.patch.object(updater.time, "sleep", lambda s: None):

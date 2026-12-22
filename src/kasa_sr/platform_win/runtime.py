@@ -2806,11 +2806,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _start_at_sign_in_toggle(self) -> str:
         from .autostart import set_enabled
         st = self.sr.settings
-        st.start_at_sign_in = not st.start_at_sign_in
-        ok = set_enabled(st.start_at_sign_in)
+        requested = not st.start_at_sign_in
+        if not set_enabled(requested):
+            return "Windows did not allow the change. Your previous startup setting was kept."
+        st.start_at_sign_in = requested
         self._save_settings_soon()
-        if not ok:
-            return "Windows did not allow the change."
         return ("Kasa will start by itself when you sign in to Windows." if st.start_at_sign_in
                 else "Kasa will no longer start by itself. Press Control Alt K to start it.")
 
@@ -2854,16 +2854,33 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"update download failed: {exc}")
                 self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
                 return
-            line = "Download complete. Installing now. Kasa will be back in a few seconds."
+            if self._stop.is_set():
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return
+            self._updating = "Installing the downloaded update."
+            line = "Download complete. Installing now. Kasa will return when installation finishes."
             self.sr.speech.stop(clear_pending=True)
             self.say(line, SpeechPriority.URGENT_ALERT)
             self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
             self._wait_spoken(getattr(self, "_say_all_run", 0), line)
+            if self._stop.is_set():
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                return
             try:
                 updater.install(path, shutdown_chime=self.sr.settings.startup_sound,
                                 extra_args=self._update_installer_args())
             except OSError as exc:
                 self.log(f"update installer launch failed: {type(exc).__name__}")
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
                 self.say("Kasa could not start the update installer.", SpeechPriority.URGENT_ALERT)
         threading.Thread(target=run, name="kasa-update", daemon=True).start()
         return "Checking for updates."
@@ -12356,21 +12373,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Kasa+M: bring Windows Magnifier (it follows the pointer) and the braille display to the item Kasa is
         on: the browse cursor on a page, the focus elsewhere."""
         from ..core.web_tools import item_point
-        point, words = None, ""
-        if self.mode in ("browse", "focus") and self.buffer is not None and self.buffer.current is not None:
-            point, words = item_point(self.buffer.current.rect), self.buffer.current.speech()
+        from .winevents import foreground_window
+        from . import mouse
+        hwnd = foreground_window()
+        if (not hwnd or not self._keyboard_focus_is_current() or self._focus_state()[0]
+                or self._browser_transition_active() or getattr(self, "_mouse_held", set())):
+            return "Cannot synchronize to the current control safely."
+        buffer = self.buffer
+        item = buffer.current if self.mode in ("browse", "focus") and buffer is not None else None
+        node = None
+        if item is not None:
+            if item.protected:
+                return "Protected input."
+            point, words = item_point(item.rect), item.speech()
         else:
             node = self._focus_node()
-            if node is not None and node.bounds is not None and node.bounds.width > 0:
-                point, words = node.bounds.center, node.to_summary()
-        if words:
+            if node is None or node.is_protected or node.bounds is None:
+                return "Nothing on screen to show."
+            bounds = node.bounds
+            point = bounds.center if bounds.width > 0 and bounds.height > 0 else None
+            words = node.to_summary()
+        def current():
+            return (foreground_window() == hwnd and self._keyboard_focus_is_current()
+                    and not self._focus_state()[0] and not self._browser_transition_active()
+                    and not getattr(self, "_mouse_held", set())
+                    and (self.buffer is buffer and buffer.current is item if item is not None
+                         else self._focus_node() is node))
+        if point is None or not current() or not mouse.pointer_target_is_safe(hwnd, point):
+            return "The control is not visible in the current window."
+        if not current() or not mouse.move(*point):
+            return "Windows could not move the pointer."
+        if current() and words:
             self._braille_follow(words)
-        if point is None:
-            return "Nothing on screen to show."
-        from . import mouse
-        mouse.move(*point)
-        magnified = _process_running("magnify.exe")
-        return ("Magnifier moved to " if magnified else "Pointer moved to ") + (words or "the item") + "."
+        return ("Pointer moved to " + (words or "the item") + "."
+                + (" Magnifier can follow the pointer." if _process_running("magnify.exe") else ""))
 
     def _release_mouse_buttons(self) -> None:
         for button in list(getattr(self, "_mouse_held", ())):
@@ -13280,8 +13316,13 @@ def _process_running(exe: str) -> bool:  # pragma: no cover - Windows only
                     ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
                     ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD),
                     ("name", ctypes.c_wchar * 260)]
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
     snap = k32.CreateToolhelp32Snapshot(2, 0)
-    if snap in (0, -1):
+    if snap in (None, 0, -1, ctypes.c_void_p(-1).value):
         return False
     try:
         entry = ENTRY()

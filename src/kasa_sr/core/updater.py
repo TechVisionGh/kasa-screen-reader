@@ -79,6 +79,7 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
     os.close(fd)
     urls = mirror_urls(info.url)
     done, total, quarter, last_error = 0, 0, 0, None
+    size_announced = False
     try:
         for attempt in range(attempts):
             url = urls[attempt % len(urls)] if attempt else urls[0]
@@ -88,12 +89,28 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
             try:
                 with opener(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:  # noqa: S310
                     status = getattr(resp, "status", 200)
-                    if done and status != 206:
-                        done = 0  # this server sends the whole file again: start the file over
                     length = int(resp.headers.get("Content-Length") or 0)
-                    if not total and length and sized is not None:
-                        sized(done + length)  # once: how big the download is
-                    total = total or (done + length)
+                    if status == 206:
+                        # Accept a resumed response only if it really begins where our file ends.
+                        # A broken proxy or mirror can return 206 with the wrong bytes or total.
+                        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
+                                             resp.headers.get("Content-Range", ""))
+                        if match:
+                            first, last, full = map(int, match.groups())
+                        if (not match or first != done or last < first or last >= full
+                                or (length and length != last - first + 1)
+                                or (total and total != full)):
+                            done = total = 0
+                            raise IOError("server returned an inconsistent download range")
+                        total = full
+                    elif status == 200:
+                        done = 0  # full response: discard the partial file and its old size
+                        total = length
+                    else:
+                        raise IOError(f"unexpected download response {status}")
+                    if not size_announced and total and sized is not None:
+                        sized(total)
+                        size_announced = True
                     with open(path, "r+b" if done else "wb") as out:
                         out.seek(done)
                         out.truncate()
@@ -101,6 +118,9 @@ def download(info: UpdateInfo, timeout: float = 30.0, progress=None, attempts: i
                             chunk = resp.read(1 << 16)
                             if not chunk:
                                 break
+                            if total and done + len(chunk) > total:
+                                done = total = 0
+                                raise IOError("server returned more bytes than advertised")
                             out.write(chunk)
                             done += len(chunk)
                             if progress is not None and total:

@@ -18,6 +18,7 @@ internal static class BrowserSelfTest
             try
             {
                 VerifySession(directory);
+                VerifyTabNavigation();
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -50,6 +51,18 @@ internal static class BrowserSelfTest
         {
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, message + Environment.NewLine);
         }
+    }
+
+    private static void VerifyTabNavigation()
+    {
+        var state = new BrowserWindow.TabState("https://initial.invalid/");
+        state.PendingAddress = "https://first.invalid/";
+        state.PendingAddress = "https://latest.invalid/";
+        if (state.TakeInitialAddress(state.Address) != "https://latest.invalid/" || state.PendingAddress is not null)
+            throw new InvalidOperationException("Tab initialization lost the latest requested address.");
+        if (state.CanUpdateAddress(true, true) || state.CanUpdateAddress(false, false)
+            || !state.CanUpdateAddress(true, false))
+            throw new InvalidOperationException("A background tab or load could overwrite the address draft.");
     }
 
     private static void VerifySession(string directory)

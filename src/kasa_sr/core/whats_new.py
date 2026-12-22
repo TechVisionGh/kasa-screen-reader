@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.55.97": "Magnifier synchronization checks that the control is visible in the current window. Browser tabs preserve address input during loading and no longer take focus back when initialization finishes. Update downloads validate resumed byte ranges, and failed sign-in startup changes keep the previous setting.",
     "0.55.96": "Camera captures use fresh frames after confirmation, and canceled handwriting scans no longer deliver late text. Braille reconnects reject old key events and incomplete reports. The microphone preserves speech that begins during the ready cue.",
     "0.55.95": "Classic touch-style keyboard review moves through objects in reading order within the current window. Web equations support nested mathematical part navigation when exposed. Speech deadlines now exclude pauses, timed-out audio is cancelled, and queued speech takes priority over driver status polling.",
     "0.55.94": "Classic review can be restricted to the active window. Choose an installed Windows language voice; non-English voices avoid English-specific pronunciation rewrites. Office context now reports Word selection proofing and tracked-change counts without editing the document.",
