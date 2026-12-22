@@ -266,6 +266,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             target=self._vdj_mapper, name="kasa-vdj-map", daemon=True).start(), "")[1])
         im.register_handler("open_settings", lambda: (threading.Thread(
             target=self._settings_menu, name="kasa-settings", daemon=True).start(), "")[1])
+        im.register_handler("open_audio_training", self._audio_training_request)
         im.register_handler("kasa_menu", lambda: (threading.Thread(
             target=self._kasa_menu, name="kasa-menu", daemon=True).start(), "")[1])
         im.register_handler("describe_scene", lambda: self._ai_start(self._describe_scene, "Looking at the video."))
@@ -2293,6 +2294,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return f"Punctuation {value}."
         return ""
 
+    def _audio_training_request(self) -> str:
+        from .audio_training_win import run_audio_training
+        threading.Thread(target=run_audio_training, args=(self,),
+                         name="kasa-audio-training", daemon=True).start()
+        return ""
+
     def _menu_buttons(self) -> dict:
         from ..core.kasa_menu import help_buttons, tool_buttons
         return {"tool_buttons": [{"label": l, "action": a} for l, a in tool_buttons()],
@@ -2742,7 +2749,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._apply_setting("start_at_sign_in")
         self._save_settings_soon()
         self.say("Setup complete. Hold your chosen screen reader key and press 1 for keyboard help. "
-                 "Press your screen reader key, Control, Shift and K to change the profile at any time.",
+                 "For spoken getting-started lessons, hold your screen reader key with Alt and Shift and press F1. Press your screen reader key, Control, Shift and K to change the profile at any time.",
                  SpeechPriority.DIRECT_REQUEST)
 
     # ------------------------------------------------------------------ after unlocking the computer

@@ -96,6 +96,7 @@ class UserSettings:
     skip_update_version: str = ""       # "Skip this version" in the update question
     start_at_sign_in: bool = True       # Kasa starts by itself when you sign in to Windows
     setup_applied: dict = field(default_factory=dict)  # installer choices already applied (see setup_choices.py)
+    audio_training_lesson: str = ""  # last lesson selected, never practice text
     welcomed: bool = False              # the first-start welcome was said
     last_run_version: str = ""          # so Kasa can say "updated to version ..." once after an update
     offline_assistant: bool = False
