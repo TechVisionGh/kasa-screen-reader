@@ -1,6 +1,6 @@
 {
-  "version": "0.55.95",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.95/KasaSetup-0.55.95-x64.exe",
-  "sha256": "f61b073329c159823060430e6d407bc304ae13d542087dccb12cd7e628749c5c",
-  "notes": "Classic touch-style keyboard review moves through objects in reading order within the current window. Web equations support nested mathematical part navigation when exposed. Speech deadlines now exclude pauses, timed-out audio is cancelled, and queued speech takes priority over driver status polling."
+  "version": "0.55.96",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.96/KasaSetup-0.55.96-x64.exe",
+  "sha256": "6766b89d3ef9b02b8b6f6d4eda23ad767749ac02c606cdb3d3483db01776fab5",
+  "notes": "Camera captures use fresh frames after confirmation, and canceled handwriting scans no longer deliver late text. Braille reconnects reject old key events and incomplete reports. The microphone preserves speech that begins during the ready cue."
 }
