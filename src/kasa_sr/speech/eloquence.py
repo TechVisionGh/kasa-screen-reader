@@ -220,8 +220,9 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         if not dll:
             raise RuntimeError("ECI.DLL not found. Install the IBMTTS/Eloquence add-on for NVDA or set eloquence_dll.")
         arch = pe_machine(dll)
-        ps = os.path.join(os.environ.get("WINDIR", r"C:\Windows"),
-                          "SysWOW64" if arch == "x86" else "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        from ..core.arch import windows_folder
+        ps = os.path.join(windows_folder("x86" if arch == "x86" else "x64"), "WindowsPowerShell", "v1.0",
+                          "powershell.exe")  # 32-bit Windows has no SysWOW64: its own System32 is 32-bit
         if not os.path.isfile(ps):
             raise RuntimeError(f"PowerShell for {arch} not found at {ps}")
         if cache_dir is None:

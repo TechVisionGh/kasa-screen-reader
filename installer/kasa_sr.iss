@@ -26,6 +26,9 @@ WizardStyle=modern
 #if MyArch == "ARM64"
 ArchitecturesAllowed=arm64
 ArchitecturesInstallIn64BitMode=arm64
+#elif MyArch == "x86"
+; The 32-bit Kasa, for 32-bit Windows 10. It also installs on 64-bit Windows, where the x64 Kasa is better.
+ArchitecturesAllowed=x86compatible
 #else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

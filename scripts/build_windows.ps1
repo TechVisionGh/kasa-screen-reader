@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    Builds Kasa Screen Reader for Windows (x64 or ARM64): tests, two executables, optional installer.
+    Builds Kasa Screen Reader for Windows (x64, x86 or ARM64): tests, two executables, optional installer.
+    x86 is the 32-bit Kasa for 32-bit Windows 10; build it with a 32-bit Python 3.12.
 .DESCRIPTION
     Requires Windows 10/11 and Python 3.10+ on PATH. Installs build dependencies into a local .venv.
     Produces:
@@ -9,7 +10,7 @@
       dist\KasaSetup-<version>.exe           (if Inno Setup 6 is installed)
 #>
 param(
-    [ValidateSet("x64", "ARM64")]
+    [ValidateSet("x64", "x86", "ARM64")]
     [string]$Arch = "x64",
     [string]$Version = "",
     [switch]$SkipInstaller,
@@ -29,6 +30,9 @@ $Version = $SourceVersion
 # The downloadable vision pack (src/kasa_sr/vision_comm/vision_pack.py) is pinned to CPython 3.12 wheels.
 $PyVersion = (& $Python -c "import sys; print('%d.%d' % sys.version_info[:2])")
 if ($PyVersion -ne "3.12") { throw "Build Kasa with Python 3.12 (found $PyVersion): the vision pack is made for it." }
+$PyBits = (& $Python -c "import struct; print(8 * struct.calcsize('P'))")
+$WantBits = if ($Arch -eq "x86") { "32" } else { "64" }
+if ($PyBits -ne $WantBits) { throw "The $Arch build needs a $WantBits-bit Python 3.12 (found $PyBits-bit)." }
 Write-Host "Building Kasa Screen Reader v$Version ($Arch) in $(Get-Location)"
 
 if (-not (Test-Path ".venv\Scripts\python.exe")) {
@@ -87,12 +91,17 @@ $common = @(
 # ONNX Runtime needs the C++ runtime. Checked against the pinned wheels' import tables.
 $pyHome = (& $py -c "import sys; print(sys.base_prefix)")
 $runtimeDlls = @(Join-Path $pyHome "python3.dll")
-foreach ($dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
-    $runtimeDlls += Join-Path $env:SystemRoot "System32\$dll"
+# The 32-bit C++ runtime lives in SysWOW64 on the 64-bit build machine, and has no vcruntime140_1.dll (that file
+# only exists for 64-bit code).
+$sysFolder = if ($Arch -eq "x86") { "SysWOW64" } else { "System32" }
+$cppDlls = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll")
+if ($Arch -ne "x86") { $cppDlls += "vcruntime140_1.dll" }
+foreach ($dll in $cppDlls) {
+    $runtimeDlls += Join-Path $env:SystemRoot "$sysFolder\$dll"
 }
 foreach ($dll in $runtimeDlls) {
     if (-not (Test-Path -LiteralPath $dll)) {
-        throw "$dll is missing. Install the Microsoft Visual C++ Redistributable (x64) and rebuild."
+        throw "$dll is missing. Install the Microsoft Visual C++ Redistributable ($Arch) and rebuild."
     }
     $common += @("--add-binary", "$dll;.")
 }
@@ -117,6 +126,7 @@ if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force
 
+# The bridge always stays 64-bit, also in the 32-bit Kasa: it runs inside VirtualDJ, which is 64-bit only.
 # Kasa Bridge for VirtualDJ: a small C++ plugin VirtualDJ loads from Plugins64\AutoStart, so Kasa can read every
 # edition of VirtualDJ (Network Control needs a Pro licence). Built with the Visual C++ compiler and tested by
 # loading it as VirtualDJ does.
@@ -166,7 +176,8 @@ Write-Host "Built $ExePath (SHA256: $Hash)"
 # Smoke test the frozen build
 & "dist\KasaScreenReader\KasaConsole.exe" --diag
 if ($LASTEXITCODE -ne 0) { throw "Frozen build failed its --diag smoke test." }
-if ($env:GITHUB_ACTIONS -eq "true") {
+# The vision pack and natural voices are 64-bit downloads: the 32-bit Kasa says so instead of offering them.
+if ($env:GITHUB_ACTIONS -eq "true" -and $Arch -ne "x86") {
     # Download the vision pack the way a user would, then read handwriting with it in the frozen program.
     & "dist\KasaScreenReader\KasaConsole.exe" --install-vision-pack
     if ($LASTEXITCODE -ne 0) { throw "The frozen build could not install the vision pack." }

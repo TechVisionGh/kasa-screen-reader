@@ -31,19 +31,28 @@ jobs:
   build-windows-exe:
     runs-on: windows-latest
     needs: test-cross-platform
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            python-arch: x64
+          - arch: x86  # 32-bit Kasa for 32-bit Windows 10
+            python-arch: x86
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          architecture: ${{ matrix.python-arch }}
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Build exe and installer
         shell: pwsh
-        run: ./scripts/build_windows.ps1 -Arch x64
+        run: ./scripts/build_windows.ps1 -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
-          name: KasaScreenReader-windows-x64
+          name: KasaScreenReader-windows-${{ matrix.arch }}
           path: |
             dist/KasaScreenReader/
             dist/KasaSetup-*.exe
@@ -67,6 +76,10 @@ jobs:
         with:
           name: KasaScreenReader-windows-x64
           path: windows-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: KasaScreenReader-windows-x86
+          path: windows-build-x86
       - name: Publish installer and update feed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,6 +100,10 @@ jobs:
           installer="windows-build/$asset"
           test -s "$installer"
           digest=$(sha256sum "$installer" | cut -d' ' -f1)
+          asset_x86="KasaSetup-$version-x86.exe"
+          installer_x86="windows-build-x86/$asset_x86"
+          test -s "$installer_x86"
+          digest_x86=$(sha256sum "$installer_x86" | cut -d' ' -f1)
           tag="v$version"
 
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -96,12 +113,18 @@ jobs:
             existing=$(mktemp -d)
             gh release download "$tag" --pattern "$asset" --dir "$existing"
             digest=$(sha256sum "$existing/$asset" | cut -d' ' -f1)
+            if gh release download "$tag" --pattern "$asset_x86" --dir "$existing" 2>/dev/null; then
+              digest_x86=$(sha256sum "$existing/$asset_x86" | cut -d' ' -f1)
+            else
+              gh release upload "$tag" "$installer_x86"
+            fi
           else
-            gh release create "$tag" "$installer" --target "$GITHUB_SHA" \
+            gh release create "$tag" "$installer" "$installer_x86" --target "$GITHUB_SHA" \
               --title "Kasa Screen Reader $version" --generate-notes
           fi
 
           export KASA_RELEASE_VERSION="$version" KASA_RELEASE_TAG="$tag" KASA_RELEASE_ASSET="$asset" KASA_RELEASE_HASH="$digest"
+          export KASA_RELEASE_ASSET_X86="$asset_x86" KASA_RELEASE_HASH_X86="$digest_x86"
           python - <<'PY'
           import json
           import os
@@ -122,6 +145,11 @@ jobs:
               "url": f"{base}/download/{tag}/{asset}",
               "sha256": os.environ["KASA_RELEASE_HASH"],
               "notes": notes,
+              # The 32-bit Kasa reads only this entry; older Kasa versions ignore it.
+              "x86": {
+                  "url": f"{base}/download/{tag}/{os.environ['KASA_RELEASE_ASSET_X86']}",
+                  "sha256": os.environ["KASA_RELEASE_HASH_X86"],
+              },
           }
           Path("version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
