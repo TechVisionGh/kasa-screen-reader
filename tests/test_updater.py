@@ -31,6 +31,11 @@ class TestFreshCheck(unittest.TestCase):
             def read(self, n):
                 return b'{"version": "9.0.0", "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v9.0.0/KasaSetup-9.0.0-x64.exe", "sha256": "' + b"a" * 64 + b'"}'
 
+        from unittest import mock
+        from kasa_sr.core import arch
+        arch_patch = mock.patch.object(arch, "build_arch", return_value="x64")  # this feed lists only x64
+        arch_patch.start()
+        self.addCleanup(arch_patch.stop)
         real = urllib.request.urlopen
         urllib.request.urlopen = lambda req, timeout=0: (seen.update(url=req.full_url), Resp())[1]
         try:
