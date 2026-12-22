@@ -1,6 +1,6 @@
 {
-  "version": "0.55.92",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.92/KasaSetup-0.55.92-x64.exe",
-  "sha256": "afef8bbcf87e79553ae5876554117f841d1f69b9bb440c2e8d739b57389435c4",
-  "notes": "Kasa Assistant continues listening after WhatsApp sending, battery queries and speech-rate changes. Command matching skips impossible matches and rejects ambiguous ties. When a recognizer fails, it repeats the original question rather than accepting a confirmation without context and retries transient background failures promptly."
+  "version": "0.55.93",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.93/KasaSetup-0.55.93-x64.exe",
+  "sha256": "8ec0b2e292571a44f7ae98e130ac236f58091f170e1e9ab66fecce668a6d1a7c",
+  "notes": "Classic mouse-over navigation moves the pointer without clicking. WhatsApp close-chat commands are cancelled when the conversation has changed. Terminal output from a window or focus that changed during reading is discarded."
 }
