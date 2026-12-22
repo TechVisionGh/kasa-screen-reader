@@ -1,10 +1,10 @@
 {
-  "version": "0.55.105",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.105/KasaSetup-0.55.105-x64.exe",
-  "sha256": "4fa5438d5e9cf8b548ea0e9a9c1ca329faac695db00d289c8d62f33fb09b2fe0",
-  "notes": "Kasa no longer says minus 1 of minus 1 after items in Windows Settings and other apps that report no position.",
+  "version": "0.55.106",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.106/KasaSetup-0.55.106-x64.exe",
+  "sha256": "eb8108f97a5b58ac30b9a1dc0323b86ff7ecb0efec71f4084bbc1f87dbb94862",
+  "notes": "Kasa no longer reads a web page's message box twice when you switch back to the browser, for example in ChatGPT after Alt plus Tab.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.105/KasaSetup-0.55.105-x86.exe",
-    "sha256": "ee92e7b89f3cb6b2c1eea1d80621eb9c94967f26ca6f56b42ba8e92d65e95007"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.55.106/KasaSetup-0.55.106-x86.exe",
+    "sha256": "b34cb1ca81f80eb875363077806b9db451e505f1bfe93aecd07272b89695e138"
   }
 }
