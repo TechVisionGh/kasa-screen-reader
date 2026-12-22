@@ -61,6 +61,7 @@ and start NVDA again with Ctrl+Alt+N.
 | --- | --- |
 | Kasa+1 | Keyboard help on or off. While it is on, press any key to hear what it does; nothing happens. Press Kasa+1 again to finish. |
 | Kasa+F1 | Search the list of Kasa commands by name. |
+| Kasa+Alt+Shift+F1 | Open Getting started: audio training in every keyboard profile. Choose a lesson and press Enter to listen. Alt+S stops narration; Escape closes. |
 | Kasa+Shift+H | Usage hints on or off, such as "Press Enter to type" on a text box. Off by default. |
 | Kasa+F2 | Send the next key straight to the program, without Kasa using it. |
 

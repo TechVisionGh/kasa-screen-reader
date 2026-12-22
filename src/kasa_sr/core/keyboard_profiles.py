@@ -42,7 +42,7 @@ SOURCES = {
 }
 
 # Keys every profile keeps, so changing profile can never leave you without speech or a way back.
-GLOBAL = {"kasa+ctrl+shift+k": "keyboard_profile_chooser", "kasa+q": "quit", "kasa+ctrl+k": "restart_speech"}
+GLOBAL = {"kasa+alt+shift+f1": "open_audio_training", "kasa+ctrl+shift+k": "keyboard_profile_chooser", "kasa+q": "quit", "kasa+ctrl+k": "restart_speech"}
 
 
 @dataclass(frozen=True)
