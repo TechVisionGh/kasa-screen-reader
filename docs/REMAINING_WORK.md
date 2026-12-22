@@ -1,4 +1,4 @@
-# Kasa completion roadmap (source audit, 0.55.98)
+# Kasa completion roadmap (source audit, 0.55.99)
 
 This is a planning baseline, not a claim that any untested application is fully accessible.
 The shipped features and automated checks are distinct from Windows, device and user acceptance.

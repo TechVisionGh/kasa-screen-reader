@@ -6,6 +6,7 @@ says so once, so the user knows why it went silent and that it is running again.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from datetime import datetime, timedelta
@@ -40,7 +41,10 @@ def was_normal_stop(previous: str, version: str, boot_time: Optional[datetime]) 
         started = datetime.fromisoformat(m.group(2))
     except ValueError:
         return False
-    return boot_time is not None and started < boot_time  # Windows restarted after that run began
+    try:
+        return boot_time is not None and started < boot_time  # Windows restarted after that run began
+    except TypeError:
+        return False  # malformed or timezone-incompatible prior record
 
 
 def begin(folder: Path, version: str, boot_time: Optional[datetime] = None) -> Optional[str]:
@@ -50,14 +54,17 @@ def begin(folder: Path, version: str, boot_time: Optional[datetime] = None) -> O
     previous = None
     try:
         if marker.is_file():
-            previous = marker.read_text(encoding="utf-8", errors="replace").strip() or "unknown"
+            with marker.open("r", encoding="utf-8", errors="replace") as file:
+                previous = file.read(512).strip() or "unknown"
     except OSError:
         previous = "unknown"
     if previous and was_normal_stop(previous, version, boot_time if boot_time is not None else system_boot_time()):
         previous = None
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(f"{version} started {datetime.now().isoformat(timespec='seconds')}\n", encoding="utf-8")
+        temporary = marker.with_suffix(".tmp")
+        temporary.write_text(f"{version} started {datetime.now().isoformat(timespec='seconds')}\n", encoding="utf-8")
+        os.replace(temporary, marker)
     except OSError:
         pass
     return previous

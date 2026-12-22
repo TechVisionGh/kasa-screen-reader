@@ -46,6 +46,9 @@ class TestTerminalAndAccess(unittest.TestCase):
         runtime.sr = SimpleNamespace(terminal=terminal, speech=speech)
         runtime._focus_state = lambda: (False, True)
         runtime._terminal_lines = ["previous prompt"]
+        scope = ("native", 10, "pane")
+        terminal.bind_scope(scope)
+        runtime._terminal_review_scope = lambda: scope
         output = [f"output {i}" for i in range(25)] + ["next prompt"]
         reader = Mock(visible_text=Mock(return_value="\n".join(output)), read_caret=Mock(return_value="next prompt"))
         runtime._check_terminal(reader)

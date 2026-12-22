@@ -18,7 +18,7 @@ class OcrWatchSafety(unittest.TestCase):
         rt._ocr_watch_generation = 1
         rt._uia_reader = SimpleNamespace(focus_event_count=0)
         rt._focus_state = Mock(return_value=(False, False))
-        rt.sr = SimpleNamespace(speech=Mock(asleep=False), terminal=Mock())
+        rt.sr = SimpleNamespace(speech=Mock(asleep=False), terminal=Mock(scope=("ocr", 10, 1)))
         rt.log = Mock()
         rect = [10, 0, 0, 100, 100]
         remaining = iter(scans)
@@ -38,7 +38,7 @@ class OcrWatchSafety(unittest.TestCase):
 
     def test_new_text_spoken_without_backlog(self):
         rt = self.run_watch([(0, ["old"]), (1, ["old", "new"])])
-        rt.sr.terminal.append_output_lines.assert_called_once_with(["new"])
+        rt.sr.terminal.append_output_lines.assert_called_once_with(["new"], scope=("ocr", 10, 1))
         rt.sr.speech.speak_if_idle.assert_called_once_with("new")
 
     def test_window_switch_during_capture(self):
@@ -57,6 +57,12 @@ class OcrWatchSafety(unittest.TestCase):
         rt = self.run_watch([(0, ["old"]), (1, ["stale"])],
                             lambda i, rt, rect: setattr(rt, "_ocr_watch_generation", 3) if i else None)
         rt.sr.speech.speak_if_idle.assert_not_called()
+
+    def test_other_capture_scope_invalidates_ocr(self):
+        rt = self.run_watch([(0, ["old"]), (1, ["stale"])],
+                            lambda i, rt, rect: setattr(rt.sr.terminal, "scope", ("native", 10, 2)) if i else None)
+        rt.sr.speech.speak_if_idle.assert_not_called()
+        rt.sr.terminal.append_output_lines.assert_not_called()
 
     def test_focus_events_invalidate_capture_even_same_window(self):
         rt = self.run_watch([(0, ["old"]), (1, ["stale"])],

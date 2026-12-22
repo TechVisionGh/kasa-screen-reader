@@ -359,7 +359,7 @@ class BackendWorker:
             return not self._stop.is_set() and generation == self._generation and not self._speaking
 
     def is_healthy(self) -> bool:
-        if self.start_error is not None or not self._thread.is_alive():
+        if self._stop.is_set() or self.start_error is not None or not self._thread.is_alive():
             return False
         busy = self._busy_since
         return busy is None or (time.monotonic() - busy) < self.hang_timeout_s

@@ -7,8 +7,8 @@ Two ways, both by consent:
 * **Share diagnostics (off unless you turn it on)**: when Kasa starts, it sends a short health summary (version,
   Windows, voice, whether the last run ended in a crash, how many errors and where in Kasa's code they happened).
 
-Reports omit known content-bearing debug records (including legacy forms) and redact quoted text, long
-numbers, email and web addresses, and the user folder name. Free-text problem descriptions should not
+Reports retain only recognized structured diagnostic counters, exception classes and Kasa code locations.
+Unrecognized log records and traceback source code are excluded rather than guessing whether they are private. Free-text problem descriptions should not
 include personal or sensitive information. Error types and timings are retained.
 """
 from __future__ import annotations
@@ -55,31 +55,58 @@ def redact(line: str) -> str:
     return _LONG_NUMBER.sub("[number]", line)
 
 
+# Only package-relative Python frames are safe to include. Never include arbitrary paths,
+# source code lines, local variable values or free-form provider messages.
+_FRAME = re.compile(r'File "[^"\n]*?(kasa_sr(?:[\\/][a-zA-Z0-9_]+)+\.py)", line (\d{1,9}), in ([\w<>]{1,100})')
+_SAFE_COUNTERS = (
+    _SAFE_SUGGESTION, _SAFE_NOTICE,
+    re.compile(r"slow focus query: \d{1,10}ms"),
+    re.compile(r"window switch focus speech queued: app=(?:whatsapp-desktop|other) elapsed=\d{1,10}ms(?: max_query=\d{1,10}ms)?"),
+    re.compile(r"watchdog component=[a-z_]{1,40} state=(?:failed|recovered) reason=[A-Za-z0-9_]{1,80} failures=\d{1,10} recoveries=\d{1,10}"),
+    re.compile(r"watchdog component=[a-z_]{1,40} repair_actions=\d{1,10}"),
+    re.compile(r"studio review app=(?:banking|telecom|office|access|workplace|cubase|capcut|reaper|virtualdj|vmix) controls=\d{1,10} partial=[01]"),
+)
+_FOCUS_COUNTER = re.compile(
+    r"focus app=\S+ role=([a-z_]{1,40}) class=.*? nameLen=(\d{1,10}) mode=([a-z_]{1,20}) via=([a-z_]{1,20}) read=(\d{1,10})ms"
+)
+
+
 def safe_lines(lines: Iterable[str], limit: int = MAX_LINES) -> List[str]:
+    if limit <= 0:
+        return []
     out = []
     discard_continuation = False
     for raw in lines:
         line = raw.rstrip("\r\n")
         timestamp = _TIMESTAMP.match(line)
+        prefix = line[:timestamp.end()] if timestamp else ""
+        payload = line[timestamp.end():] if timestamp else line
         if timestamp:
             discard_continuation = False
         elif discard_continuation:
             continue
-        payload = line[timestamp.end():] if timestamp else line
-        # Keep only numeric forms for these formerly content-bearing events.
-        if (_LEGACY_CONTENT.match(payload)
-                and not (_SAFE_SUGGESTION.fullmatch(payload) or _SAFE_NOTICE.fullmatch(payload))):
-            discard_continuation = bool(timestamp)
+        if (_LEGACY_CONTENT.match(payload) or any(word in payload.lower() for word in _DROP)):
+            if not (any(pattern.fullmatch(payload) for pattern in _SAFE_COUNTERS) or _FOCUS_COUNTER.fullmatch(payload)):
+                discard_continuation = True
+                continue
+        # Unknown text can be a customer's data even without quotes, email or a number.
+        # Build the transmitted log from a deliberately narrow set of structured fields.
+        frame = _FRAME.fullmatch(payload.strip())
+        error = _EXCEPTION.fullmatch(payload.strip())
+        focus = _FOCUS_COUNTER.fullmatch(payload)
+        if frame:
+            path = frame.group(1).replace(chr(92), "/")
+            safe = f"Frame {path}:{frame.group(2)} {frame.group(3)}"
+        elif error and len(error.group(1)) <= 100:
+            safe = error.group(1)
+        elif focus:
+            role, chars, mode, provider, elapsed = focus.groups()
+            safe = f"focus role={role} nameLen={chars} mode={mode} via={provider} read={elapsed}ms"
+        elif any(pattern.fullmatch(payload) for pattern in _SAFE_COUNTERS):
+            safe = payload
+        else:
             continue
-        if any(d in payload.lower() for d in _DROP):
-            discard_continuation = bool(timestamp)
-            continue
-        # Traceback exception messages may include provider data; retain the
-        # exception class, not the message. Frame locations remain in errors.
-        error = _EXCEPTION.fullmatch(payload)
-        if error:
-            line = (line[:timestamp.end()] if timestamp else "") + error.group(1)
-        out.append(redact(line)[:400])
+        out.append((prefix + safe)[:400])
     return out[-limit:]
 
 
@@ -88,7 +115,9 @@ def error_places(lines: Iterable[str]) -> Dict[str, int]:
     counts: Counter = Counter()
     last_frame = ""
     for line in lines:
-        m = re.search(r'File "[^"]*?(kasa_sr[\\/][^"]+)", line (\d+), in (\w+)', line)
+        if _TIMESTAMP.match(line):
+            last_frame = ""
+        m = _FRAME.search(line)
         if m:
             last_frame = f"{m.group(1).replace(chr(92), '/')}:{m.group(2)} {m.group(3)}"
             continue

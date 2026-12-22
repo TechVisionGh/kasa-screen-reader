@@ -99,6 +99,8 @@ class AccessDatabaseNavigator:
             return "Cell out of range."
 
         col_meta = self.columns[c_idx]
+        if c_idx >= len(self.rows[r_idx]):
+            return f"Record {self.current_row}, column {self.current_col} ({col_meta.name}): cell not exposed."
         raw_val = self.rows[r_idx][c_idx]
         # Strictly distinguish NULL, empty string "", missing, and 0
         if raw_val is None:
@@ -148,6 +150,7 @@ class AccessDatabaseNavigator:
     def execute_sqlite_query(self, conn: sqlite3.Connection, sql_text: str) -> Tuple[bool, str]:
         """Run a real SQLite query, populating structured datasheet or capturing exact SQL error."""
         self.load_sql(sql_text)
+        self.load_datasheet([], [])  # never leave an earlier result looking like the current query
         try:
             cur = conn.cursor()
             cur.execute(sql_text)
@@ -169,6 +172,8 @@ class AccessDatabaseNavigator:
         if self.last_sql_error is None:
             return "No SQL error to go to."
         e = self.last_sql_error
+        if e.location_source == "not reported by engine":
+            return f"{e.message}. Error location not reported by the engine."
         return f"{e.message}. {self.read_sql_line(e.line)} Column {e.column} ({e.location_source})."
 
     def audit_custom_access_form(self, controls: List[AccessibleNode]) -> List[CustomFormAuditIssue]:

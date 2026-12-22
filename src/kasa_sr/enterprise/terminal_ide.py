@@ -77,6 +77,22 @@ class TerminalReviewBuffer:
         self.current_input_caret: int = 0
         self.alternate_screen_active: bool = False
         self._next_block_id: int = 1
+        self.scope = None
+
+    def bind_scope(self, scope) -> None:
+        """Discard old terminal contents when the monitored window or pane changes."""
+        with self._lock:
+            if self.scope == scope:
+                return
+            self.scope = scope
+            self.logical_lines.clear()
+            self.blocks.clear()
+            self.total_lines_seen = 0
+            self.history_starts_at_line = 1
+            self.review_line_index = 0
+            self.current_input_buffer, self.current_input_caret = "", 0
+            self.alternate_screen_active = False
+            self._next_block_id = 1
 
     def set_input_state(self, text: str, caret_pos: int, is_password_prompt: bool = False) -> str:
         with self._lock:
@@ -92,8 +108,11 @@ class TerminalReviewBuffer:
         raw_lines: List[str],
         verified_exit_code: Optional[int] = None,
         is_progress_redraw: bool = False,
+        *, scope=None,
     ) -> List[TerminalBlock]:
         with self._lock:
+            if self.security.private_mode or (scope is not None and scope != self.scope):
+                return []
             return self._append_output_lines(raw_lines, verified_exit_code, is_progress_redraw)
 
     def _append_output_lines(
@@ -215,23 +234,29 @@ class TerminalReviewBuffer:
             for i in range(0, len(logical_line), self.terminal_width)
         ]
 
-    def history_snapshot(self) -> Tuple[int, List[str]]:
+    def history_snapshot(self, *, scope=None) -> Tuple[int, List[str]]:
         with self._lock:
+            if self.security.private_mode or (scope is not None and scope != self.scope):
+                return 1, []
             return self.history_starts_at_line, list(self.logical_lines)
 
-    def search(self, query: str) -> List[Tuple[int, str]]:
+    def search(self, query: str, *, scope=None) -> List[Tuple[int, str]]:
         q = query.lower()
-        start, lines = self.history_snapshot()
+        start, lines = self.history_snapshot(scope=scope)
         return [(start + idx, line) for idx, line in enumerate(lines) if q in line.lower()]
 
-    def review_blocks(self, kind: BlockKind) -> List[Tuple[int, str]]:
+    def review_blocks(self, kind: BlockKind, *, scope=None) -> List[Tuple[int, str]]:
         with self._lock:
+            if self.security.private_mode or (scope is not None and scope != self.scope):
+                return []
             return [(block.start_logical_line + index, line)
                     for block in self.blocks if block.kind == kind
                     for index, line in enumerate(block.logical_lines)]
 
     def navigate_block(self, kind: BlockKind, reverse: bool = True) -> Optional[TerminalBlock]:
         with self._lock:
+            if self.security.private_mode:
+                return None
             seq = reversed(self.blocks) if reverse else iter(self.blocks)
             for block in seq:
                 if block.kind == kind:

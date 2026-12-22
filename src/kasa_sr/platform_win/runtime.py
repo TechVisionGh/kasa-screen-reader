@@ -298,6 +298,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("toggle_browse_focus", self._toggle_mode_request)
         im.register_handler("access_recovery", self._access_recovery_request)
         im.register_handler("terminal_search", self._terminal_search_request)
+        im.register_handler("terminal_review_previous", lambda: self._terminal_review_scoped(-1))
+        im.register_handler("terminal_review_next", lambda: self._terminal_review_scoped(1))
+        im.register_handler("terminal_review_last", lambda: self._terminal_review_scoped(0))
         im.register_handler("ocr_focused", self._ocr_review_request)
         im.register_handler("ocr_selected_control", lambda: self._ocr_review_request("control"))
         im.register_handler("ocr_entire_screen", lambda: self._ocr_review_request("screen"))
@@ -2864,7 +2867,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             line = "Download complete. Installing now. Kasa will return when installation finishes."
             self.sr.speech.stop(clear_pending=True)
             self.say(line, SpeechPriority.URGENT_ALERT)
-            self._prepare_for_close()  # the installer ends this Kasa at once: save everything first
+            self._prepare_for_close(mark_normal=False)  # keep the marker until Kasa actually stops
             self._wait_spoken(getattr(self, "_say_all_run", 0), line)
             if self._stop.is_set():
                 try:
@@ -2930,7 +2933,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             pass
         return args
 
-    def _prepare_for_close(self) -> None:
+    def _prepare_for_close(self, mark_normal=True) -> None:
         """Save settings and places and note a normal close, before something outside Kasa ends it."""
         try:
             from ..core import run_marker
@@ -2938,7 +2941,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._remember_place()
             self.places.save()
             save_settings(self.sr.capture_settings())
-            run_marker.end(default_config_dir())
+            if mark_normal:
+                run_marker.end(default_config_dir())
         except Exception:
             self.log("saving before close failed:\n" + traceback.format_exc())
 
@@ -4884,6 +4888,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._ocr_watch_generation = getattr(self, "_ocr_watch_generation", 0) + 1
         self._ocr_watch_hwnd = None
         self._auto_ocr = False
+        terminal = getattr(getattr(self, "sr", None), "terminal", None)
+        scope = getattr(terminal, "scope", None)
+        if isinstance(scope, tuple) and scope[0] == "ocr":
+            terminal.bind_scope(None)
 
     def _ocr_watch_toggle(self) -> str:
         if getattr(self, "_ocr_watch_hwnd", None):
@@ -4898,6 +4906,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         generation = getattr(self, "_ocr_watch_generation", 0) + 1
         self._ocr_watch_generation = generation
         self._ocr_watch_hwnd = hwnd
+        self.sr.terminal.bind_scope(("ocr", hwnd, generation))
         threading.Thread(target=self._ocr_watch_loop, args=(hwnd, generation),
                          name="kasa-ocr-watch", daemon=True).start()
         return "Automatic screen reading on. New text in this window will be read."
@@ -4913,7 +4922,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         def eligible():
             return (active() and not self._focus_state()[0]
                     and not getattr(self, "secure", False)
-                    and not self.sr.speech.asleep)
+                    and not self.sr.speech.asleep
+                    and self.sr.terminal.scope == ("ocr", target, generation))
         while active():
             delay = 1.5
             try:
@@ -4938,7 +4948,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             if previous is not None and current:
                                 fresh = new_lines(previous, current, limit=None)
                                 if fresh and current_context():
-                                    self.sr.terminal.append_output_lines(fresh)
+                                    self.sr.terminal.append_output_lines(fresh, scope=("ocr", target, generation))
                                     # Monitor speech must not queue behind newer keyboard/focus speech.
                                     if current_context():
                                         self.sr.speech.speak_if_idle("\n".join(preview_lines(fresh, 8)))
@@ -6052,25 +6062,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._say_after_box(f"Saved {name} for this screen.")
         self._save_settings_soon()
 
+    def _terminal_review_scope(self):
+        from .winevents import foreground_window
+        if self._focus_state()[0] or getattr(self, "secure", False):
+            return None
+        hwnd = foreground_window()
+        if not hwnd or not self._keyboard_focus_is_current():
+            return None
+        if getattr(self, "_ocr_watch_hwnd", None) == hwnd:
+            return ("ocr", hwnd, self._ocr_watch_generation)
+        node = self._focus_node()
+        if node is not None and node.role == Role.TERMINAL and not node.is_protected and node.runtime_id:
+            return ("native", hwnd, node.runtime_id)
+        return None
+
+    def _terminal_review_scoped(self, step) -> str:
+        scope = self._terminal_review_scope()
+        if scope is None or scope != self.sr.terminal.scope:
+            return "No captured terminal output for this control. Open the terminal or start screen recognition."
+        result = self.sr._terminal_review(step, scope=scope)
+        return result if self._terminal_review_scope() == scope else "Terminal changed. Review canceled."
+
     def _terminal_search_request(self) -> str:
-        if self._focus_state()[0]:
-            return "Protected input. Terminal review is unavailable here."
-        threading.Thread(target=self._terminal_search, name="kasa-terminal-search", daemon=True).start()
+        scope = self._terminal_review_scope()
+        if scope is None or scope != self.sr.terminal.scope:
+            return "No captured terminal output for this control."
+        threading.Thread(target=self._terminal_search, args=(scope,), name="kasa-terminal-search", daemon=True).start()
         return ""
 
-    def _terminal_search(self) -> None:
+    def _terminal_search(self, scope) -> None:
         from ..enterprise.terminal_ide import BlockKind
         actions = ["Find text in terminal output", "Review errors", "Review prompts"]
-        answer = self._ask_user("Choose what to review.", "Kasa terminal review", choices=actions)
+        answer = self._ask_user("Choose what to review in the current terminal.", "Kasa terminal review", choices=actions)
         if answer == actions[0]:
             query = self._ask_user("Text to find in terminal output.", "Kasa terminal search")
             if not query:
                 return
-            matches = self.sr.terminal.search(query)
+            matches = self.sr.terminal.search(query, scope=scope)
         elif answer in actions[1:]:
             kind = BlockKind.ERROR if answer == actions[1] else BlockKind.PROMPT
-            matches = self.sr.terminal.review_blocks(kind)
+            matches = self.sr.terminal.review_blocks(kind, scope=scope)
         else:
+            return
+        if self._terminal_review_scope() != scope or self.sr.terminal.scope != scope:
+            self._say_after_box("Terminal changed. Review canceled.")
             return
         if not matches:
             self._say_after_box("No matching terminal output.")
@@ -9812,9 +9847,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     _steps.append(("enrich", time.monotonic()))
                     if discard_if_stale():
                         return
+                    scope = getattr(self.sr.terminal, "scope", None)
+                    next_scope = ("native", hwnd, node.runtime_id) if node.role == Role.TERMINAL else None
+                    if isinstance(scope, tuple) and scope[0] == "native" and scope != next_scope:
+                        self.sr.speech.drop_from("Terminal output")
                     if node.role == Role.TERMINAL:
                         self._terminal_lines = None
-                        if not node.is_protected and not self._focus_state()[0]:
+                        if (not node.is_protected and not self._focus_state()[0]
+                                and getattr(self, "_ocr_watch_hwnd", None) != hwnd):
+                            self.sr.terminal.bind_scope(("native", hwnd, node.runtime_id))
                             baseline = split_lines(reader.visible_text())
                             if discard_if_stale():
                                 return
@@ -9964,8 +10005,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._last_note = (text, time.monotonic())
         important = processing in (0, 1)  # ImportantAll / ImportantMostRecent
         self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=not important)
-        if "terminal" in activity.casefold() and not self._focus_state()[0]:
-            self.sr.terminal.append_output_lines(split_lines(text))
+        # Notifications from editor helper processes lack a verified terminal-pane
+        # identity. Announce them, but do not mix them into scoped terminal history.
 
     def _on_live_region(self, pid: int, text: str, alert: bool, sender) -> None:
         from ..core.calm import is_notification_container_label
@@ -11232,9 +11273,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         self._terminal_lines = current
         if fresh:
-            self.sr.terminal.append_output_lines(fresh)
-            self.sr.speech.speak("\n".join(preview_lines(fresh, 15)), priority=SpeechPriority.DIRECT_REQUEST,
-                                 defer_if_busy=True)
+            scope = self._terminal_review_scope()
+            if scope is None or scope[0] != "native" or scope != self.sr.terminal.scope or not valid():
+                return
+            self.sr.terminal.append_output_lines(fresh, scope=scope)
+            if valid() and self._terminal_review_scope() == scope:
+                self.sr.speech.speak("\n".join(preview_lines(fresh, 15)), priority=SpeechPriority.DIRECT_REQUEST,
+                                     defer_if_busy=True, app_name="Terminal output")
 
     def _note_focus_context(self, reader, node: AccessibleNode) -> None:
         """Like NVDA: say the groups focus has just moved into (a dialog, a named group, a list, a table),

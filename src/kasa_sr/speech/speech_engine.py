@@ -140,11 +140,15 @@ class SpeechEngine:
 
     def _make_backend(self, factories, start):
         """Start a driver candidate; no speech-engine lock is required."""
-        for index in range(start, len(factories)):
-            worker = BackendWorker(factories[index], on_idle=self._on_backend_idle)
-            if worker.start_error is None:
+        for index in (*range(start, len(factories)), *range(0, start)):
+            try:
+                worker = BackendWorker(factories[index], on_idle=self._on_backend_idle)
+            except Exception as exc:
+                self.recovery_events.append(f"Backend worker could not start: {type(exc).__name__}")
+                continue
+            if worker.start_error is None and worker.is_healthy():
                 return worker, index
-            self.recovery_events.append(f"Backend failed to start: {worker.start_error}")
+            self.recovery_events.append("Backend failed to start.")
             worker.close()
         return None, start
 
@@ -503,6 +507,9 @@ class SpeechEngine:
         with self._lock:
             if self.current_utterance is not None or self.deferred_queue:
                 return False
+            if self._backend_factories and (self.worker is None or not self.worker.is_healthy()
+                                            or self._recovery_token is not None):
+                return False  # monitor readings are ephemeral, not requests to replay after recovery
             if self.silenced(SpeechPriority.BACKGROUND):
                 return False
             self.speak(text, priority=SpeechPriority.BACKGROUND, app_name=app_name)
@@ -729,8 +736,16 @@ class SpeechEngine:
     def _schedule_recovery_locked(self, reason: str, preserve_current: bool = False) -> None:
         job = self._begin_recovery_locked(reason, preserve_current)
         if job is not None:
-            threading.Thread(target=self._complete_recovery, args=(job,),
-                             name="kasa-speech-recovery", daemon=True).start()
+            try:
+                threading.Thread(target=self._complete_recovery, args=(job,),
+                                 name="kasa-speech-recovery", daemon=True).start()
+            except Exception as exc:
+                # A process under memory/thread pressure must be able to retry, not
+                # remain permanently in the recovering state with an orphaned reservation.
+                if self._recovery_token is job[0]:
+                    self._recovery_token = None
+                    self._next_recovery_at = time.monotonic() + 2.0
+                self.recovery_events.append(f"Recovery worker could not start: {type(exc).__name__}")
 
     def _resume_unsent_locked(self) -> None:
         """Recheck current speech policy before playing text held during startup."""
@@ -798,8 +813,12 @@ class SpeechEngine:
             self._left_preferred_at = time.monotonic()
             old, factories, index = self.worker, self._backend_factories, self._preferred_index
             factory = factories[index]
-        worker = BackendWorker(factory, on_idle=self._on_backend_idle)
-        if worker.start_error is not None:
+        try:
+            worker = BackendWorker(factory, on_idle=self._on_backend_idle)
+        except Exception as exc:
+            self.recovery_events.append(f"Preferred worker could not start: {type(exc).__name__}")
+            return None
+        if worker.start_error is not None or not worker.is_healthy():
             worker.close()
             return None
         with self._lock:

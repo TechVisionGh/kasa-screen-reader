@@ -239,10 +239,13 @@ class KasaScreenReader:
             self.start_speech("eloquence")
         return "Dictionary reloaded."
 
-    def _terminal_review(self, step: int) -> str:
+    def _terminal_review(self, step: int, *, scope=None) -> str:
         from bisect import bisect_left
 
-        start, history = self.terminal.history_snapshot()
+        if scope != getattr(self, "_term_review_scope", None):
+            self._term_line = None
+            self._term_review_scope = scope
+        start, history = self.terminal.history_snapshot(scope=scope)
         positions = [start + offset for offset, line in enumerate(history) if line.strip()]
         if not positions:
             return "No terminal output yet."
