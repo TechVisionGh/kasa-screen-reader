@@ -45,10 +45,12 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Connect &braille display", "braille_reconnect"),
         ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"),
         ("&Windows list", "window_list"),
+        ("Reload a&dd-ons", "addons_reload"),
         ("Check for &updates", "check_update"),
         ("Send a &problem report...", "send_problem_report"),
     ]
     help_: List[Entry] = [
+        ("&Lessons...", "lessons"),
         ("&Search Kasa commands...", "open_help_search"),
         ("&Keyboard help on or off", "toggle_keyboard_help"),
         ("Kasa &version", "app_version"),
@@ -67,7 +69,8 @@ def tool_buttons() -> List[Tuple[str, str]]:
 
 
 def help_buttons() -> List[Tuple[str, str]]:
-    return [("&Search Kasa commands...", "open_help_search"), ("&Keyboard help on or off", "toggle_keyboard_help"),
+    return [("&Lessons...", "lessons"), ("&Search Kasa commands...", "open_help_search"),
+            ("&Keyboard help on or off", "toggle_keyboard_help"),
             ("Kasa &version", "app_version")]
 
 

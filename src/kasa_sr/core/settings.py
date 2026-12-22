@@ -92,6 +92,7 @@ class UserSettings:
     auto_describe_images: bool = True   # describe pictures as you reach them ("Image may contain ...")
     startup_sound: bool = True          # chime when Kasa starts and stops
     # WhatsApp (from the Chat Media Access add-on): read the open chat as it changes.
+    beta_updates: bool = False          # also take test versions (beta.json) as soon as they are published
     check_updates: bool = True          # look for a newer Kasa on start and every few hours; asks before installing
     skip_update_version: str = ""       # "Skip this version" in the update question
     start_at_sign_in: bool = True       # Kasa starts by itself when you sign in to Windows
@@ -109,6 +110,8 @@ class UserSettings:
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
     whatsapp_hide_numbers: bool = True  # "Maybe Ama +233 ..." is read "Ama" (Kasa+Shift+U)
+    # Before Send, Pay or Confirm on a money screen: hear the amount in words and the number in groups.
+    payment_check: bool = True
     whatsapp_auto_read_more: bool = True  # press "Read more" for you and read the whole long message
     chat_announcements: bool = True
     chat_announce_outgoing: bool = True

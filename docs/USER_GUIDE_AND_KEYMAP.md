@@ -262,6 +262,7 @@ with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
 | Up and Down Arrow | In a text box: say the line you move to. Says "blank" on an empty line. |
 | Shift with the arrows | Select text; Kasa says what was selected or unselected. |
 | Kasa+4 | Check an amount in the box you are on: Kasa reads it in words, then digit by digit, and warns about odd commas or two decimal points. |
+| Kasa+Shift+4 | Check a payment on this screen: the amount in words, the phone or account number in small groups, and the network it usually belongs to. Kasa also says this by itself when you reach Send, Pay or Confirm on a money screen. PINs and passwords are never read. |
 | Kasa+Shift+M | Private mode on or off: nothing you type in protected boxes is spoken. |
 
 Kasa never speaks what you type in password boxes. It says "star" for each character instead.
@@ -1307,3 +1308,27 @@ if you prefer less verbosity; explicit table navigation still works.
 ### Classic touch-style keyboard review
 
 Shift+Numpad Plus on the desktop layout or Kasa+Shift+Semicolon on the laptop layout opens touch-style keyboard review. Left and Right walk the exposed objects in reading order within the active window. Up goes to the parent, Down to the first child, Enter explicitly activates, and Escape restores ordinary navigation. Physical touchscreen gestures are not implemented by this mode.
+
+
+## Lessons
+
+Kasa menu (Kasa+K), Help, Lessons. Kasa teaches its keys one step at a time while you use the computer for real:
+moving with the keyboard, Kasa's reading keys, and reading web pages. Each step names the key as it is in your
+keyboard profile, and says the step again if you press two other keys. Open Lessons again to stop or repeat a step.
+
+## Remote help for teachers
+
+While you help someone (Kasa+Alt+PageDown), open remote help again and choose "Send a spoken note". What you type is
+spoken on their computer as "Your helper says ...", without taking over their keyboard.
+
+## Add-ons
+
+An add-on is a small data file that renames badly labelled controls or keeps Kasa quiet on clutter in one program.
+Put files named something.kasa.json in %APPDATA%\KasaScreenReader\app_addons and choose Reload add-ons in the
+Kasa menu (Tools). Add-ons hold only data, never program code, so they are safe to share. The format is described
+at the top of src/kasa_sr/core/app_addons.py.
+
+## Test versions (beta)
+
+Kasa settings, General, "Get test versions (beta) before everyone else". Testers get every new Kasa as soon as it
+is published; everyone else gets the tested version once a week.

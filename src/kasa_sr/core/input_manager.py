@@ -139,6 +139,8 @@ class InputManager:
             GestureBinding("Kasa+PageDown", "speech_rate_down", "Speak slower"),
             GestureBinding("Kasa+P", "cycle_punctuation", "Cycle punctuation level: none, some, most, all"),
             GestureBinding("Kasa+4", "verify_amount", "Verify the amount in the focused field: words and digits"),
+            GestureBinding("Kasa+Shift+4", "payment_check",
+                           "Check this payment: the amount in words, the number in groups and its usual network"),
             GestureBinding("Kasa+A", "assistant_summon", "Kasa Assistant: talk to it now"),
             GestureBinding("Kasa+Shift+F8", "assistant_wake_phrase", "Turn Kasa Assistant wake phrase on or off"),
             GestureBinding("Kasa+Ctrl+F8", "offline_assistant", "Dictate a WhatsApp draft with Kasa Assistant"),

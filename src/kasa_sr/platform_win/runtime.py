@@ -224,6 +224,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("access_datasheet_review", lambda: self._studio_review_request("access_datasheet"))
         im.register_handler("capcut_visual_review", lambda: self._studio_review_request("capcut_visual"))
         im.register_handler("banking_review", lambda: self._studio_review_request("banking"))
+        im.register_handler("payment_check", self._payment_check_now)
+        im.register_handler("lessons", self._lessons_request)
+        im.register_handler("addons_reload", lambda: self._load_app_addons(say=True))
+        self._load_app_addons()
         im.register_handler("telecom_review", lambda: self._studio_review_request("telecom"))
         im.register_handler("live_music_review", lambda: self._studio_review_request("live_music"))
         im.register_handler("watchdog_status", lambda: self._watch_health().summary())
@@ -388,7 +392,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             from .. import __version__
             from ..core.updater import check
-            info = check(__version__)
+            info = check(__version__, beta=bool(getattr(self.sr.settings, 'beta_updates', False)))
         except Exception as exc:
             self.log(f"update check skipped: {type(exc).__name__}")
             return
@@ -2861,7 +2865,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from .. import __version__
             from ..core import updater
             try:
-                info = getattr(self, "_update", None) or updater.check(__version__)
+                info = getattr(self, "_update", None) or updater.check(__version__, beta=bool(getattr(self.sr.settings, 'beta_updates', False)))
             except Exception:
                 self.say("Could not check for updates. Check the internet connection.", SpeechPriority.DIRECT_REQUEST)
                 return
@@ -3633,6 +3637,59 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except Exception:
                     self.log("speech restart failed:\n" + traceback.format_exc())
 
+    def _payment_fields(self):
+        """(label, value, protected) for the edit boxes on this screen: the web page in browse mode, else the
+        window's edit controls through UI Automation. Nothing is typed or changed."""
+        pairs = []
+        buffer = getattr(self, "buffer", None)
+        if self.mode in ("browse", "focus") and buffer is not None and getattr(buffer, "items", None):
+            for item in buffer.items:
+                if item.kind in ("edit", "combo box", "spin button"):
+                    pairs.append((item.name or "", item.value or "", item.protected))
+            return pairs
+        import ctypes
+        reader = self.sr_reader()
+        root = reader._uia.ElementFromHandle(ctypes.windll.user32.GetForegroundWindow())
+        edits = root.FindAll(4, reader._uia.CreatePropertyCondition(30003, 50004))  # Edit controls
+        for i in range(min(edits.Length, 40)):
+            try:
+                el = edits.GetElement(i)
+                protected = bool(el.GetCurrentPropertyValue(30019))  # IsPassword
+                value = "" if protected else str(el.GetCurrentPropertyValue(30045) or "")
+                pairs.append((str(el.CurrentName or ""), value, protected))
+            except Exception:
+                continue
+        return pairs
+
+    def _payment_check_text(self) -> str:
+        from ..apps.payment_guard import check_payment, fields_from_pairs, looks_like_money_screen
+        from .uia_adapter import foreground_window_title
+        if getattr(self, "secure", False) or self.sr.security.private_mode:
+            return ""
+        fields = fields_from_pairs(self._payment_fields())
+        if not looks_like_money_screen([foreground_window_title()] + [f.label for f in fields]):
+            return ""
+        check = check_payment(fields)
+        return check.speech() if check else ""
+
+    def _payment_check_later(self, runtime_id) -> None:
+        """Said after the button itself, only while you are still on it."""
+        try:
+            text = self._payment_check_text()
+        except Exception:
+            self.log("payment check failed:\n" + traceback.format_exc())
+            return
+        last = getattr(self, "_prev_spoken_node", None)
+        if text and last is not None and last.runtime_id == runtime_id:
+            self.say(text, SpeechPriority.DIRECT_REQUEST)
+
+    def _payment_check_now(self) -> str:
+        try:
+            return self._payment_check_text() or "No amount or recipient number found on this screen."
+        except Exception:
+            self.log("payment check failed:\n" + traceback.format_exc())
+            return "Could not read this screen's payment fields."
+
     def _read_window_title(self) -> str:
         from .uia_adapter import foreground_window_title
         return foreground_window_title() or "No window title."
@@ -4156,6 +4213,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.stop_if_older(action[1])
                 elif action == "stop_speech":
                     self.sr.speech.stop(clear_pending=True)
+                    self._lesson_feed(None, action)
                 elif action == "pause_resume_speech":
                     self.sr.speech.pause_or_resume()
                 elif action == "toggle_capslock":
@@ -4224,6 +4282,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # A queued action can be a tuple containing typed text or a user-defined label.
                 # Log only the event shape; do not log key payloads.
                 self.log(f"key dispatch: gesture={bool(gesture)} action={bool(action)} mode={self.mode}")
+            if getattr(self, "_lesson", None) is not None:
+                self._lesson_feed(gesture, action)
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
                     self._speak_current_key_feedback(action[1], action[2])
@@ -5310,10 +5370,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _remote_menu_box(self) -> None:
         if getattr(self, "_remote", None) is not None:
-            answer = self._ask_user("A remote help session is on. End it now?", "Kasa remote help",
-                                    choices=["End the session", "Keep it"], selected=0)
+            note = "Send a spoken note to the person you help"
+            helping = getattr(self, "_remote_role", "") == "controller"
+            choices = ([note] if helping else []) + ["End the session", "Keep it"]
+            answer = self._ask_user("A remote help session is on.", "Kasa remote help", choices=choices, selected=0)
             if answer == "End the session":
                 self._remote_end("Remote session ended.")
+            elif answer == note:
+                self._remote_send_note()
             return
         get, give = ("Get help: let a helper hear and control this computer",
                      "Help someone: hear and control their computer")
@@ -5363,6 +5427,85 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.say("Connected. You hear their computer now. Press Kasa, Alt and Page Up to control it; Kasa key "
                      "and F11 brings you back to your own computer.", SpeechPriority.DIRECT_REQUEST)
 
+    def _load_app_addons(self, say: bool = False) -> str:
+        """Read the add-on files (data only: labels and quiet rules for one program each)."""
+        from ..core.app_addons import AddonSet, addon_folder, load_addons
+        try:
+            self._app_addons, problems = load_addons()
+        except Exception:
+            self._app_addons, problems = AddonSet(), []
+            self.log("add-ons failed to load:\n" + traceback.format_exc())
+        count = len(self._app_addons.addons)
+        self.log(f"add-ons: {count} loaded, {len(problems)} refused")
+        for line in problems:
+            self.log("add-on refused: " + line)
+        if not say:
+            return ""
+        text = f"{count} add-on{'' if count == 1 else 's'} loaded."
+        if problems:
+            text += f" {len(problems)} could not be used; the reasons are in the Kasa log."
+        if not count and not problems:
+            text = f"No add-ons. Put add-on files in {addon_folder()}."
+        return text
+
+    # ---------------------------------------------------------------- lessons
+    def _lessons_request(self) -> str:
+        threading.Thread(target=self._lessons_box, name="kasa-lessons", daemon=True).start()
+        return ""
+
+    def _lessons_box(self) -> None:
+        from ..core.lessons import LessonRun, by_title, titles
+        if getattr(self, "_lesson", None) is not None:
+            answer = self._ask_user("A lesson is running.", "Kasa lessons",
+                                    choices=["Stop the lesson", "Say the step again", "Keep going"], selected=0)
+            if answer == "Stop the lesson":
+                self._lesson = None
+                self.say("Lesson stopped.", SpeechPriority.DIRECT_REQUEST)
+            elif answer == "Say the step again" and self._lesson is not None:
+                self.say(self._lesson.instruction(), SpeechPriority.DIRECT_REQUEST)
+            return
+        answer = self._ask_user("Kasa lessons teach the keys step by step while you use the computer. "
+                                "Choose a lesson.", "Kasa lessons", choices=titles(), selected=0)
+        lesson = by_title(answer or "")
+        if lesson is None:
+            return
+        self._lesson = LessonRun(lesson, self._gesture_for_command)
+        # After the box closes and focus is read, so the first step is not cut off.
+        threading.Timer(1.2, lambda: self._lesson is not None and self.say(
+            self._lesson.start(), SpeechPriority.DIRECT_REQUEST)).start()
+
+    def _gesture_for_command(self, command: str):
+        for binding in self.sr.input_manager.bindings.values():
+            if binding.command == command:
+                return binding.gesture
+        return None
+
+    def _lesson_feed(self, gesture, action) -> None:
+        run = getattr(self, "_lesson", None)
+        if run is None:
+            return
+        from ..core.input_manager import canonical_gesture
+        from ..core.lessons import key_tokens
+        command = None
+        if isinstance(gesture, str) and gesture:
+            binding = self.sr.input_manager.bindings.get(canonical_gesture(gesture))
+            command = binding.command if binding else None
+        reply = run.feed(key_tokens(gesture, action, command))
+        if run.finished:
+            self._lesson = None
+        if reply:
+            # A moment later, after what the key itself makes Kasa say.
+            threading.Timer(0.8, lambda: self.say(reply, SpeechPriority.DIRECT_REQUEST)).start()
+
+    def _remote_send_note(self) -> None:
+        """Teachers: say something on the student's computer without taking over their keyboard."""
+        from ..remote.session import note_message
+        text = self._ask_user("Type what the person you help should hear, then press Enter.", "Kasa remote help")
+        remote = getattr(self, "_remote", None)
+        if text and text.strip() and remote is not None:
+            remote.send(note_message(text))
+            self.say("Note sent.", SpeechPriority.DIRECT_REQUEST)
+
     def _remote_toggle_control(self) -> str:
         if getattr(self, "_remote", None) is None or getattr(self, "_remote_role", "") != "controller":
             return "Not helping anyone. Start remote help with Kasa, Alt and Page Down."
@@ -5397,6 +5540,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          else "The other computer left the session.", SpeechPriority.DIRECT_REQUEST)
         elif kind == "speak" and role == "controller":
             self.sr.speech.speak(data["text"], priority=SpeechPriority.KEYBOARD_NAV, app_name="Remote")
+        elif kind == "note" and role == "controlled":
+            # Only ever spoken, never acted on. Your helper's words, so you know who is talking.
+            self.say("Your helper says: " + data["text"], SpeechPriority.URGENT_ALERT)
         elif kind == "key" and role == "controlled" and self.hook is not None:
             self.hook.send_remote_key(data["vk"], data["scan"], data["down"], data["ext"])
 
@@ -11474,6 +11620,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             sr.braille.render_node(node)
             sr.magnifier.track_node(node)
             text = node.to_summary(focus=True)
+            addons = getattr(self, "_app_addons", None)
+            if addons is not None and addons.addons and not node.is_protected:
+                silent, label = addons.apply(node.app_name, node.automation_id or "", node.name or "")
+                if silent:
+                    return  # an add-on for this program asked for quiet here
+                if label:
+                    text = text.replace(node.name, label, 1) if node.name and node.name in text else f"{label}, {text}"
             from ..core.focus_context import is_task_switcher_label, task_switcher_item_name
             switching_name = task_switcher_item_name(node)
             if switching_name is not None:
@@ -11533,6 +11686,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 after = int((time.monotonic() - getattr(self, "_last_key_time", 0.0)) * 1000)
                 self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}"
                          + (f" after_key={after}ms" if after < 5000 else ""))
+            if node.role == Role.BUTTON and getattr(sr.settings, "payment_check", True) and not node.is_protected:
+                from ..apps.payment_guard import is_pay_button
+                if is_pay_button(node.name):
+                    threading.Thread(target=self._payment_check_later, args=(node.runtime_id,),
+                                     name="kasa-payment-check", daemon=True).start()
             if node.window_title == "Desktop" and node.role == Role.LIST_ITEM:
                 self._desktop_said = time.monotonic()
                 self._desktop_item = node.name

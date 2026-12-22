@@ -1,0 +1,53 @@
+name: Promote beta to stable
+
+# Once a week, the release beta testers have had for at least a day becomes the update for everyone.
+# Run it by hand (Actions, Promote beta to stable, Run workflow) to promote sooner.
+on:
+  schedule:
+    - cron: '17 9 * * 1'   # Mondays 09:17 UTC (09:17 in Accra)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Promote even if the beta is less than a day old'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kasa-windows-update
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Copy beta.json to version.json
+        env:
+          PYTHONPATH: src
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          test -f beta.json || { echo "No beta release yet."; exit 0; }
+          beta=$(python -c 'import json; print(json.load(open("beta.json"))["version"])')
+          stable=$(python -c 'import json; print(json.load(open("version.json"))["version"])')
+          if ! python -c 'from kasa_sr.core.updater import is_newer; import sys; sys.exit(not is_newer(*sys.argv[1:]))' "$beta" "$stable"; then
+            echo "Stable $stable is already up to date."; exit 0
+          fi
+          age_days=$(( ( $(date +%s) - $(git log -1 --format=%ct -- beta.json) ) / 86400 ))
+          if [ "$FORCE" != "true" ] && [ "$age_days" -lt 1 ]; then
+            echo "Beta $beta is $age_days days old; it is promoted once testers have had it a day."; exit 0
+          fi
+          cp beta.json version.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add version.json
+          git commit -m "Offer Kasa Screen Reader $beta to everyone (weekly stable)"
+          git push origin HEAD:main

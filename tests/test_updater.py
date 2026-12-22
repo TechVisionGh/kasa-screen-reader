@@ -97,3 +97,32 @@ class TestResumableDownload(unittest.TestCase):
         from kasa_sr.core.updater import mirror_urls
         self.assertEqual(len(mirror_urls("https://raw.githubusercontent.com/o/r/abc1234/x.exe")), 3)
         self.assertEqual(mirror_urls("https://example.com/x.exe"), ["https://example.com/x.exe"])
+
+
+class TestBetaChannel(unittest.TestCase):
+    """Beta testers get every release; everyone else gets the stable ones."""
+
+    def _check(self, stable, beta, use_beta):
+        from unittest import mock
+        from kasa_sr.core import arch, updater
+
+        def fake(url, current, timeout):
+            v = beta if "beta.json" in url else stable
+            if v is None:
+                raise OSError("404")
+            return updater.UpdateInfo(v, f"https://github.com/TechVisionGh/kasa-screen-reader/releases/download/"
+                                         f"v{v}/KasaSetup-{v}-x64.exe", "a" * 64)
+        with mock.patch.object(updater, "_fetch", side_effect=fake), \
+             mock.patch.object(arch, "build_arch", return_value="x64"):
+            info = updater.check("0.55.100", beta=use_beta)
+        return info.version if info else None
+
+    def test_stable_users_ignore_the_beta(self):
+        self.assertEqual(self._check("0.55.101", "0.55.105", False), "0.55.101")
+
+    def test_beta_users_get_the_newest(self):
+        self.assertEqual(self._check("0.55.101", "0.55.105", True), "0.55.105")
+        self.assertEqual(self._check("0.55.106", "0.55.105", True), "0.55.106")
+
+    def test_no_beta_file_yet(self):
+        self.assertEqual(self._check("0.55.101", None, True), "0.55.101")

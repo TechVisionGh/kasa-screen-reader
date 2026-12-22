@@ -20,6 +20,8 @@ from typing import Optional, Tuple
 
 REPO = "TechVisionGh/kasa-screen-reader"
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/version.json"
+# Every release goes here first; version.json (everyone) gets the stable ones (weekly, or marked stable).
+BETA_URL = f"https://raw.githubusercontent.com/{REPO}/main/beta.json"
 
 
 @dataclass
@@ -62,15 +64,30 @@ def official_release(info: UpdateInfo) -> bool:
     return info.url in (base + "-x64.exe", base + "-ARM64.exe", base + "-x86.exe")
 
 
-def check(current: str, timeout: float = 6.0) -> Optional[UpdateInfo]:
-    """The newer version, or None if Kasa is up to date (or the check could not be made)."""
+def _fetch(base_url: str, current: str, timeout: float) -> Optional[UpdateInfo]:
     # A different query each time skips GitHub's 5 minute cache, so a version published a minute ago is seen.
-    url = f"{VERSION_URL}?t={int(time.time())}"
+    url = f"{base_url}?t={int(time.time())}"
     req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
         from .arch import build_arch
         info = parse_info(json.loads(resp.read(65536).decode("utf-8")), build_arch())
-    return info if info and official_release(info) and is_newer(info.version, current) else None
+    return info if info and official_release(info) else None
+
+
+def check(current: str, timeout: float = 6.0, beta: bool = False) -> Optional[UpdateInfo]:
+    """The newer version, or None if Kasa is up to date (or the check could not be made). With ``beta``, the
+    newest of the test and stable versions."""
+    found = [_fetch(VERSION_URL, current, timeout)]
+    if beta:
+        try:
+            found.append(_fetch(BETA_URL, current, timeout))
+        except Exception:
+            pass  # no beta published yet: stable is still offered
+    best = None
+    for info in found:
+        if info and is_newer(info.version, current) and (best is None or is_newer(info.version, best.version)):
+            best = info
+    return best
 
 
 def mirror_urls(url: str) -> list:
