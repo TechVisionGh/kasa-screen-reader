@@ -9,6 +9,7 @@ Plain logic: the Windows side only supplies the chain of containers above the fo
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
@@ -91,3 +92,14 @@ def announce(previous: Sequence[Container], current: Sequence[Container], window
     """What to say before the focused item, or '' (moving inside the same groups says nothing extra)."""
     words = [c.speech() for c in entered(previous, current) if c.worth_saying(window_title, focus_name)]
     return ", ".join(w for w in words if w)
+
+
+_STATE_CLASS = re.compile(r"focus|hover|(^|[-_:])active($|[-_:])", re.IGNORECASE)
+
+
+def stable_class(class_name: str) -> str:
+    """A web element's class without the ones a page adds only while it has focus or the mouse ("ProseMirror"
+    becomes "ProseMirror ProseMirror-focused" a moment after focus arrives). Otherwise the same message box
+    counted as a new focus and was read twice after Alt+Tab (22 December)."""
+    words = (class_name or "").split()
+    return " ".join(w for w in words if not _STATE_CLASS.search(w))
