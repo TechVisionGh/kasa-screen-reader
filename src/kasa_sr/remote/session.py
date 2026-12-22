@@ -36,6 +36,14 @@ def speak_message(text: str) -> str:
     return json.dumps({"t": "speak", "text": (text or "")[:MAX_TEXT]})
 
 
+MAX_NOTE = 500
+
+
+def note_message(text: str) -> str:
+    """A spoken note from the helper (a teacher: "now press Tab twice"), heard on the student's computer."""
+    return json.dumps({"t": "note", "text": " ".join((text or "").split())[:MAX_NOTE]})
+
+
 def key_message(vk: int, scan: int, down: bool, ext: bool) -> str:
     return json.dumps({"t": "key", "vk": int(vk), "scan": int(scan), "down": bool(down), "ext": bool(ext)})
 
@@ -59,6 +67,8 @@ def parse(message: str) -> dict:
         return {}
     if kind == "peer":
         return {"t": "peer", "joined": bool(data.get("joined"))}
+    if kind == "note" and isinstance(data.get("text"), str) and data["text"].strip():
+        return {"t": "note", "text": " ".join(data["text"].split())[:MAX_NOTE]}
     return {}
 
 

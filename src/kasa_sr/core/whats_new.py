@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.0": "New: Kasa reads the amount and number back before you press Send or Pay, Kasa plus Shift plus 4 checks a payment, lessons in the Kasa menu teach the keys, teachers can send spoken notes in remote help, safe add-ons, and a beta updates option.",
     "0.55.106": "Kasa no longer reads a web page's message box twice when you switch back to the browser, for example in ChatGPT after Alt plus Tab.",
     "0.55.105": "Kasa no longer says minus 1 of minus 1 after items in Windows Settings and other apps that report no position.",
     "0.55.104": "Kasa now comes in a 32-bit version for 32-bit Windows 10, as well as the 64-bit one. Each updates itself with its own kind. Camera reading and natural voices still need the 64-bit Kasa.",

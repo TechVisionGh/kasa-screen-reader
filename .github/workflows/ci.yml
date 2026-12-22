@@ -87,7 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python -c 'from kasa_sr import __version__; print(__version__)')
-          published=$(python -c 'import json; print(json.load(open("version.json"))["version"])')
+          # The newest version offered anywhere: beta.json gets every release, version.json the stable ones.
+          published=$(python -c 'import json,os; from kasa_sr.core.updater import is_newer; vs=[json.load(open(f))["version"] for f in ("version.json","beta.json") if os.path.exists(f)]; best=vs[0]; [best:=v for v in vs if is_newer(v,best)]; print(best)')
           if ! python -c 'from kasa_sr.core.updater import is_newer; import sys; sys.exit(not is_newer(*sys.argv[1:]))' "$version" "$published"; then
             exit 0
           fi
@@ -125,6 +126,7 @@ jobs:
 
           export KASA_RELEASE_VERSION="$version" KASA_RELEASE_TAG="$tag" KASA_RELEASE_ASSET="$asset" KASA_RELEASE_HASH="$digest"
           export KASA_RELEASE_ASSET_X86="$asset_x86" KASA_RELEASE_HASH_X86="$digest_x86"
+          if git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[stable]'; then export KASA_STABLE=1; else export KASA_STABLE=0; fi
           python - <<'PY'
           import json
           import os
@@ -151,10 +153,16 @@ jobs:
                   "sha256": os.environ["KASA_RELEASE_HASH_X86"],
               },
           }
-          Path("version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          text = json.dumps(manifest, indent=2) + "\n"
+          # Every release goes to testers (beta.json). Everyone else (version.json) gets it when the release is
+          # marked [stable], or on the weekly promotion (promote-stable.yml).
+          Path("beta.json").write_text(text, encoding="utf-8")
+          if os.environ.get("KASA_STABLE") == "1":
+              Path("version.json").write_text(text, encoding="utf-8")
           PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add version.json
-          git commit -m "Offer Kasa Screen Reader $version in the updater"
+          git add beta.json version.json
+          if [ "${KASA_STABLE:-0}" = "1" ]; then channel="everyone"; else channel="beta testers"; fi
+          git commit -m "Offer Kasa Screen Reader $version to $channel"
           git push origin HEAD:main
