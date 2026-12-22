@@ -176,7 +176,8 @@ Write-Host "Built $ExePath (SHA256: $Hash)"
 # Smoke test the frozen build
 & "dist\KasaScreenReader\KasaConsole.exe" --diag
 if ($LASTEXITCODE -ne 0) { throw "Frozen build failed its --diag smoke test." }
-if ($env:GITHUB_ACTIONS -eq "true") {
+# The vision pack and natural voices are 64-bit downloads: the 32-bit Kasa says so instead of offering them.
+if ($env:GITHUB_ACTIONS -eq "true" -and $Arch -ne "x86") {
     # Download the vision pack the way a user would, then read handwriting with it in the frozen program.
     & "dist\KasaScreenReader\KasaConsole.exe" --install-vision-pack
     if ($LASTEXITCODE -ne 0) { throw "The frozen build could not install the vision pack." }
