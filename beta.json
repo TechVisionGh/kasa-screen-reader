@@ -1,10 +1,10 @@
 {
-  "version": "0.56.7",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.7/KasaSetup-0.56.7-x64.exe",
-  "sha256": "27912985192e9a304a0e4fad2aeeb94a3a204ecdf6bb45737581a2ad461e5b70",
-  "notes": "WhatsApp: when a message menu is open (Reply, Delete and so on), Enter and Space now activate the item you chose instead of jumping to the message box, so deleting a message works.",
+  "version": "0.56.8",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.8/KasaSetup-0.56.8-x64.exe",
+  "sha256": "3bf3bbdfadd8f123084f02de3d30cd0d773dfed76dc32f7d522c97b4a0041ac7",
+  "notes": "WhatsApp: when a message menu is open and WhatsApp drops focus out of it on its own, Kasa now holds the menu open so you can reach Delete, instead of landing back in the chat.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.7/KasaSetup-0.56.7-x86.exe",
-    "sha256": "d06d21dafdca65138129de19e35681cc4420212209ef3f7749027ba90a59eab0"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.8/KasaSetup-0.56.8-x86.exe",
+    "sha256": "9b178883af3cad78a14a2bf587dc4b4ad63b9dfa197c2ad29c5933b7137a2cb3"
   }
 }
