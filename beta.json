@@ -1,10 +1,10 @@
 {
-  "version": "0.56.2",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.2/KasaSetup-0.56.2-x64.exe",
-  "sha256": "e93e57a166d3cad5bdf2c65fc125fdca90e4e8de2a89edcaafb8de5a02b5d772",
-  "notes": "WhatsApp: Read more now opens on very long messages too. Kasa looks for the button from the end of the message, where it is.",
+  "version": "0.56.3",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.3/KasaSetup-0.56.3-x64.exe",
+  "sha256": "a7975b0b3061984c09d2aea93280987d48a53d883f8d15d03a3548eb9682f825",
+  "notes": "Lessons now open their own practice window, or a practice web page for the web lesson. A lesson only listens there, so using WhatsApp or another program meanwhile is never called the wrong key.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.2/KasaSetup-0.56.2-x86.exe",
-    "sha256": "c314f79d06c91f2b16d4362625eafcdd127206c6f9eb4fd6ba06234b93b391ba"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.3/KasaSetup-0.56.3-x86.exe",
+    "sha256": "6577ad01eb96199b87574624b2c7e9ac2d545549e3e19644bb00b08b030bc5ac"
   }
 }
