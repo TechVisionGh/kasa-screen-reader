@@ -1,10 +1,10 @@
 {
-  "version": "0.56.3",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.3/KasaSetup-0.56.3-x64.exe",
-  "sha256": "a7975b0b3061984c09d2aea93280987d48a53d883f8d15d03a3548eb9682f825",
-  "notes": "Lessons now open their own practice window, or a practice web page for the web lesson. A lesson only listens there, so using WhatsApp or another program meanwhile is never called the wrong key.",
+  "version": "0.56.4",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.4/KasaSetup-0.56.4-x64.exe",
+  "sha256": "c6e4dde0a656b6a9f3f888dc7fc5c153844162cf38bc33317c2c50ae64101347",
+  "notes": "When NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: no second voice, and every key goes to that screen reader. Kasa says it is back when that screen reader is turned off.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.3/KasaSetup-0.56.3-x86.exe",
-    "sha256": "6577ad01eb96199b87574624b2c7e9ac2d545549e3e19644bb00b08b030bc5ac"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.4/KasaSetup-0.56.4-x86.exe",
+    "sha256": "6bba23ba45a614ef3f58b5f54736728d2095f6a4fdf6701d2031bd94547f1b67"
   }
 }
