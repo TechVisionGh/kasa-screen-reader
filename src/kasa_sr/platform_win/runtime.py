@@ -3150,13 +3150,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._last_nav_key = self._last_move_key = self._last_key_time = time.monotonic()
                 self._urgent.put(("wa_escape", getattr(self, "_focused_hwnd", 0)))
                 self._wake.set()
-        if vk in (0x24, 0x23) and not mods and not getattr(self, "_wa_composer", False):
+        wa_menu_open = getattr(self, "_wa_menu_open", False)
+        if vk in (0x24, 0x23) and not mods and not getattr(self, "_wa_composer", False) and not wa_menu_open:
             node = self._focus_node()
             if node is not None and self._is_wa_message(node):
                 # WhatsApp does not move along its chat or message list with Home and End (focus went to the
                 # page itself on 15 December): Kasa goes to the first or last row, as NVDA users expect.
                 return "wa:home" if vk == 0x24 else "wa:end"
-        if vk in (0x0D, 0x20) and not mods and not getattr(self, "_wa_composer", False):
+        if vk in (0x0D, 0x20) and not mods and not getattr(self, "_wa_composer", False) and not wa_menu_open:
             node = self._focus_node()
             from ..apps.wa_actions import opens_popup
             if node is not None and node.role == Role.BUTTON and opens_popup(node.name):
@@ -3165,11 +3166,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # Not after Play, Pause, Download or Close: no popup comes, and the search is slow.
                 threading.Thread(target=self._wa_popup_check, args=(getattr(self, "_focused_hwnd", 0),
                                  time.monotonic()), name="kasa-wa-popup", daemon=True).start()
-        if not getattr(self, "_wa_composer", False) and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"}):
+        if (not getattr(self, "_wa_composer", False) and not wa_menu_open
+                and (vk == 0x5D and not mods or vk == 0x79 and mods == {"Shift"})):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)):
                 return "wa:menu"  # the context key or Shift+F10 on a message: its options (Reply, Copy, Forward...)
-        if not getattr(self, "_wa_composer", False) and vk in (0x43, 0x0D):
+        if not getattr(self, "_wa_composer", False) and not wa_menu_open and vk in (0x43, 0x0D):
             node = self._focus_node()
             if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)):
                 if vk == 0x43 and mods == {"Ctrl"}:
@@ -10109,6 +10111,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     from ..apps.whatsapp import is_composer
                     self._wa_composer = (self._wa_active and node.role == Role.EDIT
                                          and is_composer(node.name, node.automation_id))
+                    # A WhatsApp context menu is open (its items are focused). While it is, Kasa must not treat
+                    # Enter, Space, Home, End or the context key as message shortcuts: WhatsApp still reports the
+                    # message behind the menu as focused, so those would reply to it or jump to the box instead
+                    # of activating the menu item the user chose (owner, delete-message menu, 23 December).
+                    self._wa_menu_open = self._wa_active and node.role in (Role.MENU_ITEM, Role.MENU)
                     self.echo.reset()
                     self._last_edit_selection = None
                     self._char_before_caret = self._text_before_caret = None
