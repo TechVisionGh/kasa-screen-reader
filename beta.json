@@ -1,10 +1,10 @@
 {
-  "version": "0.56.1",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.1/KasaSetup-0.56.1-x64.exe",
-  "sha256": "c3363df96007d2625d4cca676523e81f5ecb941bc6655ef5026d43a8e39969cf",
-  "notes": "New setting in Keyboard: in password boxes, Kasa can say each letter you type instead of star. The screen still shows dots, and the letters are kept nowhere: not in speech history, braille, the speech viewer or remote help.",
+  "version": "0.56.2",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.2/KasaSetup-0.56.2-x64.exe",
+  "sha256": "e93e57a166d3cad5bdf2c65fc125fdca90e4e8de2a89edcaafb8de5a02b5d772",
+  "notes": "WhatsApp: Read more now opens on very long messages too. Kasa looks for the button from the end of the message, where it is.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.1/KasaSetup-0.56.1-x86.exe",
-    "sha256": "fcff761ed2cff9e795520f8c8f21a0fef4addfd18d78136b8f3a205b5eba34c8"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.2/KasaSetup-0.56.2-x86.exe",
+    "sha256": "c314f79d06c91f2b16d4362625eafcdd127206c6f9eb4fd6ba06234b93b391ba"
   }
 }
