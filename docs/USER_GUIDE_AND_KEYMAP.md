@@ -62,7 +62,8 @@ guide.
 | Keys | What it does |
 | --- | --- |
 | Kasa+1 | Keyboard help on or off. While it is on, press any key to hear what it does; nothing happens. Press Kasa+1 again to finish. |
-| Kasa+F1 | Search the list of Kasa commands by name. |
+| Kasa+F1 | Open the Getting started tutorial: what Kasa is and how to start it, stop it and use it. Read it with the arrow keys, or press Play on the page to listen. |
+| Kasa+Shift+F1 | Read the list of Kasa commands and their keys: arrow through it, type a letter to jump. |
 | Kasa+Shift+H | Usage hints on or off, such as "Press Enter to type" on a text box. Off by default. |
 | Kasa+F2 | Send the next key straight to the program, without Kasa using it. |
 

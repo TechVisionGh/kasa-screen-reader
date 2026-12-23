@@ -5548,6 +5548,23 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
 
+    def _open_getting_started(self) -> str:
+        # The help key opens a readable, listenable tutorial in the browser: arrow through it, or press Play on the
+        # page to hear it read aloud. It holds its place when the person switches away and comes back.
+        import os
+        import tempfile
+        from ..core.tutorial import page
+        path = os.path.join(tempfile.gettempdir(), "kasa-getting-started.html")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(page())
+            os.startfile(path)  # your usual browser
+        except OSError as exc:
+            self.log(f"getting-started page failed: {type(exc).__name__}")
+            return "The Getting started guide could not open."
+        return ("Opening the Getting started guide in your browser. Arrow through it to read, "
+                "or press Play on the page to listen.")
+
     def _open_practice_page(self) -> None:
         import os
         import tempfile
@@ -12194,6 +12211,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("kasa_version", self._kasa_version)
         im.register_handler("window_list", self._window_list)
         im.register_handler("open_help_search", self._command_list)
+        im.register_handler("open_getting_started", self._open_getting_started)
         im.register_handler("system_tray", self._system_tray)
         im.register_handler("windows_keys_help", self._windows_keys_help)
         im.register_handler("cycle_speech_mode", self._cycle_speech_mode)
