@@ -5549,48 +5549,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
 
     def _open_getting_started(self) -> str:
-        # The help key opens a readable, listenable tutorial in its own Kasa window, like the JAWS help window and
+        # The help key opens a readable, listenable tutorial in its own Kasa window, like the JAWS help window, and
         # unlike a web page, so Windows never asks how to open an HTML file. Arrow through the text to read it, or
-        # press Play to hear it read aloud (Pause and Stop too). The window holds its place when the person switches
-        # away; listening pauses in the background and carries on when they return.
+        # press Play to hear it read aloud in Kasa's own voice (Pause and Stop too) rather than a Windows voice. The
+        # window holds its place when the person switches away; listening pauses in the background and carries on
+        # when they return, so they can try a key and come back.
         import subprocess
         import threading
         from ..core import tutorial
         title = tutorial.TITLE
         ps_lines = ",".join(f"'{ps_quote(line)}'" for line in tutorial.lines())
+        self._tutorial_text = tutorial.speech_text()
+        # The buttons send plain words back to Kasa, which speaks them in its own voice; no Windows synthesizer here.
         script = (
             "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
-            "Add-Type -AssemblyName System.Speech; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "function Send($m){ [Console]::Out.WriteLine($m); [Console]::Out.Flush() } "
             "$f=New-Object Windows.Forms.Form; "
             f"$f.Text='{ps_quote(title)}'; $f.StartPosition='CenterScreen'; "
             "$f.ClientSize=New-Object Drawing.Size(580,480); "
             "$f.MinimumSize=New-Object Drawing.Size(420,320); "
             "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,10,556,20); $l.Anchor=13; "
-            "$l.Text='Read with your arrow keys, or press Play to listen.'; "
+            "$l.Text='Read with your arrow keys, or press Play to listen in Kasa''s voice.'; "
             "$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,36,556,384); $t.Anchor=15; "
             "$t.Multiline=$true; $t.ReadOnly=$true; $t.ScrollBars='Vertical'; $t.WordWrap=$true; "
             f"$t.AccessibleName='{ps_quote(title)}'; $t.BackColor=[Drawing.SystemColors]::Window; "
             f"$t.Lines=@({ps_lines}); $t.Select(0,0); "
-            "$say=[string]::Join(' ',$t.Lines); "
-            "$sp=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            "$st=@{paused=$false; auto=$false}; "
             "$play=New-Object Windows.Forms.Button; $play.SetBounds(12,430,130,38); $play.Anchor=6; $play.Text='&Play'; "
-            "$play.Add_Click({ if($st.paused){ $sp.Resume(); $st.paused=$false } "
-            "else { $sp.SpeakAsyncCancelAll(); [void]$sp.SpeakAsync($say) } }); "
+            "$play.Add_Click({ Send('PLAY') }); "
             "$pause=New-Object Windows.Forms.Button; $pause.SetBounds(150,430,130,38); $pause.Anchor=6; $pause.Text='P&ause'; "
-            "$pause.Add_Click({ if($sp.State -eq 'Speaking'){ $sp.Pause(); $st.paused=$true; $st.auto=$false } }); "
+            "$pause.Add_Click({ Send('PAUSE') }); "
             "$stop=New-Object Windows.Forms.Button; $stop.SetBounds(288,430,130,38); $stop.Anchor=6; $stop.Text='&Stop'; "
-            "$stop.Add_Click({ $sp.SpeakAsyncCancelAll(); $st.paused=$false; $st.auto=$false }); "
+            "$stop.Add_Click({ Send('STOP') }); "
             "$close=New-Object Windows.Forms.Button; $close.SetBounds(438,430,130,38); $close.Anchor=10; $close.Text='&Close'; "
             "$close.Add_Click({ $f.Close() }); $f.CancelButton=$close; "
-            "$f.Add_Deactivate({ if($sp.State -eq 'Speaking'){ $sp.Pause(); $st.paused=$true; $st.auto=$true } }); "
-            "$f.Add_Activated({ if($st.auto){ $sp.Resume(); $st.paused=$false; $st.auto=$false } }); "
-            "$f.Add_FormClosed({ $sp.SpeakAsyncCancelAll(); $sp.Dispose() }); "
+            "$f.Add_Deactivate({ Send('BLUR') }); $f.Add_Activated({ Send('FOCUS') }); "
+            "$f.Add_FormClosed({ Send('STOP') }); "
             "$f.Controls.AddRange(@($l,$t,$play,$pause,$stop,$close)); "
             "$f.Add_Shown({$f.Activate(); $t.Focus(); $t.Select(0,0)}); [void]$f.ShowDialog()")
         try:
             proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     creationflags=0x08000000)
         except OSError as exc:
             self.log(f"getting-started window failed: {type(exc).__name__}")
@@ -5598,7 +5597,52 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._getting_started_proc = proc
         threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-help-front",
                          daemon=True).start()
+        threading.Thread(target=self._tutorial_watch, args=(proc,), name="kasa-help-listen",
+                         daemon=True).start()
         return ("Opening the Getting started guide. Arrow through it to read, or press Play to listen.")
+
+    def _tutorial_watch(self, proc) -> None:
+        # Listen to the guide window's Play, Pause, Stop and focus signals, and speak in Kasa's own voice.
+        auto = {"paused": False}
+        try:
+            for raw in iter(proc.stdout.readline, b""):
+                token = raw.strip()
+                try:
+                    if token == b"PLAY":
+                        self._tutorial_play()
+                        auto["paused"] = False
+                    elif token == b"PAUSE":
+                        self._tutorial_pause()
+                        auto["paused"] = False
+                    elif token == b"STOP":
+                        self.sr.speech.stop(clear_pending=True)
+                        auto["paused"] = False
+                    elif token == b"BLUR":
+                        if self._tutorial_pause():
+                            auto["paused"] = True
+                    elif token == b"FOCUS" and auto["paused"]:
+                        self._tutorial_play()
+                        auto["paused"] = False
+                except Exception:
+                    self.log("tutorial control failed:\n" + traceback.format_exc())
+        except (OSError, ValueError):
+            pass
+        proc.wait()
+
+    def _tutorial_play(self) -> None:
+        engine = self.sr.speech
+        if getattr(engine, "paused", False):
+            engine.pause_or_resume()  # carry on from where it paused
+        else:
+            self.say(getattr(self, "_tutorial_text", ""), SpeechPriority.DIRECT_REQUEST)
+
+    def _tutorial_pause(self) -> bool:
+        # Pause the reading if it is speaking. Returns True only if this call actually paused it.
+        engine = self.sr.speech
+        if not getattr(engine, "paused", False) and getattr(engine, "current_utterance", None) is not None:
+            engine.pause_or_resume()
+            return True
+        return False
 
     def _open_practice_page(self) -> None:
         import os
