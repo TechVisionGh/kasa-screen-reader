@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.5": "New: About Kasa, in the Help menu, reads the author, licence and build details. Your authorship is now built into Kasa and provable, while the code stays free and open for everyone to add to.",
     "0.56.4": "When NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: no second voice, and every key goes to that screen reader. Kasa says it is back when that screen reader is turned off.",
     "0.56.3": "Lessons now open their own practice window, or a practice web page for the web lesson. A lesson only listens there, so using WhatsApp or another program meanwhile is never called the wrong key.",
     "0.56.2": "WhatsApp: Read more now opens on very long messages too. Kasa looks for the button from the end of the message, where it is.",

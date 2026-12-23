@@ -62,6 +62,11 @@ $env:PYTHONPATH = "build/protected-src"
 & $py -m unittest discover -s tests
 if ($LASTEXITCODE -ne 0) { throw "Protected-source regression tests failed." }
 
+# Stamp the build: Git commit, time and a hash of the original source, so a built Kasa can prove which public
+# source it came from (core/provenance.py, read by "About Kasa" and --about).
+& $py scripts/write_build_info.py build/protected-src/kasa_sr src/kasa_sr
+if ($LASTEXITCODE -ne 0) { throw "Could not write the build stamp." }
+
 $common = @(
     "--noconfirm", "--clean",
     "--paths", "build/protected-src",
@@ -82,6 +87,7 @@ $common = @(
     "--exclude-module", "pywin", "--exclude-module", "tkinter",
     "--add-data", "docs;docs",
     "--add-data", "LICENSE;.",
+    "--add-data", "build\protected-src\kasa_sr\_build_info.json;kasa_sr",
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
     "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech",
     "--add-data", "src\kasa_sr\apps\reaper_bridge.lua;kasa_sr\apps"
