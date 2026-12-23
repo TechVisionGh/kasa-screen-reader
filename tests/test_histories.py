@@ -75,6 +75,31 @@ class TestPickList(unittest.TestCase):
         self.assertEqual(p.key("escape"), ("Closed.", True))
         self.assertEqual(PickList("Empty", [], str, str).opening(), "Empty: empty.")
 
+    def test_command_list_arrows_and_letter_jump(self):
+        # Mirrors the Kasa+F1 command list: arrow to read "description. Keys: ..." and type a letter to jump
+        # to the next command that starts with it (wrapping), like the JAWS keystroke list.
+        entries = [("Announce the time", "Kasa+T"), ("Battery status", "Kasa+B"),
+                   ("Read current line", "Kasa+Up")]
+        say = lambda e: f"{e[0]}. Keys: {e[1].replace('+', ', ')}."
+        pick = None
+
+        def jump(letter, _current):
+            letter = letter.lower()
+            n = len(pick.entries)
+            for step in range(1, n + 1):
+                idx = (pick.pos + step) % n
+                if pick.entries[idx][0].lower().startswith(letter):
+                    pick.pos = idx
+                    return pick.current()
+            return f"No command starts with {letter}."
+
+        pick = PickList("Kasa commands", entries, say, lambda e: "", jump, "help")
+        self.assertEqual(pick.key("down"), ("Battery status. Keys: Kasa, B., 2 of 3", False))
+        self.assertEqual(pick.key("r"), ("Read current line. Keys: Kasa, Up., 3 of 3", False))
+        self.assertEqual(pick.key("a"), ("Announce the time. Keys: Kasa, T., 1 of 3", False))  # wraps to top
+        self.assertEqual(pick.key("z"), ("No command starts with z.", False))
+        self.assertEqual(pick.key("enter"), ("", True))  # read-only: Enter closes, runs nothing
+
 
 class TestRuntime(unittest.TestCase):
     def make(self):

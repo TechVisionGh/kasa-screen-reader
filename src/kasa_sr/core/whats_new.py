@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.17": "Kasa+F1 now opens a readable list of every command: arrow Up and Down to hear each one and its keys, type a letter to jump, Escape to close. Like the JAWS keystroke list. The Kasa menu item is now Read the command list.",
     "0.56.16": "The busy-page fix from the last version now covers every browser, Firefox included, not only Chrome and Edge.",
     "0.56.15": "Browsing is steadier on busy pages: when the browser's own window frame flickers into focus as a page re-renders, Kasa keeps your page and place instead of rereading the same heading.",
     "0.56.14": "Housekeeping: restarting speech with Ctrl+Alt+K is no longer logged or reported as a speech fault, so the health summaries reflect real problems only.",

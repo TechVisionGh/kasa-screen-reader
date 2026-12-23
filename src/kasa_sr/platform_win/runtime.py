@@ -12193,6 +12193,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("about_kasa", self._about_kasa)
         im.register_handler("kasa_version", self._kasa_version)
         im.register_handler("window_list", self._window_list)
+        im.register_handler("open_help_search", self._command_list)
         im.register_handler("system_tray", self._system_tray)
         im.register_handler("windows_keys_help", self._windows_keys_help)
         im.register_handler("cycle_speech_mode", self._cycle_speech_mode)
@@ -12572,6 +12573,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "" if switch_to(entry[0]) else "Windows did not let Kasa switch to that window."
         return self._open_pick(PickList("Windows", windows, lambda w: w[1], choose,
                                         help_text="Up and Down to choose, Enter to switch, Escape to close."))
+
+    def _command_list(self) -> str:
+        # The help list JAWS users expect: arrow through every Kasa command and hear what it does and which
+        # keys run it, type a letter to jump to the next command that starts with it, Escape to close. Read
+        # only, so nothing runs by accident from here.
+        from ..core.histories import PickList
+
+        def spoken_keys(gesture: str) -> str:
+            # "Kasa+Ctrl+V" reads clearly as "Kasa, Control, V"; raw plus signs read as "plus".
+            parts = [p for p in gesture.split("+") if p]
+            names = {"Ctrl": "Control", "Alt": "Alt", "Shift": "Shift", "Win": "Windows"}
+            return ", ".join(names.get(p, p) for p in parts)
+
+        seen, entries = set(), []
+        for binding in self.sr.input_manager.bindings.values():
+            desc = (getattr(binding, "description", "") or "").strip()
+            if not desc or binding.command in seen:
+                continue
+            seen.add(binding.command)
+            entries.append((desc, binding.gesture))
+        entries.sort(key=lambda e: e[0].lower())
+
+        def say_entry(entry) -> str:
+            desc, gesture = entry
+            keys = spoken_keys(gesture)
+            return f"{desc}. Keys: {keys}." if keys else f"{desc}. No key assigned."
+
+        def jump(letter, _current):
+            letter = letter.lower()
+            pick = self._pick
+            if pick is None:
+                return None
+            count = len(pick.entries)
+            for step in range(1, count + 1):
+                idx = (pick.pos + step) % count
+                if pick.entries[idx][0].lower().startswith(letter):
+                    pick.pos = idx
+                    return pick.current()
+            return f"No command starts with {letter}."
+
+        return self._open_pick(PickList(
+            "Kasa commands", entries, say_entry, lambda entry: "", on_letter=jump,
+            help_text=("Up and Down arrow to read each command and its keys. "
+                       "Type a letter to jump to a command. Escape to close.")))
 
     def _system_tray(self) -> str:
         if self.hook is None:
