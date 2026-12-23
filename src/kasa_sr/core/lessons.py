@@ -1,7 +1,9 @@
 """Built-in lessons: Kasa teaches its own keys, one step at a time, while you really use the computer.
 
 Each step asks for a key, waits, and says well done when you press it. Keys still do their normal job, so
-practice is real. A step names the key as it is in *your* keyboard profile, because it checks the command
+practice is real. A lesson opens its own practice place (a Kasa window, or a practice web page for the web
+lesson) and only listens while that place is in front: switch to WhatsApp and the lesson waits silently
+instead of calling every key there wrong. A step names the key as it is in *your* keyboard profile, because it checks the command
 (read window title), not the physical key. Two wrong keys in a row and the step is said again.
 
 Tokens a step can accept:
@@ -29,12 +31,41 @@ class Lesson:
     intro: str
     steps: Tuple[Step, ...]
     outro: str
+    place: str = "window"          # "window": Kasa's practice window; "web": a practice page in the browser
+
+
+PRACTICE_TITLE = "Kasa lessons practice"   # both the window and the web page carry it in their title
+
+
+def listens(front_title: str) -> bool:
+    """A lesson hears keys only while its practice window or page is the window in front."""
+    return PRACTICE_TITLE.lower() in (front_title or "").lower()
+
+
+PRACTICE_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Kasa lessons practice page</title></head>
+<body>
+<h1>Kasa lessons practice page</h1>
+<p>This page is for practising. Nothing here goes anywhere.</p>
+<h2>Fruits of Ghana</h2>
+<p>Mangoes are sweetest in the dry season.</p>
+<p><a href="#pawpaw">Read about pawpaw</a></p>
+<h2>Pawpaw</h2>
+<p id="pawpaw">Pawpaw is soft and orange inside.</p>
+<p><a href="#search">Go to the search box</a></p>
+<h2>Search</h2>
+<form onsubmit="return false"><label for="search">Search fruits</label>
+<input id="search" type="search"> <button type="button">Search</button></form>
+<h2>The end</h2>
+<p>Well done for reaching the end of the page.</p>
+</body></html>
+"""
 
 
 LESSONS: Tuple[Lesson, ...] = (
     Lesson(
         "Moving with the keyboard",
-        "Lesson one: moving with the keyboard. Each key still works as normal while you practise.",
+        "Lesson one: moving with the keyboard, in the practice window. Each key still works as normal.",
         (
             Step("Press Tab to move to the next control.", ("nav:9",)),
             Step("Press Shift and Tab together to move back.", ("nav:9:shift",)),
@@ -47,7 +78,7 @@ LESSONS: Tuple[Lesson, ...] = (
     ),
     Lesson(
         "Kasa's reading keys",
-        "Lesson two: Kasa's own reading keys. They only read; nothing on the screen changes.",
+        "Lesson two: Kasa's own reading keys, in the practice window. They only read; nothing changes.",
         (
             Step("Press {key} to hear the focused control again.", ("cmd:say_focus",), "say_focus"),
             Step("Press {key} to hear the title of the window in front.", ("cmd:read_window_title",),
@@ -60,7 +91,7 @@ LESSONS: Tuple[Lesson, ...] = (
     ),
     Lesson(
         "Reading web pages",
-        "Lesson three: reading web pages. Open a web page in your browser first, then start this lesson.",
+        "Lesson three: reading web pages, on a practice page in your browser.",
         (
             Step("Press Down arrow to read the page line by line.", ("browse:down",)),
             Step("Press H to jump to the next heading.", ("browse:h",)),
@@ -71,6 +102,7 @@ LESSONS: Tuple[Lesson, ...] = (
                  "toggle_browse_focus"),
         ),
         "Lesson three is done. H for headings, K for links, F for fields, and Down arrow to read.",
+        place="web",
     ),
 )
 
@@ -100,6 +132,11 @@ class LessonRun:
 
     def start(self) -> str:
         return f"{self.lesson.intro} {self.instruction()}"
+
+    def resume(self) -> str:
+        """Said when you come back to the practice window or page after using something else."""
+        self.misses = 0
+        return f"Back to the lesson. {self.instruction()}"
 
     def instruction(self) -> str:
         step = self.step()

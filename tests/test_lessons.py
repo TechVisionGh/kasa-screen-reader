@@ -42,3 +42,31 @@ class Lessons(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PracticePlaceTests(unittest.TestCase):
+    """A lesson listens only in its own practice window or page, so WhatsApp keys are never called wrong."""
+
+    def test_listens_only_in_the_practice_place(self):
+        from kasa_sr.core.lessons import listens
+        self.assertTrue(listens("Kasa lessons practice"))
+        self.assertTrue(listens("Kasa lessons practice page - Google Chrome"))
+        self.assertFalse(listens("WhatsApp"))
+        self.assertFalse(listens(""))
+
+    def test_web_lesson_uses_the_practice_page(self):
+        from kasa_sr.core.lessons import PRACTICE_PAGE, PRACTICE_TITLE
+        self.assertEqual(by_title("Reading web pages").place, "web")
+        self.assertEqual(by_title("Moving with the keyboard").place, "window")
+        self.assertIn(f"<title>{PRACTICE_TITLE}", PRACTICE_PAGE)
+        for needed in ("<h2>", "<a href", "<input"):
+            self.assertIn(needed, PRACTICE_PAGE)
+
+    def test_coming_back_repeats_the_step_and_forgets_misses(self):
+        run = LessonRun(LESSONS[0], lambda c: None)
+        run.feed(["nav:40"])
+        self.assertEqual(run.misses, 1)
+        said = run.resume()
+        self.assertTrue(said.startswith("Back to the lesson."))
+        self.assertIn("Tab", said)
+        self.assertEqual(run.misses, 0)

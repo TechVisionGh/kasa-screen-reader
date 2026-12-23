@@ -5467,6 +5467,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             answer = self._ask_user("A lesson is running.", "Kasa lessons",
                                     choices=["Stop the lesson", "Say the step again", "Keep going"], selected=0)
             if answer == "Stop the lesson":
+                self._close_practice()
                 self._lesson = None
                 self.say("Lesson stopped.", SpeechPriority.DIRECT_REQUEST)
             elif answer == "Say the step again" and self._lesson is not None:
@@ -5477,10 +5478,119 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         lesson = by_title(answer or "")
         if lesson is None:
             return
-        self._lesson = LessonRun(lesson, self._gesture_for_command)
-        # After the box closes and focus is read, so the first step is not cut off.
-        threading.Timer(1.2, lambda: self._lesson is not None and self.say(
-            self._lesson.start(), SpeechPriority.DIRECT_REQUEST)).start()
+        self._close_practice()
+        run = LessonRun(lesson, self._gesture_for_command)
+        self._lesson = run
+        if lesson.place == "web":
+            self._open_practice_page()
+        else:
+            self._open_practice_window(run)
+        threading.Thread(target=self._lesson_watch, args=(run,), name="kasa-lesson-watch", daemon=True).start()
+
+    @staticmethod
+    def _front_title() -> str:
+        """The title of the window in front. InternalGetWindowText never waits on a busy program."""
+        import ctypes
+        u32 = ctypes.windll.user32
+        hwnd = u32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        buf = ctypes.create_unicode_buffer(512)
+        u32.InternalGetWindowText(hwnd, buf, 512)
+        return buf.value
+
+    def _open_practice_window(self, run) -> None:
+        """A real Kasa window to practise in, like the settings window: a list, a box, a check box, buttons.
+        Closing it ends the lesson."""
+        import subprocess
+        from ..core.lessons import PRACTICE_TITLE
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "$f=New-Object Windows.Forms.Form; "
+            f"$f.Text='{ps_quote(PRACTICE_TITLE)}'; $f.StartPosition='CenterScreen'; "
+            "$f.ClientSize=New-Object Drawing.Size(460,330); $f.MaximizeBox=$false; "
+            "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,10,436,36); "
+            "$l.Text='Practise here. Close this window to end the lesson.'; "
+            "$t=New-Object Windows.Forms.ListBox; $t.SetBounds(12,50,436,110); $t.AccessibleName='Fruits'; "
+            "$t.Items.AddRange(@('Apple','Banana','Mango','Orange','Pawpaw','Pineapple')); $t.SelectedIndex=0; "
+            "$e=New-Object Windows.Forms.TextBox; $e.SetBounds(12,170,436,24); $e.AccessibleName='Practice box'; "
+            "$e.Text='Type anything here'; "
+            "$k=New-Object Windows.Forms.CheckBox; $k.SetBounds(12,204,436,24); $k.Text='Practice check box'; "
+            "$s=New-Object Windows.Forms.Button; $s.SetBounds(12,284,200,32); $s.Text='Say the step again'; "
+            "$s.Add_Click({[Console]::Out.WriteLine('STEP'); [Console]::Out.Flush()}); "
+            "$c=New-Object Windows.Forms.Button; $c.SetBounds(248,284,200,32); $c.Text='Close lesson'; "
+            "$c.Add_Click({$f.Close()}); $f.CancelButton=$c; "
+            "$f.Controls.AddRange(@($l,$t,$e,$k,$s,$c)); "
+            "$f.Add_Shown({$f.Activate(); $t.Focus()}); [void]$f.ShowDialog()")
+        try:
+            proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        except OSError as exc:
+            self.log(f"lesson window failed: {type(exc).__name__}")
+            self._lesson = None
+            self.say("The lesson window could not open.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._practice_proc = proc
+        threading.Thread(target=self._bring_to_front, args=(PRACTICE_TITLE,), name="kasa-lesson-front",
+                         daemon=True).start()
+
+        def wait() -> None:
+            for raw in iter(proc.stdout.readline, b""):
+                if raw.strip() == b"STEP" and self._lesson is run:
+                    self.say(run.instruction(), SpeechPriority.DIRECT_REQUEST)
+            proc.wait()
+            if self._lesson is run and not run.finished:
+                self._lesson = None
+                self.say("Lesson closed.", SpeechPriority.DIRECT_REQUEST)
+
+        threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
+
+    def _open_practice_page(self) -> None:
+        import os
+        import tempfile
+        from ..core.lessons import PRACTICE_PAGE
+        path = os.path.join(tempfile.gettempdir(), "kasa-lessons-practice.html")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(PRACTICE_PAGE)
+            os.startfile(path)  # your usual browser
+        except OSError as exc:
+            self.log(f"lesson page failed: {type(exc).__name__}")
+            self._lesson = None
+            self.say("The practice page could not open.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self.say("Opening the practice page in your browser.", SpeechPriority.DIRECT_REQUEST)
+
+    def _close_practice(self) -> None:
+        proc = getattr(self, "_practice_proc", None)
+        self._practice_proc = None
+        if proc is not None and proc.poll() is None:
+            self._lesson = None  # so its closing is not announced as the new lesson closing
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def _lesson_watch(self, run) -> None:
+        """Start the lesson when its practice place comes to the front, wait silently while you are elsewhere,
+        and say the step again when you come back."""
+        from ..core.lessons import listens
+        started, here, began = False, False, time.monotonic()
+        while self._lesson is run and not run.finished:
+            now_here = listens(self._front_title())
+            if now_here and not here:
+                time.sleep(0.6)  # after Kasa reads the window and its first control
+                if self._lesson is not run:
+                    break
+                self.say(run.resume() if started else run.start(), SpeechPriority.DIRECT_REQUEST)
+                started = True
+            here = now_here
+            if not started and time.monotonic() - began > 60:
+                if self._lesson is run:
+                    self._lesson = None
+                    self.log("lesson: practice place never came to the front")
+                break
+            time.sleep(0.4)
 
     def _gesture_for_command(self, command: str):
         for binding in self.sr.input_manager.bindings.values():
@@ -5492,6 +5602,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         run = getattr(self, "_lesson", None)
         if run is None:
             return
+        from ..core.lessons import listens
+        if not listens(self._front_title()):
+            return  # you are using another program: the lesson waits instead of calling your keys wrong
         from ..core.input_manager import canonical_gesture
         from ..core.lessons import key_tokens
         command = None
