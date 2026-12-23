@@ -5549,48 +5549,54 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
 
     def _open_getting_started(self) -> str:
-        # The help key opens the tutorial in its own Kasa window, like the JAWS help window and unlike a web page,
-        # so Windows never asks how to open an HTML file. The guide sits in a read-only rich text box that reads as
-        # a document: arrow down for the next line, with no "item N of M" because it is not a list. The Spacebar
-        # plays, pauses and resumes a spoken reading in Kasa's own voice, the way JAWS plays its help with a key.
-        # Switching away pauses and holds the reading; coming back puts focus on the text so you read on or press
-        # Space to listen on.
+        # The help key opens the tutorial as a small course in its own Kasa window, like the JAWS help window and
+        # unlike a web page, so Windows never asks how to open an HTML file. A lesson list sits on top; the chosen
+        # lesson's text, which reads as a document with the arrow keys, sits below. The Spacebar plays, pauses and
+        # resumes a spoken reading of the current lesson in a dedicated natural voice, separate from Kasa's cursor
+        # speech, so the reading is never cut off by what the keys announce.
         import subprocess
         import threading
         from ..core import tutorial
         title = tutorial.TITLE
-        ps_lines = ",".join(f"'{ps_quote(line)}'" for line in tutorial.lines())
-        self._tutorial_text = tutorial.speech_text()
-        # Each control writes its word straight to standard output (no helper function, which an event handler may
-        # not see in scope), and Kasa, reading that output, speaks in its own voice.
+        self._tutorial_chapter = 0
+        titles = ",".join(f"'{ps_quote(t)}'" for t in tutorial.chapter_titles())
+        chaps = ",".join(
+            "@(" + ",".join(f"'{ps_quote(line)}'" for line in tutorial.chapter_lines(i)) + ")"
+            for i in range(len(tutorial.chapter_titles())))
         w = "[Console]::Out.WriteLine"
         script = (
             "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            f"$chaps=@({chaps}); "
             "$f=New-Object Windows.Forms.Form; "
             f"$f.Text='{ps_quote(title)}'; $f.StartPosition='CenterScreen'; $f.KeyPreview=$true; "
-            "$f.ClientSize=New-Object Drawing.Size(580,480); "
-            "$f.MinimumSize=New-Object Drawing.Size(420,320); "
-            "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,10,556,38); $l.Anchor=13; "
-            "$l.Text='Arrow keys read the guide. Spacebar plays, pauses and resumes listening. Stop button or Alt S stops.'; "
-            "$r=New-Object Windows.Forms.RichTextBox; $r.SetBounds(12,52,556,368); $r.Anchor=15; "
+            "$f.ClientSize=New-Object Drawing.Size(600,520); "
+            "$f.MinimumSize=New-Object Drawing.Size(440,360); "
+            "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,8,576,20); $l.Anchor=13; "
+            "$l.Text='Choose a lesson, then Tab to the text and read with the arrow keys. Spacebar listens.'; "
+            "$lc=New-Object Windows.Forms.Label; $lc.SetBounds(12,32,576,18); $lc.Anchor=13; $lc.Text='Lessons:'; "
+            "$c=New-Object Windows.Forms.ListBox; $c.SetBounds(12,52,576,112); $c.Anchor=13; "
+            "$c.AccessibleName='Lessons'; "
+            f"$c.Items.AddRange(@({titles})); "
+            "$lt=New-Object Windows.Forms.Label; $lt.SetBounds(12,170,576,18); $lt.Anchor=13; $lt.Text='Lesson:'; "
+            "$r=New-Object Windows.Forms.RichTextBox; $r.SetBounds(12,190,576,278); $r.Anchor=15; "
             "$r.ReadOnly=$true; $r.Multiline=$true; $r.WordWrap=$true; $r.DetectUrls=$false; $r.HideSelection=$false; "
             f"$r.AccessibleName='{ps_quote(title)}'; $r.BackColor=[Drawing.SystemColors]::Window; "
-            f"$r.Lines=@({ps_lines}); $r.Select(0,0); "
-            "$play=New-Object Windows.Forms.Button; $play.SetBounds(12,430,130,38); $play.Anchor=6; $play.Text='&Play'; "
-            f"$play.Add_Click({{ {w}('PLAY'); [Console]::Out.Flush(); $r.Focus() }}); "
-            "$pause=New-Object Windows.Forms.Button; $pause.SetBounds(150,430,130,38); $pause.Anchor=6; $pause.Text='P&ause'; "
-            f"$pause.Add_Click({{ {w}('PAUSE'); [Console]::Out.Flush(); $r.Focus() }}); "
-            "$stop=New-Object Windows.Forms.Button; $stop.SetBounds(288,430,130,38); $stop.Anchor=6; $stop.Text='&Stop'; "
-            f"$stop.Add_Click({{ {w}('STOP'); [Console]::Out.Flush(); $r.Focus() }}); "
-            "$close=New-Object Windows.Forms.Button; $close.SetBounds(438,430,130,38); $close.Anchor=10; $close.Text='&Close'; "
+            f"$c.Add_SelectedIndexChanged({{ $i=$c.SelectedIndex; if($i -ge 0){{ $r.Lines=$chaps[$i]; $r.Select(0,0); {w}(\"CHAP $i\"); [Console]::Out.Flush() }} }}); "
+            "$play=New-Object Windows.Forms.Button; $play.SetBounds(12,478,110,34); $play.Anchor=6; $play.Text='&Play'; "
+            f"$play.Add_Click({{ {w}('PLAY'); [Console]::Out.Flush() }}); "
+            "$pause=New-Object Windows.Forms.Button; $pause.SetBounds(130,478,110,34); $pause.Anchor=6; $pause.Text='P&ause'; "
+            f"$pause.Add_Click({{ {w}('PAUSE'); [Console]::Out.Flush() }}); "
+            "$stop=New-Object Windows.Forms.Button; $stop.SetBounds(248,478,110,34); $stop.Anchor=6; $stop.Text='&Stop'; "
+            f"$stop.Add_Click({{ {w}('STOP'); [Console]::Out.Flush() }}); "
+            "$close=New-Object Windows.Forms.Button; $close.SetBounds(478,478,110,34); $close.Anchor=10; $close.Text='&Close'; "
             "$close.Add_Click({ $f.Close() }); $f.CancelButton=$close; "
             f"$f.Add_KeyDown({{ param($s,$e) if($e.KeyCode -eq 'Space'){{ {w}('TOGGLE'); [Console]::Out.Flush(); $e.SuppressKeyPress=$true }} }}); "
             f"$f.Add_Deactivate({{ {w}('BLUR'); [Console]::Out.Flush() }}); "
-            "$f.Add_Activated({ $r.Focus() }); "
             f"$f.Add_FormClosed({{ {w}('STOP'); [Console]::Out.Flush() }}); "
-            "$f.Controls.AddRange(@($l,$r,$play,$pause,$stop,$close)); "
-            "$f.Add_Shown({$f.Activate(); $r.Focus(); $r.Select(0,0)}); [void]$f.ShowDialog()")
+            "$f.Controls.AddRange(@($l,$lc,$c,$lt,$r,$play,$pause,$stop,$close)); "
+            "$c.SelectedIndex=0; "
+            "$f.Add_Shown({$f.Activate(); $c.Focus()}); [void]$f.ShowDialog()")
         try:
             proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -5604,10 +5610,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          daemon=True).start()
         threading.Thread(target=self._tutorial_watch, args=(proc,), name="kasa-help-listen",
                          daemon=True).start()
-        return ("Opening the Getting started guide. Arrow keys read it; press the Spacebar to listen.")
+        return ("Opening the Getting started course. Choose a lesson and read it, or press the Spacebar to listen.")
 
     def _tutorial_watch(self, proc) -> None:
-        # Listen to the guide window's keys and buttons, and speak in Kasa's own voice.
+        # Listen to the course window's keys and buttons, and read the current lesson in a dedicated natural voice.
         self.log("getting-started: listening for controls")
         try:
             for raw in iter(proc.stdout.readline, b""):
@@ -5616,44 +5622,102 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     continue
                 self.log(f"getting-started control: {token.decode('ascii', 'replace')}")
                 try:
-                    if token in (b"PLAY", b"TOGGLE"):
-                        self._tutorial_toggle() if token == b"TOGGLE" else self._tutorial_play()
+                    if token.startswith(b"CHAP"):
+                        self._tutorial_set_chapter(int(token.split()[1]))
+                    elif token == b"TOGGLE":
+                        self._tutorial_toggle()
+                    elif token == b"PLAY":
+                        self._tutorial_play()
                     elif token == b"PAUSE":
                         self._tutorial_pause()
                     elif token == b"BLUR":
                         self._tutorial_pause()  # leaving the window pauses and holds
                     elif token == b"STOP":
-                        self.sr.speech.stop(clear_pending=True)
+                        self._tutorial_stop()
                 except Exception:
                     self.log("tutorial control failed:\n" + traceback.format_exc())
         except (OSError, ValueError):
             pass
         proc.wait()
+        self._tutorial_stop()
+
+    def _tutorial_player(self):
+        # A dedicated natural-voice player for the course, built once. None if no natural voice is installed.
+        player = getattr(self, "_tutorial_speaker", None)
+        if player is not None:
+            return player
+        try:
+            from ..speech import natural_voices as nv
+            from ..speech.natural_backend import NaturalSpeaker
+            if nv.unsupported_reason():
+                return None
+            installed = nv.voices_installed()
+            if not installed:
+                return None
+            voice = nv.find_voice(nv.DEFAULT_READING) or installed[0]
+            player = NaturalSpeaker(voice)
+            nv.engine(voice.model)  # load the model now, not on the first key press
+            self._tutorial_speaker = player
+            self._tutorial_paused = False
+            return player
+        except Exception:
+            self.log("tutorial voice init failed:\n" + traceback.format_exc())
+            return None
+
+    def _tutorial_chapter_text(self) -> str:
+        from ..core import tutorial
+        index = getattr(self, "_tutorial_chapter", 0)
+        if 0 <= index < len(tutorial.CHAPTERS):
+            return tutorial.chapter_speech(index)
+        return ""
+
+    def _tutorial_set_chapter(self, index: int) -> None:
+        self._tutorial_chapter = index
+        player = self._tutorial_player()
+        if player is not None:
+            player.stop()  # a new lesson: do not keep reading the old one
+            self._tutorial_paused = False
 
     def _tutorial_toggle(self) -> None:
-        # One key for the lot, like JAWS: resume if paused, pause if speaking, otherwise read from the top.
-        engine = self.sr.speech
-        if getattr(engine, "paused", False):
-            engine.pause_or_resume()
-        elif getattr(engine, "current_utterance", None) is not None:
-            engine.pause_or_resume()
+        player = self._tutorial_player()
+        if player is None:
+            self.say(self._tutorial_chapter_text(), SpeechPriority.DIRECT_REQUEST)  # no natural voice: fall back
+            return
+        if getattr(self, "_tutorial_paused", False):
+            player.resume()
+            self._tutorial_paused = False
+        elif player.busy():
+            player.pause()
+            self._tutorial_paused = True
         else:
-            self.say(getattr(self, "_tutorial_text", ""), SpeechPriority.DIRECT_REQUEST)
+            player.stop()
+            self._tutorial_paused = False
+            player.speak(self._tutorial_chapter_text())
 
     def _tutorial_play(self) -> None:
-        engine = self.sr.speech
-        if getattr(engine, "paused", False):
-            engine.pause_or_resume()  # carry on from where it paused
-        else:
-            self.say(getattr(self, "_tutorial_text", ""), SpeechPriority.DIRECT_REQUEST)
+        player = self._tutorial_player()
+        if player is None:
+            self.say(self._tutorial_chapter_text(), SpeechPriority.DIRECT_REQUEST)
+            return
+        if getattr(self, "_tutorial_paused", False):
+            player.resume()
+            self._tutorial_paused = False
+        elif not player.busy():
+            player.speak(self._tutorial_chapter_text())
 
     def _tutorial_pause(self) -> bool:
-        # Pause the reading if it is speaking. Returns True only if this call actually paused it.
-        engine = self.sr.speech
-        if not getattr(engine, "paused", False) and getattr(engine, "current_utterance", None) is not None:
-            engine.pause_or_resume()
+        player = self._tutorial_player()
+        if player is not None and player.busy() and not getattr(self, "_tutorial_paused", False):
+            player.pause()
+            self._tutorial_paused = True
             return True
         return False
+
+    def _tutorial_stop(self) -> None:
+        player = getattr(self, "_tutorial_speaker", None)
+        if player is not None:
+            player.stop()
+        self._tutorial_paused = False
 
     def _open_practice_page(self) -> None:
         import os
