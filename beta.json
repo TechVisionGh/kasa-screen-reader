@@ -1,10 +1,10 @@
 {
-  "version": "0.56.14",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.14/KasaSetup-0.56.14-x64.exe",
-  "sha256": "679df6db19cc32803c7a6194f300c154f19e2d11cb24f26f5637994cd2b335bc",
-  "notes": "Housekeeping: restarting speech with Ctrl+Alt+K is no longer logged or reported as a speech fault, so the health summaries reflect real problems only.",
+  "version": "0.56.15",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x64.exe",
+  "sha256": "b1ecfd33fc620a05aea80a7ddf81dc70f246847a4720acd3ead70b27ea4fd9b8",
+  "notes": "Browsing is steadier on busy pages: when the browser's own window frame flickers into focus as a page re-renders, Kasa keeps your page and place instead of rereading the same heading.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.14/KasaSetup-0.56.14-x86.exe",
-    "sha256": "66a53b76d90f3c4d28a387ac8f2fde7ecae81bfbc82fd17afc410bc2a854d074"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x86.exe",
+    "sha256": "1e10ae5e1796c972b76c3dd8e5836a02e662fa7c483cf91da29b105c39497c71"
   }
 }
