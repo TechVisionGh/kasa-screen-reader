@@ -1,10 +1,10 @@
 {
-  "version": "0.56.16",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x64.exe",
-  "sha256": "a4a4308abe93f8d1ba0ba3a4385bd981dcb7da2d4727b8e2efe0bf3e0f99af86",
-  "notes": "The busy-page fix from the last version now covers every browser, Firefox included, not only Chrome and Edge.",
+  "version": "0.56.17",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.17/KasaSetup-0.56.17-x64.exe",
+  "sha256": "fa6f257d4fedcbbaae7c1ae7cd6f913010579edb76229fa06160dfc290ebf424",
+  "notes": "Kasa+F1 now opens a readable list of every command: arrow Up and Down to hear each one and its keys, type a letter to jump, Escape to close. Like the JAWS keystroke list. The Kasa menu item is now Read the command list.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x86.exe",
-    "sha256": "6a9555d78ed38eeb9dfee1893a2b5ee5ac7f480ac66d192babae50c286035f84"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.17/KasaSetup-0.56.17-x86.exe",
+    "sha256": "606423e1199ef794296329abdf91a1a909a973c69517c89f639f1a469e8dc8dd"
   }
 }
