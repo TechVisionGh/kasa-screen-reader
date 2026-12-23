@@ -1,10 +1,10 @@
 {
-  "version": "0.56.9",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.9/KasaSetup-0.56.9-x64.exe",
-  "sha256": "ff10a5cb6067f5d361d4d31c9f2347a1434526214c67413534b043ab9d21393b",
-  "notes": "Reverted yesterday's WhatsApp menu focus-hold: it made the delete menu jump into a separate layer. Back to the steadier behaviour while a proper fix is worked out.",
+  "version": "0.56.10",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.10/KasaSetup-0.56.10-x64.exe",
+  "sha256": "84c8585eb96e12ce172a52b795bbc9129178a9f49c14581cedddba28abab62a0",
+  "notes": "WhatsApp: the message menu (Reply, Delete and so on) now stays in app mode instead of flipping into browse mode, so arrowing to Delete should hold steady.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.9/KasaSetup-0.56.9-x86.exe",
-    "sha256": "97ee86b7b36d2afe497b2b9707d38ffb70846e819f2240883b222ce30e1dc6e4"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.10/KasaSetup-0.56.10-x86.exe",
+    "sha256": "e3a2b82fc9ed6dc62c1cab4238459087be7e9f5c6ea7fa359cc6f446cb793d9c"
   }
 }
