@@ -1,10 +1,10 @@
 {
-  "version": "0.56.10",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.10/KasaSetup-0.56.10-x64.exe",
-  "sha256": "84c8585eb96e12ce172a52b795bbc9129178a9f49c14581cedddba28abab62a0",
-  "notes": "WhatsApp: the message menu (Reply, Delete and so on) now stays in app mode instead of flipping into browse mode, so arrowing to Delete should hold steady.",
+  "version": "0.56.11",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.11/KasaSetup-0.56.11-x64.exe",
+  "sha256": "d77248d38fb97ed78efab9fb249969231fe718c6c24a9bf1a1d77bc1c9382dc1",
+  "notes": "Progress bars now speak or beep during installs and downloads, even when not focused (turn on in Settings, Speech). And pressing the version key twice now says Kasa's own version; the Kasa menu's Kasa version item does too.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.10/KasaSetup-0.56.10-x86.exe",
-    "sha256": "e3a2b82fc9ed6dc62c1cab4238459087be7e9f5c6ea7fa359cc6f446cb793d9c"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.11/KasaSetup-0.56.11-x86.exe",
+    "sha256": "54cc478665e24f5cd11d7ebec3cbf20f8ebd1f95c7068603dccc9025aa47893f"
   }
 }
