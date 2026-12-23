@@ -34,7 +34,14 @@ from typing import Dict, List, Optional, Tuple
 MAX_FILE_BYTES = 128 * 1024
 MAX_RULES = 500
 MAX_PATTERN = 200
-_NESTED_REPEAT = re.compile(r"\([^)]*[+*][^)]*\)[+*{]")  # (a+)+ and the like: patterns that can hang
+MAX_MATCH_INPUT = 4096  # a pattern never runs against more than this many characters of a name
+# Catastrophic backtracking (a "ReDoS": a short pattern that can freeze Kasa for minutes on some names) needs a
+# quantifier applied to a GROUP, e.g. (a+)+, (ab)*, (a|b)+, (.*)*. A quantifier on a single character or class
+# (a+, \d*, .*, [x-z]{2,5}) runs in linear time and is safe. So add-ons may not put *, + or {...} right after a
+# ")". An optional group ")?" is bounded and allowed. This forbids the whole catastrophic class without having
+# to run an untrusted pattern to time it.
+_GROUP_REPEAT = re.compile(r"\)[*+]|\)\{")
+_NESTED_REPEAT = re.compile(r"[*+]\s*[*+]|[*+]\{")  # a+*, a*+, a+{2}: a repeat straight after a repeat
 
 
 @dataclass
@@ -49,7 +56,7 @@ class Rule:
             return automation_id == self.automation_id
         if self.name is not None:
             return name == self.name
-        return bool(self.pattern and self.pattern.search(name or ""))
+        return bool(self.pattern and self.pattern.search((name or "")[:MAX_MATCH_INPUT]))
 
 
 @dataclass
@@ -90,8 +97,9 @@ def _rule(data, silence: bool) -> Rule:
         rule.name = _text(data["name"], "name", 400)
     else:
         source = _text(data["name_pattern"], "name_pattern", MAX_PATTERN)
-        if _NESTED_REPEAT.search(source):
-            raise AddonError("name_pattern has a repeat inside a repeat, which can freeze Kasa")
+        if _GROUP_REPEAT.search(source) or _NESTED_REPEAT.search(source):
+            raise AddonError("name_pattern repeats a group (such as \"(ab)+\" or \"(a+)+\"), which can freeze "
+                             "Kasa; repeat a single character or class instead, such as \"\\d+\" or \".*\"")
         try:
             rule.pattern = re.compile(source, re.IGNORECASE)
         except re.error as exc:

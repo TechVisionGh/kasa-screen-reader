@@ -48,3 +48,31 @@ class Addons(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddonRegexSafetyTests(unittest.TestCase):
+    """A shared add-on must not be able to freeze Kasa with a catastrophic (ReDoS) pattern."""
+
+    def _addon(self, pattern):
+        import json
+        from kasa_sr.core.app_addons import parse_addon
+        return parse_addon(json.dumps({"name": "t", "apps": ["x"],
+                                       "labels": [{"name_pattern": pattern, "say": "y"}]}))
+
+    def test_quantified_groups_are_refused(self):
+        from kasa_sr.core.app_addons import AddonError
+        for bad in ("(a+)+", "(ab)*", "(a|b)+", "(.*)*", "(x+){2,}", "a+*", "a*+", "a+{3}"):
+            with self.assertRaises(AddonError, msg=bad):
+                self._addon(bad)
+
+    def test_normal_label_patterns_still_work(self):
+        for ok in (r"^img_\d+$", "^Advertisement", ".*total.*", "[a-z]{2,5}", "(abc)?done", r"btn\d*"):
+            self._addon(ok)  # must not raise
+
+    def test_match_input_is_capped(self):
+        from kasa_sr.core.app_addons import MAX_MATCH_INPUT, Rule
+        import re
+        rule = Rule(pattern=re.compile("x$"))
+        # A huge name must not be fed whole to the engine; "x" past the cap is not matched.
+        self.assertFalse(rule.matches("", "a" * MAX_MATCH_INPUT + "x"))
+        self.assertTrue(rule.matches("", "a" * (MAX_MATCH_INPUT - 1) + "x"))

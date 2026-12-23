@@ -1327,8 +1327,16 @@ spoken on their computer as "Your helper says ...", without taking over their ke
 
 An add-on is a small data file that renames badly labelled controls or keeps Kasa quiet on clutter in one program.
 Put files named something.kasa.json in %APPDATA%\KasaScreenReader\app_addons and choose Reload add-ons in the
-Kasa menu (Tools). Add-ons hold only data, never program code, so they are safe to share. The format is described
-at the top of src/kasa_sr/core/app_addons.py.
+Kasa menu (Tools). The format is described at the top of src/kasa_sr/core/app_addons.py.
+
+**Why add-ons are safe to download and share.** An add-on is data, never a program. It can only rename a
+control or keep Kasa quiet on one; it cannot run anything, read your files, open the internet or change Kasa.
+Kasa checks every add-on before using it and refuses anything odd: it loads only files you placed in your own
+add-ons folder (Kasa never downloads them for you), reads at most 100 files of up to 128 KB each, allows at
+most 500 rules per file, and refuses a matching pattern that could freeze Kasa. So the worst a bad add-on can
+do is fail to load, with a reason shown in Reload add-ons. Kasa's own downloads (updates, voices, the vision
+pack) are different: those are programs, and Kasa checks each one against a fixed SHA-256 fingerprint and
+refuses to install anything that does not match.
 
 ## Test versions (beta)
 
