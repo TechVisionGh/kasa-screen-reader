@@ -5550,45 +5550,47 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _open_getting_started(self) -> str:
         # The help key opens the tutorial in its own Kasa window, like the JAWS help window and unlike a web page,
-        # so Windows never asks how to open an HTML file. The guide is a list you arrow through (Down reads the next
-        # part and holds your place), and the Spacebar plays, pauses and resumes a spoken reading in Kasa's own
-        # voice, the way JAWS plays its help with a key instead of a button. Switching away pauses the reading and
-        # holds it; coming back puts you on the list, so you press Down to read on or Space to listen on.
+        # so Windows never asks how to open an HTML file. The guide sits in a read-only rich text box that reads as
+        # a document: arrow down for the next line, with no "item N of M" because it is not a list. The Spacebar
+        # plays, pauses and resumes a spoken reading in Kasa's own voice, the way JAWS plays its help with a key.
+        # Switching away pauses and holds the reading; coming back puts focus on the text so you read on or press
+        # Space to listen on.
         import subprocess
         import threading
         from ..core import tutorial
         title = tutorial.TITLE
-        items = [line for line in tutorial.lines() if line]
-        ps_items = ",".join(f"'{ps_quote(line)}'" for line in items)
+        ps_lines = ",".join(f"'{ps_quote(line)}'" for line in tutorial.lines())
         self._tutorial_text = tutorial.speech_text()
-        # The window sends plain words back to Kasa, which speaks in its own voice; no Windows synthesizer here.
+        # Each control writes its word straight to standard output (no helper function, which an event handler may
+        # not see in scope), and Kasa, reading that output, speaks in its own voice.
+        w = "[Console]::Out.WriteLine"
         script = (
             "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-            "function Send($m){ [Console]::Out.WriteLine($m); [Console]::Out.Flush() } "
             "$f=New-Object Windows.Forms.Form; "
             f"$f.Text='{ps_quote(title)}'; $f.StartPosition='CenterScreen'; $f.KeyPreview=$true; "
             "$f.ClientSize=New-Object Drawing.Size(580,480); "
             "$f.MinimumSize=New-Object Drawing.Size(420,320); "
             "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,10,556,38); $l.Anchor=13; "
             "$l.Text='Arrow keys read the guide. Spacebar plays, pauses and resumes listening. Stop button or Alt S stops.'; "
-            "$b=New-Object Windows.Forms.ListBox; $b.SetBounds(12,52,556,368); $b.Anchor=15; "
-            f"$b.AccessibleName='{ps_quote(title)}'; $b.HorizontalScrollbar=$true; "
-            f"$b.Items.AddRange(@({ps_items})); $b.SelectedIndex=0; "
+            "$r=New-Object Windows.Forms.RichTextBox; $r.SetBounds(12,52,556,368); $r.Anchor=15; "
+            "$r.ReadOnly=$true; $r.Multiline=$true; $r.WordWrap=$true; $r.DetectUrls=$false; $r.HideSelection=$false; "
+            f"$r.AccessibleName='{ps_quote(title)}'; $r.BackColor=[Drawing.SystemColors]::Window; "
+            f"$r.Lines=@({ps_lines}); $r.Select(0,0); "
             "$play=New-Object Windows.Forms.Button; $play.SetBounds(12,430,130,38); $play.Anchor=6; $play.Text='&Play'; "
-            "$play.Add_Click({ Send('PLAY'); $b.Focus() }); "
+            f"$play.Add_Click({{ {w}('PLAY'); [Console]::Out.Flush(); $r.Focus() }}); "
             "$pause=New-Object Windows.Forms.Button; $pause.SetBounds(150,430,130,38); $pause.Anchor=6; $pause.Text='P&ause'; "
-            "$pause.Add_Click({ Send('PAUSE'); $b.Focus() }); "
+            f"$pause.Add_Click({{ {w}('PAUSE'); [Console]::Out.Flush(); $r.Focus() }}); "
             "$stop=New-Object Windows.Forms.Button; $stop.SetBounds(288,430,130,38); $stop.Anchor=6; $stop.Text='&Stop'; "
-            "$stop.Add_Click({ Send('STOP'); $b.Focus() }); "
+            f"$stop.Add_Click({{ {w}('STOP'); [Console]::Out.Flush(); $r.Focus() }}); "
             "$close=New-Object Windows.Forms.Button; $close.SetBounds(438,430,130,38); $close.Anchor=10; $close.Text='&Close'; "
             "$close.Add_Click({ $f.Close() }); $f.CancelButton=$close; "
-            "$f.Add_KeyDown({ param($s,$e) if($e.KeyCode -eq 'Space'){ Send('TOGGLE'); $e.SuppressKeyPress=$true } }); "
-            "$f.Add_Deactivate({ Send('BLUR') }); "
-            "$f.Add_Activated({ $b.Focus() }); "
-            "$f.Add_FormClosed({ Send('STOP') }); "
-            "$f.Controls.AddRange(@($l,$b,$play,$pause,$stop,$close)); "
-            "$f.Add_Shown({$f.Activate(); $b.Focus()}); [void]$f.ShowDialog()")
+            f"$f.Add_KeyDown({{ param($s,$e) if($e.KeyCode -eq 'Space'){{ {w}('TOGGLE'); [Console]::Out.Flush(); $e.SuppressKeyPress=$true }} }}); "
+            f"$f.Add_Deactivate({{ {w}('BLUR'); [Console]::Out.Flush() }}); "
+            "$f.Add_Activated({ $r.Focus() }); "
+            f"$f.Add_FormClosed({{ {w}('STOP'); [Console]::Out.Flush() }}); "
+            "$f.Controls.AddRange(@($l,$r,$play,$pause,$stop,$close)); "
+            "$f.Add_Shown({$f.Activate(); $r.Focus(); $r.Select(0,0)}); [void]$f.ShowDialog()")
         try:
             proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -5597,6 +5599,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"getting-started window failed: {type(exc).__name__}")
             return "The Getting started guide could not open."
         self._getting_started_proc = proc
+        self.log("getting-started: window opened")
         threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-help-front",
                          daemon=True).start()
         threading.Thread(target=self._tutorial_watch, args=(proc,), name="kasa-help-listen",
@@ -5605,20 +5608,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _tutorial_watch(self, proc) -> None:
         # Listen to the guide window's keys and buttons, and speak in Kasa's own voice.
+        self.log("getting-started: listening for controls")
         try:
             for raw in iter(proc.stdout.readline, b""):
                 token = raw.strip()
+                if not token:
+                    continue
+                self.log(f"getting-started control: {token.decode('ascii', 'replace')}")
                 try:
                     if token in (b"PLAY", b"TOGGLE"):
                         self._tutorial_toggle() if token == b"TOGGLE" else self._tutorial_play()
                     elif token == b"PAUSE":
                         self._tutorial_pause()
-                    elif token in (b"STOP", b"BLUR"):
-                        # Leaving the window pauses and holds; the Stop button clears it. Both quiet the reading.
-                        if token == b"BLUR":
-                            self._tutorial_pause()
-                        else:
-                            self.sr.speech.stop(clear_pending=True)
+                    elif token == b"BLUR":
+                        self._tutorial_pause()  # leaving the window pauses and holds
+                    elif token == b"STOP":
+                        self.sr.speech.stop(clear_pending=True)
                 except Exception:
                     self.log("tutorial control failed:\n" + traceback.format_exc())
         except (OSError, ValueError):

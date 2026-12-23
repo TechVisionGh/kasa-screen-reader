@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.22": "Two fixes to the Getting started guide: it now reads as a document, line by line, with no item number after each line, and the Spacebar reliably plays, pauses and resumes the reading in Kasa's voice.",
     "0.56.21": "The Getting started guide is now a list you arrow through, so Down always reads the next part and keeps your place. Press the Spacebar to play, pause and resume the reading, like JAWS. Switch away and it pauses; come back and you land on the list, to read on or press Space to listen on.",
     "0.56.20": "The Getting started guide now reads aloud in Kasa's own voice when you press Play, not the Windows voice. Pause, resume with Play, and Stop all work, and reading pauses while you switch away so you can try a key and come back.",
     "0.56.19": "The Getting started tutorial now opens in its own Kasa window, like the JAWS help window, instead of a web page. No more being asked how to open a file. Arrow through it to read, or use the Play, Pause and Stop buttons to hear it aloud.",
