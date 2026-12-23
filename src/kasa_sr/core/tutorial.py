@@ -1,11 +1,13 @@
-"""The Getting started tutorial: a short course on Kasa, opened from Kasa+F1 and the Help menu.
+"""The Getting started course: a full training course on Kasa, opened from Kasa+F1 and the Help menu.
 
 It opens in its own Kasa window on the PC, the way JAWS opens its help and NVDA its training, not in a web browser
-and with no "choose how to open this file" prompt. The window is a course: a list of lessons on top (Welcome, The
-Kasa key, Reading the screen, Using the web browser, and so on), and the chosen lesson's text below, which a new
-user reads with the arrow keys. The Spacebar plays, pauses and resumes a spoken reading of the current lesson in a
-dedicated natural voice, separate from Kasa's cursor speech, so the reading is never cut off by what the keys
-announce, and someone who cannot yet drive a screen reader can simply listen.
+and with no "choose how to open this file" prompt. The window is a course: a list of lessons on top, and the chosen
+lesson's text below, which a new user reads with the arrow keys. The Spacebar plays, pauses and resumes a spoken
+reading of the current lesson in a dedicated natural voice, separate from Kasa's cursor speech.
+
+The lessons teach the Kasa Standard keys (the default profile). People who know JAWS or NVDA can switch to the
+Classic or Navigator profile, and the last lesson says how. Every key here is taken from Kasa's own key list, so
+the course stays true to what Kasa really does; the complete key list is always a press away with Kasa+Shift+F1.
 
 The lessons live here as data so the window and the tests read from the same source.
 """
@@ -13,78 +15,237 @@ The lessons live here as data so the window and the tests read from the same sou
 TITLE = "Kasa Screen Reader — Getting started"
 
 
-# Each lesson: a title and its paragraphs. Short and plain, taught one idea at a time, like NVDA's basic training.
+# Each lesson: a title and its paragraphs. One idea at a time, with the real keys, in the plain spoken form a
+# learner hears ("Kasa plus L", "Control", "Shift"), the way NVDA's basic training and the JAWS help are written.
 CHAPTERS = (
-    ("Welcome to Kasa", (
-        "Welcome. Kasa is a free screen reader for Windows. A screen reader speaks what is on the screen, so you "
-        "can use a computer by listening instead of looking. Kasa reads menus, buttons, web pages, documents and "
-        "messages aloud, and tells you what you are typing.",
-        "This is a short course. Use the lesson list at the top to move from one lesson to the next, and read each "
-        "lesson with your arrow keys. To listen instead, press the Spacebar: it plays, pauses and carries on. Kasa "
-        "is free and open source, so anyone may use it, share it and build on it.",
+    ("Welcome and how this course works", (
+        "Welcome to Kasa. Kasa is a free, open source screen reader for Windows. A screen reader speaks what is on "
+        "the screen, so you can use a computer by listening instead of looking. Kasa reads menus, buttons, web "
+        "pages, documents, messages and much more, and it tells you what you are typing.",
+        "This is a full course. At the top of this window is a list of lessons. Press Up Arrow and Down Arrow to "
+        "move through the list, and the lesson you land on opens in the text below. Press the Tab key to move from "
+        "the list into the lesson text, then read it a line at a time with the Up and Down arrows.",
+        "If you would rather listen than read, press the Spacebar. Kasa reads the whole lesson aloud in a natural "
+        "voice. Press the Spacebar again to pause, and again to carry on. The Stop button, or pressing Alt plus S, "
+        "stops the reading.",
+        "The lessons build on each other, so the first few teach the keys you use everywhere, and the later ones "
+        "cover the web, writing, WhatsApp, reading pictures, music tools and more. Take them in any order you "
+        "like. Let us begin.",
     )),
     ("The Kasa key", (
-        "Most Kasa commands start with the Kasa key. On a desktop keyboard the Kasa key is the Insert key, near the "
-        "Home and Delete keys. On a laptop the Kasa key is Caps Lock. Throughout this course, when you read Kasa in "
-        "a command, press that key.",
-        "For example, Kasa plus T means hold the Kasa key and press the letter T. That command reads the title of "
-        "the window you are in.",
-        "You can choose which keyboard layout Kasa uses so its commands feel like the screen reader you already "
-        "know. Open Kasa settings and look for Keyboard profile.",
+        "Almost every Kasa command starts with the Kasa key. The Kasa key is the Insert key or the Caps Lock key; "
+        "either one works. You hold it down and press another key at the same time.",
+        "Throughout this course, when you read Kasa in a command, press that key. For example, Kasa plus T means "
+        "hold the Kasa key and press the letter T, which reads the title of the window you are in.",
+        "To choose which key is your Kasa key, press Kasa plus Control plus I, and pick Caps Lock, Insert, or both. "
+        "If you tap Caps Lock twice quickly, it still works as a normal Caps Lock to turn capital letters on and "
+        "off.",
     )),
-    ("Starting and stopping Kasa", (
-        "To start Kasa from the Start menu, press the Windows key, type the word Kasa, and press Enter. Kasa says a "
-        "short greeting when it is ready. You can also set Kasa to start by itself every time you sign in, in Kasa "
-        "settings, so it is always waiting for you.",
-        "To close Kasa, press Kasa plus F4, or open the Kasa menu with Kasa plus N and choose Exit Kasa. If speech "
-        "ever stops or sounds stuck, you do not have to close Kasa: press Control plus Alt plus K to restart just "
-        "the speech, and keep working.",
+    ("Starting, stopping and restarting Kasa", (
+        "To start Kasa from anywhere, press Control plus Alt plus K. If Kasa is already running, the same keys "
+        "restart its speech, which is handy if the voice ever goes quiet. You can also set Kasa to start by itself "
+        "every time you sign in to Windows by pressing Kasa plus Alt plus S.",
+        "To turn Kasa off, press Kasa plus Q, then press it a second time to confirm.",
+        "If speech stops or sounds stuck, you do not have to close Kasa. Control plus Alt plus K restarts the "
+        "speech engine, and Kasa plus Alt plus R resets the speech if it falls silent, and you keep your place "
+        "either way.",
     )),
-    ("Reading what is on the screen", (
-        "To hear the control you are on right now, such as the button or box that has focus, press Kasa plus Up "
-        "Arrow.",
-        "To read everything from where you are to the end, press Kasa plus Down Arrow. This is called Say All, and "
-        "any key stops it.",
-        "As you move with the arrow keys, the Tab key and the normal Windows keys, Kasa reads each line, link or "
-        "button you land on. This happens as you move; you do not need a special command for it.",
+    ("Getting help while you work", (
+        "Kasa has help you can reach at any time. This course is always on Kasa plus F1. To see every Kasa command "
+        "and the keys that run it, press Kasa plus Shift plus F1: a list you can arrow through, and type a letter "
+        "to jump.",
+        "Keyboard help is the best way to learn the keys by trying them. Press Kasa plus 1 to turn it on. While it "
+        "is on, press any key and Kasa tells you what that key does, without doing it. Press Kasa plus 1 again to "
+        "turn it off and use the keys normally.",
+        "For hands on practice with Kasa guiding you step by step, open the Kasa menu with Kasa plus K and choose "
+        "Lessons. And if you ever need a key to go straight to the program instead of to Kasa, press Kasa plus F2 "
+        "and then the key.",
+    )),
+    ("Controlling the speech", (
+        "You do not have to wait for Kasa to finish talking. Press the Control key on its own to stop the speech at "
+        "once. Tap the Shift key on its own to pause, and tap it again to carry on.",
+        "To hear something again, press Kasa plus Up Arrow to read the item you are on, or Kasa plus R to repeat "
+        "the very last thing Kasa said. If a message was cut off before it finished, Kasa plus Control plus R "
+        "repeats the part you missed.",
+        "To find out exactly where you are, press Kasa plus Tab, and Kasa tells you the program, the window and the "
+        "item you are on. Everything Kasa has said recently is kept in the speech history: press Kasa plus H to "
+        "open it, read through it with the arrows, and press Escape to close it.",
+    )),
+    ("Reading the screen", (
+        "To read everything from where you are to the end, press Kasa plus Down Arrow. This is called Say All. Any "
+        "key stops it, and you stay where the reading stopped.",
+        "To read in smaller pieces, press Kasa plus L for the current line, Kasa plus Comma for the current word, "
+        "and Kasa plus Period for the current letter. Press any of these twice quickly to spell it out. Pressed "
+        "twice, Kasa plus Period even gives the letter as a word, as in alpha for A, so you can be sure which "
+        "letter it is.",
+        "To hear how text is formatted where your cursor is, such as the font, the size, and whether it is bold, "
+        "press Kasa plus F.",
     )),
     ("Moving around a program", (
-        "Use the Tab key to move forward through the buttons and boxes in a window, and Shift plus Tab to move "
-        "back. Kasa reads each one and whether it is a button, a check box, a menu and so on.",
-        "In menus, use the Up and Down arrows to move through the choices and Enter to pick one. Press Escape to "
-        "close a menu without choosing.",
-        "To hear which window is in front, press Kasa plus T. To see a list of every open window and switch "
-        "between them, open the Kasa menu and choose Windows list.",
+        "Most programs are built from buttons, boxes, lists and menus. Press the Tab key to move forward through "
+        "them, and Shift plus Tab to move back. Kasa reads each one and tells you what kind of thing it is, such as "
+        "a button or a check box.",
+        "In a menu, use the Up and Down arrows to move through the choices, Enter to pick one, and Escape to close "
+        "the menu without choosing. In a list, the Up and Down arrows move through the items.",
+        "To hear which window is in front, press Kasa plus T. To see every open window and switch between them, "
+        "open the Kasa menu with Kasa plus K and choose Windows list. If you move somewhere and want to get back, "
+        "Kasa plus Backspace returns you to the last place you were.",
     )),
     ("Typing and checking your text", (
-        "As you type, Kasa can read each character, each word, both, or stay quiet. This is called typing echo, "
-        "and you set it in Kasa settings under Speech.",
-        "To check what you have written, move through the text with the arrow keys. Kasa reads the line as you go "
-        "up and down, and reads letter by letter as you go left and right, so you can spell a word out.",
+        "As you type, Kasa can read each letter, each finished word, both, or stay quiet. Press Kasa plus 2 to turn "
+        "letter echo on or off, and Kasa plus 3 for word echo. In a password box Kasa never reads what you type; "
+        "it says star for each character instead, and you can turn on private mode with Kasa plus Shift plus M so "
+        "nothing you type in protected boxes is spoken.",
+        "To check what you have written, move through the text with the arrow keys. The Up and Down arrows read the "
+        "line, the Left and Right arrows read each letter so you can spell a word out, and holding Control with "
+        "Left or Right reads a whole word at a time. Holding Shift with the arrows selects text, and Kasa tells you "
+        "what you selected.",
+        "When you are on a box that holds an amount of money, press Kasa plus 4 and Kasa reads it in words and then "
+        "digit by digit, and warns you about odd commas or two decimal points. On a payment screen, Kasa plus "
+        "Shift plus 4 reads the amount, the phone or account number in small groups, and the network it belongs "
+        "to.",
     )),
-    ("Using the web browser", (
-        "A web page is read a little differently from a program window. Move down the page a line at a time with "
-        "the Down Arrow, and back up with the Up Arrow; Kasa reads each line as you go.",
-        "You can also jump straight to a kind of thing on the page with a single letter. Press H to jump to the "
-        "next heading, and Shift plus H for the previous one. Press K for the next link. These single letter keys "
-        "let you skip to the part you want instead of reading the whole page.",
-        "When you reach a box to type in, such as a search box, just start typing; Kasa steps out of the way. When "
-        "you are done, carry on reading the page with the arrow keys.",
+    ("The voice: speed, pitch and voices", (
+        "You can shape how Kasa sounds. Press Kasa plus Page Up to speak faster and Kasa plus Page Down to speak "
+        "slower. Press Kasa plus P to change how much punctuation is spoken, from none, to some, to most, to all.",
+        "There is a quick way to reach the voice settings together. Press Kasa plus Control plus Right Arrow and "
+        "Left Arrow to move between the settings, such as voice, rate, pitch and volume, and Kasa plus Control plus "
+        "Up Arrow and Down Arrow to change the one you are on.",
+        "To change the speaking voice, press Kasa plus V to step through the named voices on your computer, or Kasa "
+        "plus Shift plus V to choose any voice of the engine you are using. If you would like smoother, more human "
+        "sounding voices, open the Kasa menu with Kasa plus K and choose Download natural voices. The voice reading "
+        "this course to you is one of those natural voices.",
     )),
-    ("Changing the voice and settings", (
-        "Open Kasa settings with Kasa plus F2, or from the Kasa menu with Kasa plus N. In settings you can change "
-        "the voice, how fast it talks, how much punctuation it reads, and much more.",
-        "If you would like a smoother, more human sounding voice, open the Kasa menu and choose Download natural "
-        "voices. The guide you are listening to now is read by one of those natural voices.",
+    ("Web pages: browse mode and focus mode", (
+        "Web pages work a little differently from program windows. On a page, Kasa uses browse mode: the arrow keys "
+        "and letters move Kasa's reading cursor through the page without changing anything. Press the Down Arrow "
+        "and Up Arrow to read a line at a time, Control with the Left and Right arrows to move word by word, and "
+        "Control with the Up and Down arrows to move paragraph by paragraph.",
+        "When you reach a link or a button, press Enter or the Spacebar to activate it. When you reach a box to "
+        "type in, press Enter on it: that turns on focus mode, where your keys go to the page so you can type. "
+        "Press Escape to leave focus mode and go back to browse mode. You can also switch between the two yourself "
+        "with Kasa plus Space.",
+        "This same browse mode is used in apps that are built like web pages, such as WhatsApp and many chat and "
+        "mail programs, so what you learn here works in more than just your browser.",
     )),
-    ("Lessons, commands and more help", (
-        "When you are ready to practise the keys with Kasa guiding you step by step, open the Kasa menu and choose "
-        "Lessons.",
-        "To see the full list of Kasa's commands and the keys that run them, press Kasa plus Shift plus F1, or "
-        "choose Read the command list from the Kasa menu. You can arrow through every command and type a letter to "
-        "jump.",
-        "You can open this Getting started course again at any time by pressing Kasa plus F1, or from the Kasa menu "
-        "under Help. That is the end of the course. Welcome to Kasa.",
+    ("Moving quickly on a web page", (
+        "Reading a whole page line by line is slow, so browse mode gives you quick keys. Each one jumps to the next "
+        "thing of its kind, and adding Shift jumps back to the previous one.",
+        "Press H for the next heading, or a number from 1 to 6 for a heading of that level. Press K for the next "
+        "link, B for the next button, E for the next text box, F for the next form field of any kind, C for a "
+        "combo box, X for a check box, R for a radio button, L for a list, I for an item in a list, G for a graphic "
+        "or picture, T for a table, and D for a landmark, which is a main area of the page such as navigation or "
+        "main content.",
+        "When you just want an overview, press Kasa plus F7 for the elements list: all the page's headings, links, "
+        "landmarks and form fields together. Arrow through it, type a letter to choose the kind, press Enter to go "
+        "there, and Escape to close. To move between the tabs open in your browser window, press Kasa plus F11.",
+    )),
+    ("Finding, selecting and copying", (
+        "To find words on a page, press Kasa plus Control plus F and type what you are looking for. Press Kasa plus "
+        "F3 to find the next match and Kasa plus Shift plus F3 for the previous one.",
+        "To select text, hold Shift and use the arrow keys, letter by letter, word by word or line by line; Kasa "
+        "says what you have selected. Shift with Home or End selects to the start or end of the line. Then press "
+        "Control plus C to copy.",
+        "There is also a two step way to copy a long passage. Press Kasa plus F9 where you want the copy to start, "
+        "move to where you want it to end, and press Kasa plus F10 to copy everything in between.",
+    )),
+    ("WhatsApp", (
+        "Kasa reads new messages in the chat you have open, tells you when someone is typing or recording, and "
+        "describes stickers and photos. In the chat list and in a chat, the Up and Down arrows move through the "
+        "chats or the messages, and Home and End jump to the first or last.",
+        "On a message, press Enter to reply, which puts your cursor in the message box, or Shift plus Enter for "
+        "WhatsApp's own options such as react, forward and delete. Press Control plus C to copy just the message, "
+        "with no name, number or time.",
+        "Kasa has WhatsApp commands that work from anywhere in WhatsApp. Kasa plus Alt plus W reads the newest "
+        "message you received, Kasa plus Shift plus W opens the inbox of messages in this chat, and Kasa plus Alt "
+        "plus H shows recent messages from every chat. Kasa plus Control plus W turns automatic reading of new "
+        "messages on or off. For calls and voice notes, Kasa plus Alt plus A answers a call, Kasa plus Alt plus E "
+        "ends or declines one, Kasa plus Alt plus Space plays or pauses a voice message, Kasa plus Alt plus M "
+        "starts recording one, and Kasa plus Alt plus Enter sends it.",
+    )),
+    ("Reading pictures and scanned pages", (
+        "Pictures, stickers and GIFs are described for you when you reach them, with no key to press. For words "
+        "inside a picture or a window that does not talk, press Kasa plus O to read the text by recognition; arrow "
+        "through it line by line, and press Escape when you are done.",
+        "To read a scanned PDF, every page, press Kasa plus Alt plus P. For more, press Kasa plus Shift plus P to "
+        "open the Document Reader, which can read a page through your camera, a handwritten page, a Word or text "
+        "file, or a picture or PDF.",
+        "When you read a printed page with the camera, Kasa guides you: it tells you how the page is sitting, such "
+        "as cut off at the left or too small, and beeps when it is steady and ready, so a blind user can line the "
+        "page up without help.",
+    )),
+    ("AI help for screens that do not talk", (
+        "Some screens are hard for any screen reader: buttons with no name, pictures of text, charts, and remote "
+        "desktops. Kasa can use AI to help with these.",
+        "Press Kasa plus Shift plus I to describe the item, picture, chart or window you are on. Press Kasa plus "
+        "Shift plus A to ask a question about the screen, such as where is the Submit button. Press Kasa plus Shift "
+        "plus R to find every button, box and piece of text in the window, then arrow through them and press Enter "
+        "to click one.",
+        "If a button has no name, you can press Kasa plus Control plus L to give it a name yourself, and Kasa "
+        "remembers it. Kasa always asks before sending any picture of your screen online, and it never sends your "
+        "passwords or anything typed in private mode.",
+    )),
+    ("Talking to Kasa with your voice", (
+        "Kasa has an assistant you can talk to. Press Kasa plus A, wait for the tone, and say what you want. You "
+        "can turn on a wake phrase with Kasa plus Shift plus F8, so you can say Hello Assistant instead of pressing "
+        "a key.",
+        "You can ask for many things in plain words. For example: what time is it, open Notepad, go to YouTube, "
+        "read my notifications, describe this picture, read from here, search the web for Ghana news, turn up the "
+        "volume, next song, switch window, or take a screenshot.",
+        "You can also dictate. Say type, then the words you want written. In WhatsApp, focus the message box, say "
+        "send a WhatsApp message, dictate your text, and Kasa reads back the draft so you can say send message or "
+        "cancel. Kasa asks before it does anything that closes a window or locks the computer.",
+    )),
+    ("The mouse, the magnifier and braille", (
+        "You can explore the screen by touch without moving focus. Press Kasa plus N to turn exploring on, then use "
+        "the arrows to move around the screen: Kasa reads what is there, and you press Enter or C to click, R to "
+        "right click, or Escape to leave. To click wherever the mouse is, press Kasa plus the Left Bracket for a "
+        "left click and Kasa plus the Right Bracket for a right click.",
+        "For low vision, Kasa works with Windows Magnifier. Press Kasa plus Alt plus O to turn the magnifier on or "
+        "off, Kasa plus Alt plus the Equals key to zoom in, and Kasa plus Alt plus the Minus key to zoom out. Kasa "
+        "plus M brings the magnified view and a braille display to whatever Kasa is reading. For privacy, Kasa plus "
+        "Alt plus C turns on the screen curtain, which blacks out the screen while Kasa keeps reading it.",
+        "Kasa supports braille displays that follow the HID braille standard, over USB or Bluetooth. Turn the "
+        "display on and press Kasa plus Control plus Alt plus B, and the display shows what Kasa says.",
+    )),
+    ("Notifications, Office and terminals", (
+        "To go back over notifications you may have missed, press Kasa plus Shift plus N for the notification "
+        "history, newest first; press M on one to mute or unmute its program, and Escape to close. For things you "
+        "have copied, Kasa plus Alt plus V opens the clipboard history of your last thirty copies, and Enter copies "
+        "one again.",
+        "In Microsoft Excel, Kasa plus Shift plus F reads the formula of the cell you are on, and Control with Alt "
+        "and the arrow keys moves between table cells while Kasa reads the row and column. In lists such as the "
+        "File Explorer details view, Kasa plus Control and a number from 1 to 0 reads that column of the row you "
+        "are on, with its heading.",
+        "In a terminal or command window, where output just scrolls by, Kasa plus Alt plus Up Arrow and Down Arrow "
+        "read the previous and next lines of output, Kasa plus Alt plus End reads the last line, and Kasa plus Alt "
+        "plus F7 searches the output or reviews errors and prompts.",
+    )),
+    ("Music: REAPER and VirtualDJ", (
+        "Kasa is built with musicians and DJs in mind. For the REAPER recording studio, Kasa has its own bridge "
+        "that needs no JAWS and no JAWS scripts. With REAPER in front, press Kasa plus Alt plus Shift plus Z, then "
+        "O, and Kasa copies its companion script into REAPER and tells you how to load it. After that, a layer of "
+        "commands reads your tracks, the transport, effect parameters, the mixer, markers and more, and lets you "
+        "make guarded, confirmed changes without touching your keymap.",
+        "VirtualDJ draws its own screen, so no screen reader can read it directly. Kasa installs a small helper "
+        "called Kasa Bridge into VirtualDJ for you: press Kasa plus Alt plus I, then close and reopen VirtualDJ "
+        "once so it loads. After that, while VirtualDJ is in front, the arrows and Tab read the tracks in the "
+        "browser with title, artist and tempo, and Kasa plus 1 through Kasa plus 4 read each deck. To load a track "
+        "safely onto a stopped deck, select it and press Kasa plus Alt plus Shift plus 1 or 2.",
+        "To hear the full set of music keys, press Kasa plus Alt plus Shift plus V for the VirtualDJ keys, and in "
+        "REAPER open the bridge layer with Kasa plus Alt plus Shift plus Z and then H for its help.",
+    )),
+    ("Profiles, remote help and where to go next", (
+        "If you already know JAWS or NVDA, you do not have to learn a new set of keys. Kasa has three keyboard "
+        "profiles: Kasa Standard, the keys in this course; Kasa Classic, keys familiar to JAWS users; and Kasa "
+        "Navigator, keys familiar to NVDA users. To change your profile, press Kasa plus Control plus Shift plus K "
+        "and choose from the list.",
+        "If you get stuck, someone you trust can help you from afar. Press Kasa plus Alt plus Page Down for remote "
+        "help: Kasa gives you a key to share, and your helper can then hear and control your computer until you end "
+        "the session.",
+        "That is the end of the course, but not the end of what Kasa can do. The complete list of every command is "
+        "always on Kasa plus Shift plus F1, the full written guide is in Kasa's folder, and the Lessons in the Kasa "
+        "menu let you practise. You can reopen this course at any time with Kasa plus F1. Welcome to Kasa.",
     )),
 )
 
