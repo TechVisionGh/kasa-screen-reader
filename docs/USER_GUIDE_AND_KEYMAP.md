@@ -1348,3 +1348,14 @@ If NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: it stops s
 to that screen reader, so two voices never talk over each other. When you turn the other screen reader off,
 Kasa says it is back. You can switch this off in Kasa settings, General: "Sleep while NVDA, JAWS or Narrator
 is running".
+
+## About Kasa and who made it
+
+In the Kasa menu (Kasa+K), under Help, choose **About Kasa**. Kasa reads out its version, who made it
+(Benjamin Ofori, Tech Vision GH, Accra, Ghana), that it is free and open source under the MIT licence, and a
+short build code that identifies the exact version. From a command line, `KasaScreenReader --about` prints the
+same, with the copyright line.
+
+Kasa is open source, so anyone may read the code and build their own add-ons and tools. Kasa's authorship is
+built into the program, so the genuine Kasa can always be told apart. If a copy has been changed after it was
+built, About Kasa says so.

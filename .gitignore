@@ -20,3 +20,4 @@ Thumbs.db
 *.wav
 *.log
 captures/
+src/kasa_sr/_build_info.json

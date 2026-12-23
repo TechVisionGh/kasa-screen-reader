@@ -12170,6 +12170,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("address_bar", lambda: self._reader_info("address"))
         im.register_handler("default_button", lambda: self._reader_info("default"))
         im.register_handler("app_version", self._app_version)
+        im.register_handler("about_kasa", self._about_kasa)
         im.register_handler("window_list", self._window_list)
         im.register_handler("system_tray", self._system_tray)
         im.register_handler("windows_keys_help", self._windows_keys_help)
@@ -12520,6 +12521,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from .system_tools import program_version_words
         from .winevents import foreground_window
         return program_version_words(foreground_window())
+
+    def _about_kasa(self) -> str:
+        from .. import __version__
+        from ..core.provenance import about_text, verify_source
+        text = about_text(__version__)
+        if verify_source() == "modified":
+            text += " Warning: this copy's files were changed after it was built, so it is not the genuine Kasa."
+        return text
 
     def _window_list(self) -> str:
         from ..core.histories import PickList

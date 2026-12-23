@@ -83,8 +83,14 @@ Password fields are never sent or logged. Details: [docs/PRIVACY.md](docs/PRIVAC
 Python 3.11+ on Windows: `scripts\build_windows.ps1` builds the program and, with Inno Setup 6 installed,
 the installer. Tests run anywhere: `python -m pytest tests`.
 
-## Licence
-MIT. Eloquence is not included; Kasa uses your own installed copy.
+## Licence and authorship
+MIT. Kasa is free and open source: anyone may read the code, build their own add-ons and tools, and reuse the
+code as long as they keep the copyright notice. Eloquence is not included; Kasa uses your own installed copy.
+
+Kasa Screen Reader is made by Benjamin Ofori, [Tech Vision GH Digital Solution](https://techvisiongh.com),
+Accra, Ghana. Authorship is built into the program: **About Kasa** (Kasa menu, Help) and
+`KasaScreenReader --about` read out the author, licence and the exact build, so the genuine Kasa is always
+provable. See [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md) for how released builds are verified.
 
 ---
 

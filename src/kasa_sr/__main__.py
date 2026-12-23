@@ -398,7 +398,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-run", action="store_true", help="Do not start the live screen reader")
     parser.add_argument("--driver", help="Speech driver for --say/--list-voices: sapi5, eloquence, or a plug-in")
     parser.add_argument("--secure-desktop", action="store_true", help=argparse.SUPPRESS)  # started by Windows there
+    parser.add_argument("--about", action="store_true", help="Print authorship, licence and build details, then exit")
     args = parser.parse_args(argv)
+
+    if args.about:
+        from .core.provenance import about_text, copyright_line, verify_source
+        print(about_text(__version__))
+        print(copyright_line())
+        state = verify_source()
+        if state == "modified":
+            print("WARNING: the source was changed after this build; this is not the genuine Kasa.")
+        return 0
 
     if args.natural_voice_self_test:
         # Build check: download both natural voice parts like a user would, then make speech with each
