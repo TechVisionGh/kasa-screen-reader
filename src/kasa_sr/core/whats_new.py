@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.21": "The Getting started guide is now a list you arrow through, so Down always reads the next part and keeps your place. Press the Spacebar to play, pause and resume the reading, like JAWS. Switch away and it pauses; come back and you land on the list, to read on or press Space to listen on.",
     "0.56.20": "The Getting started guide now reads aloud in Kasa's own voice when you press Play, not the Windows voice. Pause, resume with Play, and Stop all work, and reading pauses while you switch away so you can try a key and come back.",
     "0.56.19": "The Getting started tutorial now opens in its own Kasa window, like the JAWS help window, instead of a web page. No more being asked how to open a file. Arrow through it to read, or use the Play, Pause and Stop buttons to hear it aloud.",
     "0.56.18": "New Getting started tutorial on the Help key, Kasa+F1: a plain guide to what Kasa is and how to start it, stop it and use it. Read it with your arrow keys, or press Play on the page to hear it read aloud. The command list I added last time moved to Kasa+Shift+F1.",
