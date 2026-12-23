@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.14": "Housekeeping: restarting speech with Ctrl+Alt+K is no longer logged or reported as a speech fault, so the health summaries reflect real problems only.",
     "0.56.13": "When a window runs as administrator (some installers, the User Account Control prompt), Kasa now says so once instead of going silent, since it cannot read administrator windows yet. You can turn this off in Settings, General.",
     "0.56.12": "The version key now works in every keyboard profile, not only the JAWS one. Kasa+Ctrl+V (Ctrl+Insert+V in the JAWS profile) says the program in front and its version; press it twice for Kasa's own version.",
     "0.56.11": "Progress bars now speak or beep during installs and downloads, even when not focused (turn on in Settings, Speech). And pressing the version key twice now says Kasa's own version; the Kasa menu's Kasa version item does too.",
