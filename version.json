@@ -1,10 +1,10 @@
 {
-  "version": "0.56.15",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x64.exe",
-  "sha256": "b1ecfd33fc620a05aea80a7ddf81dc70f246847a4720acd3ead70b27ea4fd9b8",
-  "notes": "Browsing is steadier on busy pages: when the browser's own window frame flickers into focus as a page re-renders, Kasa keeps your page and place instead of rereading the same heading.",
+  "version": "0.56.16",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x64.exe",
+  "sha256": "a4a4308abe93f8d1ba0ba3a4385bd981dcb7da2d4727b8e2efe0bf3e0f99af86",
+  "notes": "The busy-page fix from the last version now covers every browser, Firefox included, not only Chrome and Edge.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x86.exe",
-    "sha256": "1e10ae5e1796c972b76c3dd8e5836a02e662fa7c483cf91da29b105c39497c71"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x86.exe",
+    "sha256": "6a9555d78ed38eeb9dfee1893a2b5ee5ac7f480ac66d192babae50c286035f84"
   }
 }
