@@ -244,6 +244,7 @@ with where each key comes from, is in KEYBOARD_PROFILES.md in the same folder.
 | Kasa+Ctrl+Down Arrow | Voice settings: lower the setting you are on, or choose the previous value. |
 | Kasa+V | Next named voice (Kwame, Abena and others; only voices installed on your computer). |
 | Kasa+Shift+V | Choose any voice of the speech engine you are using. |
+| Kasa+Ctrl+V | Say the name and version of the program in front. Press twice quickly to hear Kasa's own version. In the JAWS profile this is Ctrl+Insert+V, matching JAWS; in every layout the Kasa key stands for Insert or Caps Lock. |
 | Kasa+Ctrl+Alt+L | Choose a language voice exposed by the installed Windows synthesizer. No automatic download or document-language switching. |
 | Kasa+Ctrl+P | Keep the current speech rate and punctuation for this program only. Press again to remove it. |
 | Kasa+Shift+D | Pronunciation dictionary: teach Kasa how to say a word, hear it, and keep it. |
