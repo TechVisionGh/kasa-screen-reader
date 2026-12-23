@@ -24,3 +24,11 @@ class BrowserFrameFlickerTests(unittest.TestCase):
     def test_render_widget_is_page_content_not_a_frame(self):
         # The actual page render area must not be skipped.
         self.assertFalse(flick("chrome", "document", "Chrome_RenderWidgetHostHWND", ""))
+
+
+class FirefoxFrameTests(unittest.TestCase):
+    def test_firefox_frame_is_a_flicker(self):
+        self.assertTrue(flick("firefox", "window", "MozillaWindowClass", ""))
+
+    def test_firefox_page_content_not_skipped(self):
+        self.assertFalse(flick("firefox", "heading", "html-h2", ""))
