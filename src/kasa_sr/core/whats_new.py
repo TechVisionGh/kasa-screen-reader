@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.4": "When NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: no second voice, and every key goes to that screen reader. Kasa says it is back when that screen reader is turned off.",
     "0.56.3": "Lessons now open their own practice window, or a practice web page for the web lesson. A lesson only listens there, so using WhatsApp or another program meanwhile is never called the wrong key.",
     "0.56.2": "WhatsApp: Read more now opens on very long messages too. Kasa looks for the button from the end of the message, where it is.",
     "0.56.1": "New setting in Keyboard: in password boxes, Kasa can say each letter you type instead of star. The screen still shows dots, and the letters are kept nowhere: not in speech history, braille, the speech viewer or remote help.",

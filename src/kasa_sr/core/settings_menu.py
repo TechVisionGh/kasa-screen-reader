@@ -15,6 +15,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("check_updates", "Look for updates (always asks before installing)"),
         ("beta_updates", "Get test versions (beta) before everyone else"),
         ("payment_check", "Read the amount and number before Send or Pay"),
+        ("sleep_for_other_readers", "Sleep while NVDA, JAWS or Narrator is running"),
         ("startup_sound", "Play a sound when Kasa starts and stops"),
         ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
         ("share_diagnostics", "Share a health summary with the Kasa team"),
