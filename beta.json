@@ -1,10 +1,10 @@
 {
-  "version": "0.56.5",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.5/KasaSetup-0.56.5-x64.exe",
-  "sha256": "d018e8d71bb49060ed0a87ae9e099b56109e4a828ec84d04076211e2f1b04102",
-  "notes": "New: About Kasa, in the Help menu, reads the author, licence and build details. Your authorship is now built into Kasa and provable, while the code stays free and open for everyone to add to.",
+  "version": "0.56.6",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.6/KasaSetup-0.56.6-x64.exe",
+  "sha256": "b0f9986b5e4e4a21b1bcdb18193b0dec0c8ee3c59cbbd005dd3c9286b7173e25",
+  "notes": "Add-ons are safer to share: Kasa now refuses a pattern that could freeze it, and the guide explains why add-ons cannot carry programs or harm your computer.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.5/KasaSetup-0.56.5-x86.exe",
-    "sha256": "caaa5c152e1b0b2749faa35b30057ec4360fbee424e456300b084c3545f2a0ca"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.6/KasaSetup-0.56.6-x86.exe",
+    "sha256": "4d98b6071d9c1ff2b07ee235689f8fed4d17df3f14682274e708504a516eca89"
   }
 }
