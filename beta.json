@@ -1,10 +1,10 @@
 {
-  "version": "0.56.22",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.22/KasaSetup-0.56.22-x64.exe",
-  "sha256": "52f9f2c463a18b77f143bad42b14c2617d46ae662023af1c3d2cdc530fc6daa5",
-  "notes": "Two fixes to the Getting started guide: it now reads as a document, line by line, with no item number after each line, and the Spacebar reliably plays, pauses and resumes the reading in Kasa's voice.",
+  "version": "0.56.23",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.23/KasaSetup-0.56.23-x64.exe",
+  "sha256": "d9e9c88d9faead844d4b0b2e45cde25cc5d1b8fb502955b44dfcaceaf9515755",
+  "notes": "The Getting started guide is now a short course: pick a lesson from the list at the top, then read it with the arrow keys. The Spacebar reads the lesson aloud in its own natural voice, separate from the cursor voice, so Play, Pause and resume now work without being cut off.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.22/KasaSetup-0.56.22-x86.exe",
-    "sha256": "f54dcfe345049f19c2bc79de4c86b60804583512d438a8e480e92f87931ac73b"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.23/KasaSetup-0.56.23-x86.exe",
+    "sha256": "ee3ca5a453625b280627188b0e735d4e28d643b559b2aa857f2dafdb820ba946"
   }
 }
