@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.8": "WhatsApp: when a message menu is open and WhatsApp drops focus out of it on its own, Kasa now holds the menu open so you can reach Delete, instead of landing back in the chat.",
     "0.56.7": "WhatsApp: when a message menu is open (Reply, Delete and so on), Enter and Space now activate the item you chose instead of jumping to the message box, so deleting a message works.",
     "0.56.6": "Add-ons are safer to share: Kasa now refuses a pattern that could freeze it, and the guide explains why add-ons cannot carry programs or harm your computer.",
     "0.56.5": "New: About Kasa, in the Help menu, reads the author, licence and build details. Your authorship is now built into Kasa and provable, while the code stays free and open for everyone to add to.",

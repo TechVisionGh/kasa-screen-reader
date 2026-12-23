@@ -10046,6 +10046,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                  SpeechPriority.DIRECT_REQUEST)
                 elif getattr(self, "_box_left_said", ""):
                     self._box_left_said, self._box_pulls = "", []  # back in the box: start counting afresh
+            if (node is not None and getattr(self, "_wa_menu_open", False)
+                    and node.role not in (Role.MENU_ITEM, Role.MENU)
+                    and getattr(self, "_wa_menu_el", None) is not None
+                    and hwnd and hwnd == getattr(self, "_focused_hwnd", 0)):
+                # A WhatsApp message menu is open but focus just slipped off it. If no key caused this (WhatsApp
+                # dropped the menu on its own), put focus back on the menu item, a few times, so the menu stays
+                # stable long enough to reach Delete. A key-driven move (Escape to close, Enter to choose) is left
+                # alone, so closing and choosing still work.
+                now = time.monotonic()
+                keyless = now - getattr(self, "_last_key_time", 0.0) > 0.15
+                pulls = [t for t in getattr(self, "_wa_menu_pulls", []) if now - t < BOX_PULL_WINDOW]
+                gave_up = getattr(self, "_wa_menu_gaveup", False)
+                if keyless and box_should_pull(pulls, now, getattr(self, "_wa_menu_pulled", 0.0), gave_up):
+                    pulls.append(now)
+                    self._wa_menu_pulls, self._wa_menu_pulled = pulls, now
+                    self.log(f"whatsapp menu: focus slipped to {node.role.value} with no key; holding the menu "
+                             f"({len(pulls)})")
+                    el = self._wa_menu_el
+                    threading.Thread(target=lambda: self._safe_set_focus(el), name="kasa-wa-menu-hold",
+                                     daemon=True).start()
+                    return
+                if keyless and not gave_up and len(pulls) >= BOX_PULL_LIMIT:
+                    self._wa_menu_gaveup = True  # WhatsApp keeps closing it: stop fighting, let the user be
+                    self.log("whatsapp menu: focus keeps slipping; letting it go")
             until, target = getattr(self, "_restore_focus", (0.0, 0))
             if hwnd and target and hwnd != target and time.monotonic() < until:
                 # A Kasa box just closed and Windows put another window in front for a moment (WhatsApp, on 20
@@ -10116,6 +10140,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     # message behind the menu as focused, so those would reply to it or jump to the box instead
                     # of activating the menu item the user chose (owner, delete-message menu, 23 December).
                     self._wa_menu_open = self._wa_active and node.role in (Role.MENU_ITEM, Role.MENU)
+                    if self._wa_menu_open:
+                        # Keep a handle to the menu item, so if WhatsApp drops focus off its own menu with no
+                        # key pressed (owner, 23 December: focus slipped to a message twice on its own), Kasa can
+                        # put it back. A fresh menu item means the user is in the menu: start the count over.
+                        self._wa_menu_el = getattr(reader, "last_focus_el", None)
+                        self._wa_menu_pulls, self._wa_menu_gaveup = [], False
                     self.echo.reset()
                     self._last_edit_selection = None
                     self._char_before_caret = self._text_before_caret = None
@@ -12536,6 +12566,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if verify_source() == "modified":
             text += " Warning: this copy's files were changed after it was built, so it is not the genuine Kasa."
         return text
+
+    def _safe_set_focus(self, element) -> None:
+        try:
+            element.SetFocus()
+        except Exception:
+            self.log("whatsapp menu: could not put focus back (the menu item is gone)")
 
     def _window_list(self) -> str:
         from ..core.histories import PickList
