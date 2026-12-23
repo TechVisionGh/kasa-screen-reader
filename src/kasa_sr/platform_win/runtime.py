@@ -139,11 +139,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._commands: "queue.Queue[tuple]" = queue.Queue()
         self._urgent: "queue.Queue[str]" = queue.Queue()
         self._last_window = ""
-        from ..core.calm import BatteryWatcher, PlaceMemory, ProgressBeeper, RepeatGuard
+        from ..core.calm import BatteryWatcher, PlaceMemory, ProgressReporter, RepeatGuard
         from ..core.settings import default_config_dir
         self.places = PlaceMemory(default_config_dir() / "places.json")
         self._repeat = RepeatGuard(1.5)
-        self._progress = ProgressBeeper()
+        self._progress = ProgressReporter()
+        self._progress_lock = threading.Lock()
         self._battery = BatteryWatcher()
         self._buffer_page = ""       # page key of the browse buffer (app|title), for remembering your place
         self._buffer_focus_key = ""  # real focus on that page when you were last there
@@ -7859,7 +7860,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 events = reader.register_events(active_callback(self._wake.set),
                                                 active_callback(self._on_uia_notification),
                                                 active_callback(self._on_live_region),
-                                                active_callback(self._on_item_selected))
+                                                active_callback(self._on_item_selected),
+                                                active_callback(self._on_progress))
                 self.log(f"UIA events registered: {', '.join(events) or 'none'}"
                          + (f" (attempt {attempt + 1})" if attempt else ""))
                 break
@@ -11875,14 +11877,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._usage_hint_later(node)
         elif event.event_type == EventType.VALUE_CHANGED and node.value:
             sr.place_tracker.set_cursor(CursorKind.FOCUS, node, record_history=False)
-            if node.role == Role.PROGRESS and sr.settings.progress_beeps:
-                step = self._progress.update(node.runtime_id, node.value)
-                if step and step[0] == "beep":
-                    from ..speech.earcons import play
-                    play(f"progress{step[1]}")
-                elif step:
-                    self.say(str(step[1]), SpeechPriority.DIRECT_REQUEST, app=node.app_name)
-                return
+            if node.role == Role.PROGRESS and (sr.settings.progress_beeps or sr.settings.progress_speak):
+                from ..core.calm import parse_percent
+                p = parse_percent(node.value)
+                if p is not None:
+                    self._report_progress(node.runtime_id, node.value, node.app_name)
+                    return
             self.say(node.value, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
 
     def _ready_on_time(self) -> None:
@@ -12183,6 +12183,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("default_button", lambda: self._reader_info("default"))
         im.register_handler("app_version", self._app_version)
         im.register_handler("about_kasa", self._about_kasa)
+        im.register_handler("kasa_version", self._kasa_version)
         im.register_handler("window_list", self._window_list)
         im.register_handler("system_tray", self._system_tray)
         im.register_handler("windows_keys_help", self._windows_keys_help)
@@ -12530,9 +12531,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return self._reader_info("link")
 
     def _app_version(self) -> str:
+        """Once: the program in front and its version. Twice quickly: Kasa's own version, since people reach for
+        a version key to check Kasa itself (owner, 23 December)."""
+        now = time.monotonic()
+        last, at = getattr(self, "_version_presses", (0, 0.0))
+        presses = last + 1 if now - at < 0.5 else 1
+        self._version_presses = (presses, now)
+        if presses >= 2:
+            return self._kasa_version()
         from .system_tools import program_version_words
         from .winevents import foreground_window
         return program_version_words(foreground_window())
+
+    def _kasa_version(self) -> str:
+        from .. import __version__
+        return f"Kasa Screen Reader, version {__version__}."
 
     def _about_kasa(self) -> str:
         from .. import __version__
@@ -12820,6 +12833,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.sr.speech.asleep = app in getattr(self, "_sleep_apps", ())
                     self.sr.speech.speak(said, priority=SpeechPriority.URGENT_ALERT, force=True)
             self._stop.wait(2.0)
+
+    def _on_progress(self, pid: int, percent: float, bar_id: str) -> None:
+        """A progress bar's value changed, even one that never takes focus (an installer, a download)."""
+        if not (self.sr.settings.progress_beeps or self.sr.settings.progress_speak):
+            return
+        self._report_progress(bar_id, f"{percent:.0f}%", None)
+
+    def _report_progress(self, bar_id: str, value: str, app) -> None:
+        s = self.sr.settings
+        with self._progress_lock:
+            actions = self._progress.update(bar_id, value, beep=s.progress_beeps, speak=s.progress_speak)
+        for kind, payload in actions:
+            if kind == "beep":
+                try:
+                    from ..speech.earcons import play
+                    play(f"progress{payload}")
+                except Exception:
+                    pass
+            else:
+                self.say(str(payload), SpeechPriority.DIRECT_REQUEST, app=app)
 
     def _sleep_mode_toggle(self) -> str:
         node = self._focus_node()

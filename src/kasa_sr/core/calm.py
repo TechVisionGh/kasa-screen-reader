@@ -118,6 +118,51 @@ class ProgressBeeper:
         return ("beep", int(p // 10))
 
 
+class ProgressReporter:
+    """Turns a stream of a progress bar's values into beeps and/or spoken percentages, like NVDA's "report
+    progress bar updates". Beeps at most once a second (higher as the bar fills); speaks each new ten percent;
+    says "Done" once at 100 percent. Returns a list of ("beep", step 0-10) and ("say", text) actions. Works
+    whether or not the bar has focus, so it covers installers and downloads that never take focus."""
+
+    def __init__(self, every_s: float = 1.0, forget_s: float = 10.0,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.every_s, self.forget_s, self._clock = every_s, forget_s, clock
+        self._beep = ProgressBeeper(every_s, forget_s, clock)
+        self._spoken: Dict[str, Tuple[int, float, bool]] = {}  # bar id -> (last ten-percent step, time, done said)
+
+    def update(self, bar_id: str, value: str, *, beep: bool, speak: bool) -> List[Tuple[str, object]]:
+        if not (beep or speak):
+            return []
+        p = parse_percent(value)
+        if p is None:
+            return []
+        actions: List[Tuple[str, object]] = []
+        say_done = False
+        if speak:
+            now = self._clock()
+            last_step, last_t, done = self._spoken.get(bar_id, (-1, -1e9, False))
+            if now - last_t > self.forget_s:
+                last_step, done = -1, False  # a bar quiet for a while is a new job
+            if p >= 100:
+                self._spoken[bar_id] = (10, now, True)
+                if not done:
+                    say_done = True
+            else:
+                step = int(p // 10)
+                if step != last_step:
+                    self._spoken[bar_id] = (step, now, False)
+                    actions.append(("say", f"{step * 10} percent"))
+        if beep:
+            step = self._beep.update(bar_id, value)
+            if step and step[0] == "beep":
+                actions.append(("beep", step[1]))
+            elif step and step[0] == "say" and not speak:
+                say_done = True  # beep-only mode still says Done once at the end
+        if say_done:
+            actions.append(("say", "Done"))
+        return actions
+
+
 def progress_notes(step: int) -> List[Tuple[float, float]]:
     """One short note per progress step: 330 Hz empty to about 990 Hz full."""
     return [(330.0 * (2 ** (max(0, min(10, step)) * 1.585 / 10)), 0.0)]
