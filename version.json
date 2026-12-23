@@ -1,10 +1,10 @@
 {
-  "version": "0.56.13",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.13/KasaSetup-0.56.13-x64.exe",
-  "sha256": "2caf85f07d47095721b094782e4a506bc9bb4127b836f43358b86cb46d77a43a",
-  "notes": "When a window runs as administrator (some installers, the User Account Control prompt), Kasa now says so once instead of going silent, since it cannot read administrator windows yet. You can turn this off in Settings, General.",
+  "version": "0.56.15",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x64.exe",
+  "sha256": "b1ecfd33fc620a05aea80a7ddf81dc70f246847a4720acd3ead70b27ea4fd9b8",
+  "notes": "Browsing is steadier on busy pages: when the browser's own window frame flickers into focus as a page re-renders, Kasa keeps your page and place instead of rereading the same heading.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.13/KasaSetup-0.56.13-x86.exe",
-    "sha256": "b2729c7f62013213501b9d24636fce5902369b42feea651be6f43e47432630fa"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.15/KasaSetup-0.56.15-x86.exe",
+    "sha256": "1e10ae5e1796c972b76c3dd8e5836a02e662fa7c483cf91da29b105c39497c71"
   }
 }
