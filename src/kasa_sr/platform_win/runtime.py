@@ -10010,6 +10010,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     not (node.name or "").strip() and any(is_notification_container_label(label)
                                                           for label in (node.class_name, node.automation_id)))):
                 node = None  # presentation shell transient; keep the real application focus
+            if node is not None and self.buffer is not None:
+                from ..core.browser_tabs import is_browser_frame_flicker
+                # The browser's own empty window frame sometimes flickers into focus while a page keeps
+                # re-rendering (a Facebook-style feed, owner's Chrome log 23 December). Without this, Kasa
+                # dropped the page, rebuilt the buffer and read the same heading again each time. Keep the page
+                # and your place; a real control always carries a name or a page class, so it is never skipped.
+                if is_browser_frame_flicker(node.app_name, node.role.value, node.class_name, node.name):
+                    node = None
             from ..core.suggestions import is_start_search
             if node is not None and node.role == Role.DOCUMENT and is_start_search(node.app_name):
                 # Start search: the results page claims focus while you type in the box (NVDA #17951). Stay in

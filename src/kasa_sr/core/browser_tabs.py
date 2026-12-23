@@ -65,6 +65,19 @@ def is_browser(app: Optional[str]) -> bool:
     return (app or "").lower().removesuffix(".exe") in BROWSERS
 
 
+def is_browser_frame_flicker(app: Optional[str], role_value: str, class_name: str, name: str) -> bool:
+    """A contentless focus on the browser's own window frame, which flickers in while a page re-renders. It has
+    no name, and it is either the Chrome top-level window (class Chrome_WidgetWin...) or a bare region/window/
+    unknown with no class. A real page control always carries a name or a page class, so this never matches one.
+    Used only while a page is already open in browse mode, to keep the page and the reading place."""
+    if (name or "").strip() or not is_browser(app):
+        return False
+    cls = class_name or ""
+    if cls.startswith("Chrome_WidgetWin"):
+        return True
+    return role_value in ("region", "window", "unknown") and not cls.strip()
+
+
 def classify(vk: int, mods, app: str = "") -> Optional[Tuple[str, bool]]:
     mods = frozenset(mods)
     if not mods <= {"Ctrl", "Shift", "Alt"}:
