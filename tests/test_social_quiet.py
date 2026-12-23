@@ -104,6 +104,16 @@ class ReadMoreInRow(unittest.TestCase):
                 p = parents.get(e.name)
                 return el(p) if p else None
 
+            def GetLastChildElement(self, e):
+                kids = tree.get(e.name, [])
+                return el(kids[-1]) if kids else None
+
+            def GetPreviousSiblingElement(self, e):
+                p = parents.get(e.name)
+                kids = tree.get(p, [])
+                i = kids.index(e.name) - 1 if p else -1
+                return el(kids[i]) if i >= 0 else None
+
         class Uia:
             ControlViewWalker = Walker()
             RawViewWalker = ControlViewWalker  # Read more is looked for in the raw view (20 December)
@@ -121,3 +131,15 @@ class ReadMoreInRow(unittest.TestCase):
         self.assertEqual(row.name, "row1")
         button, _ = reader._read_more_under(row)
         self.assertEqual(button.name, "Read more")  # this row's button, never the next message's
+
+
+class ReadMoreAtTheEnd(ReadMoreInRow):
+    """23 December: a 904-letter message had 234 parts before its Read more; searching from the start gave up."""
+
+    def test_long_message_finds_the_button_at_the_end(self):
+        spans = [f"span{i}" for i in range(600)]
+        tree = {"row": ["bubble", "Read more"], "bubble": spans}
+        reader, el = self._reader(tree, {"row": "x focusable-list-item"})
+        button, seen = reader._read_more_under(el("row"))
+        self.assertEqual(button.name, "Read more")
+        self.assertLess(seen, 5)

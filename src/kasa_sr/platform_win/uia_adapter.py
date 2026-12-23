@@ -1073,22 +1073,26 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         return None
 
-    def _read_more_under(self, top: Any, limit: int = 150):
-        """(the Read more button inside ``top`` or None, how many parts were looked at)."""
+    def _read_more_under(self, top: Any, limit: int = 400):
+        """(the Read more button inside ``top`` or None, how many parts were looked at). Read more comes after
+        all the text, so look from the end backwards: on 23 December a 904-letter message used up a 234-part
+        search from the start before reaching it."""
         from ..apps.chat_rows import is_read_more_button
         # The raw view: WhatsApp sometimes draws Read more as plain text inside the message, which the control
         # view leaves out (owner, 20 December: long messages stopped where WhatsApp cut them).
         walker = self._uia.RawViewWalker
-        queue_, seen = [top], 0
-        while queue_ and seen < limit:  # the button sits after the text spans
-            cur = queue_.pop(0)
-            child = walker.GetFirstChildElement(cur)
+        stack, seen = [top], 0
+        while stack and seen < limit:
+            cur = stack.pop()
+            children = []
+            child = walker.GetLastChildElement(cur)
             while child and seen < limit:
                 seen += 1
                 if is_read_more_button(child.CurrentName or ""):
                     return child, seen
-                queue_.append(child)
-                child = walker.GetNextSiblingElement(child)
+                children.append(child)
+                child = walker.GetPreviousSiblingElement(child)
+            stack.extend(reversed(children))  # depth first, last child first
         return None, seen
 
     def _press_read_more(self, button: Any, guard=None) -> bool:

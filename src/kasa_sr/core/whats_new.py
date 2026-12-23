@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.2": "WhatsApp: Read more now opens on very long messages too. Kasa looks for the button from the end of the message, where it is.",
     "0.56.1": "New setting in Keyboard: in password boxes, Kasa can say each letter you type instead of star. The screen still shows dots, and the letters are kept nowhere: not in speech history, braille, the speech viewer or remote help.",
     "0.56.0": "New: Kasa reads the amount and number back before you press Send or Pay, Kasa plus Shift plus 4 checks a payment, lessons in the Kasa menu teach the keys, teachers can send spoken notes in remote help, safe add-ons, and a beta updates option.",
     "0.55.106": "Kasa no longer reads a web page's message box twice when you switch back to the browser, for example in ChatGPT after Alt plus Tab.",
