@@ -127,7 +127,8 @@ class UserSettings:
     custom_labels: dict = field(default_factory=dict)  # app -> {label_key: label} you approved
     # From the Talkative screen reader:
     read_notifications: bool = True     # read notification pop-ups without moving your place
-    progress_beeps: bool = True         # progress bars beep (higher as they fill) instead of reading each percent
+    progress_beeps: bool = True         # progress bars beep (higher as they fill), even while an install runs
+    progress_speak: bool = False        # also say the percentage every ten percent (NVDA's "speak" option)
     remember_place: bool = True         # open a page again where you were reading
     battery_alerts: bool = True         # charger in or out, battery low, battery full
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into

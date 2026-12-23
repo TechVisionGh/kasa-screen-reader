@@ -53,7 +53,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("&Lessons...", "lessons"),
         ("&Search Kasa commands...", "open_help_search"),
         ("&Keyboard help on or off", "toggle_keyboard_help"),
-        ("Kasa &version", "app_version"),
+        ("Kasa &version", "kasa_version"),
         ("&About Kasa", "about_kasa"),
     ]
     return [("&Preferences", preferences), ("&Tools", tools), ("&Help", help_),
@@ -72,7 +72,7 @@ def tool_buttons() -> List[Tuple[str, str]]:
 def help_buttons() -> List[Tuple[str, str]]:
     return [("&Lessons...", "lessons"), ("&Search Kasa commands...", "open_help_search"),
             ("&Keyboard help on or off", "toggle_keyboard_help"),
-            ("Kasa &version", "app_version"), ("&About Kasa", "about_kasa")]
+            ("Kasa &version", "kasa_version"), ("&About Kasa", "about_kasa")]
 
 
 def flatten(entries: List[Entry], out=None) -> List[str]:

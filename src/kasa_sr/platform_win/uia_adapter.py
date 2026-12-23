@@ -1760,12 +1760,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
 
     # ---------------------------------------------------------------- events
-    def register_events(self, on_focus, on_notification, on_live_region, on_selected=None) -> List[str]:
+    def register_events(self, on_focus, on_notification, on_live_region, on_selected=None,
+                        on_progress=None) -> List[str]:
         """Subscribe to UIA events. Handlers run on UIA's threads and must only queue work.
 
         on_focus()                                   -> focus moved (Kasa re-reads focus at once)
         on_notification(pid, kind, processing, text) -> an app asked screen readers to announce text
         on_live_region(pid, text, alert, sender)     -> a live region changed
+        on_progress(pid, percent, bar_id)            -> a progress bar's value changed (install, download)
         Returns the list of event types registered (some need newer Windows versions).
         """
         import comtypes  # type: ignore
@@ -1840,7 +1842,38 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 except Exception:
                     pass
 
-        self._sinks = [FocusSink(), NotificationSink(), EventSink()]
+        class ProgressSink(COMObject):
+            _com_interfaces_ = [UIA.IUIAutomationPropertyChangedEventHandler]
+
+            def HandlePropertyChangedEvent(self, sender, property_id, new_value):  # noqa: N802
+                # Only progress bars, and only the foreground window's, so a slider or a background job stays
+                # quiet. The value arrives with the event; min and max are read from the element once.
+                try:
+                    if on_progress is None or not sender:
+                        return
+                    if sender.CurrentControlType != 50012:  # UIA_ProgressBarControlTypeId
+                        return
+                    from .winevents import foreground_window
+                    try:
+                        if sender.CurrentNativeWindowHandle and foreground_window():
+                            import ctypes
+                            root = ctypes.windll.user32.GetAncestor(int(sender.CurrentNativeWindowHandle), 2)
+                            if root and root != foreground_window():
+                                return
+                    except Exception:
+                        pass
+                    value = float(new_value)
+                    lo = sender.GetCurrentPropertyValue(30049)  # RangeValue Minimum
+                    hi = sender.GetCurrentPropertyValue(30050)  # RangeValue Maximum
+                    if not isinstance(lo, (int, float)) or not isinstance(hi, (int, float)) or hi <= lo:
+                        return
+                    percent = max(0.0, min(100.0, 100.0 * (value - lo) / (hi - lo)))
+                    bar_id = reader.runtime_key(sender)
+                    on_progress(sender.CurrentProcessId, percent, bar_id)
+                except Exception:
+                    pass
+
+        self._sinks = [FocusSink(), NotificationSink(), EventSink(), ProgressSink()]
         try:
             self._uia.AddFocusChangedEventHandler(None, self._sinks[0])
             registered.append("focus")
@@ -1866,6 +1899,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             try:
                 self._uia.AddAutomationEventHandler(20012, root, 7, None, self._sinks[2])
                 registered.append("selection")
+            except Exception:
+                pass
+        if on_progress is not None:
+            try:
+                self._uia.AddPropertyChangedEventHandler(root, 7, None, self._sinks[3], [30047])  # RangeValue Value
+                registered.append("progress")
             except Exception:
                 pass
         return registered

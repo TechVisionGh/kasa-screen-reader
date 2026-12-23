@@ -44,3 +44,35 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_author_constant_carries_the_name(self):
         self.assertIn("Ofori", __author__)
+
+
+class VersionShortcutTests(unittest.TestCase):
+    """The version key: once names the program in front, twice names Kasa itself."""
+
+    def _runtime(self):
+        import types
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        return rt
+
+    def test_double_press_reports_kasa(self):
+        import kasa_sr.platform_win.runtime as R
+        rt = self._runtime()
+        times = iter([100.0, 100.2])  # two presses within half a second
+        orig = R.time.monotonic
+        R.time.monotonic = lambda: next(times)
+        try:
+            import kasa_sr.platform_win.system_tools as st
+            st.program_version_words = lambda hwnd: "Some App, version 1.2."
+            R.foreground_window = lambda: 1 if hasattr(R, "foreground_window") else 1
+            first = rt._app_version()
+            second = rt._app_version()
+        finally:
+            R.time.monotonic = orig
+        self.assertIn("version", first)
+        self.assertIn("Kasa Screen Reader", second)
+
+    def test_kasa_version_names_the_current_version(self):
+        from kasa_sr import __version__
+        rt = self._runtime()
+        self.assertEqual(rt._kasa_version(), f"Kasa Screen Reader, version {__version__}.")
