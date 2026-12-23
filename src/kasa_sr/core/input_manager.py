@@ -185,6 +185,8 @@ class InputManager:
             GestureBinding("Kasa+2", "toggle_echo_characters", "Typing echo: speak each character on or off"),
             GestureBinding("Kasa+3", "toggle_echo_words", "Typing echo: speak each word on or off"),
             GestureBinding("Kasa+Shift+V", "cycle_system_voice", "Choose any voice of the current synthesizer"),
+            GestureBinding("Kasa+Ctrl+V", "app_version",
+                           "Version of the program in front (press twice quickly for Kasa's own version)"),
             GestureBinding("Kasa+Ctrl+Alt+L", "select_speech_language", "Choose an installed speech language and voice"),
             GestureBinding("Kasa+Shift+D", "open_dictionary", "Pronunciation dictionary: teach Kasa how a word sounds, or open the list"),
             GestureBinding("Kasa+Shift+O", "ocr_watch", "Keep reading new text in this window with OCR (on/off)"),

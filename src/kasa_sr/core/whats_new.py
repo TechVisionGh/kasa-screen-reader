@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.12": "The version key now works in every keyboard profile, not only the JAWS one. Kasa+Ctrl+V (Ctrl+Insert+V in the JAWS profile) says the program in front and its version; press it twice for Kasa's own version.",
     "0.56.11": "Progress bars now speak or beep during installs and downloads, even when not focused (turn on in Settings, Speech). And pressing the version key twice now says Kasa's own version; the Kasa menu's Kasa version item does too.",
     "0.56.10": "WhatsApp: the message menu (Reply, Delete and so on) now stays in app mode instead of flipping into browse mode, so arrowing to Delete should hold steady.",
     "0.56.9": "Reverted yesterday's WhatsApp menu focus-hold: it made the delete menu jump into a separate layer. Back to the steadier behaviour while a proper fix is worked out.",
