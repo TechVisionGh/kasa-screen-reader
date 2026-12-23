@@ -7571,13 +7571,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         from ..apps.whatsapp import is_whatsapp
         from ..core.browser_tabs import is_browser
-        default_app_mode = is_whatsapp(node.app_name) or (
+        # A menu is never a web page to browse. WhatsApp Desktop draws its message menu (Reply, Delete...) in a
+        # separate WebView2 layer that reports its own app name, so without this Kasa flipped to browse mode on
+        # the menu and walked it as a document, which broke arrowing to Delete (owner, 23 December). A focused
+        # menu or menu item always stays in app mode, so the app's own keys drive it.
+        in_menu = node.role in (Role.MENU, Role.MENU_ITEM)
+        default_app_mode = in_menu or is_whatsapp(node.app_name) or (
             is_browser(node.app_name) and "whatsapp" in node.window_title.casefold()
         )
         app = node.app_name
         # WhatsApp's native keyboard does not need a full document walk for every message.
-        if (default_app_mode and self.sr.settings.per_app_mode.get(app) != "browse"
-                and getattr(self, "_forced_browse_app", None) != app):
+        if (default_app_mode and (in_menu or (self.sr.settings.per_app_mode.get(app) != "browse"
+                and getattr(self, "_forced_browse_app", None) != app))):
             self._remember_place()
             self.mode, self.buffer = "app", None
             self._suppressed_doc = True
