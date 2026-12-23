@@ -13657,7 +13657,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     health.note_repair("speech_engine")
                 worker = speech.worker
                 if getattr(speech, "_recovery_token", None) is not None:
-                    health.record("speech_engine", False, "recovering")
+                    if getattr(speech, "_explicit_change", False):
+                        # A restart or voice change you asked for (Ctrl+Alt+K) briefly looks like a recovery.
+                        # That is not a fault, so it is not logged or reported as one.
+                        health.record("speech_engine", True)
+                    else:
+                        health.record("speech_engine", False, "recovering")
                 elif worker is None or not worker.is_healthy():
                     health.record("speech_engine", False, "backend_unavailable")
                 elif worker.backend_name == "console" and sys.platform == "win32":

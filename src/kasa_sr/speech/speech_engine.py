@@ -130,6 +130,9 @@ class SpeechEngine:
         self._backend_index: int = 0
         self.worker: Optional[BackendWorker] = None
         self._recovery_token: Optional[object] = None
+        # True while the token belongs to a user-requested restart or voice change, not an automatic recovery
+        # from a fault. The watchdog uses it so a restart on request is not logged or reported as a failure.
+        self._explicit_change: bool = False
         self._next_recovery_at = 0.0
         self._unsent: Optional[tuple[UtteranceRecord, int]] = None
 
@@ -181,6 +184,7 @@ class SpeechEngine:
         old, self.worker = self.worker, None
         if old is not None:
             old.close()
+        self._explicit_change = True
         token = self._recovery_token = object()
         return token, tuple(self._backend_factories), start
 
@@ -193,6 +197,7 @@ class SpeechEngine:
                     worker.close()
                 return None
             self._recovery_token = None
+            self._explicit_change = False
             name = self._install_backend(worker, index)
             if worker is None and factories:
                 self._next_recovery_at = time.monotonic() + 5.0
@@ -764,6 +769,7 @@ class SpeechEngine:
                  and now - self._last_hang_at < self.repeat_hang_window_s)
         self._last_hang_index, self._last_hang_at = hung_index, now
         start = (hung_index + 1) % len(self._backend_factories) if again else hung_index
+        self._explicit_change = False
         token = self._recovery_token = object()
         return token, tuple(self._backend_factories), start, reason
 
