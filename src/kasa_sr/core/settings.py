@@ -114,6 +114,7 @@ class UserSettings:
     payment_check: bool = True
     # NVDA, JAWS or Narrator running: Kasa sleeps (quiet, every key to that screen reader) until it closes.
     sleep_for_other_readers: bool = True
+    announce_admin_windows: bool = True  # say once when a window runs as administrator and Kasa cannot read it
     # In password boxes, say each letter you type (heard once, kept nowhere) instead of "star". The screen still
     # shows dots. Off like NVDA and JAWS, because people near you can hear it; turn it on with headphones.
     password_letters: bool = False

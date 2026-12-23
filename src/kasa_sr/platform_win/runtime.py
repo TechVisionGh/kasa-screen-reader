@@ -12794,6 +12794,60 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr.speech.speak(words, priority=SpeechPriority.DIRECT_REQUEST, force=True)
         return ""
 
+    def _elevation_watch(self) -> None:
+        """Without uiAccess, Kasa cannot read a window that runs as administrator (many installers, the User
+        Account Control prompt). Instead of going silent so it seems Kasa stopped, say so once per window, so
+        the person knows to use NVDA or JAWS for that one (owner, 23 December: Reaper's installer)."""
+        if getattr(self, "_has_ui_access", False):
+            return
+        said = set()
+        last = 0
+        while not self._stop.is_set():
+            try:
+                if self.sr.settings.announce_admin_windows:
+                    from .winevents import foreground_window
+                    hwnd = foreground_window()
+                    if hwnd and hwnd != last:
+                        last = hwnd
+                        if hwnd not in said and self._window_runs_as_admin(hwnd):
+                            said.add(hwnd)
+                            if len(said) > 64:
+                                said = {hwnd}
+                            self.say("This window is running as administrator, so Kasa cannot read it. Some "
+                                     "installers and the User Account Control prompt run this way. NVDA or JAWS "
+                                     "can read it.", SpeechPriority.DIRECT_REQUEST)
+            except Exception:
+                self.log("elevation check failed:\n" + traceback.format_exc())
+            self._stop.wait(1.2)
+
+    @staticmethod
+    def _window_runs_as_admin(hwnd: int) -> bool:  # pragma: no cover - Windows only
+        """True only when Kasa is sure the window's process runs higher than Kasa (elevated). Any doubt -> False,
+        so Kasa never calls an ordinary window an administrator one."""
+        import ctypes
+        from ctypes import wintypes
+        u32, k32, adv = ctypes.windll.user32, ctypes.windll.kernel32, ctypes.windll.advapi32
+        pid = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if not pid.value or pid.value == k32.GetCurrentProcessId():
+            return False
+        PROCESS_QUERY_LIMITED_INFORMATION, TOKEN_QUERY, TokenElevation = 0x1000, 0x0008, 20
+        k32.OpenProcess.restype = wintypes.HANDLE
+        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not h:
+            return False  # cannot even open it for a limited query: do not guess
+        token = wintypes.HANDLE()
+        elevated = False
+        try:
+            if adv.OpenProcessToken(h, TOKEN_QUERY, ctypes.byref(token)):
+                val, ret = wintypes.DWORD(), wintypes.DWORD()
+                if adv.GetTokenInformation(token, TokenElevation, ctypes.byref(val), 4, ctypes.byref(ret)):
+                    elevated = bool(val.value)
+                k32.CloseHandle(token)
+        finally:
+            k32.CloseHandle(h)
+        return elevated
+
     def _other_reader_watch(self) -> None:
         """NVDA, JAWS or Narrator running: Kasa sleeps (no speech, every key to that screen reader) and wakes
         when it closes, saying so each time."""
@@ -13759,7 +13813,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                    (self._focus_watcher, "kasa-focus"), (self._focus_switch_watch, "kasa-focus-switch"),
                    (self._watchdog, "kasa-watchdog"),
                    (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"),
-                   (self._other_reader_watch, "kasa-other-reader")]
+                   (self._other_reader_watch, "kasa-other-reader"),
+                   (self._elevation_watch, "kasa-elevation")]
         if secure:  # no listening for the assistant and no restart signal from another program on a secure screen
             workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in workers]
@@ -13788,6 +13843,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
             self._start_app_link()
             threading.Thread(target=self._secure_screens_started, name="kasa-secure-notify", daemon=True).start()
+        self._has_ui_access = bool(boundary.has_ui_access)
         if not boundary.has_ui_access:
             self.log(boundary.note)
         previous_flag = self._set_screen_reader_flag(True)
