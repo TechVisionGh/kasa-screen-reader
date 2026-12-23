@@ -31,6 +31,10 @@ jobs:
   build-windows-exe:
     runs-on: windows-latest
     needs: test-cross-platform
+    env:
+      # Code signing through SignPath Foundation (docs/CODE_SIGNING_POLICY.md). Until the project is approved and
+      # the token is added under Settings, Secrets and variables, Actions, installers are built unsigned.
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
     strategy:
       fail-fast: true
       matrix:
@@ -50,6 +54,37 @@ jobs:
       - name: Build exe and installer
         shell: pwsh
         run: ./scripts/build_windows.ps1 -Arch ${{ matrix.arch }}
+      - name: Upload the installer for signing
+        id: unsigned
+        if: env.SIGNPATH_API_TOKEN != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer-${{ matrix.arch }}
+          path: dist/KasaSetup-*.exe
+      - name: Sign the installer (SignPath Foundation)
+        if: steps.unsigned.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'kasa-screen-reader' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG || 'installer' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Use the signed installer
+        if: steps.unsigned.outcome == 'success'
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem signed -Recurse -Filter 'KasaSetup-*.exe'
+          if (-not $signed) { throw 'SignPath returned no installer' }
+          foreach ($f in $signed) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($sig.Status -ne 'Valid') { throw "Signature on $($f.Name) is $($sig.Status)" }
+            Copy-Item $f.FullName (Join-Path dist $f.Name) -Force
+            Write-Host "Signed: $($f.Name) by $($sig.SignerCertificate.Subject)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: KasaScreenReader-windows-${{ matrix.arch }}
@@ -106,6 +141,10 @@ jobs:
           test -s "$installer_x86"
           digest_x86=$(sha256sum "$installer_x86" | cut -d' ' -f1)
           tag="v$version"
+          if git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[stable]'; then export KASA_STABLE=1; else export KASA_STABLE=0; fi
+          # The "latest" release on GitHub (the download link on the website and README) is always the stable one;
+          # beta releases are marked pre-release until promote-stable.yml or a [stable] commit makes them stable.
+          if [ "$KASA_STABLE" = "1" ]; then channel_flags="--latest"; else channel_flags="--prerelease --latest=false"; fi
 
           if gh release view "$tag" >/dev/null 2>&1; then
             tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
@@ -121,12 +160,12 @@ jobs:
             fi
           else
             gh release create "$tag" "$installer" "$installer_x86" --target "$GITHUB_SHA" \
-              --title "Kasa Screen Reader $version" --generate-notes
+              --title "Kasa Screen Reader $version" --generate-notes $channel_flags \
+              --notes "$(printf 'SHA-256 checksums (check with Get-FileHash before running):\n\n- %s: `%s`\n- %s: `%s`\n' "$asset" "$digest" "$asset_x86" "$digest_x86")"
           fi
 
           export KASA_RELEASE_VERSION="$version" KASA_RELEASE_TAG="$tag" KASA_RELEASE_ASSET="$asset" KASA_RELEASE_HASH="$digest"
           export KASA_RELEASE_ASSET_X86="$asset_x86" KASA_RELEASE_HASH_X86="$digest_x86"
-          if git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[stable]'; then export KASA_STABLE=1; else export KASA_STABLE=0; fi
           python - <<'PY'
           import json
           import os

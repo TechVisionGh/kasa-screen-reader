@@ -31,6 +31,7 @@ jobs:
           python-version: '3.12'
       - name: Copy beta.json to version.json
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONPATH: src
           FORCE: ${{ inputs.force || false }}
         run: |
@@ -51,3 +52,5 @@ jobs:
           git add version.json
           git commit -m "Offer Kasa Screen Reader $beta to everyone (weekly stable)"
           git push origin HEAD:main
+          # The GitHub release becomes the "latest" download too, no longer a pre-release.
+          gh release edit "v$beta" --prerelease=false --latest

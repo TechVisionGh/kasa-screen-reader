@@ -49,9 +49,11 @@ and press T.
 | Kasa+Q | Turn Kasa off. Press it twice to confirm. |
 | Kasa+Alt+S | Start Kasa by itself when you sign in to Windows (on or off). |
 
-**Using Kasa beside NVDA or JAWS.** They use the same Caps Lock and Insert keys. Turn the other screen
-reader off first (NVDA: NVDA+Q), then start Kasa with Ctrl+Alt+K. To go back, turn Kasa off with Kasa+Q
-and start NVDA again with Ctrl+Alt+N.
+**Using Kasa beside NVDA, JAWS or Narrator.** You never hear two voices at once. While another screen
+reader is running, Kasa says so and goes to sleep: it stays quiet and lets every key go to that screen reader.
+Turn the other one off (NVDA: NVDA+Q) and Kasa says it is back. To go back to NVDA, start it again with
+Ctrl+Alt+N and Kasa goes to sleep by itself. See "When another screen reader is running" at the end of this
+guide.
 
 ---
 

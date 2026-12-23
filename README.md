@@ -4,25 +4,24 @@ A free, open-source screen reader for Windows 10 and 11, made in Ghana by **Tech
 low-vision people at home and at work. *Kasa* means "speak" in Twi.
 
 ## Download
-**[Download the latest Kasa installer (Windows 64-bit)](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)**
+**[Download the latest Kasa installer](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)**:
+`KasaSetup-<version>-x64.exe` for 64-bit Windows 10 and 11, or `KasaSetup-<version>-x86.exe` for 32-bit
+Windows 10. The same files, guides and earlier versions are on the
+[Kasa Screen Reader page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader).
 
-Guides, SHA-256 checksums and earlier versions are on the [Kasa Screen Reader page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader).
+Step by step, including checking the download and the SmartScreen warning: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-Before running it, check the download is the genuine file: in PowerShell run
-`Get-FileHash` followed by the path of the installer, and compare the result with the SHA-256 checksum on
-the [release page](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest) or the
-[Kasa page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader). If they do not match,
-do not run it and tell us.
+Each release lists the SHA-256 checksum of each installer. Check it before running: in PowerShell,
+`Get-FileHash` followed by the installer's path. If it does not match, do not run the file and tell us.
 
-The installer is not code-signed yet, so Windows SmartScreen may show a warning that it cannot confirm the
-publisher. A matching checksum is how you confirm the file is the one we published. Code signing is planned.
+The installers are not code-signed yet, so Windows SmartScreen may say it cannot confirm the publisher. Kasa is
+applying for free open-source code signing from SignPath Foundation; see
+[docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
 
-Then press **Ctrl+Alt+K** to start Kasa.
+Then press **Ctrl+Alt+K** to start Kasa. The Kasa key is **CapsLock** or **Insert**, and **Kasa+K** opens the
+Kasa menu. Kasa tells you when an update is ready and asks before installing it (your settings are kept).
 
-Kasa updates itself: when a new version is published it tells you, and **Kasa+U** installs it over the old one
-(your settings are kept). The Kasa key is **CapsLock** or **Insert**.
-
-## What works today (beta)
+## What Kasa does
 - Speech with Windows voices (SAPI5 / OneCore) and Eloquence (your own licensed IBMTTS copy), with
   Ghanaian names and places in the pronunciation dictionary, and the AltIBMTTSDictionaries word fixes by
   Mohamed00 built in
@@ -38,7 +37,9 @@ Kasa updates itself: when a new version is published it tells you, and **Kasa+U*
 - OCR (Kasa+O) and optional AI descriptions of images and screens, local (Ollama) or cloud with your own key
 
 Full key list: [docs/USER_GUIDE_AND_KEYMAP.md](docs/USER_GUIDE_AND_KEYMAP.md).
-Not yet available: braille, magnifier, screen curtain, camera document reading.
+- Braille displays that follow the USB HID braille standard, Windows Magnifier keys and a screen curtain
+- Built-in lessons with a practice window, remote help for teachers, and safe data-only app add-ons
+- Lives beside NVDA, JAWS and Narrator: while one of them runs, Kasa sleeps so you never hear two voices
 
 ## Download size
 The installer is small because the large, rarely used parts are fetched only when you first need them, with
@@ -74,8 +75,9 @@ Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that is part
 Kasa updates keep these downloads; uninstalling Kasa removes them.
 
 ## Privacy
-Nothing you type or read is sent anywhere unless you turn on cloud AI for a specific app. Password fields are
-never read, sent or logged. The diagnostic log records control types and timings, never names or text.
+What Kasa reads and what you type stay on your computer. Kasa checks GitHub for updates (you can turn that off);
+everything else it sends, such as a picture you ask it to describe or a problem report, goes only when you ask.
+Password fields are never sent or logged. Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Building from source
 Python 3.11+ on Windows: `scripts\build_windows.ps1` builds the program and, with Inno Setup 6 installed,
