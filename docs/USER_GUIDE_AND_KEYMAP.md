@@ -1339,3 +1339,10 @@ In a password box Kasa says "star" for each character you type, as NVDA and JAWS
 turn on Kasa settings, Keyboard, "In password boxes, say the letters I type instead of star". The screen still shows
 dots. Each letter is spoken once and kept nowhere: speech history, the speech viewer, braille, remote help and
 "repeat what was said" all get "star". Use headphones if other people are near you.
+
+## When another screen reader is running
+
+If NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: it stops speaking and lets every key go
+to that screen reader, so two voices never talk over each other. When you turn the other screen reader off,
+Kasa says it is back. You can switch this off in Kasa settings, General: "Sleep while NVDA, JAWS or Narrator
+is running".

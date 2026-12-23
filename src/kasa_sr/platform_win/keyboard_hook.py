@@ -118,6 +118,21 @@ class ChordTracker:
         # Set when Kasa kept a key pressed with Alt: Word and other programs open their menus when Alt is let go
         # with no other key between. The hook then sends a harmless key, as NVDA does ("menu masking").
         self.mask_menu = False
+        # True while another screen reader runs: every key goes straight to it and Kasa forms no gestures.
+        self.standby: Callable[[], bool] = lambda: False
+
+    def wake(self) -> None:
+        """Leaving standby: forget modifiers seen before it, so no Shift or Kasa key is stuck."""
+        self.mods.clear()
+        for keys in self._mod_keys.values():
+            keys.clear()
+        self._win_keys.clear()
+        self.win_down = False
+        self._retired_kasa.update(self._kasa_pressed)
+        self._kasa_pressed.clear()
+        self.kasa_down, self.kasa_used, self._kasa_second_tap = None, False, False
+        self._last_tap = (None, 0.0)
+        self._shift_clean = False
 
     def set_kasa_keys(self, keys: Set[int]) -> None:
         """Retire held modifiers until physical release; never leak unmatched native key ups."""
@@ -147,6 +162,10 @@ class ChordTracker:
                injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Route the key normally; expose optional feedback separately from the action."""
         self.command_feedback = None
+        if not injected and self.standby():
+            held = vk in self._swallowed_down or vk in self._kasa_pressed or vk in self._retired_kasa
+            if not held:  # a key Kasa took before standby still finishes its own release
+                return False, None, None
         repeat_escape = self._escape_down
         if not injected and vk == VK_ESCAPE:
             self._escape_down = down

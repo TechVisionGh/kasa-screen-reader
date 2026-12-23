@@ -10157,7 +10157,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             self._terminal_lines = baseline  # baseline, not spoken
                     if self.sr.settings.app_profiles or getattr(self.sr, "_speech_profile_base", None) is not None:
                         self._apply_app_profile(node.app_name)
-                    self.sr.speech.asleep = (node.app_name or "").casefold() in getattr(self, "_sleep_apps", ())
+                    self.sr.speech.asleep = (getattr(self, "_other_reader", None) is not None
+                                             or (node.app_name or "").casefold() in getattr(self, "_sleep_apps", ()))
                     try:
                         self._follow_no_text_terminal(node)
                     except Exception:
@@ -12759,6 +12760,46 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr.speech.speak(words, priority=SpeechPriority.DIRECT_REQUEST, force=True)
         return ""
 
+    def _other_reader_watch(self) -> None:
+        """NVDA, JAWS or Narrator running: Kasa sleeps (no speech, every key to that screen reader) and wakes
+        when it closes, saying so each time."""
+        from ..core.other_readers import ReaderWatch
+        watch = ReaderWatch()
+        tracker = getattr(getattr(self, "hook", None), "tracker", None)
+        if tracker is not None:
+            tracker.standby = lambda: getattr(self, "_other_reader", None) is not None
+        while not self._stop.is_set():
+            try:
+                if getattr(self.sr.settings, "sleep_for_other_readers", True):
+                    names = _process_names()
+                else:
+                    names = ()
+                said = watch.update(names)
+            except Exception:
+                self.log("other screen reader check failed:\n" + traceback.format_exc())
+                said = None
+            if said:
+                if watch.reader is not None:
+                    self.log(f"other screen reader running: {watch.reader}; Kasa sleeps")
+                    self.sr.speech.stop(clear_pending=True)
+                    self.sr.speech.speak(said, priority=SpeechPriority.URGENT_ALERT, force=True)
+                    self._release_mouse_buttons()
+                    if self.mode in ("browse", "focus", "explore", "elements", "pick", "math"):
+                        self._close_transient_mode("another screen reader")
+                        self.mode = "app"
+                    self._other_reader = watch.reader
+                    self.sr.speech.asleep = True
+                else:
+                    self.log("other screen reader closed; Kasa wakes")
+                    self._other_reader = None
+                    if tracker is not None:
+                        tracker.wake()
+                    node = self._focus_node()
+                    app = ((node.app_name if node else "") or "").casefold()
+                    self.sr.speech.asleep = app in getattr(self, "_sleep_apps", ())
+                    self.sr.speech.speak(said, priority=SpeechPriority.URGENT_ALERT, force=True)
+            self._stop.wait(2.0)
+
     def _sleep_mode_toggle(self) -> str:
         node = self._focus_node()
         app = (node.app_name if node else "").casefold()
@@ -13663,7 +13704,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                    (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
                    (self._focus_watcher, "kasa-focus"), (self._focus_switch_watch, "kasa-focus-switch"),
                    (self._watchdog, "kasa-watchdog"),
-                   (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock")]
+                   (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"),
+                   (self._other_reader_watch, "kasa-other-reader")]
         if secure:  # no listening for the assistant and no restart signal from another program on a secure screen
             workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in workers]
@@ -13740,6 +13782,38 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 def wait_for_focus_move(seconds_since_key: float, already_waited: bool) -> bool:
     """After a key press Windows may still report the item already read; wait once, briefly, for the real move."""
     return 0 <= seconds_since_key < 0.15 and not already_waited
+
+
+def _process_names() -> set:  # pragma: no cover - Windows only
+    """The file names of every running program, lower case, from one snapshot."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD),
+                    ("name", ctypes.c_wchar * 260)]
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ENTRY)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return set()
+    names = set()
+    try:
+        entry = ENTRY()
+        entry.size = ctypes.sizeof(ENTRY)
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            names.add(entry.name.lower())
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return names
 
 
 def _process_running(exe: str) -> bool:  # pragma: no cover - Windows only
