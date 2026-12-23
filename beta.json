@@ -1,10 +1,10 @@
 {
-  "version": "0.56.20",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.20/KasaSetup-0.56.20-x64.exe",
-  "sha256": "14f373962f4c15a04816616e55e93cc8c78c4155571c3041b61e5aaf17bf93ba",
-  "notes": "The Getting started guide now reads aloud in Kasa's own voice when you press Play, not the Windows voice. Pause, resume with Play, and Stop all work, and reading pauses while you switch away so you can try a key and come back.",
+  "version": "0.56.21",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.21/KasaSetup-0.56.21-x64.exe",
+  "sha256": "b6842548e06b2b82cbe8410ca500933465cb6dc42ad403ff80cb709cad5a0993",
+  "notes": "The Getting started guide is now a list you arrow through, so Down always reads the next part and keeps your place. Press the Spacebar to play, pause and resume the reading, like JAWS. Switch away and it pauses; come back and you land on the list, to read on or press Space to listen on.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.20/KasaSetup-0.56.20-x86.exe",
-    "sha256": "399d4479e4e99d16c8722229ddc4493bbb4b45e90429b0b94d56bd1bc4b885f8"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.21/KasaSetup-0.56.21-x86.exe",
+    "sha256": "57233c956869cc5ce4d285b6eb85a88b8030f6e73d50a4184b4f9c5d38635b1c"
   }
 }
