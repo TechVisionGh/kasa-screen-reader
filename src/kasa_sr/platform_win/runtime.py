@@ -5549,21 +5549,56 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
 
     def _open_getting_started(self) -> str:
-        # The help key opens a readable, listenable tutorial in the browser: arrow through it, or press Play on the
-        # page to hear it read aloud. It holds its place when the person switches away and comes back.
-        import os
-        import tempfile
-        from ..core.tutorial import page
-        path = os.path.join(tempfile.gettempdir(), "kasa-getting-started.html")
+        # The help key opens a readable, listenable tutorial in its own Kasa window, like the JAWS help window and
+        # unlike a web page, so Windows never asks how to open an HTML file. Arrow through the text to read it, or
+        # press Play to hear it read aloud (Pause and Stop too). The window holds its place when the person switches
+        # away; listening pauses in the background and carries on when they return.
+        import subprocess
+        import threading
+        from ..core import tutorial
+        title = tutorial.TITLE
+        ps_lines = ",".join(f"'{ps_quote(line)}'" for line in tutorial.lines())
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
+            "Add-Type -AssemblyName System.Speech; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "$f=New-Object Windows.Forms.Form; "
+            f"$f.Text='{ps_quote(title)}'; $f.StartPosition='CenterScreen'; "
+            "$f.ClientSize=New-Object Drawing.Size(580,480); "
+            "$f.MinimumSize=New-Object Drawing.Size(420,320); "
+            "$l=New-Object Windows.Forms.Label; $l.SetBounds(12,10,556,20); $l.Anchor=13; "
+            "$l.Text='Read with your arrow keys, or press Play to listen.'; "
+            "$t=New-Object Windows.Forms.TextBox; $t.SetBounds(12,36,556,384); $t.Anchor=15; "
+            "$t.Multiline=$true; $t.ReadOnly=$true; $t.ScrollBars='Vertical'; $t.WordWrap=$true; "
+            f"$t.AccessibleName='{ps_quote(title)}'; $t.BackColor=[Drawing.SystemColors]::Window; "
+            f"$t.Lines=@({ps_lines}); $t.Select(0,0); "
+            "$say=[string]::Join(' ',$t.Lines); "
+            "$sp=New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            "$st=@{paused=$false; auto=$false}; "
+            "$play=New-Object Windows.Forms.Button; $play.SetBounds(12,430,130,38); $play.Anchor=6; $play.Text='&Play'; "
+            "$play.Add_Click({ if($st.paused){ $sp.Resume(); $st.paused=$false } "
+            "else { $sp.SpeakAsyncCancelAll(); [void]$sp.SpeakAsync($say) } }); "
+            "$pause=New-Object Windows.Forms.Button; $pause.SetBounds(150,430,130,38); $pause.Anchor=6; $pause.Text='P&ause'; "
+            "$pause.Add_Click({ if($sp.State -eq 'Speaking'){ $sp.Pause(); $st.paused=$true; $st.auto=$false } }); "
+            "$stop=New-Object Windows.Forms.Button; $stop.SetBounds(288,430,130,38); $stop.Anchor=6; $stop.Text='&Stop'; "
+            "$stop.Add_Click({ $sp.SpeakAsyncCancelAll(); $st.paused=$false; $st.auto=$false }); "
+            "$close=New-Object Windows.Forms.Button; $close.SetBounds(438,430,130,38); $close.Anchor=10; $close.Text='&Close'; "
+            "$close.Add_Click({ $f.Close() }); $f.CancelButton=$close; "
+            "$f.Add_Deactivate({ if($sp.State -eq 'Speaking'){ $sp.Pause(); $st.paused=$true; $st.auto=$true } }); "
+            "$f.Add_Activated({ if($st.auto){ $sp.Resume(); $st.paused=$false; $st.auto=$false } }); "
+            "$f.Add_FormClosed({ $sp.SpeakAsyncCancelAll(); $sp.Dispose() }); "
+            "$f.Controls.AddRange(@($l,$t,$play,$pause,$stop,$close)); "
+            "$f.Add_Shown({$f.Activate(); $t.Focus(); $t.Select(0,0)}); [void]$f.ShowDialog()")
         try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(page())
-            os.startfile(path)  # your usual browser
+            proc = subprocess.Popen(["powershell", "-NoProfile", "-STA", "-Command", script],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=0x08000000)
         except OSError as exc:
-            self.log(f"getting-started page failed: {type(exc).__name__}")
+            self.log(f"getting-started window failed: {type(exc).__name__}")
             return "The Getting started guide could not open."
-        return ("Opening the Getting started guide in your browser. Arrow through it to read, "
-                "or press Play on the page to listen.")
+        self._getting_started_proc = proc
+        threading.Thread(target=self._bring_to_front, args=(title,), name="kasa-help-front",
+                         daemon=True).start()
+        return ("Opening the Getting started guide. Arrow through it to read, or press Play to listen.")
 
     def _open_practice_page(self) -> None:
         import os

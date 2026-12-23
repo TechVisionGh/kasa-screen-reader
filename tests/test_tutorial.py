@@ -10,20 +10,21 @@ class TestTutorial(unittest.TestCase):
         for word in ("what is", "kasa key", "starting", "stopping", "reading", "web", "help"):
             self.assertIn(word, headings, f"the tutorial should cover {word!r}")
 
-    def test_page_is_one_readable_listenable_html_document(self):
-        html = tutorial.page()
-        self.assertTrue(html.lstrip().startswith("<!DOCTYPE html>"))
-        self.assertIn(tutorial.TITLE, html)
-        # Every section heading reaches the page, so a screen reader can arrow and jump by heading.
+    def test_lines_have_every_heading_and_blank_separators(self):
+        ls = tutorial.lines()
         for heading, _ in tutorial.SECTIONS:
-            self.assertIn(heading, html)
-        # Listen controls (audio version) and heading markup both present.
-        for needed in ("<h2", 'id="play"', 'id="pause"', 'id="stop"', "speechSynthesis", "visibilitychange"):
-            self.assertIn(needed, html)
+            self.assertIn(heading, ls)
+        # Sections are separated by a blank line, but the text does not end on one.
+        self.assertIn("", ls)
+        self.assertNotEqual(ls[-1], "")
 
-    def test_page_escapes_html_special_characters(self):
-        # The guide text must not inject raw markup; ampersands and angle brackets are escaped.
-        self.assertNotIn("Caps Lock & ", tutorial.page())  # sanity: no stray unescaped ampersand pattern
+    def test_plain_and_speech_text_hold_the_content(self):
+        text = tutorial.plain_text()
+        self.assertIn(tutorial.SECTIONS[0][0], text)
+        self.assertIn("Control plus Alt plus K", text)  # the restart tip survives intact
+        speech = tutorial.speech_text()
+        self.assertNotIn("\n", speech)  # one spoken stream, no stray newlines
+        self.assertIn("free screen reader", speech)
 
     def test_help_key_opens_the_tutorial_and_command_list_moved(self):
         im = InputManager()
