@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.7": "WhatsApp: when a message menu is open (Reply, Delete and so on), Enter and Space now activate the item you chose instead of jumping to the message box, so deleting a message works.",
     "0.56.6": "Add-ons are safer to share: Kasa now refuses a pattern that could freeze it, and the guide explains why add-ons cannot carry programs or harm your computer.",
     "0.56.5": "New: About Kasa, in the Help menu, reads the author, licence and build details. Your authorship is now built into Kasa and provable, while the code stays free and open for everyone to add to.",
     "0.56.4": "When NVDA, JAWS or Narrator is running, Kasa says so and goes to sleep: no second voice, and every key goes to that screen reader. Kasa says it is back when that screen reader is turned off.",
