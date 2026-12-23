@@ -1,10 +1,10 @@
 {
-  "version": "0.56.18",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.18/KasaSetup-0.56.18-x64.exe",
-  "sha256": "d10cd2f088a844b8ade42fc0194e18db47b25002513d2ba96c8cfc531fab4fb0",
-  "notes": "New Getting started tutorial on the Help key, Kasa+F1: a plain guide to what Kasa is and how to start it, stop it and use it. Read it with your arrow keys, or press Play on the page to hear it read aloud. The command list I added last time moved to Kasa+Shift+F1.",
+  "version": "0.56.19",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.19/KasaSetup-0.56.19-x64.exe",
+  "sha256": "8e600c1a9962110a57b79e490b2f7b74ad573ab98e171bfa39da5fa57ccdb7ca",
+  "notes": "The Getting started tutorial now opens in its own Kasa window, like the JAWS help window, instead of a web page. No more being asked how to open a file. Arrow through it to read, or use the Play, Pause and Stop buttons to hear it aloud.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.18/KasaSetup-0.56.18-x86.exe",
-    "sha256": "a0003d07a3fbf52d4fd94bac1f84badefdc1a85d2c28048f4fa1e3434eb55a9f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.19/KasaSetup-0.56.19-x86.exe",
+    "sha256": "51bc486361fb54c5bb0a0b56e47fc5e4092f79eab5ff1ad8aaf7b8af95caa5a4"
   }
 }
