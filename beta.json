@@ -1,10 +1,10 @@
 {
-  "version": "0.56.11",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.11/KasaSetup-0.56.11-x64.exe",
-  "sha256": "d77248d38fb97ed78efab9fb249969231fe718c6c24a9bf1a1d77bc1c9382dc1",
-  "notes": "Progress bars now speak or beep during installs and downloads, even when not focused (turn on in Settings, Speech). And pressing the version key twice now says Kasa's own version; the Kasa menu's Kasa version item does too.",
+  "version": "0.56.12",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.12/KasaSetup-0.56.12-x64.exe",
+  "sha256": "43951681534a8af2ae9698edb7a132cd0adf05b96ca11444e7481ffa1bfbb132",
+  "notes": "The version key now works in every keyboard profile, not only the JAWS one. Kasa+Ctrl+V (Ctrl+Insert+V in the JAWS profile) says the program in front and its version; press it twice for Kasa's own version.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.11/KasaSetup-0.56.11-x86.exe",
-    "sha256": "54cc478665e24f5cd11d7ebec3cbf20f8ebd1f95c7068603dccc9025aa47893f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.12/KasaSetup-0.56.12-x86.exe",
+    "sha256": "4e6c74413e5dd063935e967cd17dc2649901c108c36758d8c47316e1f17e324d"
   }
 }
