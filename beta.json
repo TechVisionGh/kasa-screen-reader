@@ -1,10 +1,10 @@
 {
-  "version": "0.56.17",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.17/KasaSetup-0.56.17-x64.exe",
-  "sha256": "fa6f257d4fedcbbaae7c1ae7cd6f913010579edb76229fa06160dfc290ebf424",
-  "notes": "Kasa+F1 now opens a readable list of every command: arrow Up and Down to hear each one and its keys, type a letter to jump, Escape to close. Like the JAWS keystroke list. The Kasa menu item is now Read the command list.",
+  "version": "0.56.18",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.18/KasaSetup-0.56.18-x64.exe",
+  "sha256": "d10cd2f088a844b8ade42fc0194e18db47b25002513d2ba96c8cfc531fab4fb0",
+  "notes": "New Getting started tutorial on the Help key, Kasa+F1: a plain guide to what Kasa is and how to start it, stop it and use it. Read it with your arrow keys, or press Play on the page to hear it read aloud. The command list I added last time moved to Kasa+Shift+F1.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.17/KasaSetup-0.56.17-x86.exe",
-    "sha256": "606423e1199ef794296329abdf91a1a909a973c69517c89f639f1a469e8dc8dd"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.18/KasaSetup-0.56.18-x86.exe",
+    "sha256": "a0003d07a3fbf52d4fd94bac1f84badefdc1a85d2c28048f4fa1e3434eb55a9f"
   }
 }
