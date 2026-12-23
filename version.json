@@ -1,10 +1,10 @@
 {
-  "version": "0.56.0",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.0/KasaSetup-0.56.0-x64.exe",
-  "sha256": "1597363c3a510640af110f3b3333a4c1bdec15aafbc3314106b299a8f8766227",
-  "notes": "New: Kasa reads the amount and number back before you press Send or Pay, Kasa plus Shift plus 4 checks a payment, lessons in the Kasa menu teach the keys, teachers can send spoken notes in remote help, safe add-ons, and a beta updates option.",
+  "version": "0.56.6",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.6/KasaSetup-0.56.6-x64.exe",
+  "sha256": "b0f9986b5e4e4a21b1bcdb18193b0dec0c8ee3c59cbbd005dd3c9286b7173e25",
+  "notes": "Add-ons are safer to share: Kasa now refuses a pattern that could freeze it, and the guide explains why add-ons cannot carry programs or harm your computer.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.0/KasaSetup-0.56.0-x86.exe",
-    "sha256": "071e95d5c5be257832438a6d4e661ca8f75148570d4d9dba8cb0f7328042225f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.6/KasaSetup-0.56.6-x86.exe",
+    "sha256": "4d98b6071d9c1ff2b07ee235689f8fed4d17df3f14682274e708504a516eca89"
   }
 }
