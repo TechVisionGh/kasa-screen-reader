@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.24": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
     "0.56.23": "The Getting started guide is now a short course: pick a lesson from the list at the top, then read it with the arrow keys. The Spacebar reads the lesson aloud in its own natural voice, separate from the cursor voice, so Play, Pause and resume now work without being cut off.",
     "0.56.22": "Two fixes to the Getting started guide: it now reads as a document, line by line, with no item number after each line, and the Spacebar reliably plays, pauses and resumes the reading in Kasa's voice.",
     "0.56.21": "The Getting started guide is now a list you arrow through, so Down always reads the next part and keeps your place. Press the Spacebar to play, pause and resume the reading, like JAWS. Switch away and it pauses; come back and you land on the list, to read on or press Space to listen on.",

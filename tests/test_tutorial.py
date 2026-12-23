@@ -7,7 +7,8 @@ from kasa_sr.core.input_manager import InputManager
 class TestTutorial(unittest.TestCase):
     def test_course_covers_the_basics(self):
         titles = " ".join(tutorial.chapter_titles()).lower()
-        for word in ("welcome", "kasa key", "starting", "reading", "web browser", "voice", "help"):
+        for word in ("welcome", "kasa key", "starting", "reading", "web", "voice", "whatsapp",
+                     "pictures", "music", "help"):
             self.assertIn(word, titles, f"the course should have a lesson on {word!r}")
 
     def test_chapters_and_titles_line_up(self):
@@ -26,9 +27,10 @@ class TestTutorial(unittest.TestCase):
         speech = tutorial.chapter_speech(0)
         self.assertIn(tutorial.CHAPTERS[0][0], speech)  # the title is spoken first
         self.assertNotIn("\n", speech)  # one stream, no stray newlines
-        # The web-browser lesson keeps its navigation keys intact when spoken.
-        web = next(i for i, (t, _) in enumerate(tutorial.CHAPTERS) if "web" in t.lower())
-        self.assertIn("heading", tutorial.chapter_speech(web).lower())
+        # The web quick-keys are taught somewhere in the course, spoken intact.
+        whole = " ".join(tutorial.chapter_speech(i) for i in range(len(tutorial.CHAPTERS))).lower()
+        self.assertIn("heading", whole)
+        self.assertIn("kasa plus q", whole)  # the correct quit key is taught (not the old wrong one)
 
     def test_whole_course_text_available_for_one_block_uses(self):
         self.assertIn(tutorial.CHAPTERS[0][0], tutorial.plain_text())
