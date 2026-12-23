@@ -1,16 +1,17 @@
 """The Getting started tutorial: a readable, listenable guide to Kasa, opened from Kasa+F1 and the Help menu.
 
-It is one self-contained HTML page. A new user can READ it by arrowing through the headings and paragraphs with
-their screen reader, or LISTEN to it: the page has Play, Pause and Stop buttons that read the whole guide aloud in
-the browser's own voice, so someone who cannot yet drive a screen reader can still learn how. The page holds its
-place when the reader switches to another tab and comes back; listening pauses while the tab is away and offers to
-carry on when they return. Modelled on NVDA's Basic Training / User Guide and the JAWS getting-started help.
+It opens in its own Kasa window on the PC, the way JAWS opens its help and NVDA its guide, not in a web browser and
+with no "choose how to open this file" prompt. A new user can READ it by arrowing through the text with their screen
+reader, or LISTEN to it: the window has Play, Pause and Stop buttons that read the whole guide aloud in a Windows
+voice, so someone who cannot yet drive a screen reader can still learn. The window stays open and holds its place
+when the person switches away; listening pauses while the window is in the background and carries on when they return.
+
+The sections live here as data so the window and the tests read from the same source.
 """
 
 TITLE = "Kasa Screen Reader — Getting started"
 
 
-# The sections, as (heading, list-of-paragraphs). Kept here as data so the page and the tests read the same source.
 SECTIONS = (
     ("What is Kasa Screen Reader", (
         "Kasa is a free screen reader for Windows. A screen reader speaks what is on the screen, so you can use a "
@@ -21,10 +22,10 @@ SECTIONS = (
     )),
     ("The Kasa key", (
         "Most Kasa commands start with the Kasa key. On a desktop keyboard the Kasa key is the Insert key, near the "
-        "Home and Delete keys. On a laptop the Kasa key is Caps Lock. Throughout this guide, when you read \"Kasa\" "
-        "in a command, press that key.",
-        "For example, \"Kasa plus T\" means hold the Kasa key and press the letter T. That command reads the title "
-        "of the window you are in.",
+        "Home and Delete keys. On a laptop the Kasa key is Caps Lock. Throughout this guide, when you read Kasa in a "
+        "command, press that key.",
+        "For example, Kasa plus T means hold the Kasa key and press the letter T. That command reads the title of "
+        "the window you are in.",
         "You can choose which keyboard layout Kasa uses so its commands feel like the screen reader you already "
         "know. Open Kasa settings and look for Keyboard profile.",
     )),
@@ -79,144 +80,36 @@ SECTIONS = (
     ("Lessons and more help", (
         "This guide teaches the ideas. When you are ready to practise the keys with Kasa guiding you step by step, "
         "open the Kasa menu and choose Lessons.",
-        "To see the full list of Kasa's commands and the keys that run them, open the Kasa menu and choose Read the "
-        "command list. You can arrow through every command and type a letter to jump.",
+        "To see the full list of Kasa's commands and the keys that run them, press Kasa plus Shift plus F1, or open "
+        "the Kasa menu and choose Read the command list. You can arrow through every command and type a letter to "
+        "jump.",
         "You can open this Getting started guide again at any time by pressing Kasa plus F1, or from the Kasa menu "
         "under Help. Welcome to Kasa.",
     )),
 )
 
 
-def _escape(text: str) -> str:
-    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+def lines() -> list:
+    """The guide as a list of text lines: a heading, its paragraphs, then a blank line between sections.
+
+    Returned as lines because the window reads text one line at a time, so each paragraph is its own line to
+    arrow through, and blank lines separate the sections.
+    """
+    out: list = []
+    for heading, paragraphs in SECTIONS:
+        out.append(heading)
+        out.extend(paragraphs)
+        out.append("")
+    while out and out[-1] == "":
+        out.pop()
+    return out
 
 
-def _sections_html() -> str:
-    blocks = []
-    for index, (heading, paragraphs) in enumerate(SECTIONS, start=1):
-        paras = "\n".join(f"      <p>{_escape(p)}</p>" for p in paragraphs)
-        blocks.append(
-            f'    <section aria-labelledby="h{index}">\n'
-            f'      <h2 id="h{index}">{_escape(heading)}</h2>\n'
-            f"{paras}\n"
-            f"    </section>"
-        )
-    return "\n".join(blocks)
+def plain_text() -> str:
+    """The whole guide as one block of readable text."""
+    return "\n".join(lines())
 
 
-def page() -> str:
-    """Return the complete tutorial page as one HTML string."""
-    return _PAGE_TEMPLATE.replace("<!--SECTIONS-->", _sections_html()).replace("@@TITLE@@", _escape(TITLE))
-
-
-# The listen controls use the browser's own speech (speechSynthesis), so the audio needs no files and works offline.
-# Reading with a screen reader and the arrow keys works regardless, because the guide is ordinary headed HTML.
-_PAGE_TEMPLATE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>@@TITLE@@</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font-family: Segoe UI, Arial, sans-serif; font-size: 1.15rem; line-height: 1.6;
-         max-width: 44rem; margin: 0 auto; padding: 1.5rem; }
-  h1 { font-size: 1.9rem; }
-  h2 { font-size: 1.4rem; margin-top: 2rem; border-bottom: 2px solid currentColor; padding-bottom: .2rem; }
-  p { margin: .6rem 0; }
-  .listen { position: sticky; top: 0; background: Canvas; padding: .75rem 0; margin-bottom: 1rem;
-            border-bottom: 3px solid currentColor; }
-  .listen button { font-size: 1.1rem; padding: .5rem 1rem; margin: .2rem .4rem .2rem 0; cursor: pointer; }
-  button:focus, a:focus, section:focus { outline: 3px solid Highlight; outline-offset: 2px; }
-  .reading { outline: 3px solid Highlight; outline-offset: 2px; }
-  #status { margin-top: .4rem; font-size: 1rem; }
-</style>
-</head>
-<body>
-  <h1>@@TITLE@@</h1>
-  <div class="listen" role="region" aria-label="Listen to this guide">
-    <button id="play" type="button">Play</button>
-    <button id="pause" type="button">Pause</button>
-    <button id="stop" type="button">Stop</button>
-    <p id="status" role="status" aria-live="polite">You can read this guide with your arrow keys, or press Play to
-      listen to it read aloud.</p>
-  </div>
-  <main>
-<!--SECTIONS-->
-  </main>
-<script>
-(function () {
-  "use strict";
-  var synth = window.speechSynthesis;
-  var status = document.getElementById("status");
-  var playBtn = document.getElementById("play");
-  var pauseBtn = document.getElementById("pause");
-  var stopBtn = document.getElementById("stop");
-  var blocks = Array.prototype.slice.call(document.querySelectorAll("main h2, main p"));
-  var current = 0;
-  var playing = false;
-
-  function say(msg) { if (status) { status.textContent = msg; } }
-
-  if (!synth || typeof window.SpeechSynthesisUtterance === "undefined") {
-    // No speech in this browser: the guide is still fully readable with a screen reader and the arrow keys.
-    playBtn.disabled = pauseBtn.disabled = stopBtn.disabled = true;
-    say("Listening is not available in this browser, but you can read the guide with your arrow keys.");
-    return;
-  }
-
-  function clearMark() {
-    blocks.forEach(function (b) { b.classList.remove("reading"); });
-  }
-
-  function speakFrom(index) {
-    if (index >= blocks.length) { stopAll(); say("End of the guide."); return; }
-    current = index;
-    clearMark();
-    var node = blocks[current];
-    node.classList.add("reading");
-    try { node.scrollIntoView({ block: "center" }); } catch (e) {}
-    var u = new SpeechSynthesisUtterance(node.textContent);
-    u.rate = 1.0;
-    u.onend = function () { if (playing) { speakFrom(current + 1); } };
-    synth.speak(u);
-  }
-
-  function startPlaying() {
-    if (playing && synth.paused) { synth.resume(); say("Playing."); return; }
-    if (playing) { return; }
-    playing = true;
-    say("Playing. Press Pause to pause, or Stop to stop.");
-    try { synth.cancel(); } catch (e) {}
-    speakFrom(current);
-  }
-
-  function pausePlaying() {
-    if (playing && !synth.paused) { synth.pause(); say("Paused. Press Play to carry on."); }
-  }
-
-  function stopAll() {
-    playing = false;
-    try { synth.cancel(); } catch (e) {}
-    clearMark();
-    current = 0;
-    say("Stopped. Press Play to listen from the start.");
-  }
-
-  playBtn.addEventListener("click", startPlaying);
-  pauseBtn.addEventListener("click", pausePlaying);
-  stopBtn.addEventListener("click", stopAll);
-
-  // Hold the person's place: pause while the tab is away, and carry on reading when they come back.
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) {
-      if (playing && !synth.paused) { synth.pause(); }
-    } else {
-      if (playing && synth.paused) { synth.resume(); say("Welcome back. Carrying on."); }
-    }
-  });
-})();
-</script>
-</body>
-</html>
-"""
+def speech_text() -> str:
+    """The guide as one string for reading aloud; sections run together with a pause between them."""
+    return "  ".join(line for line in lines() if line)
