@@ -73,7 +73,9 @@ def is_browser_frame_flicker(app: Optional[str], role_value: str, class_name: st
     if (name or "").strip() or not is_browser(app):
         return False
     cls = class_name or ""
-    if cls.startswith("Chrome_WidgetWin"):
+    # Top-level window frame classes of the common browsers: Chrome and Edge (Chromium) use Chrome_WidgetWin;
+    # Firefox uses MozillaWindowClass. Any browser whose frame carries no class is caught by the clause below.
+    if cls.startswith(("Chrome_WidgetWin", "MozillaWindowClass")):
         return True
     return role_value in ("region", "window", "unknown") and not cls.strip()
 
