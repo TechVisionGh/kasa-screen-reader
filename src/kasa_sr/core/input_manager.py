@@ -108,7 +108,7 @@ class InputManager:
             GestureBinding("Kasa+Ctrl+W", "chat_toggle", "WhatsApp: automatic chat announcements on or off"),
             GestureBinding("Kasa+Ctrl+Shift+W", "chat_background", "WhatsApp: read chats while another app is in front"),
             GestureBinding("Kasa+Alt+H", "chat_history", "WhatsApp: recent chat announcements from every chat"),
-            GestureBinding("Kasa+F1", "open_help_search", "Search the list of Kasa commands by name"),
+            GestureBinding("Kasa+F1", "open_help_search", "Read the list of Kasa commands and their keys (arrow through it, type a letter to jump)"),
             GestureBinding("Kasa+T", "read_window_title", "Read the title of the window in front"),
             GestureBinding("Kasa+Shift+T", "time_and_battery", "Say the time, date and battery level"),
             GestureBinding("Kasa+Up", "say_focus", "Re-read the focused control"),

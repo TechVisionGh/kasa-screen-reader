@@ -81,7 +81,7 @@ def _rows() -> List[Row]:
         if lap:
             add("classic", layout, "Escape", "builtin:leave_focus_mode",
                 "Leave forms mode when editing a web field; otherwise Escape remains native.", J, "Forms", context="web page")
-        add("classic", layout, "Kasa+Space J", "open_help_search", "Search Kasa's commands by name.", J,
+        add("classic", layout, "Kasa+Space J", "open_help_search", "Read the list of Kasa commands.", J,
             "Layered commands", context="layer")
         add("classic", layout, "Kasa+2", "classic_typing_echo", "Cycle typing echo: characters, words, both or off.",
             "jaws-keystrokes", "Miscellaneous")
@@ -219,7 +219,7 @@ def _rows() -> List[Row]:
         add("classic", layout, "Kasa+Alt+8", "mouse_left_click",
             "Click the left mouse button (alternate Kasa shortcut).", "kasa", "Kasa features")
         add("classic", layout, "Kasa+F2", "open_settings", "Open Kasa settings and tools.", J, "General")
-        add("navigator", layout, "Kasa+F1", "open_help_search", "Search Kasa commands.", "kasa", "Help")
+        add("navigator", layout, "Kasa+F1", "open_help_search", "Read the list of Kasa commands.", "kasa", "Help")
         add("navigator", layout, "Kasa+Ctrl+C", "save_profile_settings", "Save current Kasa settings.", N, "Configuration")
     return r
 
