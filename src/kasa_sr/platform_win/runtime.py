@@ -4284,9 +4284,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     continue  # never echo old typing after moving to another control
                 key_context = (hwnd, received)
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
-                # A queued action can be a tuple containing typed text or a user-defined label.
-                # Log only the event shape; do not log key payloads.
-                self.log(f"key dispatch: gesture={bool(gesture)} action={bool(action)} mode={self.mode}")
+                # A queued action can be a tuple containing typed text or a user-defined label: those are logged
+                # only by shape. Navigation keys (nav:13 is Enter, nav:32 Space) and Kasa's own gestures say
+                # nothing about what you type, and without them "Enter did not work" cannot be traced.
+                shown_action = action if isinstance(action, str) and action.startswith("nav:") else bool(action)
+                shown_gesture = gesture if isinstance(gesture, str) and not gesture.startswith("char") else bool(gesture)
+                self.log(f"key dispatch: gesture={shown_gesture} action={shown_action} mode={self.mode}")
             if getattr(self, "_lesson", None) is not None:
                 self._lesson_feed(gesture, action)
             try:
