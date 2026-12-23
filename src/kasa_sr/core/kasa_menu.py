@@ -50,6 +50,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Send a &problem report...", "send_problem_report"),
     ]
     help_: List[Entry] = [
+        ("&Getting started tutorial...", "open_getting_started"),
         ("&Lessons...", "lessons"),
         ("Read the &command list...", "open_help_search"),
         ("&Keyboard help on or off", "toggle_keyboard_help"),
@@ -70,7 +71,8 @@ def tool_buttons() -> List[Tuple[str, str]]:
 
 
 def help_buttons() -> List[Tuple[str, str]]:
-    return [("&Lessons...", "lessons"), ("Read the &command list...", "open_help_search"),
+    return [("&Getting started tutorial...", "open_getting_started"), ("&Lessons...", "lessons"),
+            ("Read the &command list...", "open_help_search"),
             ("&Keyboard help on or off", "toggle_keyboard_help"),
             ("Kasa &version", "kasa_version"), ("&About Kasa", "about_kasa")]
 

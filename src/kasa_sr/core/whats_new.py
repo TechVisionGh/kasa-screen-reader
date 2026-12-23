@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.18": "New Getting started tutorial on the Help key, Kasa+F1: a plain guide to what Kasa is and how to start it, stop it and use it. Read it with your arrow keys, or press Play on the page to hear it read aloud. The command list I added last time moved to Kasa+Shift+F1.",
     "0.56.17": "Kasa+F1 now opens a readable list of every command: arrow Up and Down to hear each one and its keys, type a letter to jump, Escape to close. Like the JAWS keystroke list. The Kasa menu item is now Read the command list.",
     "0.56.16": "The busy-page fix from the last version now covers every browser, Firefox included, not only Chrome and Edge.",
     "0.56.15": "Browsing is steadier on busy pages: when the browser's own window frame flickers into focus as a page re-renders, Kasa keeps your page and place instead of rereading the same heading.",
