@@ -336,8 +336,11 @@ class TestTrayContainerLabel(_unittest.TestCase):
     def test_notification_area_toolbars_match(self):
         self.assertTrue(_tray("User Promoted Notification Area"))
         self.assertTrue(_tray("System Promoted Notification Area"))
+        self.assertTrue(_tray("Overflow Notification Area"))
 
     def test_real_tray_icons_do_not_match(self):
+        # Real icons and the chevron and eject buttons carry their own names and must come through.
         for name in ("Speakers 96%", "Redmi 15C internet access", "System Clock",
-                     "Notification Chevron", "55 min, 93% remaining", ""):
+                     "Notification Chevron", "Safely Remove Hardware and Eject Media",
+                     "Bluetooth Devices", "55 min, 93% remaining", ""):
             self.assertFalse(_tray(name), name)
