@@ -2018,13 +2018,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return
             reader = self.sr_reader()
             if op in ("home", "row_end"):
-                target = self._wa_edge_row(reader, getattr(reader, "last_focus_el", None), op == "row_end")
+                kind, target = self._wa_edge_row(reader, getattr(reader, "last_focus_el", None), op == "row_end")
                 if not still_here():
                     return
-                if target is None:
-                    self.say("Top." if op == "home" else "Bottom.", SpeechPriority.KEYBOARD_NAV)
-                else:
+                if kind == "move":
                     target.SetFocus()  # the focus announcement reads the chat
+                elif kind == "edge":
+                    self.say("Top." if op == "home" else "Bottom.", SpeechPriority.KEYBOARD_NAV)
+                # "unknown": the list could not be read, so say nothing rather than claim a false edge.
                 return
             if op in ("menu", "reply"):
                 if not still_here():
@@ -3185,9 +3186,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     @staticmethod
     def _wa_edge_row(reader, el, last: bool):
-        """The first or last row (chat or message) of the list the focused row is in, or None."""
+        """Where Home/End should go in a WhatsApp list. Returns ("move", row) for the first or last row to go
+        to, ("edge", None) when the focused row is already that edge, or ("unknown", None) when the list could
+        not be read. "unknown" must stay silent: saying "Top"/"Bottom" when we are not sure gave false edge
+        announcements mid-chat (owner, 24 December)."""
         if el is None:
-            return None
+            return ("unknown", None)
         try:
             uia = reader._uia
             condition = uia.CreateAndCondition(uia.CreatePropertyCondition(30009, True),  # keyboard focusable
@@ -3198,7 +3202,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             for _ in range(8):
                 cur = walker.GetParentElement(cur)
                 if not cur:
-                    return None
+                    return ("unknown", None)
                 found = cur.FindAll(4, condition)
                 rows = []
                 for i in range(min(found.Length, 400)):
@@ -3207,10 +3211,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         rows.append(row)
                 if len(rows) >= 2:
                     target = rows[-1] if last else rows[0]
-                    return None if reader.runtime_key(target) == here else target
+                    return ("edge", None) if reader.runtime_key(target) == here else ("move", target)
         except Exception:
-            return None
-        return None
+            return ("unknown", None)
+        return ("unknown", None)
 
     def _wa_chat_shortcut_context(self, node) -> bool:
         from ..apps.whatsapp import is_composer, is_whatsapp
