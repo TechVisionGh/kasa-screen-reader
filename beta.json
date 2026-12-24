@@ -1,10 +1,10 @@
 {
-  "version": "0.56.25",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.25/KasaSetup-0.56.25-x64.exe",
-  "sha256": "860e2abf46a8e8b507546b0b60d5fb88b184b662245bb9cd8974975a2b8dba91",
-  "notes": "Speech no longer stays silent when the sound device changes. If a call starts, headphones connect, or the default speaker switches, the voice could keep thinking it was talking while no sound came out. Kasa now notices the change and restarts the voice by itself, so you should not need Ctrl plus Alt plus K.",
+  "version": "0.56.26",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.26/KasaSetup-0.56.26-x64.exe",
+  "sha256": "d676f84db84a21ca5a93cd4aae821d1ef558e8d5390a62897968a4d3620cec79",
+  "notes": "New Twi and Ghanaian-language speech. Install the Africa-TTS Server on your PC, turn on its API, then choose Africa-TTS as your synthesizer in Kasa settings and pick a voice with Kasa plus Shift plus V. Kasa lists whatever voices the server has, Akuapem Twi, Asante Twi and others. Licensed from AfriSpeech.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.25/KasaSetup-0.56.25-x86.exe",
-    "sha256": "1e1cb14ba2d7f78b5f3743f861d4b7f6a6aa9b5dfcce0dd8d35fc6b4dd36b1d4"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.26/KasaSetup-0.56.26-x86.exe",
+    "sha256": "2823963bb92e8590ffabb14c1936799a2fb6df891edff0a5b7188ce2c2853b4a"
   }
 }
