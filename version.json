@@ -1,10 +1,10 @@
 {
-  "version": "0.56.24",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x64.exe",
-  "sha256": "3f81e18cdf38593cce0ddfa9c632b7671f3b779d1c74c5d9e9739332135f74b2",
-  "notes": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
+  "version": "0.56.29",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.29/KasaSetup-0.56.29-x64.exe",
+  "sha256": "fbdcb9f57b461a81e0ae84ef3c677b539f15b58afe602c80ea1deb68839d99c2",
+  "notes": "The system tray reads cleanly again. Moving through the notification area with the arrows no longer breaks or cuts off icons like your network, because Kasa no longer re-reads the \"promoted notification area\" toolbar over each icon. You hear each icon on its own, like JAWS.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x86.exe",
-    "sha256": "6eefa441c3059e67aa4b918a59140568132d678003fc8160d238ecd37d8dc47b"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.29/KasaSetup-0.56.29-x86.exe",
+    "sha256": "767c83a829985fa53f784350d8b6c9d7797c625ebdc79d596d377ebba7976215"
   }
 }
