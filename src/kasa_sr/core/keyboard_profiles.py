@@ -222,6 +222,10 @@ def _rows() -> List[Row]:
         add("navigator", layout, "Kasa+F1", "open_getting_started", "Open the Getting started tutorial.", "kasa", "Help")
         add("navigator", layout, "Kasa+Shift+F1", "open_help_search", "Read the list of Kasa commands.", "kasa", "Help")
         add("navigator", layout, "Kasa+Ctrl+C", "save_profile_settings", "Save current Kasa settings.", N, "Configuration")
+        # Navigator keeps Kasa+Ctrl+V for speech settings, as NVDA does, so the version key moves here instead of
+        # being left unreachable in this profile (owner, 24 December).
+        add("navigator", layout, "Kasa+Ctrl+Shift+V", "app_version",
+            "Version of the program in front (press twice quickly for Kasa's own version).", N, "Configuration")
     return r
 
 
