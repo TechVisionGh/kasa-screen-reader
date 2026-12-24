@@ -10202,11 +10202,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if err and err != st.get("last_error") and self.sr.settings.debug_log:
                 st["last_error"] = err
                 self.log(f"focus note: {err}")
-            from ..core.calm import is_notification_container_label
+            from ..core.calm import is_notification_container_label, is_tray_container_label
             if node is not None and (is_notification_container_label(node.name) or (
                     not (node.name or "").strip() and any(is_notification_container_label(label)
                                                           for label in (node.class_name, node.automation_id)))):
                 node = None  # presentation shell transient; keep the real application focus
+            if node is not None and is_tray_container_label(node.name):
+                node = None  # the tray's own toolbar container, not an icon: keep focus on the real icon
             if node is not None and self.buffer is not None:
                 from ..core.browser_tabs import is_browser_frame_flicker
                 # The browser's own empty window frame sometimes flickers into focus while a page keeps
