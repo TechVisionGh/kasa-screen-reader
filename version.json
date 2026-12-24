@@ -1,10 +1,10 @@
 {
-  "version": "0.56.16",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x64.exe",
-  "sha256": "a4a4308abe93f8d1ba0ba3a4385bd981dcb7da2d4727b8e2efe0bf3e0f99af86",
-  "notes": "The busy-page fix from the last version now covers every browser, Firefox included, not only Chrome and Edge.",
+  "version": "0.56.24",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x64.exe",
+  "sha256": "3f81e18cdf38593cce0ddfa9c632b7671f3b779d1c74c5d9e9739332135f74b2",
+  "notes": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.16/KasaSetup-0.56.16-x86.exe",
-    "sha256": "6a9555d78ed38eeb9dfee1893a2b5ee5ac7f480ac66d192babae50c286035f84"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x86.exe",
+    "sha256": "6eefa441c3059e67aa4b918a59140568132d678003fc8160d238ecd37d8dc47b"
   }
 }
