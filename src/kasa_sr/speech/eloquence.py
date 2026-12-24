@@ -69,7 +69,7 @@ def sanitize_for_eci(text: str) -> str:
 
 
 HOST_SCRIPT = r'''
-param([string]$Dll, [int]$Dialect, [string]$Cache)
+param([string]$Dll, [int]$Dialect, [string]$Cache, [string]$Device = "")
 $ErrorActionPreference = "Stop"
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -96,6 +96,73 @@ public static class KasaEciHost {
     [DllImport("eci.dll")] static extern IntPtr eciNewDict(IntPtr h);
     [DllImport("eci.dll")] static extern int eciLoadDict(IntPtr h, IntPtr d, int volume, byte[] path);
     [DllImport("eci.dll")] static extern int eciSetDict(IntPtr h, IntPtr d);
+    // Buffered output: when a specific sound card is chosen, Eloquence fills a buffer instead of playing to the
+    // default device, and the host plays that buffer through winmm waveOut on the chosen card. Left alone (no
+    // device), Eloquence plays to the default device as before, which keeps the proven path for everyone else.
+    [DllImport("eci.dll")] static extern int eciSetOutputBuffer(IntPtr h, int samples, IntPtr buffer);
+    [DllImport("winmm")] static extern uint waveOutGetNumDevs();
+    [DllImport("winmm", CharSet = CharSet.Unicode)] static extern int waveOutGetDevCapsW(UIntPtr id, out WaveOutCaps caps, int size);
+    [DllImport("winmm")] static extern int waveOutOpen(out IntPtr h, uint dev, ref WaveFormatEx fmt, IntPtr cb, IntPtr inst, uint flags);
+    [DllImport("winmm")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm")] static extern int waveOutReset(IntPtr h);
+    [DllImport("winmm")] static extern int waveOutPause(IntPtr h);
+    [DllImport("winmm")] static extern int waveOutRestart(IntPtr h);
+    [DllImport("winmm")] static extern int waveOutClose(IntPtr h);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WaveOutCaps {
+        public ushort wMid; public ushort wPid; public uint vDriverVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szPname;
+        public uint dwFormats; public ushort wChannels; public ushort wReserved1; public uint dwSupport; }
+    [StructLayout(LayoutKind.Sequential)] struct WaveFormatEx {
+        public ushort wFormatTag; public ushort nChannels; public uint nSamplesPerSec; public uint nAvgBytesPerSec;
+        public ushort nBlockAlign; public ushort wBitsPerSample; public ushort cbSize; }
+    [StructLayout(LayoutKind.Sequential)] struct WaveHdr {
+        public IntPtr lpData; public uint dwBufferLength; public uint dwBytesRecorded; public IntPtr dwUser;
+        public uint dwFlags; public uint dwLoops; public IntPtr lpNext; public IntPtr reserved; }
+    static IntPtr waveOut = IntPtr.Zero;
+    static bool buffered = false;
+    static short[] eciBuf;
+    static GCHandle eciBufPin;
+    static readonly object waveLock = new object();
+    static readonly System.Collections.Generic.List<IntPtr[]> pending = new System.Collections.Generic.List<IntPtr[]>();
+    static int hdrSize = Marshal.SizeOf(typeof(WaveHdr));
+    static int ResolveDevice(string name) {
+        if (string.IsNullOrEmpty(name)) return -1;
+        uint n = waveOutGetNumDevs();
+        int sz = Marshal.SizeOf(typeof(WaveOutCaps));
+        for (uint i = 0; i < n; i++) { WaveOutCaps c; if (waveOutGetDevCapsW((UIntPtr)i, out c, sz) == 0 && (c.szPname ?? "") == name) return (int)i; }
+        string key = name.Length > 31 ? name.Substring(0, 31) : name;
+        for (uint i = 0; i < n; i++) { WaveOutCaps c; if (waveOutGetDevCapsW((UIntPtr)i, out c, sz) == 0) { string p = c.szPname ?? ""; if (p.Length > 0 && (p.StartsWith(key) || name.StartsWith(p.Length > 31 ? p.Substring(0, 31) : p))) return (int)i; } }
+        return -1;
+    }
+    static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
+        for (int i = pending.Count - 1; i >= 0; i--) {
+            WaveHdr wh = (WaveHdr)Marshal.PtrToStructure(pending[i][0], typeof(WaveHdr));
+            if ((wh.dwFlags & 1) != 0) {  // WHDR_DONE
+                waveOutUnprepareHeader(waveOut, pending[i][0], hdrSize);
+                Marshal.FreeHGlobal(pending[i][1]); Marshal.FreeHGlobal(pending[i][0]); pending.RemoveAt(i);
+            }
+        }
+    }
+    static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
+        if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
+        int bytes = nSamples * 2;
+        IntPtr data = Marshal.AllocHGlobal(bytes);
+        Marshal.Copy(eciBuf, 0, data, nSamples);
+        IntPtr hdr = Marshal.AllocHGlobal(hdrSize);
+        WaveHdr wh = new WaveHdr(); wh.lpData = data; wh.dwBufferLength = (uint)bytes;
+        Marshal.StructureToPtr(wh, hdr, false);
+        lock (waveLock) {
+            Reclaim();
+            if (waveOutPrepareHeader(waveOut, hdr, hdrSize) != 0 || waveOutWrite(waveOut, hdr, hdrSize) != 0) {
+                Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
+            }
+            pending.Add(new IntPtr[] { hdr, data });
+        }
+    }
+    static bool Draining() { lock (waveLock) { Reclaim(); return pending.Count > 0; } }
+    static void DropQueued() { lock (waveLock) { if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim(); } }
     // The end of each phrase is marked with a numbered index; Eloquence calls back when playback reaches it.
     // NVDA's Eloquence driver relies on these markers too: eciSpeaking alone stayed "speaking" for 9 to 14 s.
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int EciCallback(IntPtr h, int msg, int lParam, IntPtr data);
@@ -104,7 +171,8 @@ public static class KasaEciHost {
     static EciCallback keepAlive;
     static volatile int reachedIndex = 0;
     static int OnEci(IntPtr h, int msg, int lParam, IntPtr data) {
-        if (msg == 2) reachedIndex = lParam;  // eciIndexReply
+        if (msg == 0) Feed(lParam);          // eciWaveformBuffer: lParam samples are ready in eciBuf
+        else if (msg == 2) reachedIndex = lParam;  // eciIndexReply
         return 1;  // eciDataProcessed
     }
     // Eloquence plays sound through Windows, which tells it a sound has finished by a message to this thread.
@@ -118,7 +186,7 @@ public static class KasaEciHost {
     static void Pump() { MSG m; int n = 0; while (n++ < 200 && PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) {
         TranslateMessage(ref m); DispatchMessageW(ref m); } }
     static void Say(string s) { Console.Out.WriteLine(s); Console.Out.Flush(); }
-    public static void Run(string dll, int dialect) {
+    public static void Run(string dll, int dialect, string device) {
         string dir = System.IO.Path.GetDirectoryName(dll);
         SetDllDirectoryW(dir);
         Environment.CurrentDirectory = dir;
@@ -126,6 +194,22 @@ public static class KasaEciHost {
         IntPtr h = eciNewEx(dialect);
         if (h == IntPtr.Zero) h = eciNew();
         if (h == IntPtr.Zero) { Say("ERR eciNew failed"); return; }
+        int devIndex = ResolveDevice(device);
+        if (devIndex >= 0) {
+            try {
+                WaveFormatEx fmt = new WaveFormatEx();
+                fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = 11025;  // Eloquence's own output rate
+                fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = 11025 * 2; fmt.cbSize = 0;
+                IntPtr wo;
+                if (waveOutOpen(out wo, (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) == 0) {
+                    waveOut = wo;
+                    eciBuf = new short[4096];
+                    eciBufPin = GCHandle.Alloc(eciBuf, GCHandleType.Pinned);
+                    eciSetOutputBuffer(h, eciBuf.Length, eciBufPin.AddrOfPinnedObject());
+                    buffered = true;
+                }
+            } catch (Exception) { buffered = false; }  // any trouble: leave Eloquence on the default device
+        }
         Encoding ansi = Encoding.GetEncoding(1252, new EncoderReplacementFallback("?"), DecoderFallback.ReplacementFallback);
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
@@ -145,9 +229,9 @@ public static class KasaEciHost {
                 string op = tab < 0 ? cmd : cmd.Substring(0, tab);
                 string arg = tab < 0 ? "" : cmd.Substring(tab + 1);
                 if (op == "Q") break;
-                if (op == "X") { eciStop(h); if (speaking) { speaking = false; Say("D stop"); } }
+                if (op == "X") { eciStop(h); DropQueued(); if (speaking) { speaking = false; Say("D stop"); } }
                 else if (op == "S") {
-                    eciStop(h);
+                    eciStop(h); DropQueued();
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
@@ -168,7 +252,8 @@ public static class KasaEciHost {
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
                 else if (op == "V") eciSetVoiceParam(h, 0, 7, int.Parse(arg));
                 else if (op == "C") { eciCopyVoice(h, int.Parse(arg), 0); Say("BASE " + eciGetVoiceParam(h, 0, 2)); }
-                else if (op == "U") eciPause(h, int.Parse(arg));
+                else if (op == "U") { int on = int.Parse(arg); eciPause(h, on);
+                    if (buffered && waveOut != IntPtr.Zero) { if (on != 0) waveOutPause(waveOut); else waveOutRestart(waveOut); } }
                 else if (op == "DICT") {
                     // arg: main<TAB>root<TAB>abbr (empty = none); reply DICT <main> <root> <abbr> (0 = loaded)
                     string[] p = arg.Split('\t');
@@ -184,28 +269,28 @@ public static class KasaEciHost {
             }
             Pump();
             if (speaking) {
-                int still = eciSpeaking(h);  // also lets Eloquence deliver the index callback
-                if (marks && reachedIndex == phrase) {
+                int still = eciSpeaking(h);  // also lets Eloquence deliver the index and waveform callbacks
+                bool synthDone = (marks && reachedIndex == phrase) || still == 0;
+                if (synthDone && !(buffered && Draining())) {  // in buffered mode, wait for the card to finish playing
                     speaking = false;
-                    Say("D mark " + (int)(DateTime.UtcNow - started).TotalMilliseconds);
-                } else if (still == 0) {
-                    speaking = false;
-                    Say("D check " + (int)(DateTime.UtcNow - started).TotalMilliseconds);
+                    Say("D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
                 }
             }
         }
-        eciStop(h); eciDelete(h);
+        eciStop(h);
+        if (waveOut != IntPtr.Zero) { try { waveOutReset(waveOut); waveOutClose(waveOut); } catch (Exception) { } }
+        eciDelete(h);
     }
 }
 "@
-$asm = Join-Path $Cache "KasaEciHost32_v5.dll"
+$asm = Join-Path $Cache "KasaEciHost32_v6.dll"
 if (Test-Path $asm) { try { Add-Type -Path $asm } catch {} }
 if (-not ("KasaEciHost" -as [type])) {
     try { Add-Type -TypeDefinition $src -OutputAssembly $asm } catch {}
     if (-not ("KasaEciHost" -as [type]) -and (Test-Path $asm)) { try { Add-Type -Path $asm } catch {} }
     if (-not ("KasaEciHost" -as [type])) { Add-Type -TypeDefinition $src }
 }
-[KasaEciHost]::Run($Dll, $Dialect)
+[KasaEciHost]::Run($Dll, $Dialect, $Device)
 '''
 
 
@@ -235,8 +320,15 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self.dll = dll
         self.dialect = dialect
         self.cache_dir = cache_dir
+        device = ""
+        try:  # the card chosen in settings; empty means Eloquence keeps playing to the Windows default
+            from ..platform_win.wave_out import preferred_output_device
+            device = preferred_output_device() or ""
+        except Exception:
+            device = ""
+        self.output_device = device
         self._cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir)]
+                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", device]
         self.dict_status = "not loaded"
         self.restarts = 0
         self._voice_index: Optional[int] = None
