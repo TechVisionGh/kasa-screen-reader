@@ -79,7 +79,14 @@ def about_text(version: str, info: Optional[Dict[str, object]] = None) -> str:
     info = load_build_info() if info is None else info
     return (f"Kasa Screen Reader, version {version}. Made by {AUTHOR}, {ORG}, {LOCATION}. "
             f"Free and open source under the {LICENSE_NAME}. Build {fingerprint(version, info)}, "
-            f"{build_stamp(info)}. Project page: {PROJECT_URL}.")
+            f"{build_stamp(info)}. Project page: {PROJECT_URL}. {VOICE_CREDITS}")
+
+
+#: Attribution for the voice models Kasa can use. Africa-TTS is used under AfriSpeech's CC BY 4.0 licence,
+#: which requires this credit; the Piper and LibriTTS natural voices are credited in the same spirit.
+VOICE_CREDITS = ("Voices: Twi and other Ghanaian voices by Africa-TTS from AfriSpeech "
+                 "(https://www.afrispeech.org), used under CC BY 4.0; natural English voices from the Piper "
+                 "and LibriTTS R projects.")
 
 
 # ---------------------------------------------------------------- source integrity
