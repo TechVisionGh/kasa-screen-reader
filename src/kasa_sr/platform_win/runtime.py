@@ -3575,7 +3575,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=self._restart_speech, name="kasa-restart-speech", daemon=True).start()
         return ""
 
-    def _restart_speech(self, from_shortcut: bool = False) -> None:
+    def _recover_speech_output(self) -> None:
+        # The audio output device changed under the voice, which can leave it silent while it still reports
+        # that it is speaking. Rebind it by restarting the engine, quietly: no earcons and no "Welcome back",
+        # because this can happen whenever headphones connect or a call starts.
+        threading.Thread(target=self._restart_speech, kwargs={"reason": "audio output device changed"},
+                         name="kasa-recover-speech", daemon=True).start()
+
+    def _restart_speech(self, from_shortcut: bool = False, reason: str = "") -> None:
         from ..speech.earcons import play
 
         if not self._speech_restart_lock.acquire(blocking=False):
@@ -3586,6 +3593,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             speech.stop(clear_pending=True)
             if getattr(self, "_audio_awake", None) is not None:
                 self._audio_awake.refresh()
+            if reason:
+                # A quiet, automatic recovery: rebind the engine to the new device and say nothing of its own.
+                from ..speech.drivers import audible_driver
+                driver = getattr(self.sr.settings, "speech_driver", None)
+                if driver is not None and audible_driver(driver, self.sr.settings) != driver:
+                    name = self.sr.switch_driver(self.sr.settings.speech_driver)
+                else:
+                    name = speech.restart_speech()
+                self.log(f"speech restarted: {reason} ({name})")
+                busy = getattr(self, "_focus_busy_since", None)
+                worker = getattr(self, "_focus_worker", None)
+                if ((busy is not None and time.monotonic() - busy > 1.5)
+                        or (worker is not None and not worker.is_alive())):
+                    self._restart_focus(reason)
+                return
             if self.sr.settings.startup_sound:
                 play("exit", wait=True)
                 if self._stop.wait(2.0):
@@ -12816,7 +12838,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         try:
             from .audio_sessions import AudioThread
             worker = lambda: getattr(self.sr.speech.worker, "speaking_now", False)
-            self._audio_mix = AudioThread(worker, self.log)
+            self._audio_mix = AudioThread(worker, self.log, on_output_changed=self._recover_speech_output)
             self._apply_audio_mix()
             self._audio_mix.start()
         except Exception:
