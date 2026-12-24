@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.25": "Speech no longer stays silent when the sound device changes. If a call starts, headphones connect, or the default speaker switches, the voice could keep thinking it was talking while no sound came out. Kasa now notices the change and restarts the voice by itself, so you should not need Ctrl plus Alt plus K.",
     "0.56.24": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
     "0.56.23": "The Getting started guide is now a short course: pick a lesson from the list at the top, then read it with the arrow keys. The Spacebar reads the lesson aloud in its own natural voice, separate from the cursor voice, so Play, Pause and resume now work without being cut off.",
     "0.56.22": "Two fixes to the Getting started guide: it now reads as a document, line by line, with no item number after each line, and the Spacebar reliably plays, pauses and resumes the reading in Kasa's voice.",

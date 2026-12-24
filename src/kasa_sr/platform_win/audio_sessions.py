@@ -138,6 +138,32 @@ def _take_string(raw) -> str:  # pragma: no cover - Windows only
         ctypes.windll.ole32.CoTaskMemFree(ctypes.c_void_p(raw))
 
 
+def default_render_fingerprint() -> str:  # pragma: no cover - Windows only
+    """The IDs of the current default output devices (console and communications), joined.
+
+    When this changes, the output device has switched under us (a call started, headphones connected, the
+    default was changed), which can leave the speech driver playing to a dead endpoint while it still reports
+    that it is speaking. Watching this is how Kasa notices and restarts the voice. Returns "none" if it cannot
+    be read, so first failure then recovery both register as a change.
+    """
+    if comtypes is None:
+        return "none"
+    enum = None
+    try:
+        enum = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, CLSCTX_ALL)
+        ids = []
+        for role in (0, 2):  # eConsole and eCommunications; the call case moves the communications default
+            try:
+                dev = enum.GetDefaultAudioEndpoint(E_RENDER, role)
+                ids.append(_take_string(dev.GetId()))
+            except Exception:
+                ids.append("")
+        got = "|".join(ids)
+        return got if got.strip("|") else "none"
+    except Exception:
+        return "none"
+
+
 class WinSession:  # pragma: no cover - Windows only
     def __init__(self, key: str, pid: int, system: bool, volume, channels, control=None, *, live_mix=False) -> None:
         self.key, self.pid, self.system = key, pid, system
@@ -245,9 +271,11 @@ def own_process_ids(root: Optional[int] = None) -> Set[int]:  # pragma: no cover
 class AudioThread:  # pragma: no cover - Windows only
     """Runs the mixer on its own COM thread, ten times a second."""
 
-    def __init__(self, speaking: Callable[[], bool], log: Callable[[str], None]) -> None:
+    def __init__(self, speaking: Callable[[], bool], log: Callable[[str], None],
+                 on_output_changed: Optional[Callable[[], None]] = None) -> None:
         self._speaking = speaking
         self._log = log
+        self._on_output_changed = on_output_changed
         self._stop = threading.Event()
         self._own: Set[int] = {os.getpid()}
         self._own_at = 0.0
@@ -278,11 +306,12 @@ class AudioThread:  # pragma: no cover - Windows only
             pass
         kept: set = set()
         next_call_check = 0.0
+        output_id: Optional[str] = None  # None until the first read establishes the baseline
         try:
             while not self._stop.wait(0.1):
                 now = time.monotonic()
                 if now >= next_call_check:  # Kasa's own voice is never silenced by Windows during calls
-                    next_call_check = now + 2.0
+                    next_call_check = now + 1.0
                     try:
                         own = self._own_pids()
                         for s in list_sessions():
@@ -295,6 +324,24 @@ class AudioThread:  # pragma: no cover - Windows only
                                     kept.add(s.key)
                     except Exception:
                         pass
+                    if self._on_output_changed is not None:
+                        # The output device can switch under the speech driver (a call, headphones, a default
+                        # change) and leave it playing to nothing while it still reports it is speaking. When
+                        # that happens, restart the voice so it binds to the new device, the way the user had
+                        # to by hand with Ctrl+Alt+K.
+                        try:
+                            current = default_render_fingerprint()
+                            if output_id is None:
+                                output_id = current
+                            elif current != output_id:
+                                output_id = current
+                                self._log("audio: output device changed, restarting speech")
+                                try:
+                                    self._on_output_changed()
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
                 try:
                     self.mixer.tick(bool(self._speaking()))
                 except Exception as exc:
