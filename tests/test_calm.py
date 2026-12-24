@@ -326,3 +326,18 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import unittest as _unittest
+from kasa_sr.core.calm import is_tray_container_label as _tray
+
+
+class TestTrayContainerLabel(_unittest.TestCase):
+    def test_notification_area_toolbars_match(self):
+        self.assertTrue(_tray("User Promoted Notification Area"))
+        self.assertTrue(_tray("System Promoted Notification Area"))
+
+    def test_real_tray_icons_do_not_match(self):
+        for name in ("Speakers 96%", "Redmi 15C internet access", "System Clock",
+                     "Notification Chevron", "55 min, 93% remaining", ""):
+            self.assertFalse(_tray(name), name)

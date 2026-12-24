@@ -47,6 +47,15 @@ def is_notification_container_label(text: str) -> bool:
     return name in names or any(name == item + "region" for item in names)
 
 
+def is_tray_container_label(text: str) -> bool:
+    """A Windows taskbar notification-area toolbar (User or System Promoted Notification Area). These container
+    toolbars kept grabbing focus and talking over each icon as the user moved through the tray with the arrows
+    (owner, 24 December: "Redmi 15C" and other icons were cut off by "User promoted notification area,
+    toolbar"). The icons themselves carry their own names, so they are not matched."""
+    name = re.sub(r"[^a-z]", "", (text or "").casefold())
+    return "promotednotificationarea" in name
+
+
 def notification_speech(text: str, limit: int = 300) -> str:
     """The words of a notification, short enough to hear in passing (whole sentences up to ``limit``)."""
     text = re.sub(r"\s+", " ", text or "").strip()
