@@ -1,10 +1,10 @@
 {
-  "version": "0.56.31",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.31/KasaSetup-0.56.31-x64.exe",
-  "sha256": "2f1f344cdbf5bf5024ce3838158d4d31628ae1e89bd978472e2a2b0ff8c60bf6",
-  "notes": "New setting: Speech output device, in the Speech page of settings. Choose which sound card Kasa's voice plays through, so you can keep it on your laptop speakers while your music runs on your studio card. This first version moves the natural voices and Twi; Eloquence follows next.",
+  "version": "0.56.32",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.32/KasaSetup-0.56.32-x64.exe",
+  "sha256": "d425203e5eb41c38b8e29bc5810a33cb9d98717b3b562f8753931fcf80cdac35",
+  "notes": "The Speech output device setting now moves the Eloquence voice too, not only the natural voices. Choose your sound card in settings and Eloquence plays there while your music stays on the other card. If the voice sounds wrong or goes quiet, set the device back to System default.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.31/KasaSetup-0.56.31-x86.exe",
-    "sha256": "549a218a1837fc78233d833d464cf7fd35b70cd8c9b26c25f73b6168052ac6e2"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.32/KasaSetup-0.56.32-x86.exe",
+    "sha256": "16123607beefbb81c886d4ef6860fb0e0c7e5913cde8ef3a6ca69b78ac28548d"
   }
 }
