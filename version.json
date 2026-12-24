@@ -1,10 +1,10 @@
 {
-  "version": "0.56.29",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.29/KasaSetup-0.56.29-x64.exe",
-  "sha256": "fbdcb9f57b461a81e0ae84ef3c677b539f15b58afe602c80ea1deb68839d99c2",
-  "notes": "The system tray reads cleanly again. Moving through the notification area with the arrows no longer breaks or cuts off icons like your network, because Kasa no longer re-reads the \"promoted notification area\" toolbar over each icon. You hear each icon on its own, like JAWS.",
+  "version": "0.56.30",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.30/KasaSetup-0.56.30-x64.exe",
+  "sha256": "ddf77dded0be8951b1114868e7c530c775ce40f9b23ea7e51efab656068804e2",
+  "notes": "In the Navigator (NVDA keys) profile, the version command now has a key again: Kasa plus Control plus Shift plus V, pressed twice quickly for Kasa's own version. Control plus V still opens speech settings there, as in NVDA. It works offline.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.29/KasaSetup-0.56.29-x86.exe",
-    "sha256": "767c83a829985fa53f784350d8b6c9d7797c625ebdc79d596d377ebba7976215"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.30/KasaSetup-0.56.30-x86.exe",
+    "sha256": "1314a7a31bf8a4ac8a7bb3521402332f2fb74121c5898aa0edee6c3b93217fa1"
   }
 }
