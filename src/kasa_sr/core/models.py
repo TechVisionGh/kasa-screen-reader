@@ -240,7 +240,7 @@ class AccessibleNode:
             return "mixed selection"
         return "not checked"
 
-    def describe_states(self) -> List[str]:
+    def describe_states(self, focus: bool = False) -> List[str]:
         labels: List[str] = []
         if self.states & State.DISABLED:
             labels.append("disabled")
@@ -248,7 +248,11 @@ class AccessibleNode:
         if check_word is not None:
             labels.append(check_word)
         else:
-            if self.states & State.SELECTED:
+            # A desktop icon or a list/tree item you land on is selected just by being focused, so JAWS and
+            # NVDA do not say "selected" there (owner feedback, 24 December: "PowerISO, selected" on every
+            # icon). Kasa says it only when it is not implied by focus, as on a selected tab or when the
+            # selection actually changes (focus is False then).
+            if self.states & State.SELECTED and not (focus and self.role in _quiet_roles()):
                 labels.append("selected")
             if self.states & State.CHECKED:
                 labels.append("pressed" if self.role == Role.BUTTON else "checked")
@@ -291,7 +295,7 @@ class AccessibleNode:
             parts.append("spin button" if is_spin_field(self) else ROLE_WORDS.get(self.role.value, self.role.value))
         if value_ok:
             parts.append(str(self.value))
-        state_strs = self.describe_states()
+        state_strs = self.describe_states(focus=focus)
         if state_strs:
             parts.append(" ".join(state_strs))
         if has_position(self):
