@@ -1,10 +1,10 @@
 {
-  "version": "0.56.27",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.27/KasaSetup-0.56.27-x64.exe",
-  "sha256": "5a29014cec8fd822824870536727c674273a8b8d04196290c37f372eba389ad0",
-  "notes": "Kasa no longer says \"selected\" after every icon and list item as you arrow through the desktop, File Explorer or a list. Like JAWS and NVDA, the item you land on is understood to be the current one. A real selection change, a selected tab and check boxes still report their state.",
+  "version": "0.56.28",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.28/KasaSetup-0.56.28-x64.exe",
+  "sha256": "80ff69b05fb1693f0a2abc450774920287aecee357be20f5a88ae35768329153",
+  "notes": "In WhatsApp, Kasa no longer says \"Top\" or \"Bottom\" when it is not sure. Home and End announce the top or bottom of a chat only when that edge is confirmed; when the message list cannot be read, Kasa stays quiet instead of claiming a false end of the chat.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.27/KasaSetup-0.56.27-x86.exe",
-    "sha256": "26ffaebf15d1482e7f5193afdbc2d0301682ec2fb81fb40fbd29060b14d5a22f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.28/KasaSetup-0.56.28-x86.exe",
+    "sha256": "d8390046892ba4085e83d1b30feafc52c10cc6c57b598ba2b46c0663dcdb4336"
   }
 }
