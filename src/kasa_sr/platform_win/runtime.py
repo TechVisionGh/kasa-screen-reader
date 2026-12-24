@@ -12912,8 +12912,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _apply_output_device(self) -> None:
         """Point the natural voices and Africa-TTS at the chosen card, then rebuild speech so open outputs reopen
         there. Eloquence still plays to the Windows default for now (that routing comes in a later version)."""
-        from .wave_out import set_preferred_output_device
+        from .wave_out import set_preferred_output_device, resolve_output_index, preferred_output_device, WAVE_MAPPER
         set_preferred_output_device(getattr(self.sr.settings, "output_device", ""))
+        try:
+            name = preferred_output_device()
+            idx = resolve_output_index(name)
+            self.log(f"output device: chose '{name}' -> winmm index {idx if idx != WAVE_MAPPER else 'default'}")
+        except Exception:
+            pass
         try:
             self._restart_speech(reason="output device changed")
         except Exception:
@@ -14047,6 +14053,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         _models.REPORT_TABLE_COORDINATES = sr.settings.report_table_coordinates
         from ..reading import browse_buffer as _bb
         _bb.SMART_NAV["mode"] = getattr(sr.settings, "smart_navigation", "text")
+        try:  # set the chosen sound card BEFORE speech starts, so the first voice (and the Eloquence helper) opens on it
+            from .wave_out import set_preferred_output_device
+            set_preferred_output_device(getattr(sr.settings, "output_device", ""))
+        except Exception:
+            pass
         backend = sr.start_speech()
         if not secure:
             from .ps_spare import spare

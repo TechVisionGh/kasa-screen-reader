@@ -48,12 +48,14 @@ def is_notification_container_label(text: str) -> bool:
 
 
 def is_tray_container_label(text: str) -> bool:
-    """A Windows taskbar notification-area toolbar (User or System Promoted Notification Area). These container
-    toolbars kept grabbing focus and talking over each icon as the user moved through the tray with the arrows
-    (owner, 24 December: "Redmi 15C" and other icons were cut off by "User promoted notification area,
-    toolbar"). The icons themselves carry their own names, so they are not matched."""
+    """A Windows taskbar notification-area toolbar: the User/System Promoted Notification Area on the taskbar,
+    and the Overflow Notification Area in the hidden-icons flyout behind the chevron. These container toolbars
+    kept grabbing focus and talking over each icon as the user moved through with the arrows (owner, 24
+    December: "Redmi 15C" cut off by "User promoted notification area, toolbar"; and in the overflow flyout the
+    "Safely Remove Hardware" button was unreachable because "Overflow notification area, toolbar" was announced
+    over every item). The icons and buttons carry their own names, so they are not matched."""
     name = re.sub(r"[^a-z]", "", (text or "").casefold())
-    return "promotednotificationarea" in name
+    return "promotednotificationarea" in name or "overflownotificationarea" in name
 
 
 def notification_speech(text: str, limit: int = 300) -> str:

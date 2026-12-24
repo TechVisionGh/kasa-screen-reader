@@ -195,21 +195,24 @@ public static class KasaEciHost {
         if (h == IntPtr.Zero) h = eciNew();
         if (h == IntPtr.Zero) { Say("ERR eciNew failed"); return; }
         int devIndex = ResolveDevice(device);
+        int woRes = -99, sob = -99;  // for the diagnostic line below, so a tester log shows what the device did
         if (devIndex >= 0) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
                 fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = 11025;  // Eloquence's own output rate
                 fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = 11025 * 2; fmt.cbSize = 0;
                 IntPtr wo;
-                if (waveOutOpen(out wo, (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) == 0) {
+                woRes = waveOutOpen(out wo, (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                if (woRes == 0) {
                     waveOut = wo;
                     eciBuf = new short[4096];
                     eciBufPin = GCHandle.Alloc(eciBuf, GCHandleType.Pinned);
-                    eciSetOutputBuffer(h, eciBuf.Length, eciBufPin.AddrOfPinnedObject());
+                    sob = eciSetOutputBuffer(h, eciBuf.Length, eciBufPin.AddrOfPinnedObject());
                     buffered = true;
                 }
             } catch (Exception) { buffered = false; }  // any trouble: leave Eloquence on the default device
         }
+        Say("DEV idx=" + devIndex + " wave=" + woRes + " sob=" + sob + " buffered=" + (buffered ? 1 : 0));
         Encoding ansi = Encoding.GetEncoding(1252, new EncoderReplacementFallback("?"), DecoderFallback.ReplacementFallback);
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
@@ -404,6 +407,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                 except (IndexError, ValueError):
                     pass
                 self._ready.set()
+            elif line.startswith("DEV"):
+                try:
+                    from .backends import _trace
+                    _trace("eloquence output device: " + line + " (requested '" + getattr(self, "output_device", "") + "')")
+                except Exception:
+                    pass
             elif line.startswith("BASE"):
                 try:
                     self._base_pitch = int(line.split()[1])
