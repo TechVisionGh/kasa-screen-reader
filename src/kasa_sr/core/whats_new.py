@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.30": "In the Navigator (NVDA keys) profile, the version command now has a key again: Kasa plus Control plus Shift plus V, pressed twice quickly for Kasa's own version. Control plus V still opens speech settings there, as in NVDA. It works offline.",
     "0.56.29": "The system tray reads cleanly again. Moving through the notification area with the arrows no longer breaks or cuts off icons like your network, because Kasa no longer re-reads the \"promoted notification area\" toolbar over each icon. You hear each icon on its own, like JAWS.",
     "0.56.28": "In WhatsApp, Kasa no longer says \"Top\" or \"Bottom\" when it is not sure. Home and End announce the top or bottom of a chat only when that edge is confirmed; when the message list cannot be read, Kasa stays quiet instead of claiming a false end of the chat.",
     "0.56.27": "Kasa no longer says \"selected\" after every icon and list item as you arrow through the desktop, File Explorer or a list. Like JAWS and NVDA, the item you land on is understood to be the current one. A real selection change, a selected tab and check boxes still report their state.",
