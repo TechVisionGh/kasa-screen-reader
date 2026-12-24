@@ -1,10 +1,10 @@
 {
-  "version": "0.56.24",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x64.exe",
-  "sha256": "3f81e18cdf38593cce0ddfa9c632b7671f3b779d1c74c5d9e9739332135f74b2",
-  "notes": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
+  "version": "0.56.25",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.25/KasaSetup-0.56.25-x64.exe",
+  "sha256": "860e2abf46a8e8b507546b0b60d5fb88b184b662245bb9cd8974975a2b8dba91",
+  "notes": "Speech no longer stays silent when the sound device changes. If a call starts, headphones connect, or the default speaker switches, the voice could keep thinking it was talking while no sound came out. Kasa now notices the change and restarts the voice by itself, so you should not need Ctrl plus Alt plus K.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.24/KasaSetup-0.56.24-x86.exe",
-    "sha256": "6eefa441c3059e67aa4b918a59140568132d678003fc8160d238ecd37d8dc47b"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.25/KasaSetup-0.56.25-x86.exe",
+    "sha256": "1e1cb14ba2d7f78b5f3743f861d4b7f6a6aa9b5dfcce0dd8d35fc6b4dd36b1d4"
   }
 }
