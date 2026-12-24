@@ -41,6 +41,7 @@ class UserSettings:
     live_regions: str = "all"           # all, alerts (urgent ones only) or off: web page announcements
     smart_navigation: str = "text"      # text, controls or off (JAWS's smart navigation, Insert+X)
     sound_split: str = "off"            # off, speech_left or speech_right (as NVDA's sound split)
+    output_device: str = ""             # winmm name of the card Kasa's voice plays to ("" = system default)
     keyboard_profile: str = "standard"  # standard, classic (JAWS keys) or navigator (NVDA keys)
     classic_layout: str = "desktop"     # each profile keeps its own layout and modifier
     classic_modifier: str = "capslock,insert"

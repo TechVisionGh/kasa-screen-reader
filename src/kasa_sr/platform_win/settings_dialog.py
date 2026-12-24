@@ -101,6 +101,7 @@ foreach ($cat in $d.categories) {
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
         $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
         $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
+        $outdev = Add-Combo $flow 'Speech output &device (sound card)' $d.output_labels $d.output
         $nv = New-Object Windows.Forms.Button
         $nv.Text = 'Download &natural voices...'
         $nv.AccessibleName = 'Download natural voices'
@@ -214,6 +215,7 @@ function Save-Changes {
                punctuation = [string] $punct.SelectedItem; line_length = [int] $lineLength.Value;
                duck_mode = $(if ($duck.SelectedIndex -ge 0) { $d.duck_ids[$duck.SelectedIndex] } else { $null });
                split_mode = $(if ($split.SelectedIndex -ge 0) { $d.split_ids[$split.SelectedIndex] } else { $null });
+               output_device = $(if ($outdev.SelectedIndex -ge 0) { [string] $d.output_names[$outdev.SelectedIndex] } else { '' });
                category = [string] $list.SelectedItem }
     [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
     [Console]::Out.Flush()
