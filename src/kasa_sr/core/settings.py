@@ -61,8 +61,11 @@ class UserSettings:
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
     volume: int = 100       # 0..100
-    speech_driver: str = "sapi5"  # "sapi5", "eloquence", or a plug-in driver name
+    speech_driver: str = "sapi5"  # "sapi5", "eloquence", "natural", "africa_tts", or a plug-in driver name
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
+    africa_tts_url: str = ""  # Africa-TTS Server HTTP API; empty means http://127.0.0.1:8766
+    africa_tts_token: str = ""  # bearer token when the server's API auth mode is "token"
+    africa_tts_lang: str = "twi"  # Africa-TTS language code, e.g. "twi" or "eng"
     focus_mode_on_focus: bool = True    # focus landing in a text box by itself (page or Tab) starts typing, like NVDA
     document_camera_index: int = 0
     focus_mode_sounds: bool = True      # short tones when entering and leaving keyboard input

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.26": "New Twi and Ghanaian-language speech. Install the Africa-TTS Server on your PC, turn on its API, then choose Africa-TTS as your synthesizer in Kasa settings and pick a voice with Kasa plus Shift plus V. Kasa lists whatever voices the server has, Akuapem Twi, Asante Twi and others. Licensed from AfriSpeech.",
     "0.56.25": "Speech no longer stays silent when the sound device changes. If a call starts, headphones connect, or the default speaker switches, the voice could keep thinking it was talking while no sound came out. Kasa now notices the change and restarts the voice by itself, so you should not need Ctrl plus Alt plus K.",
     "0.56.24": "The Getting started course is now much fuller: twenty lessons covering reading, the web, writing, the voice, WhatsApp, reading pictures, AI help, the assistant, the mouse and magnifier, braille, Office, terminals, and the music tools, each with its real keys.",
     "0.56.23": "The Getting started guide is now a short course: pick a lesson from the list at the top, then read it with the arrow keys. The Spacebar reads the lesson aloud in its own natural voice, separate from the cursor voice, so Play, Pause and resume now work without being cut off.",

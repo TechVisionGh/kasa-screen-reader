@@ -57,6 +57,7 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
         from .natural_voices import unsupported_reason
         if not unsupported_reason():
             names.append("natural")  # listed even before download: choosing it offers the download
+            names.append("africa_tts")  # Twi and other Ghanaian voices via the Africa-TTS Server the user runs
     elif shutil.which("espeak-ng") or shutil.which("espeak"):
         names.append("espeak-ng")
     names.extend(sorted((plugins if plugins is not None else load_plugins()).keys()))
@@ -87,6 +88,12 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
             return None  # not downloaded yet: the next driver in line speaks
         from .natural_backend import NaturalVoiceBackend
         return NaturalVoiceBackend
+    if name == "africa_tts":
+        from .africa_tts_backend import AfricaTTSBackend
+        return lambda: AfricaTTSBackend(getattr(settings, "africa_tts_url", "") or "",
+                                        getattr(settings, "africa_tts_token", "") or "",
+                                        getattr(settings, "africa_tts_lang", "twi") or "twi",
+                                        getattr(settings, "system_voice", "") or "")
     if name == "console":
         return ConsoleBackend
     cls = (plugins if plugins is not None else load_plugins()).get(name)
