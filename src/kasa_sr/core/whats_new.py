@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.32": "The Speech output device setting now moves the Eloquence voice too, not only the natural voices. Choose your sound card in settings and Eloquence plays there while your music stays on the other card. If the voice sounds wrong or goes quiet, set the device back to System default.",
     "0.56.31": "New setting: Speech output device, in the Speech page of settings. Choose which sound card Kasa's voice plays through, so you can keep it on your laptop speakers while your music runs on your studio card. This first version moves the natural voices and Twi; Eloquence follows next.",
     "0.56.30": "In the Navigator (NVDA keys) profile, the version command now has a key again: Kasa plus Control plus Shift plus V, pressed twice quickly for Kasa's own version. Control plus V still opens speech settings there, as in NVDA. It works offline.",
     "0.56.29": "The system tray reads cleanly again. Moving through the notification area with the arrows no longer breaks or cuts off icons like your network, because Kasa no longer re-reads the \"promoted notification area\" toolbar over each icon. You hear each icon on its own, like JAWS.",
