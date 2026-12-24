@@ -1,10 +1,10 @@
 {
-  "version": "0.56.32",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.32/KasaSetup-0.56.32-x64.exe",
-  "sha256": "d425203e5eb41c38b8e29bc5810a33cb9d98717b3b562f8753931fcf80cdac35",
-  "notes": "The Speech output device setting now moves the Eloquence voice too, not only the natural voices. Choose your sound card in settings and Eloquence plays there while your music stays on the other card. If the voice sounds wrong or goes quiet, set the device back to System default.",
+  "version": "0.56.33",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.33/KasaSetup-0.56.33-x64.exe",
+  "sha256": "db8b2c10e47019d84a7cda3f1bbd67ce2ee02a1ee13033149722eec893523f5e",
+  "notes": "The hidden-icons tray flyout behind the chevron now reads each button on its own, so Safely Remove Hardware and the rest are reachable, like the main tray. Also the chosen Speech output device is now set before the voice starts, with logging added to track down the sound-card switching.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.32/KasaSetup-0.56.32-x86.exe",
-    "sha256": "16123607beefbb81c886d4ef6860fb0e0c7e5913cde8ef3a6ca69b78ac28548d"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.33/KasaSetup-0.56.33-x86.exe",
+    "sha256": "a737602596eaef7b4ed2b602e2f5103a1ef8f8aa95a0c0cff2fc86d795f5019c"
   }
 }
