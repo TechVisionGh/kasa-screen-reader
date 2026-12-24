@@ -12842,6 +12842,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _start_audio_mix(self) -> None:
         """Lower other programs while Kasa speaks, and put Kasa in one ear, through the Windows volume mixer."""
         try:
+            from .wave_out import set_preferred_output_device
+            set_preferred_output_device(getattr(self.sr.settings, "output_device", ""))
+        except Exception:
+            pass
+        try:
             from .audio_sessions import AudioThread
             worker = lambda: getattr(self.sr.speech.worker, "speaking_now", False)
             self._audio_mix = AudioThread(worker, self.log, on_output_changed=self._recover_speech_output)
@@ -12866,10 +12871,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st = self.sr.settings
         duck = getattr(st, "audio_ducking_mode", "off")
         split = getattr(st, "sound_split", "off")
+        from .wave_out import list_output_devices
+        try:
+            device_names = [name for name, _ in list_output_devices()]
+        except Exception:
+            device_names = []
+        output_names = [""] + device_names
+        output_labels = ["System default (follow Windows)"] + device_names
+        chosen = getattr(st, "output_device", "")
+        output = output_labels[output_names.index(chosen)] if chosen in output_names else output_labels[0]
         return {"duck_labels": list(self.DUCK_LABELS), "duck_ids": list(DUCK_MODES),
                 "duck": self.DUCK_LABELS[DUCK_MODES.index(duck) if duck in DUCK_MODES else 0],
                 "split_labels": list(self.SPLIT_LABELS), "split_ids": list(SPLIT_MODES),
-                "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0]}
+                "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0],
+                "output_labels": output_labels, "output_names": output_names, "output": output}
 
     def _apply_audio_mix_draft(self, draft: dict) -> str:
         from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, SPLIT_MODES, SPLIT_WORDS
@@ -12883,9 +12898,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if split in SPLIT_MODES and split != getattr(st, "sound_split", "off"):
             st.sound_split = split
             words.append(SPLIT_WORDS[split])
+        if "output_device" in draft:
+            device = draft.get("output_device") or ""
+            if device != getattr(st, "output_device", ""):
+                st.output_device = device
+                self._apply_output_device()
+                words.append("Speech moved to your chosen sound card." if device
+                             else "Speech back on the system default sound card.")
         if words:
             self._apply_audio_mix()
         return " ".join(words)
+
+    def _apply_output_device(self) -> None:
+        """Point the natural voices and Africa-TTS at the chosen card, then rebuild speech so open outputs reopen
+        there. Eloquence still plays to the Windows default for now (that routing comes in a later version)."""
+        from .wave_out import set_preferred_output_device
+        set_preferred_output_device(getattr(self.sr.settings, "output_device", ""))
+        try:
+            self._restart_speech(reason="output device changed")
+        except Exception:
+            self.log("output device: speech restart failed")
 
     def _cycle_audio_ducking(self) -> str:
         from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, next_mode

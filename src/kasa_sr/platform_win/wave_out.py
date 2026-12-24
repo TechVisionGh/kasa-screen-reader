@@ -10,7 +10,66 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import List
+from typing import List, Tuple
+
+WAVE_MAPPER = 0xFFFFFFFF  # the device index that means "the system's current default output"
+
+# The output device chosen in settings, by its winmm name ("" = system default). open_output() reads this so
+# the natural voices and Africa-TTS play to the card the user picked (e.g. laptop speakers) while a DAW keeps
+# the default card. Set from the runtime when settings change; a factory passed in by a test ignores it.
+_preferred_device_name = ""
+
+
+def set_preferred_output_device(name: str) -> None:
+    """Remember which output device open_output() should use. Empty string restores the system default."""
+    global _preferred_device_name
+    _preferred_device_name = name or ""
+
+
+def preferred_output_device() -> str:
+    return _preferred_device_name
+
+
+def list_output_devices() -> List[Tuple[str, int]]:  # pragma: no cover - Windows only
+    """Every waveOut playback device Windows reports, as (name, index). Empty off Windows. The names are the
+    short winmm names (up to 31 characters), the same ones resolve_output_index() matches against."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class WaveOutCaps(ctypes.Structure):
+        _fields_ = [("wMid", wintypes.WORD), ("wPid", wintypes.WORD), ("vDriverVersion", wintypes.UINT),
+                    ("szPname", wintypes.WCHAR * 32), ("dwFormats", wintypes.DWORD), ("wChannels", wintypes.WORD),
+                    ("wReserved1", wintypes.WORD), ("dwSupport", wintypes.DWORD)]
+
+    winmm = ctypes.WinDLL("winmm")
+    winmm.waveOutGetNumDevs.restype = wintypes.UINT
+    winmm.waveOutGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.POINTER(WaveOutCaps), wintypes.UINT]
+    devices: List[Tuple[str, int]] = []
+    for i in range(winmm.waveOutGetNumDevs()):
+        caps = WaveOutCaps()
+        if winmm.waveOutGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+            name = (caps.szPname or "").strip()
+            if name:
+                devices.append((name, i))
+    return devices
+
+
+def resolve_output_index(name: str) -> int:  # pragma: no cover - Windows only
+    """The waveOut index for a device name, or WAVE_MAPPER (default) when the name is empty or no longer present
+    (the card was unplugged or renamed). An exact name match first, then a prefix match, since winmm truncates
+    long names to 31 characters."""
+    if not name:
+        return WAVE_MAPPER
+    devices = list_output_devices()
+    for dev_name, index in devices:
+        if dev_name == name:
+            return index
+    for dev_name, index in devices:
+        if dev_name.startswith(name[:31]) or name.startswith(dev_name[:31]):
+            return index
+    return WAVE_MAPPER
 
 
 class SilentOut:
@@ -60,11 +119,12 @@ class SilentOut:
 class WaveOut:  # pragma: no cover - Windows only
     WHDR_DONE = 0x1
 
-    def __init__(self, rate: int) -> None:
+    def __init__(self, rate: int, device: int = WAVE_MAPPER) -> None:
         import ctypes
         from ctypes import wintypes
 
         self.rate = rate
+        self.device = device
         self._ctypes = ctypes
         self._winmm = winmm = ctypes.WinDLL("winmm")
 
@@ -91,7 +151,7 @@ class WaveOut:  # pragma: no cover - Windows only
         winmm.waveOutClose.argtypes = [wintypes.HANDLE]
         self._handle = wintypes.HANDLE()
         fmt = WaveFormat(1, 1, rate, rate * 2, 2, 16, 0)
-        result = winmm.waveOutOpen(ctypes.byref(self._handle), 0xFFFFFFFF, ctypes.byref(fmt), 0, 0, 0)
+        result = winmm.waveOutOpen(ctypes.byref(self._handle), self.device, ctypes.byref(fmt), 0, 0, 0)
         if result:
             raise OSError(f"Windows could not open the audio output ({result}).")
         self._queued: List[tuple] = []  # (header, buffer): both must stay alive until played
@@ -147,5 +207,5 @@ class WaveOut:  # pragma: no cover - Windows only
 
 def open_output(rate: int):
     if sys.platform == "win32":
-        return WaveOut(rate)
+        return WaveOut(rate, resolve_output_index(_preferred_device_name))
     return SilentOut(rate)
