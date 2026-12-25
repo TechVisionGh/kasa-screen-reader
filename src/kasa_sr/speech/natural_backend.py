@@ -286,3 +286,20 @@ def say_and_wait(text: str, canceled: Callable[[], bool] = lambda: False, voice_
         return False
     speaker.speak(text, rate)
     return speaker.wait(canceled)
+
+
+# ------------------------------------------------------------------ the Twi voice for translated reading
+_twi: Optional[NaturalSpeaker] = None
+
+
+def twi_speaker() -> Optional[NaturalSpeaker]:
+    """The Twi voice, for reading a translation aloud, or None when it is not downloaded."""
+    global _twi
+    if not nv.installed("twi_voice"):
+        return None
+    if _twi is None:
+        voice = nv.find_voice("Natural Twi, Asante Twi, fast")
+        if voice is None:
+            return None
+        _twi = NaturalSpeaker(voice)
+    return _twi

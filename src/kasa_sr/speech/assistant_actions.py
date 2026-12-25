@@ -28,6 +28,8 @@ KASA_COMMANDS = {
     "read_char": {"read this letter", "read the current character", "what letter is this"},
     "ocr_focused": {"read this with ocr", "read the text in this picture", "read text in this image",
                     "recognize text here", "ocr this"},
+    "translate_twi": {"translate this to twi", "translate this into twi", "read this in twi", "translate the document to twi",
+                      "read the document in twi", "translate to twi"},
     "transcribe_all_voice": {"transcribe all voice notes", "transcribe all voice messages", "read my voice notes",
                              "read all voice notes", "read my voice messages", "transcribe every voice note",
                              "write out all the voice notes"},
