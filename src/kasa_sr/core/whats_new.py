@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.44": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow.",
     "0.56.43": "Microsoft Access datasheets: a cell could fall silent as you tabbed across a row, because the fix for the double reading sometimes dropped the wrong one of Access's two signals for a cell. Now the duplicate is removed only once the cell has actually been spoken, so every cell reads once, with its column and value.",
     "0.56.42": "Microsoft Access datasheets: fixes the double reading. Each cell now reads once as column and value, taken straight from Access rather than stitched from two separate signals, so the value comes through every time and moving to a new record no longer reads the wrong column.",
     "0.56.41": "Smooths out Microsoft Access datasheet reading so every cell reads the same clean way: the column and its value, without the extra grid context that was padding some cells. Part of the ongoing Access work.",
