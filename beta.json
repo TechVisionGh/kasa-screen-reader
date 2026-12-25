@@ -1,10 +1,10 @@
 {
-  "version": "0.56.51",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.51/KasaSetup-0.56.51-x64.exe",
-  "sha256": "40598f957afc22af3992db8649f72d084c6caaef6b04302170035b689284c80f",
-  "notes": "Kasa AI remembers the conversation, so you can say now do the same for my sister. It can keep your name, phone and address to fill in forms, and summarise a whole page. Kasa plus Control plus Shift plus X writes out every voice note in a chat.",
+  "version": "0.56.52",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.52/KasaSetup-0.56.52-x64.exe",
+  "sha256": "165ee617a8ffc075cb1b7d35aeb40f9cf051b9f0de5f7c6ae7b2d9da0262ee30",
+  "notes": "Kasa can now listen in Twi, with no internet: Kasa plus K, Tools, Speech recognition. Pressing OK with accurate recognition on now downloads it, and a quiet microphone is made louder so Kasa hears you.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.51/KasaSetup-0.56.51-x86.exe",
-    "sha256": "fff5fcfb9dbb76f1f445eb7074287dfd506c807a26d9dc80dc66d158f8977466"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.52/KasaSetup-0.56.52-x86.exe",
+    "sha256": "dc499082475f17927d676d9d9855e1c32def6e8339e69b7fb22ef4dc6c2ebe2f"
   }
 }
