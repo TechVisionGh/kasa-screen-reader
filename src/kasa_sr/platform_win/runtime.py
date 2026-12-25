@@ -12844,6 +12844,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         el = getattr(reader, "last_focus_el", None)
         if el is None:
             return
+        quiet = getattr(self, "_wa_refocus_quiet", None)
+        if quiet and time.monotonic() - quiet[0] < 3.0 and getattr(self, "_last_key_time", 0.0) < quiet[0]:
+            return  # focus put back on the message being read: it was opened already, never open it again
         if node.role == Role.BUTTON and is_read_more_button(node.name):
             self._read_more_button = (reader, el)
         elif self.sr.settings.whatsapp_auto_read_more and may_be_shortened(node.class_name, node.role.value,
@@ -13335,11 +13338,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not self._repeat.allow(text, source) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
             quiet = getattr(self, "_wa_refocus_quiet", None)
-            if wa and row and quiet and time.monotonic() - quiet[0] < 3.0 and quiet[1] and \
-                    " ".join((node.name or "").split()).startswith(quiet[1]):
-                # Kasa put focus back on the message it is reading after Read more: neither read it again nor
-                # drop what is waiting to be said (the rest of that message).
-                self._wa_refocus_quiet = None
+            if wa and row and quiet and time.monotonic() - quiet[0] < 3.0 \
+                    and getattr(self, "_last_key_time", 0.0) < quiet[0]:
+                # Kasa put focus back on the message it is reading after Read more, and WhatsApp rebuilt that
+                # message, sometimes with a different label (871 letters, then 801, owner watched live). Until
+                # you press a key, no message focus is read: the whole message is being read now.
                 return
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True)
             if dropped and sr.settings.debug_log:

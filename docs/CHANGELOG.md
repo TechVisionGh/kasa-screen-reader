@@ -857,3 +857,7 @@ WhatsApp: after Kasa opens Read more, focus stays on that message, so the arrows
 ## 0.56.65 (25 December 2026)
 
 WhatsApp: after Read more opens, Kasa no longer thinks you switched to a web page. That cut off the message, turned on browse mode and made the arrows jump around the chat. A window that WhatsApp's web engine brings to the front now counts as WhatsApp.
+
+## 0.56.66 (25 December 2026)
+
+WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.
