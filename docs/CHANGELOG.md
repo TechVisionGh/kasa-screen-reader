@@ -841,3 +841,7 @@ New: Kasa Academy, on Kasa plus F1. Eight courses, from the Kasa key to typing, 
 ## 0.56.61 (25 December 2026)
 
 WhatsApp no longer says Top of loaded messages in the middle of a chat. On web pages, Kasa no longer says Bottom before the page has finished loading, and Enter on a box while the page was changing now works instead of doing nothing.
+
+## 0.56.62 (25 December 2026)
+
+Long WhatsApp messages are read to the end: Kasa now reads the message from the page itself, not only its label, and never presses Read more twice. Read more is also found when it says See more or Show more, or is in French, Spanish, Portuguese, German or Italian.

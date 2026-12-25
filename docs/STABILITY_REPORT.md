@@ -1,0 +1,56 @@
+# Kasa stability work: engineering report
+
+This report follows the core stability directive, which sets out five batches: accessibility accuracy, speech
+stability, performance, reliability and quality assurance. Each batch goes to beta testers first. A version reaches
+everyone only after the owner has tried it and promoted it (`.github/workflows/promote-stable.yml`). To roll back,
+promote the previous version again: the stable channel always points at a version that has already been tested.
+
+## Batch 1: accessibility accuracy (WhatsApp Read more and message boundaries)
+
+### Confirmed root causes (owner's log, 25 December 2026)
+
+| Symptom | Cause found in the log |
+| --- | --- |
+| Speech stops in the middle of a long message without a key press | About half a second after focus lands on a message, WhatsApp moves focus to the box around **the same message**. That box has the same name: 863 letters, class `x1n2onr6`. Kasa took it for the message list and announced it, which interrupted the message it was reading. |
+| "Top of loaded messages" in the middle of a chat | Same event. The box was announced as the top or end of the chat, depending on the last arrow key. |
+| "Bottom" on a web page before the end | The page was read while it was still loading: 18 items, with nothing more after 3.5 s. Down at the end of that copy said "Bottom". |
+| Enter on a box does nothing | Four Enters were dropped in silence because Kasa's copy of the page had just changed. |
+| Read more "not fixed" on a 3,797-letter story | The message was already open, and Kasa did read all 3,797 letters. The speech was then cut by the event above. A message whose name is shorter than its content is now also read from the page's text provider. |
+
+### Changes
+
+| Change | File | Version |
+| --- | --- | --- |
+| The box around the message just read is silent: no false edge, no interruption (`_same_message_wrapper`) | `platform_win/runtime.py` | 0.56.61 |
+| At the end of a page copy, the page is read again once before "Bottom" is said | `platform_win/runtime.py` | 0.56.61 |
+| Enter that arrives while the page changes presses the same item in the new copy, or says "The page is still changing. Press Enter again." | `platform_win/runtime.py` | 0.56.61 |
+| A long message is read from the page's UI Automation **TextPattern** (`RangeFromChild`), not only from its name, before it is called complete | `platform_win/uia_adapter.py` (`provider_text`) | 0.56.62 |
+| A message Kasa has opened is never pressed again unless it grew (prevents loops) | `platform_win/uia_adapter.py` | 0.56.62 |
+| Read more is also recognised as See more and Show more, and in French, Spanish, Portuguese, German and Italian | `apps/chat_rows.py` | 0.56.62 |
+| The log records a long message's shape (lengths and how it ends), never its words | `platform_win/uia_adapter.py` | 0.56.61 |
+
+### Tests
+
+`tests/test_whatsapp_edges_0_56_61.py`, `tests/test_read_more_provider_0_56_62.py`, and the full suite: 1,604 passed
+on Linux. The Windows Forms and Windows-only tests run in CI on `windows-latest`.
+
+### Manual acceptance (owner, on beta)
+
+Run each of these on the beta before promoting the version to stable:
+
+- Open a long story message. It should be read to the end with no key pressed.
+- Arrow up and down through a chat. You should never hear "Top" or "End" except at the real first or last message.
+- On a slow page, press Down to the end. You should not hear "Bottom" before the page has finished.
+
+### Remaining limitations
+
+- Kasa can only press Read more when WhatsApp exposes it as a control or as text.
+- WhatsApp's own accessibility tree changes with its updates. A change there can need a new adapter fix.
+
+## What already exists for the other batches
+
+- **Speech (batch 2):** there is one speech engine (`speech/speech_engine.py`). It has priorities (background, continuous reading, direct request, keyboard navigation, urgent alert), a deferred queue that is bounded, and rules for interrupting by context. Typing feedback, `stop_for_typing`, sends one cancellation per key and keeps queued alerts.
+- **Watchdog (batch 4):** `core/watchdog.py` and `core/focus_watch.py` check focus and speech health and recover each one separately. Ctrl+Alt+K restarts speech.
+- **Performance targets:** `tests/test_performance_stress.py` measures the median, 95th and 99th percentiles of speech start (target 80 ms) and speech cancellation (target 30 ms), under load as well.
+
+Next: batch 2, speech stability. The owner chose it first.
