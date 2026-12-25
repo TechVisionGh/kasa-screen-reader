@@ -1,10 +1,10 @@
 {
-  "version": "0.56.34",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.34/KasaSetup-0.56.34-x64.exe",
-  "sha256": "996f8fff106934fbca512427550a7b2ca91341cc79110c5b7765975a9ad577b7",
-  "notes": "Kasa now has its own start and exit sound: a warm, round open chime that rises when it starts and settles when it closes, lower and softer than the brighter scale it used before, so Kasa sounds like itself. If you had the old sound, the new one replaces it by itself.",
+  "version": "0.56.36",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.36/KasaSetup-0.56.36-x64.exe",
+  "sha256": "fe3f89d224a5443126101570ba98ded289fd48ea86239a80f85fdc3b2ba057f5",
+  "notes": "Fixes why the sound-card setting had no effect for some testers. The Eloquence voice helper was loading an old cached copy of its own code, so the newest audio routing never actually ran. It now reloads whenever that code changes, so the sound-card work and its checks take effect.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.34/KasaSetup-0.56.34-x86.exe",
-    "sha256": "a27cb68cf962c0d135d5f0674a4c34e7a650516f31c78d5468dccb89f095e03d"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.36/KasaSetup-0.56.36-x86.exe",
+    "sha256": "bac4174b963dc748c67235eb67ea30c12b10d0e50092f127115321dce5240a37"
   }
 }
