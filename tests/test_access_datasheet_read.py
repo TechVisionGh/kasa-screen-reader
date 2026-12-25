@@ -52,3 +52,45 @@ class TestDatasheetRowReading:
 
     def test_record_alone_if_somehow_no_column(self):
         assert datasheet_row_reading("", "record 2") == "record 2"
+
+
+class TestAccessCellComHelper:
+    def test_reads_column_and_text(self):
+        from kasa_sr.enterprise.office_com import _access_cell
+
+        class Ctl:
+            Name = "Surname"
+            Text = "Mensah"
+            Value = "ignored-when-text-present"
+
+        assert _access_cell(Ctl()) == ("Surname", "Mensah")
+
+    def test_null_value_is_empty_string_not_none(self):
+        from kasa_sr.enterprise.office_com import _access_cell
+
+        class Ctl:
+            Name = "ID"
+            Text = None
+
+        assert _access_cell(Ctl()) == ("ID", "")
+
+    def test_text_raising_falls_back_to_value(self):
+        from kasa_sr.enterprise.office_com import _access_cell
+
+        class Ctl:
+            Name = "Field1"
+            @property
+            def Text(self):
+                raise RuntimeError("no current record")
+            Value = "Accra"
+
+        assert _access_cell(Ctl()) == ("Field1", "Accra")
+
+    def test_no_value_available_is_none(self):
+        from kasa_sr.enterprise.office_com import _access_cell
+
+        class Ctl:
+            Name = "Field1"
+
+        col, val = _access_cell(Ctl())
+        assert col == "Field1" and val is None

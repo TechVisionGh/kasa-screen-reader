@@ -10411,7 +10411,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
                     )
                     if not reader.is_silent_container(node.class_name, node.role.value, node.name) and not (
-                            node.role == Role.UNKNOWN and not (node.name or "").strip()):
+                            node.role == Role.UNKNOWN and not (node.name or "").strip()) and not getattr(
+                            self, "_access_dup_skip", False):
                         pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node,
                                                         is_meaningful_repeat=entering_window))
                         pipe.drain_ready(self._handle_event)
@@ -11831,6 +11832,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _enrich(self, reader, node: AccessibleNode) -> None:
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
+        self._access_dup_skip = False  # set True below to drop Access's duplicate datasheet focus event
         from ..apps.whatsapp import is_whatsapp
         native = (not is_whatsapp(node.app_name) and not self._is_desktop_focus(node)
                   and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"))
@@ -11889,31 +11891,44 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif app == "msaccess":
             raw_name = node.name
             info = self._office("access", node.name)
-            try:  # diagnostic: what Access exposes per move, to build datasheet reading and find duplicates
-                self.log("access focus: role=%s raw=%.70r replace=%.70r suffix=%r status=%.40r"
-                         % (getattr(node.role, "name", node.role), raw_name,
-                            (info.replace_name if info else None), (info.suffix if info else None),
-                            node.item_status))
-            except Exception:
-                pass
-            # A datasheet grid speaks through two events that each tell half the story: a ROW event with the
-            # column heading and record number, then a cell REGION (class OKttbx) with the raw value. Read
-            # them like a Word table - the heading as you cross columns, then "heading, value" when the value
-            # lands - instead of Access's "Row 3, Column Surname, row, 3 of 5" followed by "Mensah, region".
             from ..enterprise.access_datasheet_read import (
                 parse_datasheet_row, datasheet_cell_reading, datasheet_row_reading)
             row_parsed = parse_datasheet_row(raw_name) if node.role == Role.ROW else None
-            if row_parsed:
-                column, _row_n = row_parsed
-                self._access_ds_col = column
-                record = info.suffix if (info and info.suffix) else ""
-                self._override_text = datasheet_row_reading(column, record)
-            elif node.role == Role.REGION and (node.class_name or "") == "OKttbx":
-                column = getattr(self, "_access_ds_col", "")
+            is_cell = bool(row_parsed) or (node.role == Role.REGION and (node.class_name or "") == "OKttbx")
+            com_col = (info.cell_column if info else "") or ""
+            com_val = info.cell_value if info else None
+            record = info.suffix if (info and info.suffix) else ""
+            try:  # diagnostic: COM column/value vs the raw event, to confirm reading and catch duplicates
+                self.log("access focus: role=%s raw=%.55r com_col=%r com_val=%s rec=%r cell=%s"
+                         % (getattr(node.role, "name", node.role), raw_name, com_col,
+                            ("%.40r" % com_val) if com_val is not None else "None", record, is_cell))
+            except Exception:
+                pass
+            if is_cell:
+                # A datasheet cell reaches Kasa as two events - an MSAA ROW ("Row 3, Column Surname") and a UIA
+                # value REGION - so it used to be read twice, each half-complete. Access's own COM object model
+                # gives the column heading and the value together for whichever event fires, so build the whole
+                # "Surname, Mensah" reading from it and drop the duplicate second event. Fall back to the raw
+                # event halves only when COM is unavailable.
+                column = com_col or (row_parsed[0] if row_parsed else getattr(self, "_access_ds_col", ""))
                 if column:
-                    self._override_text = datasheet_cell_reading(column, raw_name)
-                elif info and info.replace_name:
-                    node.name = info.replace_name
+                    self._access_ds_col = column
+                if com_val is not None and column:
+                    base = datasheet_cell_reading(column, com_val)
+                elif row_parsed:
+                    base = datasheet_row_reading(column, "")        # ROW event, COM gave no value
+                elif column:
+                    base = datasheet_cell_reading(column, raw_name)  # REGION event value from the event itself
+                else:
+                    base = ""
+                if base:
+                    now = time.monotonic()
+                    last = getattr(self, "_access_cell_last", None)
+                    if last is not None and last[0] == base and now - last[1] < 1.5:
+                        self._access_dup_skip = True  # same cell just announced: drop Access's duplicate event
+                    else:
+                        self._access_cell_last = (base, now)
+                        self._override_text = f"{base}, {record}" if record else base
             elif info:
                 if info.replace_name:
                     node.name = info.replace_name
