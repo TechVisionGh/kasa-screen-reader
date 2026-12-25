@@ -1,0 +1,24 @@
+name: Publish media tools
+on:
+  push:
+    branches: [models-upload-media]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: |
+          echo "070a4496c0d4855404f29cfffd88843f917b0daf87af9c33666a08b3128ead8e  kasa-ffmpeg-8.1-win64-lgpl-shared.zip" | sha256sum -c -
+          echo "4ac9c9e4baafdc002c09879d4bbf954026732c78c8c6ed2a153b3d0f9b388c4f  kasa-ffmpeg-8.1-winarm64-lgpl-shared.zip" | sha256sum -c -
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create media-ffmpeg-8.1-1 kasa-ffmpeg-8.1-win64-lgpl-shared.zip kasa-ffmpeg-8.1-winarm64-lgpl-shared.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "FFmpeg 8.1 for Kasa Browser media tools" \
+            --notes "FFmpeg n8.1 LGPL shared builds by BtbN (https://github.com/BtbN/FFmpeg-Builds), copied here unchanged so Kasa Browser's pinned download never expires. LGPL 2.1 or later; source at https://ffmpeg.org."
+          git push origin --delete models-upload-media || true
