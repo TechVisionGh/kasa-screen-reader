@@ -41,6 +41,28 @@ class TestTutorial(unittest.TestCase):
         self.assertEqual(im.bindings["kasa+f1"].command, "open_getting_started")
         self.assertEqual(im.bindings["kasa+shift+f1"].command, "open_help_search")
 
+    def test_every_lesson_has_a_hands_on_step_and_a_recap(self):
+        # The JAWS/NVDA-style practice layer: each lesson makes the learner do it, then sums it up.
+        self.assertEqual(len(tutorial.PRACTICE), len(tutorial._TEACH))
+        for i in range(len(tutorial.CHAPTERS)):
+            lines = tutorial.chapter_lines(i)
+            self.assertTrue(any(x.startswith("Try it now.") for x in lines), f"lesson {i} has no Try it now")
+            self.assertTrue(any(x.startswith("Recap.") for x in lines), f"lesson {i} has no Recap")
+            # Both are spoken too, in the one block.
+            speech = tutorial.chapter_speech(i)
+            self.assertIn("Try it now.", speech)
+            self.assertIn("Recap.", speech)
+
+    def test_courses_structure_is_academy_ready(self):
+        # A course is (name, description, lessons); Getting started is the first, and its lessons are CHAPTERS.
+        self.assertGreaterEqual(len(tutorial.COURSES), 1)
+        name, description, lessons = tutorial.COURSES[0]
+        self.assertTrue(name and description)
+        self.assertIs(lessons, tutorial.CHAPTERS)
+        for title, paragraphs in lessons:  # same (title, paragraphs) shape, so a new course drops straight in
+            self.assertIsInstance(title, str)
+            self.assertTrue(all(isinstance(p, str) for p in paragraphs))
+
 
 if __name__ == "__main__":
     unittest.main()
