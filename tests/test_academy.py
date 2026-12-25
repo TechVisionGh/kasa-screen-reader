@@ -204,7 +204,9 @@ class RealWindows(unittest.TestCase):
         out = subprocess.run(powershell_file_command(script_file(script, "kasa_typing_test")), env=env,
                              capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
-        line = next(x for x in out.stdout.splitlines() if x.startswith("TYPED"))
+        lines = [x for x in out.stdout.splitlines() if x.startswith("TYPED")]
+        self.assertTrue(lines, f"no typed line. Output: {out.stdout!r}. Errors: {out.stderr[-1500:]!r}")
+        line = lines[0]
         self.assertEqual(aw.typed_text(line)[1], "fff jjj")
 
 
