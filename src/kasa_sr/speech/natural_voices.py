@@ -46,6 +46,15 @@ CORI = PackFile("more voices, British", f"{_MODELS}/vits-piper-en_GB-cori-medium
 KOKORO = PackFile("assistant voices", f"{_MODELS}/kokoro-int8-en-v0_19.tar.bz2",
                   "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd", 103_248_205, "archive")
 
+# Twi speech: nano-twi by the GhanaNLP community (MIT), Matcha-TTS with the Vocos vocoder. A short phrase is
+# built in about a tenth of a second, so it can be a screen reader voice; English words (Desktop, Start
+# button) are said with Twi sounds, as the owner wanted.
+NANOTWI = PackFile("Twi voice",
+                   "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/models-twi-voice-1/"
+                   "kasa-nano-twi.tar.bz2",
+                   "22a82a9846d3a63c8b7da94b233fc83cc320fa9f9113e53a8f9abaecb3e5f24d", 121_017_533, "archive")
+NANOTWI_DIR = "nano-twi"
+
 # Listening: Moonshine tiny (MIT, Useful Sensors) recognizes English speech on this computer in well under a
 # second, and Silero VAD (MIT) finds where speech starts and stops.
 _ASR = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
@@ -67,14 +76,15 @@ AKAN_DIR = "kasa-whisper-small-akan-int8"
 PARTS: Dict[str, tuple] = {"reading": ENGINE + (PIPER,), "more": ENGINE + (LIBRITTS, CORI),
                            "assistant": ENGINE + (KOKORO,),
                            "listening": ENGINE + (MOONSHINE, VAD),
-                           "twi": ENGINE + (VAD, AKAN)}
+                           "twi": ENGINE + (VAD, AKAN),
+                           "twi_voice": ENGINE + (NANOTWI,)}
 PIPER_DIR = "vits-piper-en_US-ljspeech-medium"
 #: Every Piper model: (folder, model file) by Kasa's model name.
 PIPER_MODELS = {"piper": (PIPER_DIR, "en_US-ljspeech-medium.onnx"),
                 "libritts": ("vits-piper-en_US-libritts_r-medium", "en_US-libritts_r-medium.onnx"),
                 "cori": ("vits-piper-en_GB-cori-medium", "en_GB-cori-medium.onnx")}
 #: Which download a model comes in.
-MODEL_PART = {"piper": "reading", "libritts": "more", "cori": "more", "kokoro": "assistant"}
+MODEL_PART = {"piper": "reading", "libritts": "more", "cori": "more", "kokoro": "assistant", "nanotwi": "twi_voice"}
 KOKORO_DIR = "kokoro-int8-en-v0_19"
 
 
@@ -95,6 +105,7 @@ VOICES = (
     Voice("Natural Samuel, US male, fast", "libritts", 569),
     Voice("Natural Daniel, US male, fast", "libritts", 855),
     Voice("Natural Cori, British female, fast", "cori", 0),
+    Voice("Natural Twi, Asante Twi, fast", "nanotwi", 0),
     # Kokoro: the most natural, but a short phrase takes one to three seconds to build on a laptop.
     Voice("Natural Bella, US female", "kokoro", 1),
     Voice("Natural Sarah, US female", "kokoro", 3),
@@ -144,7 +155,7 @@ def install(part: str, progress: Callable[[str], None] = lambda message: None,
         raise RuntimeError(reason)
     label = {"reading": "the natural reading voice", "more": "more natural voices",
              "assistant": "the natural assistant voices", "listening": "speech recognition",
-             "twi": "Twi speech recognition"}[part]
+             "twi": "Twi speech recognition", "twi_voice": "the Twi voice"}[part]
     install_files(pack_dir(), PARTS[part], progress, canceled, downloader, label)
     progress({"listening": "Speech recognition is ready.", "twi": "Twi speech recognition is ready."}.get(
         part, "The natural voice is ready."))
@@ -205,6 +216,13 @@ def engine(model: str):
                 vits=sherpa_onnx.OfflineTtsVitsModelConfig(
                     model=str(d / onnx), tokens=str(d / "tokens.txt"),
                     data_dir=str(d / "espeak-ng-data")),
+                num_threads=engine_threads())
+        elif model == "nanotwi":
+            d = root / NANOTWI_DIR
+            config = sherpa_onnx.OfflineTtsModelConfig(
+                matcha=sherpa_onnx.OfflineTtsMatchaModelConfig(
+                    acoustic_model=str(d / "model.onnx"), vocoder=str(d / "vocos-22khz-univ.onnx"),
+                    tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data")),
                 num_threads=engine_threads())
         else:
             d = root / KOKORO_DIR

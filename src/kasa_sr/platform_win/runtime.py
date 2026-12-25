@@ -343,6 +343,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_ask", lambda: self._ai_start(self._ai_ask, ""))
         im.register_handler("ai_agent", lambda: self._ai_start(self._ai_agent, ""))
         im.register_handler("transcribe_audio", lambda: self._ai_start(self._transcribe_audio, ""))
+        im.register_handler("translate_twi", lambda: self._ai_start(self._translate_twi, ""))
         im.register_handler("transcribe_all_voice", lambda: self._ai_start(self._transcribe_all_voice, ""))
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
@@ -2394,7 +2395,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sets = [("more", "Quick voices: Grace, Ruth, Hannah, David, Samuel, Daniel and Cori", "More natural voices"),
                 ("reading", "Quick voice: Linda", "The natural reading voice"),
                 ("assistant", "Richer but slower voices: Bella, Sarah, Emma, Adam, George and five more",
-                 "The Kokoro natural voices")]
+                 "The Kokoro natural voices"),
+                ("twi_voice", "Twi voice: Asante Twi, fast, also says English words with Twi sounds", "The Twi voice")]
         choices = [f"{label}{' (already downloaded)' if self._natural_installed(part) else ''}"
                    for part, label, _ in sets]
         answer = self._ask_user("Which natural voices do you want? The quick voices start at once; the richer ones "
@@ -2729,7 +2731,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         from ..speech import natural_voices as nv
         part = nv.part_for(voice)
-        what = {"more": "More natural voices", "assistant": "The Kokoro natural voices"}.get(part, "The natural reading voice")
+        what = {"more": "More natural voices", "assistant": "The Kokoro natural voices",
+                "twi_voice": "The Twi voice"}.get(part, "The natural reading voice")
         if not self._offer_natural(part, what):
             return
         if self.sr.switch_driver("natural") != "natural":
@@ -6688,6 +6691,70 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return answer
         self._show_text_for_review("Kasa AI", answer)
         return None
+
+    TWI_PROMPT = ("Translate the text below into Asante Twi, the way a Ghanaian would write it. Keep names, "
+                  "numbers, dates, email and web addresses as they are. Where Twi has no everyday word (computer, "
+                  "desktop, email, file, button, Wi-Fi), keep the English word. Keep the paragraphs. Give only the "
+                  "translation, with no notes.\n\nText:\n")
+
+    def _translate_twi(self) -> None:
+        """The selected text, or the document from the caret, translated into Twi by your AI, then read aloud in the
+        Twi voice (if downloaded) and kept as lines to arrow through."""
+        node = self._focus_node()
+        if self.sr.security.private_mode or (node is not None and node.is_protected) or self._focus_state()[0]:
+            self.say("Not in private mode or a password box.", SpeechPriority.DIRECT_REQUEST)
+            return
+        reader = self.sr_reader()
+        text = ""
+        try:
+            text = reader.read_selection() or ""
+        except Exception:
+            text = ""
+        if not text.strip():
+            text = reader.text_from_caret(12000) or ""
+        text = text.strip()[:12000]
+        if not text:
+            self.say("There is no text here to translate. Select some text, or put the cursor in a document.",
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        provider, _ = self._ai_provider_asking()
+        if provider is None or not getattr(provider, "is_cloud", False):
+            self.say("Translating into Twi needs Claude or Gemini in AI settings, and the internet. A Twi translator "
+                     "that works without the internet is not good enough yet.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self.say("Translating into Twi.", SpeechPriority.DIRECT_REQUEST)
+        self.log(f"translate to Twi: {len(text)} letters")  # never the text
+        chunks, piece = [], ""
+        for paragraph in text.split("\n"):
+            if len(piece) + len(paragraph) > 3000 and piece:
+                chunks.append(piece)
+                piece = ""
+            piece += paragraph + "\n"
+        if piece.strip():
+            chunks.append(piece)
+        out = []
+        for chunk in chunks:
+            out.append(provider.ask(self.TWI_PROMPT + chunk, None).strip())
+        twi = "\n".join(t for t in out if t)
+        if not twi:
+            self.say("The translation came back empty.", SpeechPriority.DIRECT_REQUEST)
+            return
+        from ..reading.browse_buffer import TEXT, BrowseBuffer, BrowseItem
+        import re as _re
+        lines = [ln.strip() for ln in _re.split(r"(?<=[.!?])\s+|\n+", twi) if ln.strip()]
+        if self.mode != "ocr":
+            self._before_ocr = (self.mode, self.buffer)
+        self.buffer = BrowseBuffer([BrowseItem(TEXT, ln, key=str(i)) for i, ln in enumerate(lines)], title="Twi")
+        self.mode = "ocr"
+        from ..speech.natural_backend import twi_speaker
+        speaker = twi_speaker()
+        if speaker is None:
+            self.say(twi + " To hear it in a Twi voice, download the Twi voice: Kasa plus K, Speech, Download "
+                     "natural voices.", SpeechPriority.DIRECT_REQUEST)
+            return
+        since = time.monotonic()
+        speaker.speak(twi, 0)
+        speaker.wait(lambda: getattr(self, "_last_key_time", 0.0) > since or self._stop.is_set(), timeout=1800)
 
     def _transcriber(self, node):
         """(local recognizer ready, Gemini provider or None) for writing out speech, or None with what to say."""

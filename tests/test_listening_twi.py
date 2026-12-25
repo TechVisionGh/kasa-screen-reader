@@ -42,3 +42,10 @@ class QuietMicrophone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TwiVoice(unittest.TestCase):
+    def test_voice_and_download(self):
+        self.assertEqual(nv.part_for("Natural Twi, Asante Twi, fast"), "twi_voice")
+        self.assertIn(nv.NANOTWI, nv.PARTS["twi_voice"])
+        self.assertTrue(nv.NANOTWI.url.endswith("/models-twi-voice-1/kasa-nano-twi.tar.bz2"))
