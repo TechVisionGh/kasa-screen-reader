@@ -2136,8 +2136,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if name == "eloquence":
                 voices = ELOQUENCE_VOICES
             if name == "natural":
-                from ..speech.natural_voices import VOICES
-                voices = [v.name for v in VOICES]  # all of them: choosing one not downloaded yet offers it
+                from ..speech.natural_voices import VOICES, voices_installed
+                # Downloaded voices first, so the voice the list lands on is one that works at once (owner,
+                # 25 December: the Twi voice was downloaded, but the list started on Linda, which was not, so
+                # Kasa offered a download instead of switching to Twi). The rest can still be chosen: that
+                # offers their download.
+                have = [v.name for v in voices_installed()]
+                voices = have + [v.name for v in VOICES if v.name not in have]
             drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
@@ -2465,6 +2470,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Kasa now listens in Twi: dictation, voice messages and Kasa Assistant. Kasa AI understands "
                  "requests in Twi." if part == "twi" else "Kasa now listens in English.", SpeechPriority.DIRECT_REQUEST)
 
+    def _use_twi_voice(self) -> None:
+        """Switch Kasa to the Twi voice now, after asking: no need to find it in the settings lists."""
+        name = "Natural Twi, Asante Twi, fast"
+        answer = self._ask_user("The Twi voice is downloaded. Use it for Kasa now? You can go back to Eloquence in "
+                                "Kasa settings, Speech, Synthesizer.", "Twi voice",
+                                choices=["Yes, speak in Twi now", "Not now"])
+        if not answer or not answer.startswith("Yes"):
+            self._say_after_box("Kept your current voice. Choose Natural Twi in Kasa settings when you want it.")
+            return
+        st = self.sr.settings
+        before = st.speech_driver
+        started = self.sr.switch_driver("natural") if before != "natural" else "natural"
+        engine = self.sr.speech
+        self.log(f"Twi voice: natural driver {started}; recovery: {'; '.join(engine.recovery_events[-2:])}")
+        if started != "natural" or name not in engine.installed_voice_names():
+            self._say_after_box("The Twi voice could not start, so Kasa kept speaking with your old voice. Please send "
+                                "a problem report from Kasa plus K, Tools, so the reason can be fixed.")
+            return
+        engine.system_voice_override = name
+        st.system_voice = name
+        engine._apply_voice_to_backend()
+        self._save_settings_soon()
+        self._say_after_box("Mepa wo kyɛw. Kasa now speaks with the Twi voice.")
+
     def _natural_voices_menu(self) -> None:
         """Settings, Speech, Download natural voices: choose a set, then the usual download question."""
         from ..speech import natural_voices as nv
@@ -2487,6 +2516,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if answer not in choices:
             return
         part, _, what = sets[choices.index(answer)]
+        if part == "twi_voice" and (self._natural_installed(part) or self._offer_natural(part, what)):
+            self._use_twi_voice()
+            return
         if self._natural_installed(part):
             self._say_after_box("These voices are already downloaded. Choose them under Synthesizer, natural voice, "
                                 "in Kasa settings.")
@@ -2532,7 +2564,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         settings, engine = self.sr.settings, self.sr.speech
         driver = draft["driver"]
         result = "Settings applied."
-        from ..speech.natural_voices import part_for
+        from ..speech.natural_voices import part_for, voices_installed
+        if driver == "natural" and draft.get("voice", "") in ("", "Default") and voices_installed():
+            draft["voice"] = voices_installed()[0].name  # "Default" means the first downloaded natural voice
+        if driver == "natural":
+            self.log(f"settings: natural voice chosen, downloaded={self._natural_installed(part_for(draft.get('voice', '')))}")
         if driver == "natural" and not self._natural_installed(part_for(draft.get("voice", ""))):
             # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
             threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
@@ -2540,7 +2576,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             driver = settings.speech_driver
             result = "Settings applied. Kasa will offer to download the natural voice next."
         if driver != settings.speech_driver:
-            if self.sr.switch_driver(driver) != driver:
+            started = self.sr.switch_driver(driver)
+            self.log(f"settings: synthesizer {driver} requested, {started} started"
+                     + (f" ({'; '.join(self.sr.speech.recovery_events[-2:])})" if started != driver else ""))
+            if started != driver:
                 result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
         voice = draft["voice"]
         if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
