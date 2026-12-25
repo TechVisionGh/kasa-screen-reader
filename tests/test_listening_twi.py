@@ -49,3 +49,14 @@ class TwiVoice(unittest.TestCase):
         self.assertEqual(nv.part_for("Natural Twi, Asante Twi, fast"), "twi_voice")
         self.assertIn(nv.NANOTWI, nv.PARTS["twi_voice"])
         self.assertTrue(nv.NANOTWI.url.endswith("/models-twi-voice-1/kasa-nano-twi.tar.bz2"))
+
+
+class TwiLoudness(unittest.TestCase):
+    def test_quiet_voice_is_raised(self):
+        out = nv.louder([0.2, -0.1, 0.05])
+        self.assertAlmostEqual(max(abs(x) for x in out), 0.9, places=3)
+
+    def test_gain_is_capped_and_silence_left(self):
+        self.assertAlmostEqual(max(abs(x) for x in nv.louder([0.01, -0.01])), 0.06, places=3)
+        self.assertEqual(nv.louder([0.0, 0.0]), [0.0, 0.0])
+        self.assertEqual(nv.louder([0.9, -0.5]), [0.9, -0.5])

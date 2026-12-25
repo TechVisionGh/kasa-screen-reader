@@ -222,7 +222,8 @@ def engine(model: str):
             config = sherpa_onnx.OfflineTtsModelConfig(
                 matcha=sherpa_onnx.OfflineTtsMatchaModelConfig(
                     acoustic_model=str(d / "model.onnx"), vocoder=str(d / "vocos-22khz-univ.onnx"),
-                    tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data")),
+                    tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data"),
+                    noise_scale=0.667, length_scale=1.0),  # the model's own "good defaults": a steadier voice
                 num_threads=engine_threads())
         else:
             d = root / KOKORO_DIR
@@ -262,6 +263,18 @@ def first_clause_apart(pieces: List[str], min_len: int = 20) -> List[str]:
     if len(head) < 3 or not rest.strip():
         return pieces
     return [head, rest] + pieces[1:]
+
+
+def louder(samples, peak: float = 0.9, most: float = 6.0):
+    """Bring a quiet voice up to a normal level: the Twi voice speaks at about a fifth of full scale, which
+    sounded faded next to Kasa's other voices (owner, 25 December). Never more than ``most`` times louder."""
+    top = max((abs(x) for x in samples), default=0.0)
+    if top <= 1e-4:
+        return samples
+    gain = min(most, peak / top)
+    if gain <= 1.05:
+        return samples
+    return [x * gain for x in samples]
 
 
 def to_pcm16(samples, volume: int = 100) -> bytes:
