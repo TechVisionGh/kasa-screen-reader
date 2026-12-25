@@ -1,7 +1,10 @@
 """Short sounds ("earcons") so you know at once that Kasa started or stopped, before any speech.
 
-The sounds are generated here (no audio files to ship or license): a soft rising three-note chime for start,
-the same falling for exit. They are written once as WAV files to Kasa's settings folder.
+The sounds are generated here (no audio files to ship or license). Kasa's own signature is a warm, round
+open step: on start, a low root rising through its fifth to the octave (G, D, G); on exit, the same falling
+back down. The open fifth and lower register give it its own character, rather than the bright major scale
+other readers use. They are written once as WAV files to Kasa's settings folder, under a version suffix so a
+new signature replaces the one an existing user already has.
 """
 from __future__ import annotations
 
@@ -15,8 +18,13 @@ from typing import List, Optional, Tuple
 
 RATE = 22050
 
-START_NOTES: List[Tuple[float, float]] = [(523.25, 0.0), (659.25, 0.11), (783.99, 0.22), (1046.5, 0.33)]
-EXIT_NOTES: List[Tuple[float, float]] = [(1046.5, 0.0), (783.99, 0.1), (523.25, 0.2)]
+# Bumped whenever the start/exit signature changes, so the cached WAV in a user's settings folder is rewritten
+# instead of the old sound lingering.
+EARCON_VERSION = 2
+
+# Kasa's signature: an open root-fifth-octave on G (warm, round), rising to start and falling to exit.
+START_NOTES: List[Tuple[float, float]] = [(392.00, 0.0), (587.33, 0.13), (783.99, 0.26)]
+EXIT_NOTES: List[Tuple[float, float]] = [(783.99, 0.0), (587.33, 0.1), (392.00, 0.2)]
 
 
 def chime(notes: List[Tuple[float, float]], length: float = 0.95, volume: float = 0.32) -> bytes:
@@ -41,7 +49,7 @@ def chime(notes: List[Tuple[float, float]], length: float = 0.95, volume: float 
 
 
 def ensure_sound(folder: Path, name: str) -> Path:
-    path = folder / f"{name}.wav"
+    path = folder / f"{name}-v{EARCON_VERSION}.wav"
     if not path.exists():
         folder.mkdir(parents=True, exist_ok=True)
         if name.startswith("progress") and name[8:].isdigit():
