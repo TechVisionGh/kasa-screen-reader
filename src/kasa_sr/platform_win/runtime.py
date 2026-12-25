@@ -52,6 +52,10 @@ URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech", "toggle_capslo
 
 
 
+
+# A WhatsApp message whose label is this long may be cut by WhatsApp's Read more: Kasa checks before reading it.
+LONG_MESSAGE = 700
+
 def _same_message_wrapper(row_name: str, container_name: str) -> bool:
     """True when a container focused after a message holds only that message (WhatsApp's wrapper around it),
     not the list of messages: it is about as long as the message and contains its text."""
@@ -4507,8 +4511,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if text:
             self.say(text, SpeechPriority.KEYBOARD_NAV)
 
+    def _wa_back_to_messages(self, reader, up: bool) -> bool:
+        """Focus slipped from a message onto WhatsApp's conversation itself: Up and Down did nothing there and
+        Kasa said "blank" until the chat was closed and opened again (owner, 25 December). Put focus back on the
+        message next to the one you were on."""
+        try:
+            uia = reader._uia
+            walker = uia.ControlViewWalker
+            condition = uia.CreatePropertyCondition(30009, True)  # keyboard focusable
+            last = getattr(self, "_wa_last_row_el", None)
+            last_key = None
+            if last is not None:
+                try:
+                    last_key = reader.runtime_key(last)
+                except Exception:
+                    last, last_key = None, None
+            for start in (last, getattr(reader, "last_focus_el", None)):
+                cur = start
+                for _ in range(10):
+                    if not cur:
+                        break
+                    found = cur.FindAll(4, condition)
+                    rows = []
+                    for i in range(min(found.Length, 600)):
+                        item = found.GetElement(i)
+                        if "focusable-list-item" in (item.CurrentClassName or "").split():
+                            rows.append(item)
+                    if len(rows) >= 2:
+                        keys = [reader.runtime_key(r) for r in rows]
+                        if last_key in keys:
+                            at = keys.index(last_key) + (-1 if up else 1)
+                            target = rows[max(0, min(at, len(rows) - 1))]
+                        else:
+                            target = rows[-1]
+                        target.SetFocus()
+                        self.log("whatsapp: focus was on the conversation; back on a message")
+                        return True
+                    cur = walker.GetParentElement(cur)
+        except Exception:
+            self.log("whatsapp: back to messages failed:\n" + traceback.format_exc())
+        return False
+
     def _say_editing_key(self, reader, node, request) -> None:
         runtime_id, unit, vk, ctrl, shift = request[:5]
+        if (vk in (VK_UP, VK_DOWN) and not ctrl and not shift and node.role == Role.DOCUMENT
+                and "whatsapp" in (node.app_name or "").casefold()
+                and self._wa_back_to_messages(reader, vk == VK_UP)):
+            return
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
             if not self._editing_request_current(request):
@@ -12806,6 +12855,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._expand_when_settled, args=(reader, el, node, context),
                              name="kasa-read-more", daemon=True).start()
 
+    def _hold_long_message(self, node, text: str) -> None:
+        """A long message is read once, whole: Kasa first checks Read more (up to about 1.8 seconds), then reads
+        the start and the rest as one piece. Reading the start and adding the rest afterwards broke the speech
+        and lost sentences at the join, and once the rest never came (owner, 25 December)."""
+        hold = {"rid": node.runtime_id, "name": node.name or "", "text": text, "done": threading.Event(),
+                "rest": ""}
+        self._wa_hold = hold
+
+        def run() -> None:
+            hold["done"].wait(1.8)
+            if getattr(self, "_wa_hold", None) is not hold:
+                return  # another message came first
+            self._wa_hold = None
+            last = getattr(self, "_loop_state", {}).get("last_node")
+            if last is not None and last.runtime_id != hold["rid"] and not _same_message_wrapper(hold["name"], last.name):
+                return  # you moved on before it was read
+            words = f"{hold['text']} {hold['rest']}".strip() if hold["rest"] else hold["text"]
+            if self.sr.settings.debug_log:
+                self.log(f"whatsapp: long message read whole, chars={len(words)}, opened={bool(hold['rest'])}")
+            self.say(words, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
+        threading.Thread(target=run, name="kasa-long-message", daemon=True).start()
+
     def _expand_when_settled(self, reader, el, node, context=None) -> None:
         from .winevents import foreground_window
         context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
@@ -12813,7 +12884,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             last = getattr(self, "_loop_state", {}).get("last_node")
             return (context == (foreground_window(), getattr(self, "_last_key_time", 0.0))
                     and (last is None or (last.runtime_id == node.runtime_id
-                         and (last.name == node.name or last.name.startswith(node.name.split("…", 1)[0])))))
+                         and (last.name == node.name or last.name.startswith(node.name.split("…", 1)[0])))
+                         or _same_message_wrapper(node.name, last.name)))  # WhatsApp's box around it
         time.sleep(0.35)
         if current():
             self._expand_and_read(reader, el, node.name, True, False, guard=current)
@@ -12848,6 +12920,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=run, name="kasa-read-more", daemon=True).start()
 
     def _expand_and_read(self, reader, row, short_label: str, press: bool, focus_row: bool, guard=None) -> None:
+        hold = getattr(self, "_wa_hold", None)
+        if hold is not None and (focus_row or hold["name"] != (short_label or "")):
+            hold = None  # it waits for another message
+        try:
+            self._expand_and_read_now(reader, row, short_label, press, focus_row, guard, hold)
+        finally:
+            if hold is not None:
+                hold["done"].set()  # read it now, opened or not
+
+    def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
         reader.last_read_more = ""
         if guard is not None and not guard():
@@ -12875,6 +12957,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             text = hide_sender_number(rest_after_expand(short_label, full))  # numbers off means off here too
         if self.sr.settings.debug_log:
             self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
+        if hold is not None and not focus_row:
+            hold["rest"] = text  # read with the start, as one piece
+            return
         if text:
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row,
                                  app_name="WhatsApp chat announcements")
@@ -13261,10 +13346,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._access_said_base = (access_base, now)
             if sr.settings.debug_log and node.app_name.lower().removesuffix(".exe") == "msaccess":
                 self.log("access speak: %.90r" % text)  # temporary: verify datasheet reading wording
+            if wa and row:
+                self._wa_last_row_el = getattr(self.sr_reader(), "last_focus_el", None)
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
                                      defer_if_busy=True)
+            elif wa and row and sr.settings.whatsapp_auto_read_more and len(node.name or "") > LONG_MESSAGE:
+                self._hold_long_message(node, text)
             else:
                 self.say(text, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
             if sr.settings.usage_hints:

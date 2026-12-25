@@ -845,3 +845,7 @@ WhatsApp no longer says Top of loaded messages in the middle of a chat. On web p
 ## 0.56.62 (25 December 2026)
 
 Long WhatsApp messages are read to the end: Kasa now reads the message from the page itself, not only its label, and never presses Read more twice. Read more is also found when it says See more or Show more, or is in French, Spanish, Portuguese, German or Italian.
+
+## 0.56.63 (25 December 2026)
+
+WhatsApp: a long message is now read once, whole, after Kasa opens its Read more, with no break and no sentences lost at the join. When focus slips onto the chat itself and Kasa says blank, Up and Down now bring you back to the messages.
