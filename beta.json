@@ -1,10 +1,10 @@
 {
-  "version": "0.56.43",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.43/KasaSetup-0.56.43-x64.exe",
-  "sha256": "300170bef2c702e9f841feae6c9ff61925f54b672cbf696119579cedcdc0af69",
-  "notes": "Microsoft Access datasheets: a cell could fall silent as you tabbed across a row, because the fix for the double reading sometimes dropped the wrong one of Access's two signals for a cell. Now the duplicate is removed only once the cell has actually been spoken, so every cell reads once, with its column and value.",
+  "version": "0.56.44",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x64.exe",
+  "sha256": "54c528750693c761541902802d788dd90dfd0be10e447ed944e55de90a0ee345",
+  "notes": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.43/KasaSetup-0.56.43-x86.exe",
-    "sha256": "75f6de19d7c33c9f1eca482e07f0192faa97c5f36f6832e1f83248d1e6dadf0b"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x86.exe",
+    "sha256": "70dd4358addc1ace5a8f9ae1778f87fce26e10decb686cdcddbeece00403a72e"
   }
 }
