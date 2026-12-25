@@ -1,10 +1,10 @@
 {
-  "version": "0.56.45",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.45/KasaSetup-0.56.45-x64.exe",
-  "sha256": "272367f48d2686975a4ae48f76e5195f134d76c26dbae50b9fedacdf128bfac7",
-  "notes": "WhatsApp fixes. Menus stay open and read as you arrow, Enter on a message starts a reply much faster, Read more finds more shortened messages, and typed letters are no longer dropped while you type. Coming back to a web page now starts where focus is.",
+  "version": "0.56.46",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.46/KasaSetup-0.56.46-x64.exe",
+  "sha256": "7ccb2040c7f47660a64494e5dfbf8414444547ebd6834233188acb71e47b2730",
+  "notes": "Eloquence now keeps one steady sound stream open, as NVDA does, so speech no longer breaks up in small gaps while you type. WhatsApp Read more also works on status captions, where Read more is part of the text.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.45/KasaSetup-0.56.45-x86.exe",
-    "sha256": "2fe648e2a828890646ee0ad332dc167754e03d17041aeca15289e3bcdabe7ed9"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.46/KasaSetup-0.56.46-x86.exe",
+    "sha256": "904d663912d0c29e2d4f7a6018b4d6fa9753bc82b7903dafa87ed85d740a5926"
   }
 }
