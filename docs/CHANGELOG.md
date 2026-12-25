@@ -837,3 +837,7 @@ Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit
 ## 0.56.60 (25 December 2026)
 
 New: Kasa Academy, on Kasa plus F1. Eight courses, from the Kasa key to typing, Windows, the web and staying safe, with practice Kasa checks, questions, saved progress and certificates. And Kasa plus Alt plus U lists what changed in every version.
+
+## 0.56.61 (25 December 2026)
+
+WhatsApp no longer says Top of loaded messages in the middle of a chat. On web pages, Kasa no longer says Bottom before the page has finished loading, and Enter on a box while the page was changing now works instead of doing nothing.

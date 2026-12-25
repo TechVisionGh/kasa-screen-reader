@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.61": "WhatsApp no longer says Top of loaded messages in the middle of a chat. On web pages, Kasa no longer says Bottom before the page has finished loading, and Enter on a box while the page was changing now works instead of doing nothing.",
     "0.56.60": "New: Kasa Academy, on Kasa plus F1. Eight courses, from the Kasa key to typing, Windows, the web and staying safe, with practice Kasa checks, questions, saved progress and certificates. And Kasa plus Alt plus U lists what changed in every version.",
     "0.56.59": "Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit so it does not crackle. Change it in Kasa settings, Speech, Eloquence loudness boost: 100 means no boost, up to 600.",
     "0.56.58": "Kasa Assistant now hears both Twi and English when you have both recognizers, and keeps the one it understands. Africa-TTS says why it cannot start. Saving media in Kasa Browser works again.",
