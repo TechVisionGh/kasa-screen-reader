@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.66": "WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.",
     "0.56.65": "WhatsApp: after Read more opens, Kasa no longer thinks you switched to a web page. That cut off the message, turned on browse mode and made the arrows jump around the chat. A window that WhatsApp's web engine brings to the front now counts as WhatsApp.",
     "0.56.64": "WhatsApp: after Kasa opens Read more, focus stays on that message, so the arrows go on from where you were instead of doing nothing and then jumping to the newest message. Kasa also waits long enough for Read more to open, and never throws away the rest.",
     "0.56.63": "WhatsApp: a long message is now read once, whole, after Kasa opens its Read more, with no break and no sentences lost at the join. When focus slips onto the chat itself and Kasa says blank, Up and Down now bring you back to the messages.",

@@ -44,6 +44,18 @@ finds the host by following the web engine's parent processes, then takes the ho
 window, or failing that the host's last window in front. `foreground_process_id` and `foreground_window_title` use
 the same lookup, so the program in front is still WhatsApp.
 
+### Fifth round (watched live, 23:58, on 0.56.65)
+
+Confirmed working: WhatsApp stays the program in front, browse mode no longer comes on, and every story message
+opened and was read as one piece (3,823 to 3,862 letters). Two smaller problems were left:
+
+- After Read more, WhatsApp rebuilt the message, sometimes with a different label (871 letters, then 801). The
+  quiet re-focus matched on the label text, so in that case the short version was read over the whole message.
+- The re-focus also started a second Read more check, which would have read the rest again afterwards.
+
+Fix (0.56.66): until you press a key, which is at most 3 seconds after Kasa puts focus back, no WhatsApp message
+focus is read and no Read more check starts.
+
 ### Changes
 
 | Change | File | Version |
