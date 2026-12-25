@@ -31,3 +31,17 @@ class TypingFocusEvents(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadMoreTextEnd(unittest.TestCase):
+    def test_pattern(self):
+        from kasa_sr.platform_win.uia_adapter import _ENDS_READ_MORE
+        self.assertTrue(_ENDS_READ_MORE.search("a long status caption… Read more"))
+        self.assertFalse(_ENDS_READ_MORE.search("I will read more tomorrow."))
+
+
+class EloquenceSteadyStream(unittest.TestCase):
+    def test_host_opens_default_device(self):
+        from kasa_sr.speech.eloquence import HOST_SCRIPT
+        self.assertIn('device == "default"', HOST_SCRIPT)
+        self.assertIn("0xFFFFFFFFu", HOST_SCRIPT)

@@ -203,13 +203,17 @@ public static class KasaEciHost {
         try { eciRegisterCallback(h, keepAlive, IntPtr.Zero); marks = true; } catch (Exception) { }
         int devIndex = ResolveDevice(device);
         int woRes = -99, sob = -99;  // for the diagnostic line below, so a tester log shows what the device did
-        if (devIndex >= 0) {
+        // "default": no card chosen. Kasa still keeps one sound stream open on the Windows default device, as NVDA
+        // does, instead of Eloquence opening and closing the device for every letter you type, which made speech
+        // break up in small gaps while typing (owner, 25 December).
+        bool mapper = devIndex < 0 && device == "default";
+        if (devIndex >= 0 || mapper) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
                 fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = 11025;  // Eloquence's own output rate
                 fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = 11025 * 2; fmt.cbSize = 0;
                 IntPtr wo;
-                woRes = waveOutOpen(out wo, (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                woRes = waveOutOpen(out wo, mapper ? 0xFFFFFFFFu : (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
                 if (woRes == 0) {
                     waveOut = wo;
                     eciBuf = new short[4096];
@@ -335,8 +339,11 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         except Exception:
             device = ""
         self.output_device = device
+        # No card chosen: one steady stream on the Windows default device ("default"), unless a tester turns it
+        # off with KASA_ELOQUENCE_DIRECT=1 (then Eloquence plays by itself, as before 0.56.46).
+        host_device = device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
         self._cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", device]
+                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", host_device]
         self.dict_status = "not loaded"
         self.restarts = 0
         self._voice_index: Optional[int] = None
