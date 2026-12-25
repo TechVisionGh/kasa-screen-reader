@@ -11852,6 +11852,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and node.role in (Role.BUTTON, Role.LINK, Role.EDIT, Role.CHECKBOX, Role.IMAGE, Role.MENU_ITEM)):
             threading.Thread(target=self._suggest_label, args=(node,), name="kasa-label", daemon=True).start()
         app = node.app_name.lower().removesuffix(".exe")
+        if app != "msaccess":
+            self._access_ds_col = ""
         # Only real rows: on the WhatsApp host (a nameless region holding the whole web view) reading every
         # inner name walked the entire app and stalled the focus thread for over 13 seconds.
         if (not (node.name or "").strip() and app in ("whatsapp.root", "whatsapp", "whatsappdesktop")
@@ -11886,7 +11888,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             node.item_status))
             except Exception:
                 pass
-            if info:
+            # A datasheet grid speaks through two events that each tell half the story: a ROW event with the
+            # column heading and record number, then a cell REGION (class OKttbx) with the raw value. Read
+            # them like a Word table - the heading as you cross columns, then "heading, value" when the value
+            # lands - instead of Access's "Row 3, Column Surname, row, 3 of 5" followed by "Mensah, region".
+            from ..enterprise.access_datasheet_read import (
+                parse_datasheet_row, datasheet_cell_reading, datasheet_row_reading)
+            row_parsed = parse_datasheet_row(raw_name) if node.role == Role.ROW else None
+            if row_parsed:
+                column, _row_n = row_parsed
+                self._access_ds_col = column
+                record = info.suffix if (info and info.suffix) else ""
+                self._override_text = datasheet_row_reading(column, record)
+            elif node.role == Role.REGION and (node.class_name or "") == "OKttbx":
+                column = getattr(self, "_access_ds_col", "")
+                if column:
+                    self._override_text = datasheet_cell_reading(column, raw_name)
+                elif info and info.replace_name:
+                    node.name = info.replace_name
+            elif info:
                 if info.replace_name:
                     node.name = info.replace_name
                 if info.suffix:
