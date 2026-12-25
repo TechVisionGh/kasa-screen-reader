@@ -140,6 +140,8 @@ class NaturalSpeaker:
     @staticmethod
     def _generate(voice: nv.Voice, text: str, speed: float):
         audio = nv.engine(voice.model).generate(text, sid=voice.speaker, speed=speed)
+        if voice.model == "nanotwi":
+            return nv.louder(list(audio.samples)), audio.sample_rate
         return audio.samples, audio.sample_rate
 
     def _output(self, rate: int):

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.56": "The Twi voice is clearer: it was speaking at a fifth of normal loudness, which sounded faded, and it now uses its steadier setting.",
     "0.56.55": "Easier Twi voice: in Download natural voices, choose Twi voice and Kasa offers to speak in Twi at once. In settings, the natural voices you have downloaded now come first in the list.",
     "0.56.54": "The Twi voice has its own dictionary, like Eloquence: Kasa plus K, Speech, Twi voice words. Add how a word should sound, or let Kasa learn new words from Gemini, one word at a time, as you read.",
     "0.56.53": "New: a Twi voice that works without the internet, in Download natural voices; choose Natural Twi to hear Kasa in Twi. And Kasa plus Control plus Shift plus T translates a document into Twi and reads it in the Twi voice.",
