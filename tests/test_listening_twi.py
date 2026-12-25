@@ -60,3 +60,11 @@ class TwiLoudness(unittest.TestCase):
         self.assertAlmostEqual(max(abs(x) for x in nv.louder([0.01, -0.01])), 0.06, places=3)
         self.assertEqual(nv.louder([0.0, 0.0]), [0.0, 0.0])
         self.assertEqual(nv.louder([0.9, -0.5]), [0.9, -0.5])
+
+
+class BothLanguages(unittest.TestCase):
+    def test_english_kept_when_understood(self):
+        known = {"what time is it"}
+        self.assertEqual(nl.choose_heard("what time is it", "wɔ taim", known.__contains__), "what time is it")
+        self.assertEqual(nl.choose_heard("war tie me", "mepa wo kyɛw", known.__contains__), "mepa wo kyɛw")
+        self.assertEqual(nl.choose_heard("open word", "", known.__contains__), "open word")

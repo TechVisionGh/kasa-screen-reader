@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 internal static class MediaTools
 {
     // Pinned releases. Change Set when any pin changes so old copies are replaced.
-    private const string Set = "2026.12.12-deno2.9.9-ffmpeg8.1.4";
+    private const string Set = "2026.12.12-deno2.9.9-ffmpeg8.1-kasa1";
 
     private sealed record Asset(string Url, string Sha256, long Bytes);
 
@@ -26,12 +26,14 @@ internal static class MediaTools
         "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-pc-windows-msvc.zip",
         "ff26a561821d20dde72a982a69d5db2dfc70cec75abdfdf620666f4f076d9d41", 0);
     // LGPL "shared" builds: ffmpeg.exe and ffprobe.exe share their libraries, half the size of the static zip.
+    // Copied unchanged from BtbN's builds to Kasa's own release: BtbN removes its dated builds after a few weeks,
+    // and the old pin's download vanished (25 December), which stopped media saving and the build.
     private static readonly Asset FfmpegX64 = new(
-        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n8.1.4-18-g22b33bc196-win64-lgpl-shared-8.1.zip",
-        "592f2e69cfe0ba612b2f2335cb6dbc01b08894271ad71fcef000d44d088e8786", 81_598_089);
+        "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/media-ffmpeg-8.1-1/kasa-ffmpeg-8.1-win64-lgpl-shared.zip",
+        "070a4496c0d4855404f29cfffd88843f917b0daf87af9c33666a08b3128ead8e", 83_269_730);
     private static readonly Asset FfmpegArm64 = new(
-        "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n8.1.4-18-g22b33bc196-winarm64-lgpl-shared-8.1.zip",
-        "dee0270f1a670b5808d8fae6b7941e920222459d78fbba05d5e78a8e2c5a1138", 56_974_406);
+        "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/media-ffmpeg-8.1-1/kasa-ffmpeg-8.1-winarm64-lgpl-shared.zip",
+        "4ac9c9e4baafdc002c09879d4bbf954026732c78c8c6ed2a153b3d0f9b388c4f", 56_830_670);
 
     private static bool Arm64 => RuntimeInformation.OSArchitecture == Architecture.Arm64;
     private static Asset YtDlp => Arm64 ? YtDlpArm64 : YtDlpX64;
