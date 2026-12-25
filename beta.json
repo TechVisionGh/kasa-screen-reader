@@ -1,10 +1,10 @@
 {
-  "version": "0.56.44",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x64.exe",
-  "sha256": "54c528750693c761541902802d788dd90dfd0be10e447ed944e55de90a0ee345",
-  "notes": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow.",
+  "version": "0.56.45",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.45/KasaSetup-0.56.45-x64.exe",
+  "sha256": "272367f48d2686975a4ae48f76e5195f134d76c26dbae50b9fedacdf128bfac7",
+  "notes": "WhatsApp fixes. Menus stay open and read as you arrow, Enter on a message starts a reply much faster, Read more finds more shortened messages, and typed letters are no longer dropped while you type. Coming back to a web page now starts where focus is.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x86.exe",
-    "sha256": "70dd4358addc1ace5a8f9ae1778f87fce26e10decb686cdcddbeece00403a72e"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.45/KasaSetup-0.56.45-x86.exe",
+    "sha256": "2fe648e2a828890646ee0ad332dc167754e03d17041aeca15289e3bcdabe7ed9"
   }
 }
