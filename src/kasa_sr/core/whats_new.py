@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.54": "The Twi voice has its own dictionary, like Eloquence: Kasa plus K, Speech, Twi voice words. Add how a word should sound, or let Kasa learn new words from Gemini, one word at a time, as you read.",
     "0.56.53": "New: a Twi voice that works without the internet, in Download natural voices; choose Natural Twi to hear Kasa in Twi. And Kasa plus Control plus Shift plus T translates a document into Twi and reads it in the Twi voice.",
     "0.56.52": "Kasa can now listen in Twi, with no internet: Kasa plus K, Tools, Speech recognition. Pressing OK with accurate recognition on now downloads it, and a quiet microphone is made louder so Kasa hears you.",
     "0.56.51": "Kasa AI remembers the conversation, so you can say now do the same for my sister. It can keep your name, phone and address to fill in forms, and summarise a whole page. Kasa plus Control plus Shift plus X writes out every voice note in a chat.",

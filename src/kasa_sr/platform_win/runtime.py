@@ -2352,11 +2352,93 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action == "speech_recognition":
             self._speech_recognition_menu()
             return
+        if action == "twi_words":
+            self._twi_words_menu()
+            return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
             words = handler()
             if words:
                 self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _twi_words_setup(self) -> None:
+        """The Twi voice's dictionary, and (when you allowed it) learning new words from Gemini."""
+        from ..core.settings import default_config_dir
+        from ..speech import natural_backend
+        from ..speech.twi_words import Learner, TwiWords
+        if natural_backend.TWI_WORDS is None:
+            natural_backend.TWI_WORDS = TwiWords(default_config_dir() / "twi_words.json")
+        words = natural_backend.TWI_WORDS
+
+        def allowed() -> bool:
+            st = self.sr.settings
+            node = self._focus_node()
+            return (bool(getattr(st, "twi_learn_with_gemini", False)) and not self.sr.security.private_mode
+                    and not (node is not None and node.is_protected) and not self._focus_state()[0])
+
+        def ask(prompt: str) -> str:
+            from ..ai.providers import GeminiProvider
+            router = self._router()
+            key = router.key_loader("gemini")
+            if not key:
+                raise RuntimeError("no Gemini key")
+            return GeminiProvider(key, router.gemini_model, http=router.http).ask(prompt, None)
+
+        natural_backend.TWI_LEARNER = Learner(words, ask, allowed)
+
+    def _twi_words_menu(self) -> None:
+        """Kasa+K, Speech, Twi voice words: see, add, change and remove how the Twi voice says words, and switch
+        learning from Gemini on or off."""
+        if not self._wait_for_boxes():
+            return
+        self._twi_words_setup()
+        from ..speech import natural_backend
+        words = natural_backend.TWI_WORDS
+        st = self.sr.settings
+        while True:
+            entries = words.entries()
+            learn = "Stop learning words from Gemini" if st.twi_learn_with_gemini else \
+                "Learn new words from Gemini"
+            add = "Add or change a word"
+            listed = [f"{w}: said as {entries[w]}" for w in sorted(entries)][:300]
+            answer = self._ask_user(f"The Twi voice knows {len(entries)} words. Choose one to remove it, or add one.",
+                                    "Twi voice words", choices=[add, learn] + listed)
+            if not answer:
+                return
+            if answer == add:
+                word = self._ask_user("Type the word as it is written, for example desktop.", "Twi voice words")
+                if not word or not word.strip():
+                    continue
+                said = self._ask_user(f"How should the Twi voice say {word}? Type it as it sounds in Twi, for example "
+                                      "dɛskitɔp.", "Twi voice words")
+                if said and said.strip():
+                    words.set_word(word, said)
+                    self._say_after_box(f"Saved. {word} is said as {said}.")
+                continue
+            if answer == learn:
+                if st.twi_learn_with_gemini:
+                    st.twi_learn_with_gemini = False
+                    self._say_after_box("Kasa no longer asks Gemini about new words.")
+                else:
+                    router = self._router()
+                    if not router.key_loader("gemini"):
+                        self._say_after_box("Save your Gemini key in AI settings first.")
+                        continue
+                    ok = self._ask_user("When the Twi voice meets a word it does not know, such as an English word or "
+                                        "a name, Kasa sends that single word to Gemini and keeps how to say it. "
+                                        "Sentences are never sent, and nothing from a password box or in private "
+                                        "mode. Turn this on?", "Twi voice words",
+                                        choices=["Yes, learn from Gemini", "No"])
+                    if ok and ok.startswith("Yes"):
+                        st.twi_learn_with_gemini = True
+                        self._say_after_box("Kasa now learns new Twi words from Gemini as you read.")
+                self._save_settings_soon()
+                continue
+            word = answer.split(":", 1)[0]
+            sure = self._ask_user(f"Remove {word}? Then the Twi voice says it as it is written.", "Twi voice words",
+                                  choices=["Remove it", "Keep it"])
+            if sure == "Remove it":
+                words.remove(word)
 
     def _speech_recognition_menu(self) -> None:
         """Tools, Speech recognition: download English or Twi recognition (both run on this computer, with no
@@ -2661,6 +2743,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _sync_assistant_voice(self) -> None:
         """The assistant speaks with its natural voice when that is switched on and downloaded."""
+        try:
+            self._twi_words_setup()
+        except Exception:
+            self.log("Twi words:\n" + traceback.format_exc())
         from . import offline_dictation
         st = self.sr.settings
         on = st.natural_assistant_voice and self._natural_installed("assistant")
@@ -14626,6 +14712,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass
         backend = sr.start_speech()
+        try:
+            self._twi_words_setup()  # the Twi voice's dictionary, before its first word
+        except Exception:
+            self.log("Twi words:\n" + traceback.format_exc())
         if not secure:
             from .ps_spare import spare
             threading.Thread(target=spare().warm, name="kasa-ps-spare", daemon=True).start()

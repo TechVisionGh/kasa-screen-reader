@@ -38,6 +38,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Speak typed &words", "toggle:echo_words", bool(s.get("echo_words"))),
         ("Download &natural voices...", "natural_voices"),
         ("Speech recognition, English or T&wi...", "speech_recognition"),
+        ("T&wi voice words...", "twi_words"),
         ("&Restore default settings...", "restore_defaults"),
     ]
     tools: List[Entry] = [
