@@ -342,6 +342,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_describe", lambda: self._ai_start(self._ai_describe, "Describing."))
         im.register_handler("ai_ask", lambda: self._ai_start(self._ai_ask, ""))
         im.register_handler("ai_agent", lambda: self._ai_start(self._ai_agent, ""))
+        im.register_handler("transcribe_audio", lambda: self._ai_start(self._transcribe_audio, ""))
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
         im.register_handler("ai_set_key", lambda: self._ai_start(self._ai_set_key, ""))
@@ -1021,6 +1022,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             reply = self._assistant_do_request(request)
             if reply == ASSISTANT_DONE:
                 return  # a Kasa command or typing runs now that the microphone is closed
+            if reply is None and self._ai_agent_ready():
+                # Anything Kasa has no built-in answer for goes to Kasa AI, which can look at the screen and do
+                # the task, asking out loud before anything that sends, pays or deletes.
+                self._alog("assistant: handed to Kasa AI")
+                reply = self._ai_agent(request, listen) or "Done."
+                if self._assistant_wake_canceled():
+                    return
+                retry = False
+                prompt = f"{reply} Anything else?"
+                continue
             if reply is None:
                 from ..speech.assistant_commands import is_question
                 if is_question(request):
@@ -6567,24 +6578,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         answer = provider.ask(PROMPT_ASK + question, png)
         self._show_text_for_review("Answer", f"{answer} (from {provider.name})")
 
-    def _ai_agent(self) -> None:
+    def _ai_agent_ready(self) -> bool:
+        """A Claude key is saved and chosen, so Kasa AI can do tasks (not only answer)."""
+        try:
+            router = self._router()
+            return router.cloud_provider == "claude" and bool(router.key_loader("claude"))
+        except Exception:
+            return False
+
+    def _ai_agent(self, task: Optional[str] = None, listen=None) -> Optional[str]:
         """Kasa AI does a task for you through the screen (ai/agent.py), asking first before anything that sends,
-        pays, submits or deletes. Your own key press stops it."""
+        pays, submits or deletes. Your own key press stops it. With ``listen`` (Kasa Assistant, by voice), the
+        questions are asked out loud, yes or no, and the answer is returned for the assistant to say."""
         from ..ai.agent import Agent, claude_model_call
         from ..ai.providers import PROMPT_ASK
         node = self._focus_node()
         if (node is not None and node.is_protected) or self._focus_state()[0] or self.sr.security.private_mode:
-            self.say("Kasa AI does not work in a password box or in private mode.", SpeechPriority.DIRECT_REQUEST)
-            return
+            words = "Kasa AI does not work in a password box or in private mode."
+            if listen is not None:
+                return words
+            self.say(words, SpeechPriority.DIRECT_REQUEST)
+            return None
         provider, app = self._ai_provider_asking()
         if provider is None:
+            if listen is not None:
+                return self._no_ai_words()
             self.say(self._no_ai_words(), SpeechPriority.DIRECT_REQUEST)
-            return
-        task = self._ask_user("What should Kasa AI do? For example: fill in this form, find the cheapest data "
-                              "bundle, summarise this chat, open Word.", "Kasa AI")
+            return None
+        if task is None:
+            task = self._ask_user("What should Kasa AI do? For example: fill in this form, find the cheapest data "
+                                  "bundle, summarise this chat, open Word.", "Kasa AI")
         if not task or not task.strip():
             self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
-            return
+            return None
         router = self._router()
         key = router.key_loader("claude") if router.cloud_provider == "claude" else None
         if provider.name != "Claude" or not key:
@@ -6592,17 +6618,98 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             png = self._window_shot()[0] if self._remote_screen_safe() else None
             self.say("Thinking.", SpeechPriority.DIRECT_REQUEST)
             answer = provider.ask(PROMPT_ASK + task + " (Explain the steps; you cannot press anything.)", png)
+            if listen is not None:
+                return answer
             self._show_text_for_review("Kasa AI", f"{answer} (from {provider.name}. To let Kasa AI do tasks for "
                                        "you, choose Claude in AI settings.)")
-            return
+            return None
         model = getattr(self.sr.settings, "ai_agent_model", "") or "claude-sonnet-5-5"
-        host = _AgentHost(self)
-        self.say("Working on it. Press any key to stop me.", SpeechPriority.DIRECT_REQUEST)
+        host = _AgentHost(self, listen)
+        self.say("Working on it. Press any key to stop me." if listen is None else "Working on it.",
+                 SpeechPriority.DIRECT_REQUEST)
         self.log(f"AI agent: task of {len(task)} letters, model {model}")  # never the task itself
         agent = Agent(claude_model_call(key, model, router.http), host)
         answer = agent.run(task.strip())
         self.log(f"AI agent: finished after {len(agent.actions)} actions")
+        if listen is not None:
+            return answer
         self._show_text_for_review("Kasa AI", answer)
+        return None
+
+    def _transcribe_audio(self) -> None:
+        """Write out what is said in a voice message, or in whatever plays next. Kasa listens to the sound the
+        computer plays (WASAPI loopback), keeps quiet meanwhile so it does not hear itself, and recognizes it on
+        this computer. Languages Kasa's recognizer does not know can go to Gemini, if you chose Gemini."""
+        from ..apps import wa_actions as wa
+        from ..apps.whatsapp import is_whatsapp
+        from ..speech import natural_listen
+        from .loopback import loudness, record_until_quiet, wav_bytes
+        node = self._focus_node()
+        if self.sr.security.private_mode or (node is not None and node.is_protected):
+            self.say("Not in private mode or a password box.", SpeechPriority.DIRECT_REQUEST)
+            return
+        local = natural_listen.ready()
+        router = self._router()
+        gemini = None
+        if router.cloud_provider == "gemini" and (router.cloud_allowed(node.app_name if node else "") or
+                                                   getattr(self.sr.settings, "ai_cloud_for_pictures", False)):
+            own = router.cloud()
+            gemini = own if hasattr(own, "ask_audio") else None
+        if not local and gemini is None:
+            self.say("To transcribe, turn on accurate speech recognition in Kasa's speech settings, so Kasa can "
+                     "recognize speech on this computer.", SpeechPriority.DIRECT_REQUEST)
+            return
+        reader = self.sr_reader()
+        row = getattr(reader, "last_focus_el", None)
+        whatsapp = node is not None and is_whatsapp(node.app_name)
+        engine = self.sr.speech
+        self._assistant_speak_and_wait("Listening to the voice message. I will be quiet until it ends." if whatsapp
+                                       else "Play the sound now. I will be quiet and listen until it goes quiet.")
+        since = time.monotonic()
+
+        def canceled():
+            return getattr(self, "_last_key_time", 0.0) > since + 0.3 or self._stop.is_set()
+
+        before_mode = engine.speech_mode
+        samples = []
+        try:
+            engine.speech_mode = "off"  # Kasa must not hear (and write out) its own voice
+            if whatsapp and row is not None:
+                threading.Timer(0.3, lambda: self._wa_press(reader, [row], wa.PLAY, "play")).start()
+            samples = record_until_quiet(canceled, wait_for_sound=8.0 if whatsapp else 15.0)
+        except Exception as exc:
+            self.log("transcribe: could not capture the sound:\n" + traceback.format_exc())
+            engine.speech_mode = before_mode
+            self.say(f"Kasa could not listen to the sound: {exc}", SpeechPriority.DIRECT_REQUEST)
+            return
+        finally:
+            engine.speech_mode = before_mode
+        seconds = len(samples) / 16000
+        self.log(f"transcribe: {seconds:.0f} s of sound captured")  # never the words
+        if loudness(samples) < 0.001:
+            self.say("I heard nothing play. On a voice message, check that the sound is on and try again."
+                     if not canceled() else "Stopped.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self.say("Writing it out.", SpeechPriority.DIRECT_REQUEST)
+        text = ""
+        if local:
+            try:
+                text = natural_listen.transcribe_long(samples)
+            except Exception:
+                self.log("transcribe: recognizer failed:\n" + traceback.format_exc())
+        if gemini is not None and (not text or len(text.split()) < max(2, seconds / 6)):
+            # Little or nothing understood (often another language): Gemini listens to it instead.
+            try:
+                text = gemini.ask_audio("Write out exactly what is said in this voice message, in the language "
+                                        "it is spoken. If it is not English, add an English translation after "
+                                        "the words Translation:. Only the words, nothing else.",
+                                        wav_bytes(samples)) or text
+            except Exception:
+                self.log("transcribe: Gemini failed:\n" + traceback.format_exc())
+        if not text:
+            self.say("I could not make out any words.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._show_text_for_review("Transcript", ("Voice message says: " if whatsapp else "Transcript: ") + text)
 
     def _suggest_label(self, node: AccessibleNode) -> None:
         """Unlabelled button or field: guess a label (AI if available, else nearby OCR text)."""
@@ -14668,11 +14775,14 @@ class _AgentHost:  # pragma: no cover - needs Windows
               50007: "list item", 50011: "menu item", 50013: "radio button", 50015: "slider", 50016: "spin button",
               50019: "tab", 50020: "text", 50024: "tree item", 50031: "split button"}
 
-    def __init__(self, rt) -> None:
+    def __init__(self, rt, listen=None) -> None:
         self.rt = rt
+        self.listen = listen  # by voice: questions are asked out loud
         self.since = time.monotonic()
 
     def cancelled(self) -> bool:
+        if self.listen is not None and self.rt._assistant_wake_canceled():
+            return True
         return getattr(self.rt, "_last_key_time", 0.0) > self.since or self.rt._stop.is_set()
 
     def _reset(self) -> None:
@@ -14818,6 +14928,11 @@ class _AgentHost:  # pragma: no cover - needs Windows
             return ""
 
     def confirm(self, question: str) -> bool:
+        if self.listen is not None:
+            answer = self.listen(question + " Say yes or no.", confirm=True, confirmation="yes_no",
+                                 canceled=self.rt._assistant_wake_canceled)
+            self._reset()
+            return self.rt._assistant_yes(answer)
         answer = self.rt._ask_user(question, "Kasa AI", choices=["No, do not", "Yes, allow it"], selected=0)
         self._reset()
         return bool(answer) and answer.startswith("Yes")

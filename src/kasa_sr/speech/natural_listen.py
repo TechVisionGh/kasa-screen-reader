@@ -66,6 +66,28 @@ def transcribe(samples) -> str:
     return " ".join((stream.result.text or "").split())
 
 
+def transcribe_long(samples, canceled: Callable[[], bool] = lambda: False) -> str:
+    """A whole recording (a voice message), cut where the speaker pauses so each piece is short enough for the
+    recognizer, then joined."""
+    vad = _vad(0.5)
+    pieces = []
+    for start in range(0, len(samples), WINDOW):
+        if canceled():
+            return ""
+        window = samples[start:start + WINDOW]
+        if len(window) < WINDOW:
+            window = list(window) + [0.0] * (WINDOW - len(window))
+        vad.accept_waveform(window)
+        while not vad.empty():
+            pieces.append(transcribe(vad.front.samples))
+            vad.pop()
+    vad.flush()
+    while not vad.empty():
+        pieces.append(transcribe(vad.front.samples))
+        vad.pop()
+    return " ".join(p for p in pieces if p).strip()
+
+
 def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, *, wait_for_speech: float = 8.0,
                 longest: float = 12.0, pause: float = 0.9, vad=None) -> str:
     """Recognize one spoken request from an iterable of 16 kHz float sample chunks.
