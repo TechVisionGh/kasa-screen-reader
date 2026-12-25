@@ -39,6 +39,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Download &natural voices...", "natural_voices"),
         ("Speech recognition, English or T&wi...", "speech_recognition"),
         ("T&wi voice words...", "twi_words"),
+        ("&Abena AI voice key...", "abena_key"),
         ("&Restore default settings...", "restore_defaults"),
     ]
     tools: List[Entry] = [

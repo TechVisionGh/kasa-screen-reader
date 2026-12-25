@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.57": "New synthesizer to try: Abena AI, online Twi voices such as Abena, Ama, Yaa and Kofi. Add your key in Kasa settings, Speech, Abena AI voice key. If it fails, Kasa goes back to Eloquence by itself.",
     "0.56.56": "The Twi voice is clearer: it was speaking at a fifth of normal loudness, which sounded faded, and it now uses its steadier setting.",
     "0.56.55": "Easier Twi voice: in Download natural voices, choose Twi voice and Kasa offers to speak in Twi at once. In settings, the natural voices you have downloaded now come first in the list.",
     "0.56.54": "The Twi voice has its own dictionary, like Eloquence: Kasa plus K, Speech, Twi voice words. Add how a word should sound, or let Kasa learn new words from Gemini, one word at a time, as you read.",

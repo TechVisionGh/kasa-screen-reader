@@ -58,6 +58,7 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
         if not unsupported_reason():
             names.append("natural")  # listed even before download: choosing it offers the download
             names.append("africa_tts")  # Twi and other Ghanaian voices via the Africa-TTS Server the user runs
+        names.append("abena")  # Abena AI: online Twi and other Ghanaian voices (internet, credits)
     elif shutil.which("espeak-ng") or shutil.which("espeak"):
         names.append("espeak-ng")
     names.extend(sorted((plugins if plugins is not None else load_plugins()).keys()))
@@ -94,6 +95,18 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
                                         getattr(settings, "africa_tts_token", "") or "",
                                         getattr(settings, "africa_tts_lang", "twi") or "twi",
                                         getattr(settings, "system_voice", "") or "")
+    if name == "abena":
+        from .abena_backend import AbenaBackend
+
+        def make():
+            key = ""
+            try:
+                from ..ai.providers import load_key
+                key = load_key("abena") or ""
+            except Exception:
+                key = ""
+            return AbenaBackend(key, getattr(settings, "abena_voice", "") or "")
+        return make
     if name == "console":
         return ConsoleBackend
     cls = (plugins if plugins is not None else load_plugins()).get(name)
@@ -104,6 +117,8 @@ def factories_for(settings, name: Optional[str] = None, plugins: Optional[Dict[s
     """The chosen driver first, then safe fallbacks, ending with the console driver."""
     chosen = audible_driver(name or getattr(settings, "speech_driver", "sapi5"), settings)
     order = [chosen]
+    if chosen in ("abena", "africa_tts") and sys.platform == "win32" and find_eci_dll(getattr(settings, "eloquence_dll", None)):
+        order.append("eloquence")  # an online or server voice that cannot start falls back to Eloquence first
     for fallback in (["sapi5"] if sys.platform == "win32" else ["espeak-ng"]) + ["console"]:
         if fallback not in order:
             order.append(fallback)

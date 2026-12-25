@@ -2143,7 +2143,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # offers their download.
                 have = [v.name for v in voices_installed()]
                 voices = have + [v.name for v in VOICES if v.name not in have]
-            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL}.get(name, name),
+            if name == "abena":
+                from ..speech.abena_backend import VOICES as ABENA_VOICES
+                voices = [n for _, n in ABENA_VOICES]
+            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL,
+                                                  "abena": "Abena AI (online Twi, uses credits)",
+                                                  "africa_tts": "Africa-TTS Server"}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
             drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
@@ -2360,6 +2365,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action == "twi_words":
             self._twi_words_menu()
             return
+        if action == "abena_key":
+            self._abena_key_menu()
+            return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
             words = handler()
@@ -2390,6 +2398,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return GeminiProvider(key, router.gemini_model, http=router.http).ask(prompt, None)
 
         natural_backend.TWI_LEARNER = Learner(words, ask, allowed)
+
+    def _abena_key_menu(self) -> None:
+        """Kasa+K, Speech, Abena AI voice key: kept in Windows Credential Manager, never in a file or the log."""
+        if not self._wait_for_boxes():
+            return
+        from ..ai.providers import load_key, save_key
+        have = bool(load_key("abena"))
+        key = self._ask_user(("An Abena AI key is saved. Type a new one to replace it, or press Escape to keep it. "
+                              if have else "Without a key, Abena AI gives only a small free trial, about 500 letters. "
+                              "Make a free account at abena.mobobi.com, copy your API key from the dashboard, and "
+                              "paste it here. ") + "Then choose Abena AI as the synthesizer in Kasa settings.",
+                             "Abena AI voice key", secret=True)
+        if key and key.strip():
+            save_key("abena", key.strip())
+            self._say_after_box("Abena AI key saved.")
+
+    def _abena_failed(self, words: str) -> None:
+        """Abena ran out of credits or lost the internet: back to the usual voice at once, never silence."""
+        if getattr(self, "_abena_falling_back", False):
+            return
+        self._abena_falling_back = True
+
+        def back() -> None:
+            try:
+                st = self.sr.settings
+                from ..speech.drivers import available_driver_names
+                fallback = "eloquence" if "eloquence" in available_driver_names(st) else "sapi5"
+                self.log(f"Abena AI failed; back to {fallback}")
+                self.sr.switch_driver(fallback)
+                self.say(words, SpeechPriority.URGENT_ALERT)
+            finally:
+                self._abena_falling_back = False
+        threading.Thread(target=back, name="kasa-abena-fallback", daemon=True).start()
 
     def _twi_words_menu(self) -> None:
         """Kasa+K, Speech, Twi voice words: see, add, change and remove how the Twi voice says words, and switch
@@ -14750,6 +14791,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             set_preferred_output_device(getattr(sr.settings, "output_device", ""))
         except Exception:
             pass
+        from ..speech import abena_backend as _abena
+        _abena.ON_FAILURE = self._abena_failed
         backend = sr.start_speech()
         try:
             self._twi_words_setup()  # the Twi voice's dictionary, before its first word
