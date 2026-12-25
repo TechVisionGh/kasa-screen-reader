@@ -1162,6 +1162,50 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"provider text: {exc}"
         return ""
 
+    def refocus_message(self, row: Any, label: str) -> bool:
+        """After Read more, WhatsApp rebuilds the message and keyboard focus falls off it: arrows then did nothing
+        and focus later jumped to the newest message (owner, 25 December). Put focus back on the same message:
+        the row itself if it still exists, else the row whose text starts as the message did."""
+        try:
+            focused = self.focused_element()
+            if row is not None and focused is not None and self.runtime_key(focused) == self.runtime_key(row):
+                return True  # focus is still on it
+        except Exception:
+            focused = None
+        try:
+            if row is not None and (row.CurrentName or ""):
+                row.SetFocus()
+                return True
+        except Exception:
+            pass
+        probe = " ".join((label or "").split())[:60]
+        if len(probe) < 20:
+            return False
+        try:
+            uia = self._uia
+            walker = uia.ControlViewWalker
+            condition = uia.CreatePropertyCondition(30009, True)  # keyboard focusable
+            cur = focused or self.focused_element()
+            for _ in range(12):
+                if not cur:
+                    break
+                found = cur.FindAll(4, condition)
+                rows = []
+                for i in range(min(found.Length, 600)):
+                    item = found.GetElement(i)
+                    if "focusable-list-item" in (item.CurrentClassName or "").split():
+                        rows.append(item)
+                if len(rows) >= 2:
+                    for item in rows:
+                        if " ".join((item.CurrentName or "").split()).startswith(probe):
+                            item.SetFocus()
+                            return True
+                    return False
+                cur = walker.GetParentElement(cur)
+        except Exception as exc:
+            self.last_error = f"refocus message: {exc}"
+        return False
+
     def descendant_text(self, top: Any, limit: int = 600) -> str:
         """The words of the text parts inside ``top``, in reading order. WhatsApp keeps a message's name as it
         was before Read more, while the text inside grows (owner, 25 December: Read more was pressed, the whole
