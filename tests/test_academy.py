@@ -175,7 +175,7 @@ class RealWindows(unittest.TestCase):
             if ($u.Items.Count -lt 1) { throw 'no lessons' }
             $u.SelectedIndex = 1
             if ($r.Lines.Count -lt 3) { throw 'no lesson text' }
-            $prac.PerformClick()
+            [Windows.Forms.Control].GetMethod('OnClick', [Reflection.BindingFlags]'Instance,NonPublic').Invoke($prac, @([EventArgs]::Empty))
             $f.Dispose()
         """)
         env = dict(os.environ, KASA_ACADEMY_DATA=aw.write_data(data), KASA_ACADEMY_STATE=state.path)
@@ -196,7 +196,7 @@ class RealWindows(unittest.TestCase):
         script = aw.TYPING_SCRIPT.replace("[void]$f.ShowDialog()", """
             $box.Text = 'fff jjj'
             $e = New-Object Windows.Forms.KeyEventArgs([Windows.Forms.Keys]::Return)
-            $m = $box.GetType().GetMethod('OnKeyDown', [Reflection.BindingFlags]'Instance,NonPublic')
+            $m = [Windows.Forms.Control].GetMethod('OnKeyDown', [Reflection.BindingFlags]'Instance,NonPublic')
             $m.Invoke($box, @($e))
             $f.Dispose()
         """)
