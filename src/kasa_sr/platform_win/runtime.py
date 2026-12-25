@@ -2508,8 +2508,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         st.listening_language = "twi" if part == "twi" else "en"
         self._save_settings_soon()
         self._sync_assistant_voice()
-        self.say("Kasa now listens in Twi: dictation, voice messages and Kasa Assistant. Kasa AI understands "
-                 "requests in Twi." if part == "twi" else "Kasa now listens in English.", SpeechPriority.DIRECT_REQUEST)
+        words = ("Kasa now listens in Twi: dictation, voice messages and Kasa Assistant. Kasa AI understands "
+                 "requests in Twi." if part == "twi" else "Kasa now listens in English.")
+        if part == "twi" and not self._natural_installed("listening"):
+            words += (" To have English requests understood too, such as what time is it, also download English "
+                      "from this menu: Kasa then hears both and keeps the one it understands.")
+        self.say(words, SpeechPriority.DIRECT_REQUEST)
 
     def _use_twi_voice(self) -> None:
         """Switch Kasa to the Twi voice now, after asking: no need to find it in the settings lists."""
@@ -2621,7 +2625,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"settings: synthesizer {driver} requested, {started} started"
                      + (f" ({'; '.join(self.sr.speech.recovery_events[-2:])})" if started != driver else ""))
             if started != driver:
-                result = "Settings applied. The requested synthesizer could not start. Using fallback speech."
+                result = {
+                    "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
+                                  "running on this computer, with Enable API listener ticked. Kasa kept your usual "
+                                  "voice. For Twi without it, choose Natural Twi or Abena AI.",
+                    "abena": "Abena AI could not start: it needs the internet. Kasa kept your usual voice.",
+                    "natural": "The natural voice could not start. Kasa kept your usual voice. Please send a problem "
+                               "report from Kasa plus K, Tools.",
+                }.get(driver, "Settings applied. The requested synthesizer could not start. Using fallback speech.")
         voice = draft["voice"]
         if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
             changed_voice = voice != (engine.system_voice_override or "Default")
@@ -2836,6 +2847,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..speech import natural_listen as _nl
         twi = getattr(st, "listening_language", "en") == "twi" and self._natural_installed("twi")
         _nl.LANGUAGE = "twi" if twi else "en"
+
+        def understood(text: str) -> bool:
+            from ..speech.assistant_actions import typed_text, wants_dictation
+            from ..speech.assistant_commands import interpret_request, is_question
+            from ..speech.natural_listen import wake_words
+            try:
+                return bool(interpret_request(text) or is_question(text) or wants_dictation(text)
+                            or typed_text(text) is not None or wake_words(text) is not None)
+            except Exception:
+                return False
+        _nl.CHOOSE = lambda english, twi_text: _nl.choose_heard(english, twi_text, understood)
         listening = st.natural_listening and self._natural_installed("twi" if twi else "listening")
         offline_dictation.NATURAL_LISTEN = listening
 

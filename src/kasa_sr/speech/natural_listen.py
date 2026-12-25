@@ -156,8 +156,12 @@ def transcribe_long(samples, canceled: Callable[[], bool] = lambda: False, langu
     return " ".join(p for p in pieces if p).strip()
 
 
+#: Picks between the English and the Twi hearing of a request (set by the runtime): (english, twi) -> text.
+CHOOSE: Optional[Callable[[str, str], str]] = None
+
+
 def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, *, wait_for_speech: float = 8.0,
-                longest: float = 12.0, pause: float = 0.9, vad=None) -> str:
+                longest: float = 12.0, pause: float = 0.9, vad=None, commands: bool = False) -> str:
     """Recognize one spoken request from an iterable of 16 kHz float sample chunks.
 
     Waits up to ``wait_for_speech`` seconds for speech to start, ends after a ``pause`` of silence, and never
@@ -198,7 +202,14 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
         vad.pop()
     if not speech or canceled():
         return ""
-    text = transcribe(speech[: int(longest * RATE)])
+    speech = speech[: int(longest * RATE)]
+    if commands and LANGUAGE == "twi" and ready("en"):
+        # Kasa listens in Twi, but many requests are said in English ("what time is it", "open Word"). Hear
+        # both, and let Kasa keep the one it understands (owner, 25 December: English requests were missed).
+        english, twi = transcribe(speech, "en"), transcribe(speech, "twi")
+        text = CHOOSE(english, twi) if CHOOSE is not None else (twi or english)
+    else:
+        text = transcribe(speech)
     return "" if canceled() else text
 
 
@@ -222,7 +233,7 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
             on_ready()  # model, VAD and actual microphone are ready before the talk cue
         return listen_from(mic.chunks(canceled), canceled, pause=pause,
                            wait_for_speech=10.0 if dictation else 6.0,
-                           longest=30.0 if dictation else 12.0, vad=vad)
+                           longest=30.0 if dictation else 12.0, vad=vad, commands=not dictation)
 
 
 _WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
@@ -278,3 +289,10 @@ def listen_for_wake(canceled: Callable[[], bool] = lambda: False) -> Optional[st
         return canceled() or time.monotonic() >= deadline
     with Microphone(RATE) as mic:
         return wait_for_wake(mic.chunks(stop), stop, vad=vad)
+
+
+def choose_heard(english: str, twi: str, understood: Callable[[str], bool]) -> str:
+    """The English hearing when Kasa understands it as a request; otherwise the Twi one (for Kasa AI)."""
+    if english and understood(english):
+        return english
+    return twi or english
