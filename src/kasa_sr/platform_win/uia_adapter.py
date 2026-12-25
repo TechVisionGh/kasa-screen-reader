@@ -350,7 +350,7 @@ def _check_flags(role: Role, toggle: Any, selection: Any, legacy: Any) -> Dict[s
 
 
 import re as _re
-_ENDS_READ_MORE = _re.compile(r"read\s+more\s*[.…›>]*\s*$", _re.IGNORECASE)
+_ENDS_READ_MORE = _re.compile(r"(?:read|see|show)\s+more\s*[.…›>]*\s*$", _re.IGNORECASE)
 
 
 class UIAReader:  # pragma: no cover - requires Windows + comtypes
@@ -1135,6 +1135,33 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return False
 
+    def provider_text(self, el: Any, max_chars: int = 200000) -> str:
+        """The whole text of ``el`` as the page's own text provider (UI Automation TextPattern) gives it:
+        RangeFromChild on the nearest document around it. A name is a label and can be cut short; the text
+        provider is the content, so a long message is read in full whatever its name holds. '' when the page
+        has no text provider for it."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            if el is None or el.CurrentIsPassword:
+                return ""
+            walker = self._uia.ControlViewWalker
+            cur = el
+            for _ in range(30):
+                cur = walker.GetParentElement(cur)
+                if not cur:
+                    return ""
+                pat = None
+                try:
+                    pat = cur.GetCurrentPattern(self.TEXT_PATTERN_ID)
+                except Exception:
+                    pat = None
+                if pat:
+                    rng = pat.QueryInterface(IUIAutomationTextPattern).RangeFromChild(el)
+                    return (rng.GetText(max_chars) or "") if rng else ""
+        except Exception as exc:
+            self.last_error = f"provider text: {exc}"
+        return ""
+
     def descendant_text(self, top: Any, limit: int = 600) -> str:
         """The words of the text parts inside ``top``, in reading order. WhatsApp keeps a message's name as it
         was before Read more, while the text inside grows (owner, 25 December: Read more was pressed, the whole
@@ -1228,6 +1255,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         try:
             before = row.CurrentName or ""
+            key = None
+            try:
+                key = self.runtime_key(row)
+            except Exception:
+                pass
+            opened = self.__dict__.setdefault("_opened_messages", {})
+            if press and key is not None and opened.get(key, -1) >= len(before) > 0:
+                # Kasa already opened this message and it has not grown since: never press it again (a second
+                # press on 25 December changed nothing and only risked pressing something else).
+                press = False
             if press:
                 self._read_more_tails = []
                 button, seen = self._read_more_under(row)
@@ -1290,6 +1327,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         self.last_read_more = "already open; read from the text inside"
                         return inner
                 if button is None:
+                    # No Read more anywhere in the message: it may still be longer than its name. Ask the page's
+                    # text provider for the message's real content before deciding it is complete.
+                    from ..apps.chat_rows import rest_after_expand as _rest
+                    whole_text = self.provider_text(row)
+                    if len(whole_text) > len(before) + 40 and len(_rest(before, whole_text)) >= 40:
+                        self.last_read_more = "complete text from the page's text provider"
+                        if key is not None:
+                            opened[key] = len(whole_text)
+                        return whole_text
+                if button is None:
                     kinds = []
                     for part in tails:
                         try:
@@ -1322,10 +1369,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     return None
                 now = row.CurrentName or ""
                 if now != before and not has_read_more(now):
+                    if key is not None:
+                        opened[key] = len(now)
                     return now
             now = row.CurrentName or ""
             if now != before:
+                if key is not None:
+                    opened[key] = len(now)
                 return now
+            whole_text = self.provider_text(row)
+            if len(whole_text) > len(before) + 20:
+                if key is not None:
+                    opened[key] = len(whole_text)
+                return whole_text
             # Some WhatsApp versions keep the row's name as it was and only grow the text inside it.
             try:
                 inner = self.descendant_text(row)

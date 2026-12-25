@@ -405,9 +405,15 @@ def may_be_shortened(classes: str, role: str, label: str) -> bool:
     return row and (has_read_more(label) or len(label or "") > 250)
 
 
+# "Read more" as WhatsApp writes it in the languages Kasa's users run it in, and the similar "See more" and
+# "Show more" of other chat and web apps.
+_MORE_WORDS = (r"(?:read\s+more|see\s+more|show\s+more|lire\s+la\s+suite|voir\s+plus|leer\s+m[aá]s|ver\s+m[aá]s"
+               r"|ler\s+mais|mehr\s+(?:lesen|anzeigen)|weiterlesen|leggi\s+(?:di\s+)?altro)")
+
+
 def is_read_more_button(name: str) -> bool:
     """WhatsApp's Read more, also written "Read more…", "Read more..." or "Read more ›"."""
-    return bool(re.fullmatch(r"\s*[.…]*\s*read\s+more\s*[.…›>]*\s*", name or "", re.IGNORECASE))
+    return bool(re.fullmatch(r"\s*[.…]*\s*" + _MORE_WORDS + r"\s*[.…›>]*\s*", name or "", re.IGNORECASE))
 
 
 def has_read_more(label: str, controls: Iterable[str] = ()) -> bool:
