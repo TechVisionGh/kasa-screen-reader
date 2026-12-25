@@ -442,6 +442,7 @@ For buttons with no name, pictures of text, charts and remote desktops.
 | --- | --- |
 | Kasa+Shift+I | Describe the item, picture, chart or window you are on. |
 | Kasa+Shift+A | Ask a question about the screen, such as "Where is the Submit button?" |
+| Kasa+Shift+G | Kasa AI does a task for you: "fill in this form with my name", "find the cheapest MTN bundle", "summarise this WhatsApp group", "open Word", "what can I do here?". It looks, presses and types, telling you each step. It always asks before anything that sends, pays, submits or deletes, never touches password boxes, and only reads in WhatsApp. Press any key to stop it. Needs a Claude key in AI settings; with another AI it explains the steps instead. |
 | Kasa+Shift+R | Find every button, box and piece of text in this window. Arrows move, Enter clicks, Escape finishes. |
 | Kasa+Shift+L | Keep the name Kasa suggested for a button with no name. |
 | Kasa+Ctrl+L | Type your own name for the button or item you are on. |
@@ -517,7 +518,7 @@ it closes a window or locks the computer.
 | Kasa+Alt+Shift+C | Take a picture with the camera and describe it. Classic: Kasa+Space P F, P A and O R, as in JAWS. |
 | Kasa+Alt+Shift+R | Recognize the text of the selected picture file and open it in Word. Classic: Kasa+Space P F, P A and O R, as in JAWS. |
 | Kasa+Ctrl+Alt+B | Braille display: Kasa finds displays that follow the HID braille standard (USB or Bluetooth) when it starts; press this after turning one on. The display shows what Kasa says. Thumb keys pan, routing keys activate (on a page) or say the word, the joystick moves, and the braille keys type (dot 7 Backspace, dot 8 Enter). Same key in every profile. |
-| Kasa+Alt+Page Down | Remote help, as NVDA Remote: get help (Kasa says a ten digit key and copies it; your helper can then hear and control this computer until you end it here), help someone (type their key: you hear their computer), or end the session. Navigator: also Kasa+Alt+R. |
+| Kasa+Alt+Page Down | Remote help. "Get help from anyone" copies a link you send by WhatsApp or email: your helper opens it in any browser, sees your screen (if you allow it; password boxes never) and what Kasa says, and sends tips Kasa speaks to you. They cannot press anything. Or, as NVDA Remote: get help (Kasa says a ten digit key and copies it; your helper can then hear and control this computer until you end it here), help someone (type their key: you hear their computer), or end the session. Navigator: also Kasa+Alt+R. |
 | Kasa+Alt+Page Up | Remote help: control the other computer; your keys go there, Kasa's commands too. Kasa key and F11 comes back to your own computer. Navigator: Kasa+Alt+Tab, as in NVDA. |
 | Kasa+Shift+F10 | Native selection mode on or off, as in NVDA: in browse mode Shift and the arrows select on the page itself, so Ctrl+C copies with links and formatting and a sighted helper sees what you selected. Same key in every profile. |
 | Kasa+Ctrl+Alt+M | Equations on web pages are read in words in browse mode (fraction, a plus 1 over 2, end fraction). Open the equation to navigate its exposed parts: Down enters, Up returns, Left/Right move, Home/End go to edges, 1–9 choose children, Space repeats, Escape closes. Navigator: Kasa+Alt+M, as in NVDA. |
