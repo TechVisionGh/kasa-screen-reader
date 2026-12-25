@@ -1,10 +1,10 @@
 {
-  "version": "0.56.46",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.46/KasaSetup-0.56.46-x64.exe",
-  "sha256": "7ccb2040c7f47660a64494e5dfbf8414444547ebd6834233188acb71e47b2730",
-  "notes": "Eloquence now keeps one steady sound stream open, as NVDA does, so speech no longer breaks up in small gaps while you type. WhatsApp Read more also works on status captions, where Read more is part of the text.",
+  "version": "0.56.47",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.47/KasaSetup-0.56.47-x64.exe",
+  "sha256": "a138c44f9114ccf2e7bc9df33b6c1917305b430429a7d9032c4ff8e18b4a0f64",
+  "notes": "Updates are found much sooner. Kasa plus U always looks again for the newest version, the check reads GitHub directly instead of an old copy, and beta testers are checked every 30 minutes instead of every six hours.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.46/KasaSetup-0.56.46-x86.exe",
-    "sha256": "904d663912d0c29e2d4f7a6018b4d6fa9753bc82b7903dafa87ed85d740a5926"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.47/KasaSetup-0.56.47-x86.exe",
+    "sha256": "e1d415fcaab3e93899398c955e7ca87e89bcb7dae0c871a8d5b9b7b7faa31115"
   }
 }
