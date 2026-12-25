@@ -195,9 +195,9 @@ class RealWindows(unittest.TestCase):
         state = aw.StateFile("kasa-academy-test-typing.json")
         script = aw.TYPING_SCRIPT.replace("[void]$f.ShowDialog()", """
             $box.Text = 'fff jjj'
-            $e = New-Object Windows.Forms.KeyEventArgs([Windows.Forms.Keys]::Return)
+            $e = [Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Return)
             $m = [Windows.Forms.Control].GetMethod('OnKeyDown', [Reflection.BindingFlags]'Instance,NonPublic')
-            $m.Invoke($box, @($e))
+            $m.Invoke($box, [object[]]@($e.psobject.BaseObject))
             $f.Dispose()
         """)
         env = dict(os.environ, KASA_ACADEMY_STATE=state.path)
