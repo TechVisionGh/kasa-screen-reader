@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.59": "Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit so it does not crackle. Change it in Kasa settings, Speech, Eloquence loudness boost: 100 means no boost, up to 600.",
     "0.56.58": "Kasa Assistant now hears both Twi and English when you have both recognizers, and keeps the one it understands. Africa-TTS says why it cannot start. Saving media in Kasa Browser works again.",
     "0.56.57": "New synthesizer to try: Abena AI, online Twi voices such as Abena, Ama, Yaa and Kofi. Add your key in Kasa settings, Speech, Abena AI voice key. If it fails, Kasa goes back to Eloquence by itself.",
     "0.56.56": "The Twi voice is clearer: it was speaking at a fifth of normal loudness, which sounded faded, and it now uses its steadier setting.",

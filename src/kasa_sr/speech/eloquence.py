@@ -145,11 +145,32 @@ public static class KasaEciHost {
             }
         }
     }
+    // Loudness boost. Eloquence's own output peaks well below full scale, so at 100 percent volume it was much
+    // quieter than NVDA or Narrator through laptop speakers (owner, 25 December). Each sample goes through a
+    // table: louder by the boost, with a soft limit near the top instead of harsh clipping.
+    static short[] lut;
+    static short[] boosted = new short[4096];
+    static void SetBoost(int pct) {
+        if (pct <= 100) { lut = null; return; }
+        double g = Math.Min(pct, 600) / 100.0, knee = 0.72, room = 1.0 - knee;
+        short[] t = new short[65536];
+        for (int i = 0; i < 65536; i++) {
+            double v = (i - 32768) / 32768.0 * g, a = Math.Abs(v);
+            if (a > knee) a = knee + room * Math.Tanh((a - knee) / room);
+            t[i] = (short)Math.Round(Math.Sign(v) * Math.Min(a, 0.999) * 32767);
+        }
+        lut = t;
+    }
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
         int bytes = nSamples * 2;
         IntPtr data = Marshal.AllocHGlobal(bytes);
-        Marshal.Copy(eciBuf, 0, data, nSamples);
+        short[] t = lut;
+        if (t != null) {
+            if (boosted.Length < nSamples) boosted = new short[nSamples];
+            for (int i = 0; i < nSamples; i++) boosted[i] = t[eciBuf[i] + 32768];
+            Marshal.Copy(boosted, 0, data, nSamples);
+        } else Marshal.Copy(eciBuf, 0, data, nSamples);
         IntPtr hdr = Marshal.AllocHGlobal(hdrSize);
         WaveHdr wh = new WaveHdr(); wh.lpData = data; wh.dwBufferLength = (uint)bytes;
         Marshal.StructureToPtr(wh, hdr, false);
@@ -262,6 +283,7 @@ public static class KasaEciHost {
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
                 else if (op == "V") eciSetVoiceParam(h, 0, 7, int.Parse(arg));
+                else if (op == "G") SetBoost(int.Parse(arg));
                 else if (op == "C") { eciCopyVoice(h, int.Parse(arg), 0); Say("BASE " + eciGetVoiceParam(h, 0, 2)); }
                 else if (op == "U") { int on = int.Parse(arg); eciPause(h, on);
                     if (buffered && waveOut != IntPtr.Zero) { if (on != 0) waveOutPause(waveOut); else waveOutRestart(waveOut); } }
@@ -304,6 +326,10 @@ if (-not ("KasaEciHost" -as [type])) {
 }
 [KasaEciHost]::Run($Dll, $Dialect, $Device)
 '''
+
+
+#: Loudness boost for Eloquence, in percent (100 = none). Set from the "speech_boost" setting.
+BOOST = 250
 
 
 class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI.DLL
@@ -385,6 +411,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self._send("C", str(self._voice_index))
         if self._volume is not None:
             self._param("V", self._volume)
+        self.set_boost(BOOST)
+
+    def set_boost(self, percent: int) -> None:
+        """Make Eloquence louder than its own 100 percent (100 = as Eloquence makes it, up to 600)."""
+        self.boost = max(100, min(600, int(percent)))
+        self._send("G", str(self.boost))
 
     def _load_dictionaries(self) -> None:
         from .eloquence_dict import build_dictionaries

@@ -98,6 +98,7 @@ foreach ($cat in $d.categories) {
         $voice = Add-Combo $flow '&Voice' @('Default') 'Default'
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
+        $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
         $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
         $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
@@ -208,7 +209,7 @@ function Save-Changes {
     $driver = $d.drivers[$synth.SelectedIndex]
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
-               volume = [int] $volume.Value; switches = $switches;
+               volume = [int] $volume.Value; boost = [int] $boost.Value; switches = $switches;
                profile = $d.profiles[$kbProfile.SelectedIndex].id;
                profile_layout = $d.layout_ids[$kbLayout.SelectedIndex];
                modifier = $d.key_ids[$kasaKey.SelectedIndex];

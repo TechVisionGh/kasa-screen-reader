@@ -2157,6 +2157,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         rate = round((settings.rate_multiplier or engine.studio.get_active_voice().default_rate) * 100)
         preferred = next((d["label"] for d in drivers if d["id"] == settings.speech_driver), None)
         data = {"drivers": drivers, "synth": preferred, "rate": rate, "volume": engine.volume,
+                "boost": int(getattr(settings, "speech_boost", 250) or 100),
                 "layouts": [LAYOUTS[key][0] for key in choices], "layout": LAYOUTS[layout_of(settings.kasa_keys)][0],
                 **self._keyboard_choices_data(),
                 "focus": focus,
@@ -2651,6 +2652,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if base is not None:
                 self.sr._speech_profile_base = (engine.rate_multiplier, base[1])
         engine.adjust_volume(draft["volume"] - engine.volume)
+        if "boost" in draft:
+            self._apply_speech_boost(int(draft["boost"]))
         if draft.get("category"):
             self._settings_category = draft["category"]  # the dialog opens there next time, as NVDA's does
         punctuation = draft.get("punctuation")
@@ -13641,6 +13644,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0],
                 "output_labels": output_labels, "output_names": output_names, "output": output}
 
+    def _apply_speech_boost(self, percent: int) -> None:
+        """Eloquence's loudness boost, saved and applied to the running voice at once."""
+        from ..speech import eloquence as _elo
+        percent = max(100, min(600, int(percent)))
+        self.sr.settings.speech_boost = percent
+        _elo.BOOST = percent
+        backend = getattr(getattr(self.sr.speech, "worker", None), "backend", None)
+        if callable(getattr(backend, "set_boost", None)):
+            try:
+                backend.set_boost(percent)
+            except Exception:
+                pass
+
     def _apply_audio_mix_draft(self, draft: dict) -> str:
         from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, SPLIT_MODES, SPLIT_WORDS
         st = self.sr.settings
@@ -14814,6 +14830,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             pass
         from ..speech import abena_backend as _abena
+        from ..speech import eloquence as _elo
+        _elo.BOOST = max(100, min(600, int(getattr(sr.settings, "speech_boost", 250) or 100)))
         _abena.ON_FAILURE = self._abena_failed
         backend = sr.start_speech()
         try:

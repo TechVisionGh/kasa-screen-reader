@@ -62,6 +62,9 @@ class UserSettings:
     system_voice: Optional[str] = None  # exact installed voice picked with Kasa+Shift+V
     pitch: int = 0          # -10..10, added to the voice's natural pitch
     volume: int = 100       # 0..100
+    # Eloquence is much quieter than NVDA and Narrator at the same volume (owner, 25 December): it is made louder
+    # by this much, with a soft limit, 100 = as Eloquence makes it.
+    speech_boost: int = 250
     speech_driver: str = "sapi5"  # "sapi5", "eloquence", "natural", "africa_tts", or a plug-in driver name
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
     africa_tts_url: str = ""  # Africa-TTS Server HTTP API; empty means http://127.0.0.1:8766
