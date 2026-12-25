@@ -1,0 +1,749 @@
+"""Kasa Academy: courses that teach a blind or low-vision person to use a computer, with Kasa, from the very start.
+
+The Getting started guide only read to you. The Academy teaches the way a good trainer in a Ghanaian resource
+centre does: explain one idea, have the learner do it while Kasa checks, ask a few questions, and remember how far
+each learner has come.
+
+A course is a list of units. A unit has:
+  teach     paragraphs to read or listen to (the Academy window, or the Spacebar for a natural voice)
+  practice  a checked hands-on lesson (``lessons.Lesson``): each step waits for the right key, or for the right
+            window to come to the front ("front:notepad"), and says well done
+  drill     typing practice: Kasa says a line, you type it, Kasa says what was right and what was wrong
+  quiz      two or three questions with one right answer and a short reason
+  recap     the one line to remember
+
+A unit is finished when its practice, drill and quiz (whichever it has) are done; a unit with none of them is
+finished once read. Progress is kept per learner in academy.json, and a course you finish gives a certificate
+you can print or show a trainer.
+
+Keys are written the way the Kasa Standard profile has them, spoken as a learner hears them ("Kasa plus T").
+The tests check every "Kasa plus" key in this file against Kasa's real key list, so a lesson can never teach a key
+that does nothing.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from . import tutorial
+from .lessons import LESSONS, Lesson, Step
+
+TITLE = "Kasa Academy"
+
+
+@dataclass(frozen=True)
+class Question:
+    ask: str
+    choices: Tuple[str, ...]
+    right: int                     # index into choices
+    why: str                       # said after the answer, right or wrong
+
+
+@dataclass(frozen=True)
+class Drill:
+    lines: Tuple[str, ...]         # what to type, one at a time
+    letters: bool = False          # a letter drill: Kasa spells the line instead of saying it as words
+
+
+@dataclass(frozen=True)
+class Unit:
+    id: str
+    title: str
+    teach: Tuple[str, ...]
+    recap: str = ""
+    practice: Optional[Lesson] = None
+    drill: Optional[Drill] = None
+    quiz: Tuple[Question, ...] = ()
+
+    def parts(self) -> Tuple[str, ...]:
+        return tuple(p for p, has in (("practice", self.practice), ("drill", self.drill), ("quiz", self.quiz))
+                     if has)
+
+    def lines(self) -> List[str]:
+        """The unit as lines to read in the window: title, blank line, paragraphs, then what to do next."""
+        out = [self.title, ""]
+        out.extend(self.teach)
+        todo = []
+        if self.practice:
+            todo.append("practise it with Kasa checking each step (Alt plus R)")
+        if self.drill:
+            todo.append("do the typing practice (Alt plus R)")
+        if self.quiz:
+            todo.append(f"answer {len(self.quiz)} questions (Alt plus Q)")
+        if todo:
+            out.append("When you are ready, " + ", then ".join(todo) + ".")
+        if self.recap:
+            out.append(f"Remember. {self.recap}")
+        return out
+
+    def speech(self) -> str:
+        return self.title + ".  " + "  ".join(self.lines()[2:])
+
+
+@dataclass(frozen=True)
+class Course:
+    id: str
+    title: str
+    level: str
+    about: str
+    units: Tuple[Unit, ...]
+
+
+def Q(ask: str, right: str, *wrong: str, why: str, at: int = 0) -> Question:
+    """A question with its right answer placed at ``at`` among the wrong ones."""
+    choices = list(wrong)
+    choices.insert(min(at, len(choices)), right)
+    return Question(ask, tuple(choices), min(at, len(wrong)), why)
+
+
+def _lesson(title: str, intro: str, steps: Sequence[Step], outro: str, place: str = "window") -> Lesson:
+    return Lesson(title, intro, tuple(steps), outro, place)
+
+
+_OLD = {lesson.title: lesson for lesson in LESSONS}
+
+# ------------------------------------------------------------------------------------------------ Getting started
+# The 20 chapters of the Getting started guide, each now with a quiz, and with checked practice where Kasa can see
+# the key.
+_START_QUIZ: Dict[int, Tuple[Question, ...]] = {
+    0: (Q("In this window, how do you listen to a lesson instead of reading it?", "Press the Spacebar",
+          "Press Enter", "Press Escape", why="The Spacebar plays, pauses and carries on the reading.", at=0),
+        Q("How do you move from the list of lessons into the lesson text?", "Press the Tab key",
+          "Press the Down Arrow", "Press Alt plus F4", why="Tab moves between parts of a window.", at=1)),
+    1: (Q("Which keys can be the Kasa key?", "Insert or Caps Lock", "Control or Alt", "The Windows key",
+          why="The Kasa key is Insert or Caps Lock, held down while you press another key.", at=0),
+        Q("What does Kasa plus T tell you?", "The title of the window in front", "The time",
+          "The text you typed", why="T for title. The time is Kasa plus F12.", at=0),
+        Q("Caps Lock is your Kasa key. How do you turn capital letters on?", "Tap Caps Lock twice quickly",
+          "Hold Caps Lock for five seconds", "You cannot", why="Two quick taps still work as a normal Caps Lock.",
+          at=1)),
+    2: (Q("Speech has gone quiet. Which keys restart it without closing Kasa?", "Control plus Alt plus K",
+          "Alt plus F4", "Control plus Alt plus Delete", why="Control plus Alt plus K starts or restarts Kasa.",
+          at=2),
+        Q("How do you turn Kasa off?", "Kasa plus Q, pressed twice", "Escape", "Kasa plus T",
+          why="Kasa asks you to press it again so you never quit by mistake.", at=0)),
+    3: (Q("You want to know what a key does without doing it. What do you turn on?", "Keyboard help, Kasa plus 1",
+          "Private mode", "The magnifier", why="With keyboard help on, every key is explained instead of used.",
+          at=0),
+        Q("Where is the list of every Kasa command?", "Kasa plus Shift plus F1", "Kasa plus F1",
+          "Kasa plus Q", why="Kasa plus F1 opens this Academy; with Shift it is the full command list.", at=0)),
+    4: (Q("Kasa is talking and you want silence now. What do you press?", "The Control key on its own",
+          "The Spacebar", "Escape", why="Control stops speech at once, everywhere.", at=1),
+        Q("What does Kasa plus R do?", "Repeats the last thing Kasa said", "Reads the whole page",
+          "Restarts the computer", why="R for repeat.", at=0),
+        Q("You are lost. Which key tells you the program, window and item you are on?", "Kasa plus Tab",
+          "Kasa plus H", "Shift plus Tab", why="Kasa plus Tab is Where am I.", at=2)),
+    5: (Q("Which key reads from where you are to the end?", "Kasa plus Down Arrow", "Kasa plus L",
+          "Kasa plus Up Arrow", why="This is Say All. Any key stops it.", at=0),
+        Q("You are not sure if a letter is M or N. What helps most?", "Kasa plus Period twice quickly",
+          "Kasa plus Comma", "Kasa plus F", why="Twice quickly gives the letter as a word, like mike or november.",
+          at=2)),
+    6: (Q("How do you move back to the button before this one?", "Shift plus Tab", "Tab", "Alt plus Tab",
+          why="Tab moves forward and Shift plus Tab moves back. Alt plus Tab changes window.", at=0),
+        Q("A menu is open and you do not want any of it. What do you press?", "Escape", "Enter",
+          "The Spacebar", why="Escape closes a menu without choosing.", at=1)),
+    7: (Q("Which key turns letter echo, hearing each letter you type, on or off?", "Kasa plus 2",
+          "Kasa plus 3", "Kasa plus 1", why="Kasa plus 2 is letters, Kasa plus 3 is words.", at=1),
+        Q("What does Kasa say for each character you type in a password box?", "Star", "The letter",
+          "Nothing at all", why="Kasa never reads a password; you still hear that a key went in.", at=0)),
+    8: (Q("The voice is too slow. What do you press?", "Kasa plus Page Up", "Kasa plus Page Down",
+          "Kasa plus V", why="Page Up is faster, Page Down is slower, and V changes the voice.", at=0),),
+    9: (Q("On a web page you reach a box to type in. How do you start typing in it?",
+          "Press Enter on it to turn on focus mode", "Just start typing letters", "Press Kasa plus T",
+          why="In browse mode letters jump around the page, so Enter switches to focus mode first.", at=0),
+        Q("You are typing in a box on a page and want to go back to reading. What do you press?", "Escape",
+          "Tab", "Control", why="Escape leaves focus mode and returns to browse mode.", at=1)),
+    10: (Q("Which quick key jumps to the next heading?", "H", "K", "B", why="H heading, K link, B button.",
+           at=0),
+         Q("How do you go back to the heading before?", "Shift plus H", "Control plus H", "Alt plus H",
+           why="Adding Shift to any quick key goes back.", at=1),
+         Q("Which key lists all the headings, links and fields of a page together?", "Kasa plus F7",
+           "Kasa plus F11", "Kasa plus F1", why="The elements list. F11 is the browser tab list.", at=2)),
+    11: (Q("Which keys find words on a page?", "Kasa plus Control plus F", "Control plus C",
+           "Kasa plus F", why="Then Kasa plus F3 finds the next match.", at=0),
+         Q("How do you select text?", "Hold Shift and use the arrow keys", "Hold Alt and press Enter",
+           "Press Kasa plus F9 twice", why="Kasa says what you selected; then Control plus C copies.", at=0)),
+    12: (Q("In WhatsApp, which key reads the newest message you received?", "Kasa plus Alt plus W",
+           "Kasa plus W", "Control plus W", why="Kasa plus Alt plus W, from anywhere in WhatsApp.", at=0),
+         Q("You are on a message in a chat. What does Enter do?", "Starts a reply to it", "Deletes it",
+           "Forwards it", why="Enter puts you in the message box to reply. Shift plus Enter has more options.",
+           at=0)),
+    13: (Q("A picture has words in it that Kasa does not read. Which key reads them?", "Kasa plus O",
+           "Kasa plus P", "Kasa plus R", why="O for optical recognition.", at=1),),
+    14: (Q("A button has no name. Which key asks the AI to describe what you are on?", "Kasa plus Shift plus I",
+           "Kasa plus Shift plus M", "Kasa plus Tab", why="Kasa asks before any picture goes online.", at=0),
+         Q("Does Kasa ever send your passwords to the AI?", "No, never", "Yes, if the screen shows them",
+           "Only once a day", why="Password boxes and private mode are never sent or read.", at=0)),
+    15: (Q("Which key starts the voice assistant?", "Kasa plus A", "Kasa plus V", "Kasa plus S",
+           why="Press it, wait for the tone, then speak.", at=0),),
+    16: (Q("Which key turns Windows Magnifier on or off?", "Kasa plus Alt plus O", "Kasa plus O",
+           "Kasa plus M", why="Kasa plus Alt plus Equals and Minus then zoom in and out.", at=0),
+         Q("What does the screen curtain do?", "Blacks out the screen while Kasa keeps reading it",
+           "Turns the computer off", "Makes the text bigger", why="Kasa plus Alt plus C, for privacy.", at=1)),
+    17: (Q("Which key opens the notifications you may have missed?", "Kasa plus Shift plus N",
+           "Kasa plus N", "Kasa plus Alt plus V", why="Kasa plus Alt plus V is the clipboard history.", at=0),),
+    18: (Q("VirtualDJ draws its own screen. What lets Kasa read it?", "The Kasa Bridge helper, Kasa plus Alt plus I",
+           "Nothing can", "The magnifier", why="Install it once and reopen VirtualDJ.", at=0),),
+    19: (Q("You know NVDA well. Which profile feels most familiar?", "Kasa Navigator", "Kasa Classic",
+           "Kasa Standard", why="Navigator is for NVDA users, Classic for JAWS users.", at=1),
+         Q("Who can help you from afar with remote help?", "Someone you trust, with the key you share",
+           "Anyone, without asking", "Nobody", why="Kasa plus Alt plus Page Down, and you can end it at any time.",
+           at=0)),
+}
+
+_START_PRACTICE: Dict[int, Lesson] = {
+    4: _lesson("Controlling the speech",
+               "Practice: controlling the speech, in the practice window.",
+               (Step("Press {key} to hear where you are.", ("cmd:where_am_i",), "where_am_i"),
+                Step("Press {key} to hear that again.", ("cmd:repeat_last_spoken",), "repeat_last_spoken"),
+                Step("Press Control to stop speech.", ("stop_speech", "cmd:stop_speech"))),
+               "Well done. Control stops, Kasa plus R repeats, Kasa plus Tab says where you are."),
+    5: _lesson("Reading the screen", "Practice: reading in pieces, in the practice window. Tab to the practice box first.",
+               (Step("Press Tab until you are in the practice box.", ("nav:9",)),
+                Step("Press {key} to read the line.", ("cmd:read_line",), "read_line"),
+                Step("Press {key} to read the word.", ("cmd:read_word",), "read_word"),
+                Step("Press {key} to read the letter.", ("cmd:read_char",), "read_char")),
+               "Well done. Line, word and letter: L, Comma and Period with the Kasa key."),
+    6: _OLD["Moving with the keyboard"],
+    9: _OLD["Reading web pages"],
+}
+
+_START = tuple(
+    Unit(f"start-{i + 1:02d}", title, tuple(paragraphs), tutorial.PRACTICE[i][1],
+         practice=_START_PRACTICE.get(i, _OLD["Kasa's reading keys"] if i == 3 else None),
+         quiz=_START_QUIZ.get(i, ()))
+    for i, (title, paragraphs) in enumerate(tutorial._TEACH)
+)
+
+# ------------------------------------------------------------------------------------------- Keyboard and typing
+_TYPING = (
+    Unit("type-01", "Finding the keys", (
+        "Good typing starts with knowing where your hands rest. Feel the middle row of letters. Two keys on it have "
+        "a small raised bump: F and J. Put your left first finger on F and your right first finger on J. The other "
+        "fingers rest on the keys beside them: A, S and D on the left, K, L and the semicolon on the right.",
+        "Your thumbs rest on the Spacebar, the long key at the bottom. Enter is at the far right of the middle row, "
+        "and Backspace, which rubs out the letter before the cursor, is above it at the top right.",
+        "Kasa says each letter as you type it while letter echo is on, Kasa plus 2. Keep it on while you learn. In "
+        "the practice below, Kasa says what to type, you type it, then press Enter. Kasa tells you what was right.",
+    ), "Fingers rest on the home row: F and J have the bumps.",
+        drill=Drill(("fff jjj", "fjf jfj", "ff jj fj", "jjj fff"), letters=True),
+        quiz=(Q("Which two keys have a raised bump?", "F and J", "A and L", "G and H",
+                why="The bumps let you find the home row without looking.", at=0),
+              Q("Which key rubs out the letter before the cursor?", "Backspace", "Delete", "Escape",
+                why="Delete removes the letter after the cursor.", at=0))),
+    Unit("type-02", "The home row", (
+        "Each finger stays on its own home key and moves only a little. Left hand: little finger A, ring finger S, "
+        "middle finger D, first finger F. Right hand: first finger J, middle finger K, ring finger L, little finger "
+        "the semicolon. The first fingers also reach in, to G on the left and H on the right.",
+        "Go slowly. Being right matters more than being fast; speed comes by itself with practice. After each key, "
+        "your finger comes back to its home key.",
+    ), "A S D F G and H J K L: every finger has a home.",
+        drill=Drill(("asdf jkl", "sad lad", "a lad has a flask", "dad had a salad", "ask a lass"), letters=False),
+        quiz=(Q("Which finger types D?", "Left middle finger", "Left little finger", "Right first finger",
+                why="A little, S ring, D middle, F first.", at=0),)),
+    Unit("type-03", "The top and bottom rows", (
+        "Above the home row is the top row: Q W E R T on the left, Y U I O P on the right. Reach up with the same "
+        "finger that sits below, and come back home. Below is the bottom row: Z X C V B on the left, N M, the comma "
+        "and the full stop on the right.",
+        "Now you can type every letter. Words like the, and, water and Ghana use all three rows.",
+    ), "Reach up or down with the finger below, then come home.",
+        drill=Drill(("the water", "we are here", "my name is", "Ghana is my home", "bring the box"), letters=False),
+        quiz=(Q("Which row is Q W E R T on?", "The top row", "The home row", "The bottom row",
+                why="The home row is A S D F.", at=0),)),
+    Unit("type-04", "Capitals, numbers and punctuation", (
+        "Hold Shift with a letter for a capital, as at the start of a sentence or a name. The numbers are on the "
+        "row above the letters. Hold Shift with a number for the sign above it: Shift and 1 is an exclamation "
+        "mark, and Shift and 2 is the at sign used in email addresses.",
+        "The full stop is to the right of M and the comma beside it. A question mark is Shift and the slash key, "
+        "just right of the full stop.",
+        "To check what you typed, use the arrows: Left and Right read letter by letter.",
+    ), "Shift for capitals and the signs above the numbers.",
+        drill=Drill(("Accra", "Kofi has 3 goats.", "Is it 10 or 12?", "Mary, come here!", "ama@example.com")),
+        quiz=(Q("How do you type a capital A?", "Hold Shift and press A", "Press A twice", "Press Caps Lock and A twice",
+                why="Shift with a letter gives one capital.", at=0),
+              Q("Which sign is in an email address?", "The at sign, Shift and 2", "The hash sign",
+                "The dollar sign", why="As in ama at example dot com.", at=0))),
+    Unit("type-05", "Sentences and speed", (
+        "Now put it together. Type each sentence the way you would write it, with capitals and full stops. Kasa "
+        "tells you how many words a minute you typed and which words were wrong.",
+        "A good aim for a beginner is 15 words a minute with very few mistakes. Many people reach 30 or more after "
+        "a few weeks of practice. Practise a little every day rather than a lot once a week.",
+    ), "A little every day: being right first, speed comes later.",
+        drill=Drill(("The sun is hot in the dry season.", "I am learning to type with Kasa.",
+                     "Please send me the report by Friday.", "My phone number is 024 123 4567.")),
+        quiz=(Q("What matters most when you are learning?", "Typing the right keys", "Typing very fast",
+                "Never using Backspace", why="Speed grows by itself once your fingers know the way.", at=1),)),
+)
+
+# ---------------------------------------------------------------------------------------- Windows essentials
+_WINDOWS = (
+    Unit("win-01", "The Start menu and search", (
+        "Everything on the computer can be opened from the Start menu. Press the Windows key, the key with the "
+        "Windows sign between Control and Alt on the left. The Start menu opens with a search box ready.",
+        "Type what you want, such as Notepad, Word or Settings, wait a moment, and press Enter. Kasa reads the best "
+        "match as you type. Escape closes the Start menu.",
+    ), "Windows key, type the name, Enter.",
+        practice=_lesson("The Start menu", "Practice: opening a program from the Start menu.",
+                         (Step("Press the Windows key, type Notepad, and press Enter. Kasa will know when Notepad "
+                               "is open.", ("front:notepad",)),),
+                         "Well done: you opened a program by yourself. Leave Notepad open for the next unit.",
+                         place="anywhere"),
+        quiz=(Q("How do you open the Start menu?", "Press the Windows key", "Press Escape", "Press Alt",
+                why="Then type the name of what you want.", at=0),)),
+    Unit("win-02", "Switching between windows", (
+        "You can have many programs open at once. Hold Alt and press Tab to switch: keep holding Alt, and each "
+        "press of Tab moves to the next window while Kasa says its name. Let go of Alt to go there.",
+        "Kasa plus T tells you which window is in front. To close the window in front, press Alt plus F4. If you "
+        "have not saved your work, the program asks first.",
+    ), "Alt plus Tab switches, Alt plus F4 closes, Kasa plus T says where you are.",
+        practice=_lesson("Switching windows", "Practice: switching between windows with Alt and Tab.",
+                         (Step("Hold Alt and press Tab until you reach Notepad, then let go.", ("front:notepad",)),
+                          Step("Now hold Alt and press Tab to come back to Kasa Academy.", ("front:academy",))),
+                         "Well done. Alt and Tab take you anywhere that is open.", place="anywhere"),
+        quiz=(Q("Which keys close the window in front?", "Alt plus F4", "Alt plus Tab", "Control plus Tab",
+                why="Alt plus Tab only switches.", at=1),)),
+    Unit("win-03", "The desktop and File Explorer", (
+        "Press the Windows key with D to go to the desktop, the screen behind all the windows. Press it again to "
+        "bring your windows back.",
+        "File Explorer is where your files and folders live. Press the Windows key with E to open it. Tab moves "
+        "between the address, the list of places such as Documents and Downloads, and the files. In the file list, "
+        "the arrows move, Enter opens, and Backspace goes back up one folder.",
+    ), "Windows plus D for the desktop, Windows plus E for File Explorer.",
+        practice=_lesson("Desktop and Explorer", "Practice: the desktop and File Explorer.",
+                         (Step("Press the Windows key with D to go to the desktop.", ("front:desktop",)),
+                          Step("Press the Windows key with E to open File Explorer.", ("front:explorer",))),
+                         "Well done. Close File Explorer with Alt plus F4 when you like.", place="anywhere"),
+        quiz=(Q("Which keys open File Explorer?", "Windows plus E", "Windows plus D", "Control plus E",
+                why="E for Explorer, D for desktop.", at=0),)),
+    Unit("win-04", "Files and folders", (
+        "In File Explorer, Control plus Shift plus N makes a new folder; type its name and press Enter. F2 renames "
+        "the file or folder you are on. Delete moves it to the Recycle Bin, where you can still get it back.",
+        "To copy a file, press Control plus C on it, go to the folder you want, and press Control plus V. Control "
+        "plus X instead of C moves it. Control plus Z undoes the last thing you did.",
+        "Kasa plus Control and a number reads a column of the file you are on, such as its date or size, in the "
+        "details view.",
+    ), "Control plus Shift plus N new folder, F2 rename, Control C and V copy.",
+        quiz=(Q("Which key renames a file?", "F2", "F5", "Alt plus R", why="F2, type the new name, Enter.", at=0),
+              Q("You deleted a file by mistake. Where can you find it?", "In the Recycle Bin", "It is gone for ever",
+                "In Settings", why="Delete moves files to the Recycle Bin first.", at=0))),
+    Unit("win-05", "Settings and turning off safely", (
+        "Windows plus I opens Settings, where you change the sound, Wi-Fi, display and more. Tab and the arrows "
+        "move around it, and Kasa reads each setting.",
+        "To turn the computer off, save your work first. Then press Windows plus D, then Alt plus F4, choose Shut "
+        "down with the arrows, and press Enter. Never just pull out the plug: work can be lost.",
+    ), "Windows plus I for Settings; save, then Alt plus F4 on the desktop to shut down.",
+        practice=_lesson("Settings", "Practice: opening Settings.",
+                         (Step("Press the Windows key with I to open Settings.", ("front:settings",)),),
+                         "Well done. Press Alt plus F4 to close Settings.", place="anywhere"),
+        quiz=(Q("What should you do before shutting down?", "Save your work", "Unplug the computer",
+                "Open Settings", why="Programs that are not saved can lose what you wrote.", at=1),)),
+)
+
+# ------------------------------------------------------------------------------------------------- The web
+_WEB = (
+    Unit("web-01", "Your browser", (
+        "A browser, such as Chrome or Edge, opens web pages. Control plus L takes you to the address bar: type an "
+        "address like ghana.gov.gh or words to search for, and press Enter.",
+        "Alt plus Left Arrow goes back to the page before. Control plus T opens a new tab, Control plus W closes the "
+        "tab, and Control plus Tab moves between tabs. Kasa plus F11 lists the tabs you have open.",
+    ), "Control plus L for the address, Alt plus Left to go back.",
+        quiz=(Q("Which keys take you to the address bar?", "Control plus L", "Control plus A", "Alt plus D twice",
+                why="L for location.", at=0),
+              Q("How do you go back to the page before?", "Alt plus Left Arrow", "Escape", "Backspace twice",
+                why="Alt plus Right goes forward again.", at=1))),
+    Unit("web-02", "Reading a page", tutorial._TEACH[9][1][:2], tutorial.PRACTICE[9][1],
+         practice=_OLD["Reading web pages"], quiz=_START_QUIZ[9]),
+    Unit("web-03", "Landmarks, lists and tables", (
+        "Well made pages are divided into landmarks: navigation, main content, search, and the footer. Press D to "
+        "jump between them. The main landmark is usually where the article or the results start.",
+        "Press L to jump to a list and I to the items in it. Press T for a table; inside a table, Control with Alt "
+        "and the arrows moves from cell to cell, and Kasa reads the column and row headings.",
+        "Press B for buttons and X for check boxes. On a check box, the Spacebar ticks or unticks it.",
+    ), "D landmarks, L lists, T tables, B buttons, X check boxes.",
+        practice=_lesson("Landmarks, lists and tables",
+                         "Practice: landmarks, lists and tables, on a practice page in your browser.",
+                         (Step("Press D to jump to a landmark.", ("browse:d",)),
+                          Step("Press L to jump to a list.", ("browse:l",)),
+                          Step("Press T to jump to the table.", ("browse:t",)),
+                          Step("Press X to jump to the check box.", ("browse:x",)),
+                          Step("Press B to jump to a button.", ("browse:b",))),
+                         "Well done. Each letter jumps to the next of its kind, and Shift goes back.", place="web"),
+        quiz=(Q("Which quick key jumps between the main areas of a page?", "D, for landmarks", "M", "A",
+                why="Landmarks such as navigation and main content.", at=0),)),
+    Unit("web-04", "Filling in forms", (
+        "A form is a set of boxes to fill in, such as a sign up page or a search. Press F to jump from field to "
+        "field, or E for text boxes only. Kasa reads the label of each box: name, email, phone.",
+        "On a text box press Enter, type, then press Tab to move to the next box; Tab keeps you in focus mode. "
+        "Combo boxes open with Alt plus Down Arrow. When you are done, find the Submit or Send button with B and "
+        "press Enter.",
+        "Kasa never reads what you type in a password box, and it tells you when a field is required or has an "
+        "error.",
+    ), "F for fields, Enter to type, Tab to the next, B to the button.",
+        quiz=(Q("In a form, how do you move to the next box while typing?", "Tab", "Down Arrow", "Escape",
+                why="Tab moves to the next field and keeps you typing.", at=1),)),
+    Unit("web-05", "Searching and finding", (
+        "To search the web, go to the address bar with Control plus L, type your question, and press Enter. On the "
+        "results page, press H to move from result to result: each result title is a heading.",
+        "Kasa plus F7 lists all the links or headings on a page. Type a letter to jump to the ones starting with "
+        "it. Kasa plus Control plus F finds any word on the page.",
+    ), "On search results, H moves from result to result.",
+        quiz=(Q("On a search results page, which key moves from one result to the next?", "H", "K", "Tab",
+                why="Each result title is a heading.", at=0),)),
+)
+
+# --------------------------------------------------------------------------------------- Writing and editing
+_WRITING = (
+    Unit("write-01", "Moving through your text", (
+        "In any text, from Notepad to Word to a message box, the same keys move the cursor. Left and Right move one "
+        "letter, Control with Left and Right one word, Up and Down one line, Home and End to the start and end of "
+        "the line, and Control with Home and End to the start and end of everything.",
+        "Kasa reads what the cursor moves over, so you can check your words without looking.",
+    ), "Control with the arrows moves a word at a time.",
+        practice=_lesson("Moving through text", "Practice: moving through text. Tab to the practice box first.",
+                         (Step("Press Tab until you are in the practice box.", ("nav:9",)),
+                          Step("Press Control and Right Arrow to move one word.", ("nav:39:ctrl",)),
+                          Step("Press Control and Left Arrow to move back a word.", ("nav:37:ctrl",)),
+                          Step("Press End to go to the end of the line.", ("nav:35",))),
+                         "Well done. These keys work in every program that has text."),
+        quiz=(Q("Which keys move the cursor one word to the right?", "Control plus Right Arrow",
+                "Shift plus Right Arrow", "Alt plus Right Arrow", why="Shift with an arrow selects.", at=0),)),
+    Unit("write-02", "Selecting, copying and undoing", (
+        "Hold Shift while you move to select text: Shift and Right Arrow selects a letter, Control and Shift and "
+        "Right Arrow a word, Shift and End to the end of the line. Control plus A selects everything. Kasa says "
+        "what you selected.",
+        "Control plus C copies what is selected, Control plus X cuts it out, and Control plus V pastes it where the "
+        "cursor is. Control plus Z undoes your last change, so you never need to be afraid of a mistake.",
+    ), "Shift selects, Control C copies, Control V pastes, Control Z undoes.",
+        practice=_lesson("Selecting and pasting", "Practice: selecting, pasting and undoing in the practice box.",
+                         (Step("Press Tab until you are in the practice box.", ("nav:9",)),
+                          Step("Press Control and A to select all the text.", ("edit:select_all",)),
+                          Step("Press Shift and Left Arrow to change the selection.", ("nav:37:shift",)),
+                          Step("Press Control and V to paste.", ("paste",)),
+                          Step("Press Control and Z to undo that.", ("edit:mutation",))),
+                         "Well done. Copy and paste work the same in every program."),
+        quiz=(Q("Which keys undo your last change?", "Control plus Z", "Control plus U", "Escape",
+                why="Z undoes; many programs allow undoing several times.", at=0),)),
+    Unit("write-03", "Writing in Word", (
+        "Microsoft Word is used for letters, CVs and reports. Open it from the Start menu. Control plus N starts a "
+        "new document, Control plus S saves it, and Control plus O opens one you saved.",
+        "Control plus B makes the selected text bold and Control plus I italic. Kasa plus F says how the text at "
+        "the cursor is formatted. F7 checks the spelling; Kasa reads each mistake and the suggestions.",
+        "Save often. The first time, Word asks for a name and a folder: type the name, press Enter, and your work is "
+        "in Documents.",
+    ), "Control plus S saves; save often.",
+        quiz=(Q("Which keys save your document?", "Control plus S", "Control plus W", "Alt plus S",
+                why="Control plus W closes it.", at=0),
+              Q("Which key checks the spelling in Word?", "F7", "F2", "Kasa plus F", why="F7 spelling and grammar.",
+                at=1))),
+)
+
+# ------------------------------------------------------------------------------------- Messages and email
+_MESSAGES = (
+    Unit("msg-01", "WhatsApp step by step", tutorial._TEACH[12][1], tutorial.PRACTICE[12][1],
+         quiz=_START_QUIZ[12] + (
+             Q("A voice message arrives and you cannot listen now. Which key writes it out as text?",
+               "Kasa plus Shift plus X", "Kasa plus Alt plus M", "Kasa plus X",
+               why="Kasa transcribes it, in English or Twi.", at=1),)),
+    Unit("msg-02", "Email in Gmail", (
+        "Open gmail.com in your browser. Gmail has its own keys once you turn on keyboard shortcuts in its "
+        "settings: C writes a new email, J and K move to the next and previous email, Enter opens one, and R "
+        "replies.",
+        "Kasa reads Gmail in browse mode. Press H to jump between parts of the page, and Enter on an email to open "
+        "it. When writing, Tab moves from To, to Subject, to the message, and Control plus Enter sends.",
+        "Be careful with emails asking for passwords, codes or money. A real bank never asks for your PIN by "
+        "email.",
+    ), "C to write, R to reply, Control plus Enter to send.",
+        quiz=(Q("In a new Gmail message, which keys send it?", "Control plus Enter", "Alt plus F4", "Escape",
+                why="Check the To and Subject first.", at=0),)),
+)
+
+# ----------------------------------------------------------------------------------- Kasa AI and the assistant
+_AI = (
+    Unit("ai-01", "Describing what is on the screen", tutorial._TEACH[14][1], tutorial.PRACTICE[14][1],
+         quiz=_START_QUIZ[14]),
+    Unit("ai-02", "Kasa AI does tasks for you", (
+        "Kasa AI can do a task across the screen for you, such as fill in this form with my details, summarise "
+        "this WhatsApp chat, or what does this window say. Press Kasa plus Shift plus G and say or type the task.",
+        "Kasa AI looks at the screen, presses buttons and types for you, and tells you what it did. It always asks "
+        "you before anything that sends, pays, deletes or cannot be undone, it never touches password boxes, and "
+        "it only reads WhatsApp, never sends. Press any key to stop it.",
+        "Kasa AI needs an AI key, which you add in the Kasa menu under AI settings.",
+    ), "Kasa plus Shift plus G, then say the task; any key stops it.",
+        practice=_lesson("Kasa AI", "Practice: starting Kasa AI.",
+                         (Step("Press {key} to start Kasa AI. You can press Escape when it asks for the task.",
+                               ("cmd:ai_agent",), "ai_agent"),),
+                         "Well done. Kasa AI always asks before anything risky.", place="anywhere"),
+        quiz=(Q("Kasa AI is about to send a message for you. What does it do first?", "Asks you",
+                "Sends at once", "Turns off", why="Anything that sends, pays or deletes waits for your yes.", at=0),)),
+    Unit("ai-03", "Talking to Kasa", tutorial._TEACH[15][1], tutorial.PRACTICE[15][1],
+         practice=_lesson("The assistant", "Practice: the voice assistant.",
+                          (Step("Press {key}, wait for the tone, and say what time is it.", ("cmd:assistant_summon",),
+                                "assistant_summon"),),
+                          "Well done. Speak in plain words, in English or Twi.", place="anywhere"),
+         quiz=_START_QUIZ[15]),
+    Unit("ai-04", "Twi with Kasa", (
+        "Kasa can listen to Twi as well as English. Open the Kasa menu with Kasa plus K, choose Speech recognition, "
+        "and download Twi. Then the assistant, dictation and voice messages understand Twi. Download English too, "
+        "and Kasa hears both and keeps the one it understands.",
+        "Kasa also has a Twi voice. Choose Natural Twi in the voice settings, and Kasa reads Twi words in Twi and "
+        "English words in English. Kasa plus Control plus Shift plus T translates the text you are on between "
+        "Twi and English.",
+    ), "Speech recognition in the Kasa menu: download Twi, and English too.",
+        quiz=(Q("You want Kasa to hear both English and Twi requests. What do you download?",
+                "Both English and Twi speech recognition", "Only Twi", "A new keyboard",
+                why="Kasa listens with both and keeps the one it understands.", at=0),)),
+)
+
+# --------------------------------------------------------------------------------------- Staying safe online
+_SAFE = (
+    Unit("safe-01", "Passwords and codes", (
+        "A password is the key to your account. Make it long, at least twelve letters, numbers and signs, and use "
+        "a different one for your email than for anything else. A sentence you can remember, like Mango2026Rain, "
+        "is stronger than a short word.",
+        "A code sent by text message is only for you. Nobody from a bank, a phone company or Kasa will ever ask you "
+        "for it. If someone does, it is a thief.",
+        "Kasa never reads your password aloud and never sends it anywhere. Turn on private mode with Kasa plus "
+        "Shift plus M when someone may be listening.",
+    ), "Long passwords, never share a code, private mode when others can hear.",
+        quiz=(Q("Someone phones saying they are from your bank and asks for the code just sent to you. What do you do?",
+                "Refuse and hang up", "Read them the code", "Ask them to call back tomorrow",
+                why="Real banks never ask for your codes or PIN.", at=0),
+              Q("Which password is strongest?", "Mango2026Rain!", "1234", "password", why="Long and mixed.", at=1))),
+    Unit("safe-02", "Scams and fake messages", (
+        "Scam messages try to rush you: you have won a prize, your account will close today, or a relative needs "
+        "money now. Slow down. Call the person or company on a number you already know.",
+        "Do not open links in messages from people you do not know. Kasa plus Shift plus I can describe a page if "
+        "you are not sure what it is. If a page asks for your password straight after a link, close it with "
+        "Control plus W.",
+    ), "Rushed and too good to be true means stop and check.",
+        quiz=(Q("A message says you won a prize and must pay a small fee to collect it. What is it most likely?",
+                "A scam", "A real prize", "A bank message", why="Real prizes never ask you to pay first.", at=0),)),
+    Unit("safe-03", "Privacy when others are near", (
+        "When you work in a shared place, others can hear your screen reader and see your screen. Use earphones. "
+        "Kasa plus Alt plus C turns on the screen curtain, which blacks out the screen while Kasa keeps reading.",
+        "Kasa plus Shift plus M turns on private mode, so nothing you type in protected boxes is spoken. Lock the "
+        "computer with the Windows key and L when you walk away.",
+    ), "Earphones, the screen curtain, and Windows plus L when you leave.",
+        quiz=(Q("Which keys lock the computer when you walk away?", "Windows plus L", "Alt plus F4", "Kasa plus Q",
+                why="Your password is needed to come back in.", at=0),)),
+)
+
+COURSES: Tuple[Course, ...] = (
+    Course("start", "Getting started with Kasa", "Beginner",
+           "Learn Kasa from the beginning: the Kasa key, speech, reading, and every main feature.", _START),
+    Course("typing", "Keyboard and typing", "Beginner",
+           "Find the keys and learn to type without looking, with Kasa checking each line.", _TYPING),
+    Course("windows", "Windows essentials", "Beginner",
+           "The Start menu, switching windows, files and folders, and Settings, with Kasa checking each step.",
+           _WINDOWS),
+    Course("web", "Using the web", "Intermediate",
+           "Browsers, reading pages, landmarks and tables, forms and searching.", _WEB),
+    Course("writing", "Writing and editing", "Intermediate",
+           "Moving through text, selecting, copying, and writing letters in Word.", _WRITING),
+    Course("messages", "WhatsApp and email", "Intermediate", "Messages, voice notes and email.", _MESSAGES),
+    Course("ai", "Kasa AI and the assistant", "Intermediate",
+           "AI descriptions, Kasa AI tasks, talking to Kasa, and Twi.", _AI),
+    Course("safe", "Staying safe online", "Everyone", "Passwords, scams and privacy.", _SAFE),
+)
+
+
+def all_units() -> List[Tuple[Course, Unit]]:
+    return [(course, unit) for course in COURSES for unit in course.units]
+
+
+def find_unit(unit_id: str) -> Optional[Tuple[int, int]]:
+    for c, course in enumerate(COURSES):
+        for u, unit in enumerate(course.units):
+            if unit.id == unit_id:
+                return c, u
+    return None
+
+
+# -------------------------------------------------------------------------------------------- checking things
+def front_tokens(class_name: str, title: str) -> set:
+    """What the window in front is, as practice tokens ("front:notepad"). Only the kind, never what it shows."""
+    cls, t = (class_name or ""), (title or "").strip().lower()
+    out = set()
+    if cls == "Notepad" or t.endswith("notepad"):
+        out.add("front:notepad")
+    if cls == "CabinetWClass":
+        out.add("front:explorer")
+    if cls in ("Progman", "WorkerW"):
+        out.add("front:desktop")
+    if t == "settings" and cls in ("ApplicationFrameWindow", "Windows.UI.Core.CoreWindow", ""):
+        out.add("front:settings")
+    if TITLE.lower() in t:
+        out.add("front:academy")
+    if cls == "OpusApp":
+        out.add("front:word")
+    return out
+
+
+@dataclass
+class TypingResult:
+    accuracy: float               # 0..1
+    wpm: float
+    wrong: List[Tuple[str, str]] = field(default_factory=list)   # (expected word, what was typed)
+
+    @property
+    def passed(self) -> bool:
+        return self.accuracy >= 0.9
+
+
+def score_typing(target: str, typed: str, seconds: float) -> TypingResult:
+    """How close the typed line is to the target (letters), its speed, and the words that were wrong."""
+    target, typed = (target or "").strip(), (typed or "").strip()
+    if not target:
+        return TypingResult(1.0, 0.0)
+    ratio = SequenceMatcher(None, target, typed, autojunk=False).ratio()
+    words_t, words_y = target.split(), typed.split()
+    wrong: List[Tuple[str, str]] = []
+    matcher = SequenceMatcher(None, words_t, words_y, autojunk=False)
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            continue
+        got = words_y[j1:j2]
+        for k, word in enumerate(words_t[i1:i2]):
+            wrong.append((word, got[k] if k < len(got) else ""))
+    minutes = max(seconds, 1.0) / 60.0
+    return TypingResult(round(ratio, 3), round(len(typed) / 5.0 / minutes, 1), wrong)
+
+
+_SAY_SIGN = {" ": "space", ".": "full stop", ",": "comma", "?": "question mark", "!": "exclamation mark",
+             "@": "at sign", ";": "semicolon", ":": "colon"}
+
+
+def spoken_line(text: str, letters: bool = False) -> str:
+    """What Kasa says for a line to type. Letter drills are spelled; sentences are said, then spelled if short."""
+    if letters:
+        return ", ".join(_SAY_SIGN.get(ch, ch) for ch in text)
+    if "@" in text:  # an email address is spelled, or nobody can type it from speech
+        return text + ". Spelled: " + ", ".join(_SAY_SIGN.get(ch, ch) for ch in text)
+    return text
+
+
+def typing_feedback(result: TypingResult, attempt: int) -> str:
+    if result.accuracy >= 0.999:
+        return f"Perfect. {result.wpm:g} words a minute."
+    if result.passed:
+        extra = ""
+        if result.wrong:
+            word, got = result.wrong[0]
+            extra = f" One slip: {word}" + (f", you typed {got}." if got else ", it was missed.")
+        return f"Good, {round(result.accuracy * 100)} percent right.{extra}"
+    if not result.wrong:
+        return "Not quite. Try that line again."
+    parts = []
+    for word, got in result.wrong[:2]:
+        spelled = ", ".join(_SAY_SIGN.get(ch, ch) for ch in word)
+        parts.append(f"{word}, spelled {spelled}" + (f", you typed {got}" if got else ", missed"))
+    lead = "Try again." if attempt < 2 else "Let us move on; you can practise this line again later."
+    return f"{round(result.accuracy * 100)} percent right. Check: " + "; ".join(parts) + f". {lead}"
+
+
+# ------------------------------------------------------------------------------------------------- progress
+class Progress:
+    """One learner's progress, kept in academy.json in Kasa's settings folder."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.data: Dict = {"name": "", "units": {}, "last": "", "certificates": []}
+        try:
+            loaded = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                self.data.update(loaded)
+        except (OSError, ValueError):
+            pass
+
+    def save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def unit(self, unit_id: str) -> Dict:
+        return self.data["units"].setdefault(unit_id, {})
+
+    def mark(self, unit_id: str, part: str, value=1) -> None:
+        record = self.unit(unit_id)
+        if part == "quiz":
+            record["quiz"] = max(float(record.get("quiz", 0) or 0), float(value))
+        else:
+            record[part] = value
+        record["when"] = int(time.time())
+        self.data["last"] = unit_id
+        self.save()
+
+    def finished(self, unit: Unit) -> bool:
+        record = self.data["units"].get(unit.id, {})
+        needs = unit.parts()
+        if not needs:
+            return bool(record.get("read"))
+        return all((record.get("quiz", 0) >= PASS) if p == "quiz" else bool(record.get(p)) for p in needs)
+
+    def label(self, index: int, unit: Unit) -> str:
+        record = self.data["units"].get(unit.id, {})
+        if self.finished(unit):
+            state = " (done)"
+        elif any(record.get(p) for p in ("practice", "drill", "quiz", "read")):
+            state = " (started)"
+        else:
+            state = ""
+        return f"{index + 1}. {unit.title}{state}"
+
+    def course_done(self, course: Course) -> int:
+        return sum(1 for unit in course.units if self.finished(unit))
+
+    def next_unit(self, course: Optional[Course] = None) -> Tuple[int, int]:
+        """Where to carry on: the next unfinished unit after the last one used, else the first unfinished."""
+        last = find_unit(self.data.get("last", "")) if self.data.get("last") else None
+        order = [(c, u) for c, co in enumerate(COURSES) for u in range(len(co.units))]
+        if course is not None:
+            c0 = COURSES.index(course)
+            order = [(c, u) for c, u in order if c == c0]
+        start = order.index(last) if last in order else 0
+        for c, u in order[start:] + order[:start]:
+            if not self.finished(COURSES[c].units[u]):
+                return c, u
+        return order[0] if order else (0, 0)
+
+    def summary(self) -> str:
+        parts = []
+        for course in COURSES:
+            done = self.course_done(course)
+            if done:
+                parts.append(f"{course.title}: {done} of {len(course.units)}")
+        total = sum(self.course_done(c) for c in COURSES)
+        units = sum(len(c.units) for c in COURSES)
+        if not parts:
+            return f"You have not finished a unit yet. There are {units} units in {len(COURSES)} courses."
+        return f"You have finished {total} of {units} units. " + ". ".join(parts) + "."
+
+
+PASS = 0.66   # two of three questions right
+
+
+def certificate_text(name: str, course: Course, when: Optional[float] = None) -> str:
+    date = time.strftime("%d %B %Y", time.localtime(when or time.time()))
+    who = name.strip() or "This learner"
+    return (f"{TITLE}\nCertificate of completion\n\n{who}\nhas completed the course\n\n{course.title}\n"
+            f"({course.level}, {len(course.units)} units)\n\nwith Kasa Screen Reader, on {date}.\n\n"
+            f"{course.about}\n")
+
+
+def window_data(progress: Progress) -> Dict:
+    """Everything the Academy window shows, as plain data for its script."""
+    return {
+        "title": TITLE,
+        "courses": [f"{c.title}, {c.level}, {progress.course_done(c)} of {len(c.units)} done" for c in COURSES],
+        "units": [[progress.label(i, u) for i, u in enumerate(c.units)] for c in COURSES],
+        "texts": [[u.lines() for u in c.units] for c in COURSES],
+    }

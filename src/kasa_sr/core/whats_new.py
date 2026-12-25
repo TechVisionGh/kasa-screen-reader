@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.60": "New: Kasa Academy, on Kasa plus F1. Eight courses, from the Kasa key to typing, Windows, the web and staying safe, with practice Kasa checks, questions, saved progress and certificates. And Kasa plus Alt plus U lists what changed in every version.",
     "0.56.59": "Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit so it does not crackle. Change it in Kasa settings, Speech, Eloquence loudness boost: 100 means no boost, up to 600.",
     "0.56.58": "Kasa Assistant now hears both Twi and English when you have both recognizers, and keeps the one it understands. Africa-TTS says why it cannot start. Saving media in Kasa Browser works again.",
     "0.56.57": "New synthesizer to try: Abena AI, online Twi voices such as Abena, Ama, Yaa and Kofi. Add your key in Kasa settings, Speech, Abena AI voice key. If it fails, Kasa goes back to Eloquence by itself.",
@@ -219,3 +220,43 @@ WHATS_NEW = {
 
 def summary(version: str) -> str:
     return WHATS_NEW.get(version, "")
+
+
+def version_key(version: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in version.split("."))
+
+
+try:
+    from .release_dates import RELEASE_DATES
+except ImportError:  # pragma: no cover - written by scripts/make_changelog.py
+    RELEASE_DATES = {}
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+
+
+def spoken_date(iso: str) -> str:
+    """'2026-12-25' -> '25 December 2026'."""
+    try:
+        y, m, d = (int(x) for x in iso.split("-"))
+        return f"{d} {_MONTHS[m - 1]} {y}"
+    except (ValueError, IndexError):
+        return ""
+
+
+def history() -> list:
+    """Every version, oldest first: (version, date as words, what changed)."""
+    return [(v, spoken_date(RELEASE_DATES.get(v, "")), WHATS_NEW[v]) for v in sorted(WHATS_NEW, key=version_key)]
+
+
+def changelog_markdown() -> str:
+    """docs/CHANGELOG.md: every version from the oldest to the newest, as Kasa itself shows them."""
+    out = ["# What's new in Kasa Screen Reader", "",
+           "Every version of Kasa, from the oldest to the newest. Inside Kasa, press Kasa plus Alt plus U to read "
+           "this list. Written from `src/kasa_sr/core/whats_new.py` by `scripts/make_changelog.py`.", ""]
+    for version, date, text in history():
+        out.append(f"## {version}" + (f" ({date})" if date else ""))
+        out.append("")
+        out.append(text)
+        out.append("")
+    return "\n".join(out)

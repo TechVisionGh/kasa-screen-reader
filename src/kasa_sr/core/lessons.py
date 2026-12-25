@@ -31,7 +31,9 @@ class Lesson:
     intro: str
     steps: Tuple[Step, ...]
     outro: str
-    place: str = "window"          # "window": Kasa's practice window; "web": a practice page in the browser
+    place: str = "window"          # "window": Kasa's practice window; "web": a practice page in the browser;
+    #                                "anywhere": steps done in Windows itself (Start menu, File Explorer), checked
+    #                                by the keys or by which kind of window comes to the front
 
 
 PRACTICE_TITLE = "Kasa lessons practice"   # both the window and the web page carry it in their title
@@ -56,6 +58,18 @@ PRACTICE_PAGE = """<!DOCTYPE html>
 <h2>Search</h2>
 <form onsubmit="return false"><label for="search">Search fruits</label>
 <input id="search" type="search"> <button type="button">Search</button></form>
+<nav aria-label="Practice menu"><ul><li><a href="#fruits">Fruits</a></li><li><a href="#prices">Prices</a></li></ul></nav>
+<main>
+<h2 id="prices">Market prices</h2>
+<table><caption>Prices at the market</caption>
+<tr><th>Fruit</th><th>Price</th></tr>
+<tr><td>Mango</td><td>5 cedis</td></tr>
+<tr><td>Pineapple</td><td>12 cedis</td></tr></table>
+<h2>Shopping list</h2>
+<ul><li>Bread</li><li>Eggs</li><li>Oranges</li></ul>
+<p><label><input type="checkbox"> I have read this page</label></p>
+<p><button type="button">Practice button</button></p>
+</main>
 <h2>The end</h2>
 <p>Well done for reaching the end of the page.</p>
 </body></html>
@@ -148,6 +162,10 @@ class LessonRun:
         if step is None:
             return None
         tokens = {t for t in tokens if t}
+        # A step checked by the window in front ("front:notepad") ignores keys, and a key step ignores windows:
+        # typing Notepad into the Start menu, or Enter there, is never a wrong key.
+        by_window = all(e.startswith("front:") for e in step.expect)
+        tokens = {t for t in tokens if t.startswith("front:") == by_window}
         if not tokens:
             return None
         if tokens & set(step.expect):

@@ -5902,6 +5902,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif answer == "Say the step again" and self._lesson is not None:
                 self.say(self._lesson.instruction(), SpeechPriority.DIRECT_REQUEST)
             return
+        self.say(self._open_getting_started(), SpeechPriority.DIRECT_REQUEST)
+        return
         answer = self._ask_user("Kasa lessons teach the keys step by step while you use the computer. "
                                 "Choose a lesson.", "Kasa lessons", choices=titles(), selected=0)
         lesson = by_title(answer or "")
@@ -5975,6 +5977,337 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         threading.Thread(target=wait, name="kasa-lesson-window", daemon=True).start()
 
     def _open_getting_started(self) -> str:
+        """Kasa plus F1: Kasa Academy, at the lesson where you left off."""
+        try:
+            return self._open_academy()
+        except Exception:
+            self.log("academy failed, opening the plain course:\n" + traceback.format_exc())
+            return self._open_getting_started_plain()
+
+    # ---------------------------------------------------------------- Kasa Academy
+    def _academy_progress(self):
+        from ..core.academy import Progress
+        from ..core.settings import default_config_dir
+        progress = getattr(self, "_academy_prog", None)
+        if progress is None:
+            progress = self._academy_prog = Progress(default_config_dir() / "academy.json")
+        return progress
+
+    def _open_academy(self) -> str:
+        import os
+        import subprocess
+        from ..core import academy
+        from . import academy_window as aw
+        from .settings_dialog import powershell_file_command, script_file
+        old = getattr(self, "_academy_proc", None)
+        if old is not None and old.poll() is None:
+            threading.Thread(target=self._bring_to_front, args=(academy.TITLE,), daemon=True).start()
+            return "Kasa Academy is open."
+        progress = self._academy_progress()
+        start = progress.next_unit()
+        self._academy_at = start
+        data = academy.window_data(progress)
+        data["start"] = list(start)
+        self._academy_state = aw.StateFile("kasa-academy-state.json")
+        env = dict(os.environ, KASA_ACADEMY_DATA=aw.write_data(data), KASA_ACADEMY_STATE=self._academy_state.path)
+        proc = subprocess.Popen(powershell_file_command(script_file(aw.ACADEMY_SCRIPT, "kasa_academy")),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                creationflags=0x08000000)
+        self._academy_proc = proc
+        threading.Thread(target=self._bring_to_front, args=(academy.TITLE,), name="kasa-academy-front",
+                         daemon=True).start()
+        threading.Thread(target=self._academy_watch, args=(proc,), name="kasa-academy", daemon=True).start()
+        course, unit = academy.COURSES[start[0]], academy.COURSES[start[0]].units[start[1]]
+        done = sum(progress.course_done(c) for c in academy.COURSES)
+        where = (f"Carry on with {course.title}, lesson {start[1] + 1}: {unit.title}." if done or progress.data.get("last")
+                 else f"{len(academy.COURSES)} courses, from your first keys to the web, typing and Kasa AI. "
+                      "Start with Getting started.")
+        return f"Kasa Academy. {where}"
+
+    def _academy_unit(self):
+        from ..core import academy
+        c, u = getattr(self, "_academy_at", (0, 0))
+        try:
+            return academy.COURSES[c], academy.COURSES[c].units[u]
+        except IndexError:
+            return academy.COURSES[0], academy.COURSES[0].units[0]
+
+    def _academy_push(self, select=None) -> None:
+        """Tell the window what is done now, and optionally which lesson to move to."""
+        from ..core import academy
+        state = getattr(self, "_academy_state", None)
+        if state is None:
+            return
+        data = academy.window_data(self._academy_progress())
+        self._academy_selseq = getattr(self, "_academy_selseq", 0) + (1 if select else 0)
+        state.write(courses=data["courses"], units=data["units"], select=list(select) if select else None,
+                    selseq=self._academy_selseq)
+
+    def _academy_watch(self, proc) -> None:
+        for raw in iter(proc.stdout.readline, b""):
+            token = raw.decode("utf-8", "replace").strip()
+            if not token:
+                continue
+            try:
+                self._academy_token(token)
+            except Exception:
+                self.log("academy control failed:\n" + traceback.format_exc())
+        proc.wait()
+        self._tutorial_stop()
+        self._academy_text = None
+
+    def _academy_token(self, token: str) -> None:
+        progress = self._academy_progress()
+        word, _, rest = token.partition(" ")
+        if word == "UNIT":
+            c, u = (int(x) for x in rest.split())
+            if (c, u) != getattr(self, "_academy_at", None):
+                self._academy_at = (c, u)
+                self._tutorial_stop()
+            course, unit = self._academy_unit()
+            self._academy_text = unit.speech()
+            progress.data["last"] = unit.id
+            progress.save()
+        elif word == "READ":
+            course, unit = self._academy_unit()
+            self._academy_text = unit.speech()
+            if not progress.unit(unit.id).get("read"):
+                progress.mark(unit.id, "read")
+                self._academy_after_progress(course, unit)
+        elif word in ("TOGGLE", "PLAY"):
+            course, unit = self._academy_unit()
+            self._academy_text = unit.speech()
+            self._tutorial_toggle()
+            if not progress.unit(unit.id).get("read"):
+                progress.mark(unit.id, "read")
+                self._academy_after_progress(course, unit)
+        elif word == "BLUR":
+            self._tutorial_pause()
+        elif word == "CLOSED":
+            self._tutorial_stop()
+        elif word == "PRACTISE":
+            self._tutorial_stop()
+            self._academy_practise()
+        elif word == "QUIZ":
+            self._tutorial_stop()
+            threading.Thread(target=self._academy_quiz, name="kasa-academy-quiz", daemon=True).start()
+        elif word == "NEXT":
+            self._tutorial_stop()
+            from ..core import academy
+            c, u = getattr(self, "_academy_at", (0, 0))
+            course = academy.COURSES[c]
+            target = (c, u + 1) if u + 1 < len(course.units) else progress.next_unit()
+            self._academy_push(select=target)
+        elif word == "PROGRESS":
+            self.say(progress.summary(), SpeechPriority.DIRECT_REQUEST)
+
+    def _academy_after_progress(self, course, unit) -> None:
+        """Tick the lesson off in the window, and give the certificate when a course is complete."""
+        progress = self._academy_progress()
+        self._academy_push()
+        if progress.finished(unit) and progress.course_done(course) == len(course.units) \
+                and course.id not in progress.data.get("certificates", []):
+            threading.Thread(target=self._academy_certificate, args=(course,), daemon=True).start()
+
+    def _academy_certificate(self, course) -> None:
+        from pathlib import Path
+        from ..core.academy import certificate_text
+        progress = self._academy_progress()
+        time.sleep(1.5)
+        name = progress.data.get("name", "")
+        if not name:
+            name = self._ask_user(f"Congratulations, you have finished {course.title}. Type your name for your "
+                                  "certificate, then press Enter.", "Kasa Academy certificate").strip()
+            if name:
+                progress.data["name"] = name[:80]
+        folder = Path(os.path.expanduser("~")) / "Documents" / "Kasa Academy"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"Certificate - {course.title}.txt"
+            path.write_text(certificate_text(name, course), encoding="utf-8")
+        except OSError as exc:
+            self.log(f"academy certificate failed: {type(exc).__name__}")
+            path = None
+        progress.data.setdefault("certificates", []).append(course.id)
+        progress.save()
+        where = " It is saved in Documents, Kasa Academy, to print or show your trainer." if path else ""
+        self.say(f"Well done! You have completed the course {course.title}.{where}", SpeechPriority.DIRECT_REQUEST)
+
+    def _academy_practise(self) -> None:
+        from ..core.lessons import LessonRun
+        course, unit = self._academy_unit()
+        if unit.drill is not None:
+            self._academy_drill(course, unit)
+            return
+        if unit.practice is None:
+            what = "Press Alt plus Q for the questions." if unit.quiz else "Read the lesson, then go to the next."
+            self.say(f"This lesson has no practice. {what}", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._close_practice()
+        run = LessonRun(unit.practice, self._gesture_for_command)
+        run.on_done = lambda: self._academy_practice_done(course, unit)
+        self._lesson = run
+        if unit.practice.place == "web":
+            self._open_practice_page()
+        elif unit.practice.place == "window":
+            self._open_practice_window(run)
+        threading.Thread(target=self._lesson_watch, args=(run,), name="kasa-lesson-watch", daemon=True).start()
+
+    def _academy_practice_done(self, course, unit) -> None:
+        from ..core.academy import TITLE
+        progress = self._academy_progress()
+        progress.mark(unit.id, "practice")
+        self._academy_after_progress(course, unit)
+
+        def back() -> None:
+            time.sleep(4)
+            self._close_practice()
+            self._bring_to_front(TITLE)
+        threading.Thread(target=back, name="kasa-academy-back", daemon=True).start()
+
+    def _academy_quiz(self) -> None:
+        from ..core.academy import PASS
+        course, unit = self._academy_unit()
+        if not unit.quiz:
+            self.say("This lesson has no questions." + (" Press Alt plus R to practise." if unit.parts() else ""),
+                     SpeechPriority.DIRECT_REQUEST)
+            return
+        right, said = 0, ""
+        total = len(unit.quiz)
+        for k, question in enumerate(unit.quiz, 1):
+            answer = self._ask_user(f"{said}Question {k} of {total}. {question.ask}", "Kasa Academy questions",
+                                    choices=list(question.choices), selected=0)
+            if not answer:
+                self.say("Questions stopped.", SpeechPriority.DIRECT_REQUEST)
+                return
+            good = question.choices[question.right]
+            if answer == good:
+                right += 1
+                said = f"Right. {question.why} "
+            else:
+                said = f"Not quite: the answer is {good}. {question.why} "
+        score = right / total
+        progress = self._academy_progress()
+        progress.mark(unit.id, "quiz", round(score, 3))
+        if score >= PASS:
+            verdict = "Well done." + (" This lesson is complete." if progress.finished(unit) else
+                                      " Now press Alt plus R to practise it." if unit.parts() != ("quiz",) else "")
+        else:
+            verdict = "Read the lesson again and try once more; you need two out of three."
+        self.say(f"{said}You got {right} of {total}. {verdict}", SpeechPriority.DIRECT_REQUEST)
+        self._academy_after_progress(course, unit)
+
+    # Typing practice: Kasa says a line, the learner types it in Kasa's own practice box, Kasa checks it.
+    def _academy_drill(self, course, unit) -> None:
+        import os
+        import subprocess
+        from . import academy_window as aw
+        from .settings_dialog import powershell_file_command, script_file
+        old = getattr(self, "_drill_proc", None)
+        if old is not None and old.poll() is None:
+            try:
+                old.kill()
+            except OSError:
+                pass
+        state = aw.StateFile("kasa-academy-typing.json")
+        lines = unit.drill.lines
+        self._drill = {"index": 0, "tries": 0, "lines": lines, "letters": unit.drill.letters, "state": state,
+                       "best": []}
+        state.write(line=lines[0], done=False)
+        env = dict(os.environ, KASA_ACADEMY_STATE=state.path)
+        proc = subprocess.Popen(powershell_file_command(script_file(aw.TYPING_SCRIPT, "kasa_academy_typing")),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                creationflags=0x08000000)
+        self._drill_proc = proc
+        threading.Thread(target=self._bring_to_front, args=(aw.TYPING_TITLE,), daemon=True).start()
+
+        def watch() -> None:
+            time.sleep(1.2)
+            self._drill_say_line(intro=f"Typing practice: {len(lines)} lines. ")
+            for raw in iter(proc.stdout.readline, b""):
+                token = raw.decode("utf-8", "replace").strip()
+                try:
+                    if token == "AGAIN":
+                        self._drill_say_line()
+                    elif token.startswith("TYPED"):
+                        self._drill_typed(course, unit, token)
+                except Exception:
+                    self.log("academy typing failed:\n" + traceback.format_exc())
+            proc.wait()
+        threading.Thread(target=watch, name="kasa-academy-typing", daemon=True).start()
+
+    def _drill_say_line(self, intro: str = "") -> None:
+        from ..core.academy import spoken_line
+        drill = getattr(self, "_drill", None)
+        if not drill:
+            return
+        line = drill["lines"][drill["index"]]
+        self.say(f"{intro}Line {drill['index'] + 1}. Type: {spoken_line(line, drill['letters'])}",
+                 SpeechPriority.DIRECT_REQUEST)
+
+    def _drill_typed(self, course, unit, token: str) -> None:
+        from ..core.academy import TITLE, score_typing, typing_feedback
+        from .academy_window import typed_text
+        drill = getattr(self, "_drill", None)
+        got = typed_text(token)
+        if not drill or got is None:
+            return
+        seconds, text = got
+        if not text.strip():
+            self._drill_say_line()
+            return
+        result = score_typing(drill["lines"][drill["index"]], text, seconds)
+        self.log(f"academy typing: line {drill['index'] + 1}, {round(result.accuracy * 100)} percent")  # no text
+        drill["tries"] += 1
+        feedback = typing_feedback(result, drill["tries"])
+        if result.passed or drill["tries"] >= 3:
+            drill["best"].append(result.wpm if result.passed else 0)
+            drill["index"] += 1
+            drill["tries"] = 0
+            if drill["index"] >= len(drill["lines"]):
+                speeds = [w for w in drill["best"] if w]
+                passed = len(speeds) >= max(1, len(drill["lines"]) - 1)
+                if passed:
+                    self._academy_progress().mark(unit.id, "drill")
+                    self._academy_after_progress(course, unit)
+                average = f" Your speed was about {round(sum(speeds) / len(speeds))} words a minute." if speeds else ""
+                end = ("Typing practice complete." if passed else
+                       "That was hard, which is normal. Try this practice again tomorrow.")
+                self.say(f"{feedback} {end}{average}", SpeechPriority.DIRECT_REQUEST)
+                drill["state"].write(line="", done=True)
+                self._drill = None
+                threading.Timer(3.0, lambda: self._bring_to_front(TITLE)).start()
+                return
+            drill["state"].write(line=drill["lines"][drill["index"]], done=False)
+            self.say(feedback + " Next.", SpeechPriority.DIRECT_REQUEST)
+            threading.Timer(0.3, self._drill_say_line).start()
+        else:
+            self.say(feedback, SpeechPriority.DIRECT_REQUEST)
+            threading.Timer(0.3, self._drill_say_line).start()
+
+    def _open_whats_new_history(self) -> str:
+        """Kasa plus Alt plus U: what changed in every version, from the first to this one."""
+        import os
+        import subprocess
+        import tempfile
+        from . import academy_window as aw
+        from .settings_dialog import powershell_file_command, script_file
+        data = aw.whats_new_data()
+        path = os.path.join(tempfile.gettempdir(), "kasa-whats-new.json")
+        import json as _json
+        with open(path, "w", encoding="utf-8") as fh:
+            _json.dump(data, fh, ensure_ascii=True)
+        env = dict(os.environ, KASA_READER_DATA=path)
+        try:
+            subprocess.Popen(powershell_file_command(script_file(aw.READER_SCRIPT, "kasa_reader")),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=0x08000000)
+        except OSError as exc:
+            self.log(f"what's new window failed: {type(exc).__name__}")
+            return "The What's new list could not open."
+        threading.Thread(target=self._bring_to_front, args=(data["title"],), daemon=True).start()
+        return f"What's new in every version: {len(data['items'])} versions, newest selected."
+
+    def _open_getting_started_plain(self) -> str:
         # The help key opens the tutorial as a small course in its own Kasa window, like the JAWS help window and
         # unlike a web page, so Windows never asks how to open an HTML file. A lesson list sits on top; the chosen
         # lesson's text, which reads as a document with the arrow keys, sits below. The Spacebar plays, pauses and
@@ -6091,6 +6424,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return None
 
     def _tutorial_chapter_text(self) -> str:
+        if getattr(self, "_academy_text", None):
+            return self._academy_text
         from ..core import tutorial
         index = getattr(self, "_tutorial_chapter", 0)
         if 0 <= index < len(tutorial.CHAPTERS):
@@ -6175,6 +6510,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         """Start the lesson when its practice place comes to the front, wait silently while you are elsewhere,
         and say the step again when you come back."""
         from ..core.lessons import listens
+        if run.lesson.place == "anywhere":
+            self._lesson_watch_anywhere(run)
+            return
         started, here, began = False, False, time.monotonic()
         while self._lesson is run and not run.finished:
             now_here = listens(self._front_title())
@@ -6192,6 +6530,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 break
             time.sleep(0.4)
 
+    @staticmethod
+    def _front_class() -> str:
+        import ctypes
+        u32 = ctypes.windll.user32
+        hwnd = u32.GetForegroundWindow()
+        buf = ctypes.create_unicode_buffer(256)
+        if hwnd:
+            u32.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def _lesson_watch_anywhere(self, run) -> None:
+        """A lesson about Windows itself: start now, and check which kind of window comes to the front."""
+        from ..core.academy import front_tokens
+        self.say(run.start(), SpeechPriority.DIRECT_REQUEST)
+        last, began = None, time.monotonic()
+        while self._lesson is run and not run.finished and time.monotonic() - began < 600:
+            tokens = front_tokens(self._front_class(), self._front_title())
+            key = tuple(sorted(tokens))
+            if key != last:
+                last = key
+                if tokens:
+                    reply = run.feed(tokens)
+                    self._lesson_reply(run, reply, delay=1.2)
+            time.sleep(0.4)
+        if self._lesson is run and not run.finished:
+            self._lesson = None
+
+    def _lesson_reply(self, run, reply, delay: float = 0.8) -> None:
+        if run.finished:
+            if self._lesson is run:
+                self._lesson = None
+            done = getattr(run, "on_done", None)
+            if callable(done) and not getattr(run, "_done_called", False):
+                run._done_called = True
+                threading.Thread(target=done, name="kasa-lesson-done", daemon=True).start()
+        if reply:
+            # A moment later, after what the key itself makes Kasa say.
+            threading.Timer(delay, lambda: self.say(reply, SpeechPriority.DIRECT_REQUEST)).start()
+
     def _gesture_for_command(self, command: str):
         for binding in self.sr.input_manager.bindings.values():
             if binding.command == command:
@@ -6203,7 +6580,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if run is None:
             return
         from ..core.lessons import listens
-        if not listens(self._front_title()):
+        if run.lesson.place != "anywhere" and not listens(self._front_title()):
             return  # you are using another program: the lesson waits instead of calling your keys wrong
         from ..core.input_manager import canonical_gesture
         from ..core.lessons import key_tokens
@@ -6212,11 +6589,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             binding = self.sr.input_manager.bindings.get(canonical_gesture(gesture))
             command = binding.command if binding else None
         reply = run.feed(key_tokens(gesture, action, command))
-        if run.finished:
-            self._lesson = None
-        if reply:
-            # A moment later, after what the key itself makes Kasa say.
-            threading.Timer(0.8, lambda: self.say(reply, SpeechPriority.DIRECT_REQUEST)).start()
+        self._lesson_reply(run, reply)
 
     def _remote_send_note(self) -> None:
         """Teachers: say something on the student's computer without taking over their keyboard."""
@@ -13152,6 +13525,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("window_list", self._window_list)
         im.register_handler("open_help_search", self._command_list)
         im.register_handler("open_getting_started", self._open_getting_started)
+        im.register_handler("whats_new_history", self._open_whats_new_history)
         im.register_handler("system_tray", self._system_tray)
         im.register_handler("windows_keys_help", self._windows_keys_help)
         im.register_handler("cycle_speech_mode", self._cycle_speech_mode)
