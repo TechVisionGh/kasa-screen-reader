@@ -45,3 +45,13 @@ class EloquenceSteadyStream(unittest.TestCase):
         from kasa_sr.speech.eloquence import HOST_SCRIPT
         self.assertIn('device == "default"', HOST_SCRIPT)
         self.assertIn("0xFFFFFFFFu", HOST_SCRIPT)
+
+
+class RestAfterReadMore(unittest.TestCase):
+    def test_continues_from_last_words_heard(self):
+        from kasa_sr.apps.chat_rows import rest_after_expand
+        short = "DJ C Fresh: May the new year bring you good health, long life, success and answered … Read more 08:44"
+        full = ("May the new year bring you good health, long life, success and answered prayers. "
+                "Merry Christmas to my family and friends.")
+        rest = rest_after_expand(short, full)
+        self.assertTrue(rest.startswith("prayers."), rest)
