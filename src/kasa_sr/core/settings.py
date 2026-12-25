@@ -66,6 +66,7 @@ class UserSettings:
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
     africa_tts_url: str = ""  # Africa-TTS Server HTTP API; empty means http://127.0.0.1:8766
     africa_tts_token: str = ""  # bearer token when the server's API auth mode is "token"
+    abena_voice: str = "abena_twi_medium"  # Abena AI voice id (online)
     africa_tts_lang: str = "twi"  # Africa-TTS language code, e.g. "twi" or "eng"
     focus_mode_on_focus: bool = True    # focus landing in a text box by itself (page or Tab) starts typing, like NVDA
     document_camera_index: int = 0
