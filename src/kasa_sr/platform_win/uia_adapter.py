@@ -349,6 +349,10 @@ def _check_flags(role: Role, toggle: Any, selection: Any, legacy: Any) -> Dict[s
     return {}
 
 
+import re as _re
+_ENDS_READ_MORE = _re.compile(r"read\s+more\s*[.…›>]*\s*$", _re.IGNORECASE)
+
+
 class UIAReader:  # pragma: no cover - requires Windows + comtypes
     """Live UI Automation reader. Create and use on a single COM-initialised thread."""
 
@@ -1092,18 +1096,44 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         # view leaves out (owner, 20 December: long messages stopped where WhatsApp cut them).
         walker = self._uia.RawViewWalker
         stack, seen = [top], 0
+        tails = self.__dict__.setdefault("_read_more_tails", [])
         while stack and seen < limit:
             cur = stack.pop()
             children = []
             child = walker.GetLastChildElement(cur)
             while child and seen < limit:
                 seen += 1
-                if is_read_more_button(child.CurrentName or ""):
+                name = child.CurrentName or ""
+                if is_read_more_button(name):
                     return child, seen
+                if (len(tails) < 6 and _ENDS_READ_MORE.search(name[-40:])
+                        and getattr(child, "CurrentControlType", 0) in (50000, 50005, 50020)):
+                    # Read more written at the end of a part's own text (a status caption): kept to try with
+                    # Invoke only, never a click, which would pause or skip a status.
+                    tails.append(child)
                 children.append(child)
                 child = walker.GetPreviousSiblingElement(child)
             stack.extend(reversed(children))  # depth first, last child first
         return None, seen
+
+    def _invoke_only(self, el: Any) -> bool:
+        from comtypes.gen.UIAutomationClient import (  # type: ignore
+            IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern)
+        try:
+            pattern = el.GetCurrentPattern(10000)
+            if pattern:
+                pattern.QueryInterface(IUIAutomationInvokePattern).Invoke()
+                return True
+        except Exception:
+            pass
+        try:
+            pattern = el.GetCurrentPattern(10018)
+            if pattern:
+                pattern.QueryInterface(IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+                return True
+        except Exception:
+            pass
+        return False
 
     def _read_more_beside(self, row: Any, limit: int = 120):
         """(a Read more inside the row's parent and inside the row's own area on screen, how many parts looked)."""
@@ -1174,6 +1204,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         try:
             before = row.CurrentName or ""
             if press:
+                self._read_more_tails = []
                 button, seen = self._read_more_under(row)
                 if button is None:
                     # WhatsApp often focuses the message bubble while Read more sits in the row around it
@@ -1187,8 +1218,46 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     # there too, but only at parts drawn inside this message, never the next message's.
                     button, more = self._read_more_beside(row)
                     seen += more
+                tails = list(getattr(self, "_read_more_tails", []))
+                if button is None and tails:
+                    # Status captions (owner, 25 December: DJ's status, "label says read more", no button in 280
+                    # parts): Read more is the end of a text part. Invoke that part, or the one around it.
+                    for part in tails:
+                        if guard is not None and not guard():
+                            return None
+                        try:
+                            parent = self._uia.RawViewWalker.GetParentElement(part)
+                        except Exception:
+                            parent = None
+                        parent_ok = False
+                        try:
+                            parent_ok = bool(parent) and parent.CurrentControlType in (50000, 50005)
+                        except Exception:
+                            pass
+                        if self._invoke_only(part) or (parent_ok and self._invoke_only(parent)):
+                            button = part
+                            break
+                    if button is not None:
+                        end = _time.monotonic() + timeout
+                        while _time.monotonic() < end:
+                            _time.sleep(0.06)
+                            now = row.CurrentName or ""
+                            if now != before:
+                                return now
+                        inner = self.element_text(row) or ""
+                        if len(inner) > len(before) + 20:
+                            return inner
+                        self.last_read_more = f"Read more at the end of {len(tails)} text parts; pressing it changed nothing"
+                        return None
                 if button is None:
-                    self.last_read_more = f"no Read more button in {seen} parts"
+                    kinds = []
+                    for part in tails:
+                        try:
+                            kinds.append(f"{part.CurrentControlType}/{len(part.CurrentName or '')}")
+                        except Exception:
+                            pass
+                    self.last_read_more = (f"no Read more button in {seen} parts"
+                                           + (f"; ends in read more: {', '.join(kinds)}" if kinds else ""))
                     return None  # not a shortened message
                 if guard is not None and not guard():
                     return None
