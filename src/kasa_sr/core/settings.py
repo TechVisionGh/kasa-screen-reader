@@ -83,6 +83,7 @@ class UserSettings:
     ai_cloud_apps: list = field(default_factory=list)
     ai_cloud_provider: str = "claude"   # "claude" | "gemini"
     ai_claude_model: str = "claude-haiku-5-5"
+    ai_agent_model: str = "claude-sonnet-5-5"  # Kasa AI tasks (Kasa+Shift+G): needs a stronger model than a quick answer
     ai_gemini_model: str = "gemini-flash-latest"
     ai_ollama_model: str = ""           # empty = first vision model found in Ollama
     ai_auto_labels: bool = False        # suggest a label when focus lands on an unlabelled control

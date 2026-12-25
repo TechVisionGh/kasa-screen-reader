@@ -341,6 +341,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_recognize", lambda: self._ai_start(self._ai_recognize, "Looking at the screen."))
         im.register_handler("ai_describe", lambda: self._ai_start(self._ai_describe, "Describing."))
         im.register_handler("ai_ask", lambda: self._ai_start(self._ai_ask, ""))
+        im.register_handler("ai_agent", lambda: self._ai_start(self._ai_agent, ""))
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
         im.register_handler("ai_set_key", lambda: self._ai_start(self._ai_set_key, ""))
@@ -5490,11 +5491,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif answer == note:
                 self._remote_send_note()
             return
-        get, give = ("Get help: let a helper hear and control this computer",
-                     "Help someone: hear and control their computer")
-        answer = self._ask_user("Kasa remote help connects two computers with Kasa over the internet, as NVDA "
-                                "Remote does.", "Kasa remote help", choices=[get, give], selected=0)
-        if answer == get:
+        web, get, give = ("Get help from anyone: send a link, they see your screen and guide you",
+                          "Get help: let a helper with Kasa hear and control this computer",
+                          "Help someone: hear and control their computer")
+        answer = self._ask_user("Kasa remote help connects you with a helper over the internet.",
+                                "Kasa remote help", choices=[web, get, give], selected=0)
+        if answer == web:
+            self._remote_get_web_help()
+        elif answer == get:
             self._remote_get_help()
         elif answer == give:
             self._remote_give_help()
@@ -5524,6 +5528,77 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say(f"Your key is {spoken_key(key)}. It is copied: send it to your helper. When they join they can "
                  "hear and control this computer, until you end it with Kasa, Alt and Page Down.",
                  SpeechPriority.DIRECT_REQUEST)
+
+    def _remote_get_web_help(self) -> None:
+        """A sighted friend, teacher or family member helps from any browser, with no Kasa of their own: they see
+        this screen and what Kasa says, and send tips that Kasa speaks. They can never press a key or click."""
+        from ..remote.session import help_link, new_key
+        share = self._ask_user("Your helper will hear what Kasa says. Should they also see your screen? Password "
+                               "boxes are never shown.", "Kasa remote help",
+                               choices=["Yes, share my screen", "No, only what Kasa says"], selected=0)
+        if not share:
+            return
+        key = new_key()
+        self._remote_web = True
+        self._remote_share_screen = share.startswith("Yes")
+        self._remote_viewers = 0
+        if not self._remote_open("controlled", key):
+            self._remote_web = False
+            return
+        link = help_link(key)
+        set_clipboard_text(link)
+        self.say("A help link is copied. Paste it in WhatsApp or an email to your helper and they open it in any "
+                 "browser. They can " + ("see your screen, " if self._remote_share_screen else "") +
+                 "hear what Kasa says and send you tips, but they cannot press anything. End it with Kasa, Alt "
+                 "and Page Down.", SpeechPriority.DIRECT_REQUEST)
+        threading.Thread(target=self._remote_screen_loop, args=(self._remote,), name="kasa-remote-screen",
+                         daemon=True).start()
+
+    def _remote_screen_safe(self) -> bool:
+        """Never share the screen while a password box has focus, in private mode, or while Kasa's own secret box
+        is open."""
+        node = self._focus_node()
+        return not (self.sr.security.private_mode or getattr(self, "_secret_box_open", False)
+                    or (node is not None and node.is_protected) or self._focus_state()[0])
+
+    def _remote_screen_loop(self, remote) -> None:
+        """While a web helper watches: a small picture of the window you are in every two seconds (only when it
+        changed), and what has focus."""
+        import base64  # noqa: F401  (screen_message encodes)
+        import hashlib
+        from ..remote.session import focus_message, screen_message
+        last_hash, last_focus = "", ""
+        while not self._stop.wait(2.0):
+            if remote is not getattr(self, "_remote", None) or remote.ended:
+                return
+            if getattr(self, "_remote_viewers", 0) <= 0:
+                continue  # no one is watching: nothing is sent
+            try:
+                node = self._focus_node()
+                safe = self._remote_screen_safe()
+                words = "a password box" if not safe else (
+                    f"{node.name or ''} {node.role.value}".strip() if node is not None else "")
+                if words != last_focus:
+                    last_focus = words
+                    remote.send(focus_message(words))
+                if not safe or not getattr(self, "_remote_share_screen", False):
+                    continue
+                from ..vision_comm.windows_ocr import foreground_window_rect
+                _, x, y, w, h = foreground_window_rect()
+                jpeg, _ = self._get_ocr().capture_png(x, y, w, h, max_edge=1100, jpeg=True)
+                if not self._remote_screen_safe():
+                    continue  # a password box came up while the picture was taken: drop it
+                digest = hashlib.sha1(jpeg).hexdigest()
+                if digest == last_hash:
+                    continue
+                message = screen_message(jpeg)
+                if message:
+                    last_hash = digest
+                    remote.send(message)
+            except Exception:
+                self.log("remote help screen:\n" + traceback.format_exc())
+                if self._stop.wait(5):
+                    return
 
     def _remote_give_help(self) -> None:
         from ..remote.session import clean_key
@@ -5925,9 +6000,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         kind = data.get("t")
         role = getattr(self, "_remote_role", "")
         if kind == "peer":
-            if data.get("joined"):
-                self.say("Your helper has joined. They can hear and control this computer." if role == "controlled"
-                         else "The other computer is connected.", SpeechPriority.DIRECT_REQUEST)
+            web = getattr(self, "_remote_web", False)
+            if data.get("who") == "viewer":
+                self._remote_viewers = max(0, getattr(self, "_remote_viewers", 0) + (1 if data.get("joined") else -1))
+            if data.get("joined") and role == "controlled" and data.get("who") == "viewer":
+                self.say("Your helper opened the link. They can " + ("see your screen, " if getattr(
+                    self, "_remote_share_screen", False) else "") + "hear what Kasa says and send you tips. They "
+                    "cannot press anything.", SpeechPriority.DIRECT_REQUEST)
+            elif data.get("joined"):
+                self.say(("Someone joined with Kasa. In a link session they can only listen."
+                          if web else "Your helper has joined. They can hear and control this computer.")
+                         if role == "controlled" else "The other computer is connected.", SpeechPriority.DIRECT_REQUEST)
             else:
                 if self.hook is not None:
                     self.hook.remote_capture = None
@@ -5938,7 +6021,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif kind == "note" and role == "controlled":
             # Only ever spoken, never acted on. Your helper's words, so you know who is talking.
             self.say("Your helper says: " + data["text"], SpeechPriority.URGENT_ALERT)
-        elif kind == "key" and role == "controlled" and self.hook is not None:
+        elif kind == "key" and role == "controlled" and self.hook is not None and not getattr(self, "_remote_web", False):
+            # A link session is see, hear and guide only: keys are never taken, whoever sends them.
             self.hook.send_remote_key(data["vk"], data["scan"], data["down"], data["ext"])
 
     def _remote_ended(self, reason: str) -> None:
@@ -5946,6 +6030,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _remote_end(self, reason: str) -> None:
         remote, self._remote = getattr(self, "_remote", None), None
+        self._remote_web, self._remote_viewers, self._remote_share_screen = False, 0, False
         if getattr(self, "_remote_speech_output", None) is not None:
             self._remote_speech_output.discard()
         if self.hook is not None:
@@ -6481,6 +6566,43 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Thinking.", SpeechPriority.DIRECT_REQUEST)
         answer = provider.ask(PROMPT_ASK + question, png)
         self._show_text_for_review("Answer", f"{answer} (from {provider.name})")
+
+    def _ai_agent(self) -> None:
+        """Kasa AI does a task for you through the screen (ai/agent.py), asking first before anything that sends,
+        pays, submits or deletes. Your own key press stops it."""
+        from ..ai.agent import Agent, claude_model_call
+        from ..ai.providers import PROMPT_ASK
+        node = self._focus_node()
+        if (node is not None and node.is_protected) or self._focus_state()[0] or self.sr.security.private_mode:
+            self.say("Kasa AI does not work in a password box or in private mode.", SpeechPriority.DIRECT_REQUEST)
+            return
+        provider, app = self._ai_provider_asking()
+        if provider is None:
+            self.say(self._no_ai_words(), SpeechPriority.DIRECT_REQUEST)
+            return
+        task = self._ask_user("What should Kasa AI do? For example: fill in this form, find the cheapest data "
+                              "bundle, summarise this chat, open Word.", "Kasa AI")
+        if not task or not task.strip():
+            self.say("Cancelled.", SpeechPriority.DIRECT_REQUEST)
+            return
+        router = self._router()
+        key = router.key_loader("claude") if router.cloud_provider == "claude" else None
+        if provider.name != "Claude" or not key:
+            # Only Claude can work through the screen; the others can still look and explain.
+            png = self._window_shot()[0] if self._remote_screen_safe() else None
+            self.say("Thinking.", SpeechPriority.DIRECT_REQUEST)
+            answer = provider.ask(PROMPT_ASK + task + " (Explain the steps; you cannot press anything.)", png)
+            self._show_text_for_review("Kasa AI", f"{answer} (from {provider.name}. To let Kasa AI do tasks for "
+                                       "you, choose Claude in AI settings.)")
+            return
+        model = getattr(self.sr.settings, "ai_agent_model", "") or "claude-sonnet-5-5"
+        host = _AgentHost(self)
+        self.say("Working on it. Press any key to stop me.", SpeechPriority.DIRECT_REQUEST)
+        self.log(f"AI agent: task of {len(task)} letters, model {model}")  # never the task itself
+        agent = Agent(claude_model_call(key, model, router.http), host)
+        answer = agent.run(task.strip())
+        self.log(f"AI agent: finished after {len(agent.actions)} actions")
+        self._show_text_for_review("Kasa AI", answer)
 
     def _suggest_label(self, node: AccessibleNode) -> None:
         """Unlabelled button or field: guess a label (AI if available, else nearby OCR text)."""
@@ -14537,3 +14659,165 @@ def get_clipboard_text(*, retry_busy: bool = False) -> Optional[str]:  # pragma:
             k32.GlobalUnlock(h)
     finally:
         u32.CloseClipboard()
+
+
+class _AgentHost:  # pragma: no cover - needs Windows
+    """What Kasa AI's tools do on this computer (see ai/agent.py for the rules they are held to)."""
+
+    _TYPES = {50000: "button", 50002: "check box", 50003: "combo box", 50004: "edit", 50005: "link",
+              50007: "list item", 50011: "menu item", 50013: "radio button", 50015: "slider", 50016: "spin button",
+              50019: "tab", 50020: "text", 50024: "tree item", 50031: "split button"}
+
+    def __init__(self, rt) -> None:
+        self.rt = rt
+        self.since = time.monotonic()
+
+    def cancelled(self) -> bool:
+        return getattr(self.rt, "_last_key_time", 0.0) > self.since or self.rt._stop.is_set()
+
+    def _reset(self) -> None:
+        time.sleep(0.4)  # keys Kasa AI sent reach Kasa's own key handling first
+        self.since = time.monotonic()  # our own boxes and keys do not count as you stopping it
+
+    def look(self):
+        from ..ai.agent import Element, Screen
+        from ..apps.whatsapp import is_whatsapp
+        rt = self.rt
+        reader = rt.sr_reader()
+        node = rt._focus_node()
+        app = node.app_name if node is not None else ""
+        window = node.window_title if node is not None else ""
+        focus = "password box" if node is not None and node.is_protected else (
+            f"{node.role.value} \"{(node.name or '')[:120]}\"" if node is not None else "nothing")
+        elements = []
+        doc, _ = reader.web_document_for_focus()
+        if doc is not None:
+            buffer = reader.build_browse_buffer(doc)
+            for item in buffer.items:
+                if len(elements) >= 400:
+                    break
+                if item.kind == "text" and len(item.name or "") < 2:
+                    continue
+                elements.append(Element(len(elements) + 1, item.kind, item.name or "", item.value or "",
+                                        item.protected, item.handle, list(item.states)))
+        else:
+            root = reader.foreground_root()
+            if root is not None:
+                uia = reader._uia
+                cond = uia.CreateOrCondition(uia.CreatePropertyCondition(30009, True),
+                                             uia.CreatePropertyCondition(30003, 50020))
+                found = root.FindAll(4, cond)
+                for i in range(min(found.Length if found else 0, 400)):
+                    el = found.GetElement(i)
+                    try:
+                        if el.CurrentIsOffscreen:
+                            continue
+                        kind = self._TYPES.get(el.CurrentControlType)
+                        name = el.CurrentName or ""
+                        if kind is None or (kind == "text" and len(name) < 2):
+                            continue
+                        protected = bool(el.CurrentIsPassword)
+                        value = ""
+                        if not protected and kind in ("edit", "combo box", "spin button", "slider"):
+                            try:
+                                value = str(el.GetCurrentPropertyValue(30045) or "")
+                            except Exception:
+                                value = ""
+                        elements.append(Element(len(elements) + 1, kind, name, value, protected, el))
+                    except Exception:
+                        continue
+        return Screen(app, window, focus, elements, whatsapp=is_whatsapp(app))
+
+    def picture(self):
+        if not self.rt._remote_screen_safe():
+            return None
+        return self.rt._window_shot()[0]
+
+    def _live_protected(self, e) -> bool:
+        try:
+            return bool(e.handle.CurrentIsPassword)
+        except Exception:
+            return e.protected
+
+    def press(self, e) -> None:
+        from types import SimpleNamespace
+        if self._live_protected(e):
+            raise RuntimeError("that is a password box")
+        self.rt.say("Pressing " + (e.name or e.role)[:60] + ".", SpeechPriority.BACKGROUND)
+        result = self.rt.sr_reader().activate(SimpleNamespace(handle=e.handle))
+        if result in ("none", "failed"):
+            raise RuntimeError("the item could not be pressed")
+        time.sleep(0.8)  # let the page or window change
+
+    def type_text(self, e, text: str) -> None:
+        from types import SimpleNamespace
+        if self._live_protected(e):
+            raise RuntimeError("that is a password box")
+        self.rt.say("Typing in " + (e.name or e.role)[:60] + ".", SpeechPriority.BACKGROUND)
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationValuePattern  # type: ignore
+            pattern = e.handle.GetCurrentPattern(10002)
+            if pattern:
+                pattern.QueryInterface(IUIAutomationValuePattern).SetValue(text)
+                time.sleep(0.3)
+                return
+        except Exception:
+            pass
+        self.rt.sr_reader().activate(SimpleNamespace(handle=e.handle), focus_only=True)
+        time.sleep(0.2)
+        if self.rt._focus_state()[0]:
+            raise RuntimeError("focus is in a password box")
+        hook = self.rt.hook
+        if hook is None or not hook.send_text(text):
+            raise RuntimeError("the text could not be typed")
+        self._reset()
+
+    def key(self, vks) -> None:
+        import ctypes
+        u32 = ctypes.windll.user32
+        for vk in vks:
+            u32.keybd_event(vk, 0, 0, 0)
+        for vk in reversed(vks):
+            u32.keybd_event(vk, 0, 2, 0)
+        time.sleep(0.6)
+        self._reset()
+
+    def open(self, name: str) -> str:
+        result = self.rt._assistant_open_named(name)
+        time.sleep(1.5)
+        self._reset()
+        return result
+
+    def read_chat(self) -> str:
+        from ..apps.chat_rows import in_conversation_pane, is_message_row, tidy_row_for_speech
+        rt = self.rt
+        reader = rt.sr_reader()
+        root = reader.foreground_root()
+        if root is None:
+            return ""
+        try:
+            r = root.CurrentBoundingRectangle
+            left, width = r.left, r.right - r.left
+            found = root.FindAll(4, reader._uia.CreatePropertyCondition(30009, True))
+            lines = []
+            for i in range(min(found.Length if found else 0, 600)):
+                el = found.GetElement(i)
+                try:
+                    name = el.CurrentName or ""
+                    role = "region" if el.CurrentControlType in (50026, 50033, 50025) else ""
+                    b = el.CurrentBoundingRectangle
+                    if not name or not in_conversation_pane(b.left, left, width) and width >= 900:
+                        continue
+                    if is_message_row(el.CurrentClassName or "", role or "region", name):
+                        lines.append(tidy_row_for_speech(name))
+                except Exception:
+                    continue
+            text = "\n".join(dict.fromkeys(l for l in lines if l))
+            return text[-20000:]
+        except Exception:
+            return ""
+
+    def confirm(self, question: str) -> bool:
+        answer = self.rt._ask_user(question, "Kasa AI", choices=["No, do not", "Yes, allow it"], selected=0)
+        self._reset()
+        return bool(answer) and answer.startswith("Yes")

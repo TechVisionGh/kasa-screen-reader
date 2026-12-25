@@ -15,6 +15,23 @@ import threading
 from typing import Callable, Optional
 
 RELAY = "wss://kasa.netwavesolution.net/remote/"
+WEB_HELP = "https://kasa.netwavesolution.net/remote/help/"  # the helper's web page: see, hear, send tips only
+MAX_SCREEN = 850000  # the relay drops anything bigger
+
+
+def help_link(key: str) -> str:
+    return WEB_HELP + key
+
+
+def screen_message(jpeg: bytes) -> str:
+    """A picture of the screen for a web helper, or "" when it is too big to send."""
+    import base64
+    text = json.dumps({"t": "screen", "jpg": base64.b64encode(jpeg or b"").decode("ascii")})
+    return text if jpeg and len(text) <= MAX_SCREEN else ""
+
+
+def focus_message(text: str) -> str:
+    return json.dumps({"t": "focus", "text": " ".join((text or "").split())[:300]})
 MAX_TEXT = 4000
 
 
@@ -66,7 +83,9 @@ def parse(message: str) -> dict:
                     "ext": bool(data.get("ext"))}
         return {}
     if kind == "peer":
-        return {"t": "peer", "joined": bool(data.get("joined"))}
+        who = data.get("who")
+        return {"t": "peer", "joined": bool(data.get("joined")),
+                "who": who if who in ("viewer", "controller") else ""}
     if kind == "note" and isinstance(data.get("text"), str) and data["text"].strip():
         return {"t": "note", "text": " ".join(data["text"].split())[:MAX_NOTE]}
     return {}

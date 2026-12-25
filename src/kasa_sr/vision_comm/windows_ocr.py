@@ -90,7 +90,8 @@ while ($true) {
         }
         if ($p[0] -eq "P") {
             # Screenshot for AI: save a PNG and stop here (no OCR).
-            $bmp.Save($p[6], [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+            $fmt = if ($p[6].EndsWith(".jpg")) { [System.Drawing.Imaging.ImageFormat]::Jpeg } else { [System.Drawing.Imaging.ImageFormat]::Png }
+            $bmp.Save($p[6], $fmt); $bmp.Dispose()
             [Console]::Out.WriteLine("SAVED")
             [Console]::Out.WriteLine("END"); [Console]::Out.Flush()
             continue
@@ -237,11 +238,12 @@ class WindowsOcr:  # pragma: no cover - Windows only
             return []
         return parse_ocr_lines(self._request(b"I " + base64.b64encode(png) + b"\n", timeout))
 
-    def capture_png(self, x: int, y: int, width: int, height: int, max_edge: int = 1568):
-        """PNG bytes of a screen region, shrunk so the longest side is at most max_edge. Returns (png, scale)."""
+    def capture_png(self, x: int, y: int, width: int, height: int, max_edge: int = 1568, jpeg: bool = False):
+        """PNG (or with ``jpeg``, much smaller JPEG) bytes of a screen region, shrunk so the longest side is at
+        most max_edge. Returns (bytes, scale)."""
         import tempfile
         scale = round(min(1.0, max_edge / max(width, height, 1)), 4)
-        fd, path = tempfile.mkstemp(suffix=".png", prefix="kasa_")
+        fd, path = tempfile.mkstemp(suffix=".jpg" if jpeg else ".png", prefix="kasa_")
         os.close(fd)
         try:
             self._request(f"P {x} {y} {width} {height} {scale} {path}\n".encode("utf-8"), 20.0)
