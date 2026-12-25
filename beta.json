@@ -1,10 +1,10 @@
 {
-  "version": "0.56.39",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.39/KasaSetup-0.56.39-x64.exe",
-  "sha256": "9c496ac544056f8914697aae72ef712c9d395797ca974f6706677fe082923586",
-  "notes": "Groundwork for better Microsoft Access reading. This build adds a quiet diagnostic that records what Access exposes as you move through a datasheet, so the next step can read the column, the value and the record clearly and stop any double reading.",
+  "version": "0.56.40",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.40/KasaSetup-0.56.40-x64.exe",
+  "sha256": "e1c84ee5c76d143e40a472fdfe27763a032e0494e368624c73eefe0e53e0be4d",
+  "notes": "Microsoft Access datasheets now read like a table in a document. Each cell says its column and value together, like Surname, Mensah; an empty cell says the column and blank, and a fresh row says new record, so you know where you are before you type. The old doubled Row, Column reading is gone.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.39/KasaSetup-0.56.39-x86.exe",
-    "sha256": "8ee03f73e4420dd811895e8610f4805376785c405518b2fe3419c2c3750c1ddd"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.40/KasaSetup-0.56.40-x86.exe",
+    "sha256": "775de2cb231a7f6374a7d9b3bbcad472876b96d782fea12c87d19da3f5536266"
   }
 }
