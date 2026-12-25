@@ -437,7 +437,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         lock = self.__dict__.setdefault("_fe_lock", _th.Lock())
         with lock:
             self._focus_event = (el, _time.monotonic(), foreground_window()) if el is not None else None
+            self._latest_event_el = el
             self.focus_event_count = getattr(self, "focus_event_count", 0) + 1
+
+    def latest_focus_event_is(self, runtime_id: str) -> bool:
+        """True when the newest focus event was for the element with ``runtime_id``. Chrome and WhatsApp send
+        focus events for the box you are typing in again and again; those must not make Kasa drop the letters
+        you type (owner, 25 December: speech kept breaking and coming back while typing)."""
+        el = getattr(self, "_latest_event_el", None)
+        if el is None or not runtime_id:
+            return False
+        return self.runtime_key(el) == runtime_id
 
     def _take_focus_event(self, max_age: float = 3.0) -> Any:
         import time as _time
@@ -1095,6 +1105,23 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             stack.extend(reversed(children))  # depth first, last child first
         return None, seen
 
+    def _read_more_beside(self, row: Any, limit: int = 120):
+        """(a Read more inside the row's parent and inside the row's own area on screen, how many parts looked)."""
+        try:
+            parent = self._uia.RawViewWalker.GetParentElement(row)
+            if not parent:
+                return None, 0
+            r = row.CurrentBoundingRectangle
+            button, seen = self._read_more_under(parent, limit)
+            if button is None:
+                return None, seen
+            b = button.CurrentBoundingRectangle
+            inside = (b.top >= r.top - 4 and b.bottom <= r.bottom + 40 and b.left >= r.left - 40
+                      and b.right <= r.right + 40)
+            return (button if inside else None), seen
+        except Exception:
+            return None, 0
+
     def _press_read_more(self, button: Any, guard=None) -> bool:
         """Press Read more however WhatsApp lets it be pressed: Invoke, the older default action, the same on
         its parent (when Read more is text inside a clickable span), and last a click at its centre."""
@@ -1155,6 +1182,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     if outer is not None:
                         button, more = self._read_more_under(outer)
                         seen += more
+                if button is None:
+                    # Newer WhatsApp puts Read more beside the message text, one level up, not inside it. Look
+                    # there too, but only at parts drawn inside this message, never the next message's.
+                    button, more = self._read_more_beside(row)
+                    seen += more
                 if button is None:
                     self.last_read_more = f"no Read more button in {seen} parts"
                     return None  # not a shortened message
@@ -1999,6 +2031,32 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return True
         except Exception:
             return False
+
+    def wa_open_menus(self) -> list:
+        """The WhatsApp menus on screen now (by type or ARIA role) that hold at least one item: where Kasa looks
+        for Reply. Empty when none is open."""
+        out = []
+        try:
+            root = self.foreground_root()
+            if root is None:
+                return out
+            uia = self._uia
+            menus = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50009),
+                                                          uia.CreatePropertyCondition(UIA_ARIA_ROLE, "menu")))
+            for i in range(menus.Length if menus else 0):
+                m = menus.GetElement(i)
+                try:
+                    if m.CurrentIsOffscreen:
+                        continue
+                    items = m.FindFirst(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50011),
+                                                                 uia.CreatePropertyCondition(30003, 50000)))
+                    if items:
+                        out.append(m)
+                except Exception:
+                    continue
+        except Exception:
+            return []
+        return out
 
     def wa_open_popup(self) -> Any:
         """A menu or panel WhatsApp just opened without moving focus into it: ("Menu" or "Reactions", its first
