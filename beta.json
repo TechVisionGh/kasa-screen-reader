@@ -1,10 +1,10 @@
 {
-  "version": "0.56.41",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.41/KasaSetup-0.56.41-x64.exe",
-  "sha256": "8a0bc08e06702825fec87b39bc7ac406d104e51cbc17067f09b311ca0487cc50",
-  "notes": "Smooths out Microsoft Access datasheet reading so every cell reads the same clean way: the column and its value, without the extra grid context that was padding some cells. Part of the ongoing Access work.",
+  "version": "0.56.42",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.42/KasaSetup-0.56.42-x64.exe",
+  "sha256": "329961cd911fca70b6773f39bfd4fec1a6ffbc2ec79d6815c5d208a95674a9da",
+  "notes": "Microsoft Access datasheets: fixes the double reading. Each cell now reads once as column and value, taken straight from Access rather than stitched from two separate signals, so the value comes through every time and moving to a new record no longer reads the wrong column.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.41/KasaSetup-0.56.41-x86.exe",
-    "sha256": "e7e61ba52b408d91f01813b1621e5748aa49b82ef4129645b52d99728e9f16d3"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.42/KasaSetup-0.56.42-x86.exe",
+    "sha256": "5f9b6e7e8ed2dd580b9dbf31d06623b7413b2b0ed10a8184cef75f08890e6cf6"
   }
 }
