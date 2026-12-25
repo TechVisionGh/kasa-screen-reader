@@ -146,10 +146,18 @@ class GeminiProvider(Provider):
     def __init__(self, api_key: str, model: str = "gemini-flash-latest", http: Http = http_json) -> None:
         self.api_key, self.model, self.http = api_key, model, http
 
-    def ask(self, prompt: str, png: Optional[bytes]) -> str:
+    def ask_audio(self, prompt: str, wav: bytes) -> str:
+        """Gemini also listens: a voice message (WAV) with an instruction, for languages Kasa's own recognizer
+        does not know (Twi, Ga, Ewe, Hausa, French...)."""
+        return self.ask(prompt, None, extra={"inline_data": {"mime_type": "audio/wav",
+                                                              "data": base64.b64encode(wav).decode("ascii")}})
+
+    def ask(self, prompt: str, png: Optional[bytes], extra: Optional[Dict[str, Any]] = None) -> str:
         parts: List[Dict[str, Any]] = []
         if png:
             parts.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(png).decode("ascii")}})
+        if extra:
+            parts.append(extra)
         parts.append({"text": prompt})
         body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
         data = None

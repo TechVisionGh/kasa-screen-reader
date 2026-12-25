@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.50": "Kasa plus Shift plus X writes out a WhatsApp voice message, or any sound that plays. And Kasa Assistant now hands anything it cannot do itself to Kasa AI, which works on the screen for you and asks out loud before anything that sends or pays.",
     "0.56.49": "New: Kasa plus Shift plus G, Kasa AI does a task for you, and asks before anything that sends or pays. And remote help can now send a link, so anyone can see your screen in a browser and send you spoken tips.",
     "0.56.48": "WhatsApp Read more: once a long message is opened, Kasa now reads on past where WhatsApp had cut it. WhatsApp kept the message's old short label, so the rest was never heard.",
     "0.56.47": "Updates are found much sooner. Kasa plus U always looks again for the newest version, the check reads GitHub directly instead of an old copy, and beta testers are checked every 30 minutes instead of every six hours.",
