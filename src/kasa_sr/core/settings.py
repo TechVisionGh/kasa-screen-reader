@@ -109,6 +109,7 @@ class UserSettings:
     natural_assistant_voice: bool = False  # the assistant speaks with a downloaded natural voice (Kokoro)
     assistant_voice: str = "Natural Bella, US female"
     natural_listening: bool = False        # the assistant recognizes requests with the downloaded recognizer
+    listening_language: str = "en"  # "en" or "twi": the language you talk and dictate in (Twi needs its download)
     share_diagnostics: bool = False     # send a short health summary when Kasa starts (no screen content); opt in
     diagnostics_id: str = ""            # random number for this installation, so its reports can be read together
     speech_gaps: bool = True            # pause between name, role and state, like NVDA

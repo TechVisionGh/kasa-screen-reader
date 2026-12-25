@@ -8,6 +8,7 @@ for short yes/no confirmations, which it does well with a fixed list of phrases.
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -20,13 +21,50 @@ WINDOW = 512  # Silero VAD works on 32 ms windows at 16 kHz
 
 _lock = threading.Lock()
 _recognizer = None
+_twi = None
+
+#: "en" (Moonshine, English) or "twi" (Whisper for Akan), set from Kasa's settings.
+LANGUAGE = "en"
 
 
-def ready() -> bool:
+def ready(language: str = "") -> bool:
+    language = language or LANGUAGE
     try:
-        return nv.installed("listening")
+        return nv.installed("twi" if language == "twi" else "listening")
     except Exception:
         return False
+
+
+def twi_ready() -> bool:
+    return ready("twi")
+
+
+def bytes_text(text: str) -> str:
+    """The Twi model's tokens are bytes written as Latin-1 letters (so no letter is lost between tokens, as ɛ and
+    ɔ were); turn them back into the real text."""
+    try:
+        return " ".join(text.encode("latin-1").decode("utf-8", "replace").split())
+    except UnicodeEncodeError:
+        return " ".join(text.split())
+
+
+def twi_recognizer():
+    global _twi
+    with _lock:
+        if _twi is None:
+            from ..core.addons import add_site
+            add_site(nv.pack_dir() / "site", ("sherpa_onnx/lib",))
+            import sherpa_onnx
+            d = nv.pack_dir() / nv.AKAN_DIR
+            _twi = sherpa_onnx.OfflineRecognizer.from_whisper(
+                encoder=str(d / "encoder.int8.onnx"), decoder=str(d / "decoder.int8.onnx"),
+                tokens=str(d / "tokens.txt"), language="", task="transcribe",
+                num_threads=max(1, min(4, (os.cpu_count() or 2))), tail_paddings=-1)
+        return _twi
+
+
+def _load(language: str):
+    return twi_recognizer() if language == "twi" else recognizer()
 
 
 def recognizer():
@@ -55,7 +93,14 @@ def _vad(silence: float):
     return sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
-def transcribe(samples) -> str:
+def transcribe(samples, language: str = "") -> str:
+    language = language or LANGUAGE
+    if language == "twi":
+        rec = twi_recognizer()
+        stream = rec.create_stream()
+        stream.accept_waveform(RATE, [0.0] * int(0.2 * RATE) + list(samples) + [0.0] * int(0.3 * RATE))
+        rec.decode_stream(stream)
+        return bytes_text(stream.result.text or "")
     rec = recognizer()
     stream = rec.create_stream()
     # A little silence around the speech: without it the recognizer often dropped the last word
@@ -66,7 +111,30 @@ def transcribe(samples) -> str:
     return " ".join((stream.result.text or "").split())
 
 
-def transcribe_long(samples, canceled: Callable[[], bool] = lambda: False) -> str:
+class Gain:
+    """Make a quiet microphone loud enough to be heard (owner, 25 December: "when I talk it is not listening").
+    Laptop microphones often record speech at a few percent of full scale, under the speech detector's
+    threshold. The gain follows the loudest recent sound, so loud speech is never distorted, and silence is not
+    blown up into noise: gain is capped at 8 times."""
+
+    def __init__(self, target: float = 0.3, most: float = 8.0) -> None:
+        self.target, self.most = target, most
+        self.peak = 0.0
+
+    def __call__(self, chunk):
+        if not chunk:
+            return chunk
+        loud = max(abs(x) for x in chunk)
+        self.peak = max(loud, self.peak * 0.995)
+        if self.peak < 0.004:
+            return chunk  # silence: leave it
+        gain = min(self.most, max(1.0, self.target / self.peak))
+        if gain <= 1.01:
+            return chunk
+        return [max(-1.0, min(1.0, x * gain)) for x in chunk]
+
+
+def transcribe_long(samples, canceled: Callable[[], bool] = lambda: False, language: str = "") -> str:
     """A whole recording (a voice message), cut where the speaker pauses so each piece is short enough for the
     recognizer, then joined."""
     vad = _vad(0.5)
@@ -79,11 +147,11 @@ def transcribe_long(samples, canceled: Callable[[], bool] = lambda: False) -> st
             window = list(window) + [0.0] * (WINDOW - len(window))
         vad.accept_waveform(window)
         while not vad.empty():
-            pieces.append(transcribe(vad.front.samples))
+            pieces.append(transcribe(vad.front.samples, language))
             vad.pop()
     vad.flush()
     while not vad.empty():
-        pieces.append(transcribe(vad.front.samples))
+        pieces.append(transcribe(vad.front.samples, language))
         vad.pop()
     return " ".join(p for p in pieces if p).strip()
 
@@ -94,8 +162,9 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
 
     Waits up to ``wait_for_speech`` seconds for speech to start, ends after a ``pause`` of silence, and never
     takes more than ``longest`` seconds of speech. Returns '' if nothing was said or it was canceled."""
-    recognizer()  # load before listening, so the first words are not lost
+    _load(LANGUAGE)  # load before listening, so the first words are not lost
     vad = vad if vad is not None else _vad(pause)
+    gain = Gain()
     pending: list = []
     speech: list = []
     heard_at: Optional[int] = None  # all timing is in audio received, so a slow computer never cuts you off
@@ -103,7 +172,7 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
     for chunk in chunks:
         if canceled():
             return ""
-        pending.extend(chunk)
+        pending.extend(gain(chunk))
         received += len(chunk)
         while len(pending) >= WINDOW:
             vad.accept_waveform(pending[:WINDOW])
@@ -138,7 +207,7 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
     """Listen on the default microphone for one request (or, with ``dictation``, a message with longer
     pauses allowed)."""
     from ..platform_win.wave_in import Microphone
-    recognizer()
+    _load(LANGUAGE)
     pause = 1.2 if dictation else 0.9
     vad = _vad(pause)
     if canceled():

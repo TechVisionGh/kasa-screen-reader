@@ -37,6 +37,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Speak typed &characters", "toggle:echo_characters", bool(s.get("echo_characters"))),
         ("Speak typed &words", "toggle:echo_words", bool(s.get("echo_words"))),
         ("Download &natural voices...", "natural_voices"),
+        ("Speech recognition, English or T&wi...", "speech_recognition"),
         ("&Restore default settings...", "restore_defaults"),
     ]
     tools: List[Entry] = [
@@ -64,7 +65,8 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
 def tool_buttons() -> List[Tuple[str, str]]:
     """The Tools page of the Kasa window: each button closes the window and does it."""
     return [("Speech &history", "open_speech_history"), ("Speech &viewer on or off", "speech_viewer"),
-            ("Download &natural voices...", "natural_voices"), ("Connect &braille display", "braille_reconnect"),
+            ("Download &natural voices...", "natural_voices"), ("Speech &recognition, English or Twi...", "speech_recognition"),
+            ("Connect &braille display", "braille_reconnect"),
             ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"), ("&Windows list", "window_list"),
             ("Remote &help...", "remote_menu"), ("Check for &updates", "check_update"), ("Send a &problem report...", "send_problem_report"),
             ("&Restart speech", "restart_speech"), ("E&xit Kasa", "quit")]

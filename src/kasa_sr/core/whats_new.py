@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.52": "Kasa can now listen in Twi, with no internet: Kasa plus K, Tools, Speech recognition. Pressing OK with accurate recognition on now downloads it, and a quiet microphone is made louder so Kasa hears you.",
     "0.56.51": "Kasa AI remembers the conversation, so you can say now do the same for my sister. It can keep your name, phone and address to fill in forms, and summarise a whole page. Kasa plus Control plus Shift plus X writes out every voice note in a chat.",
     "0.56.50": "Kasa plus Shift plus X writes out a WhatsApp voice message, or any sound that plays. And Kasa Assistant now hands anything it cannot do itself to Kasa AI, which works on the screen for you and asks out loud before anything that sends or pays.",
     "0.56.49": "New: Kasa plus Shift plus G, Kasa AI does a task for you, and asks before anything that sends or pays. And remote help can now send a link, so anyone can see your screen in a browser and send you spoken tips.",

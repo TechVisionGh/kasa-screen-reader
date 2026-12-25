@@ -2348,11 +2348,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action == "secure_screens":
             self._secure_screens_menu()
             return
+        if action == "speech_recognition":
+            self._speech_recognition_menu()
+            return
         handler = self.sr.input_manager._handlers.get(action)
         if handler is not None:
             words = handler()
             if words:
                 self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _speech_recognition_menu(self) -> None:
+        """Tools, Speech recognition: download English or Twi recognition (both run on this computer, with no
+        internet), and choose which one Kasa listens in."""
+        if not self._wait_for_boxes():
+            return
+        st = self.sr.settings
+        english = "English" + (" (downloaded)" if self._natural_installed("listening") else ", about 128 megabytes")
+        twi = "Twi" + (" (downloaded)" if self._natural_installed("twi") else ", about 318 megabytes")
+        current = 1 if getattr(st, "listening_language", "en") == "twi" else 0
+        answer = self._ask_user("Which language do you talk to Kasa in? Recognition runs on this computer; nothing "
+                                "you say is sent anywhere. Twi is new: about two words in three come out right.",
+                                "Kasa speech recognition", choices=[english, twi], selected=current)
+        if not answer:
+            return
+        part = "twi" if answer.startswith("Twi") else "listening"
+        what = "Twi speech recognition" if part == "twi" else "Accurate English speech recognition"
+        if not self._offer_natural(part, what):
+            return
+        st.natural_listening = True
+        st.listening_language = "twi" if part == "twi" else "en"
+        self._save_settings_soon()
+        self._sync_assistant_voice()
+        self.say("Kasa now listens in Twi: dictation, voice messages and Kasa Assistant. Kasa AI understands "
+                 "requests in Twi." if part == "twi" else "Kasa now listens in English.", SpeechPriority.DIRECT_REQUEST)
 
     def _natural_voices_menu(self) -> None:
         """Settings, Speech, Download natural voices: choose a set, then the usual download question."""
@@ -2483,6 +2511,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if key == "whatsapp_hide_numbers":
                     from ..apps import chat_rows
                     chat_rows.HIDE_SENDER_NUMBERS = value
+                self._apply_setting(key)
+            elif (key == "natural_listening" and value and not self._natural_installed("listening")
+                  and not getattr(self, "_listening_setup_running", False)):
+                # On already, but never downloaded (owner, 25 December: "I clicked OK and no speech recognition
+                # was downloaded"): pressing OK with it on offers the download again.
                 self._apply_setting(key)
         if had_mic and not settings.offline_assistant:
             settings.assistant_wake_phrase = False  # explicit microphone revocation always wins
@@ -2632,7 +2665,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         offline_dictation.NATURAL_VOICE = st.assistant_voice if on else None
         offline_dictation.SPEAK_PROMPT = self._assistant_speak_and_wait  # one voice: yours, at once
         offline_dictation.LOG = self.log
-        listening = st.natural_listening and self._natural_installed("listening")
+        from ..speech import natural_listen as _nl
+        twi = getattr(st, "listening_language", "en") == "twi" and self._natural_installed("twi")
+        _nl.LANGUAGE = "twi" if twi else "en"
+        listening = st.natural_listening and self._natural_installed("twi" if twi else "listening")
         offline_dictation.NATURAL_LISTEN = listening
 
         def warm_up() -> None:  # load now (about a second each), not when the assistant first needs them
@@ -2642,7 +2678,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     nv.engine("kokoro")
                 if listening:
                     from ..speech import natural_listen
-                    natural_listen.recognizer()
+                    natural_listen._load(natural_listen.LANGUAGE)
             except Exception as exc:
                 self.log(f"natural voice warm-up failed: {type(exc).__name__}")
 
@@ -2670,18 +2706,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         yes, no = f"Download now, about {size} megabytes", "Not now"
         answer = self._ask_user(f"{what} is a one-time download of about {size} megabytes, kept on this computer. "
                                 "It runs on this computer; nothing you say or read is sent anywhere.",
-                                "Kasa natural voice", choices=[yes, no])
+                                "Kasa download", choices=[yes, no])
         if answer != yes:
-            self._say_after_box("The natural voice was not downloaded.")
+            self._say_after_box(f"{what} was not downloaded.")
             return False
-        self._say_after_box(f"Downloading the natural voice, about {size} megabytes. Kasa will tell you when it is ready.")
+        self._say_after_box(f"Downloading {what[0].lower() + what[1:]}, about {size} megabytes. Kasa will tell "
+                            "you when it is ready.")
         self.log(f"natural voice: download of {part} started")
         try:
             nv.install(part, progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
                        canceled=self._stop.is_set)
         except Exception as exc:
             self.log(f"natural voice: download failed: {type(exc).__name__}")
-            self.say("Kasa could not download the natural voice. Check your internet connection and try again.")
+            self.say(f"Kasa could not download {what[0].lower() + what[1:]}. Check your internet connection and "
+                     "try again from Kasa plus K, Tools.")
             return False
         self.log(f"natural voice: {part} installed")
         return True
@@ -2705,15 +2743,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Kasa now speaks with the natural voice.")
 
     def _natural_listening_setup(self) -> None:
-        st = self.sr.settings
-        if not self._wait_for_boxes():
+        if getattr(self, "_listening_setup_running", False):
             return
-        if not self._offer_natural("listening", "Accurate speech recognition for Kasa Assistant"):
-            st.natural_listening = False
-        self._save_settings_soon()
-        self._sync_assistant_voice()
-        if st.natural_listening:
-            self.say("Kasa Assistant now uses the accurate recognizer. Say Hello Assistant, then your request.")
+        self._listening_setup_running = True
+        try:
+            st = self.sr.settings
+            if not self._wait_for_boxes():
+                return
+            if not self._offer_natural("listening", "Accurate speech recognition for Kasa Assistant, dictation "
+                                       "and voice message transcripts"):
+                st.natural_listening = False
+            self._save_settings_soon()
+            self._sync_assistant_voice()
+            if st.natural_listening:
+                self.say("Kasa Assistant now uses the accurate recognizer. Say Hello Assistant, then your request.")
+        finally:
+            self._listening_setup_running = False
 
     def _natural_assistant_setup(self) -> None:
         from ..speech import natural_voices as nv
@@ -6647,7 +6692,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _transcriber(self, node):
         """(local recognizer ready, Gemini provider or None) for writing out speech, or None with what to say."""
         from ..speech import natural_listen
-        local = natural_listen.ready()
+        local = natural_listen.ready("en") or natural_listen.twi_ready()
         router = self._router()
         gemini = None
         if router.cloud_provider == "gemini" and (router.cloud_allowed(node.app_name if node else "") or
@@ -6684,8 +6729,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return "", "I heard nothing play. Check that the sound is on and try again."
         text = ""
         if local:
+            first = natural_listen.LANGUAGE if natural_listen.ready() else ("twi" if natural_listen.twi_ready() else "en")
+            other = "en" if first == "twi" else "twi"
             try:
-                text = natural_listen.transcribe_long(samples)
+                text = natural_listen.transcribe_long(samples, language=first)
+                # Little understood: maybe the other language (a Twi voice note while Kasa listens in English).
+                if len(text.split()) < max(2, seconds / 6) and natural_listen.ready(other):
+                    second = natural_listen.transcribe_long(samples, language=other)
+                    if len(second.split()) > len(text.split()):
+                        text = second
             except Exception:
                 self.log("transcribe: recognizer failed:\n" + traceback.format_exc())
         if gemini is not None and (not text or len(text.split()) < max(2, seconds / 6)):
