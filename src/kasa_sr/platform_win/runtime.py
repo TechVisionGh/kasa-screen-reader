@@ -10411,8 +10411,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         self.mode == "focus" or (self.mode == "app" and node.role in (Role.EDIT, Role.PASSWORD_EDIT))
                     )
                     if not reader.is_silent_container(node.class_name, node.role.value, node.name) and not (
-                            node.role == Role.UNKNOWN and not (node.name or "").strip()) and not getattr(
-                            self, "_access_dup_skip", False):
+                            node.role == Role.UNKNOWN and not (node.name or "").strip()):
                         pipe.enqueue(AccessibilityEvent(EventType.FOCUS_CHANGED, node,
                                                         is_meaningful_repeat=entering_window))
                         pipe.drain_ready(self._handle_event)
@@ -11832,7 +11831,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _enrich(self, reader, node: AccessibleNode) -> None:
         """Add what UI Automation misses: dialog text, Excel cell details, Access field names and records."""
         self._dialog_text = ""
-        self._access_dup_skip = False  # set True below to drop Access's duplicate datasheet focus event
+        self._access_speak_base = None  # a datasheet cell's "column, value" (no record), for speak-time dedup
         from ..apps.whatsapp import is_whatsapp
         native = (not is_whatsapp(node.app_name) and not self._is_desktop_focus(node)
                   and (node.framework_id or "") not in ("Chrome", "Gecko", "WebView", "MicrosoftEdge"))
@@ -11922,13 +11921,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 else:
                     base = ""
                 if base:
-                    now = time.monotonic()
-                    last = getattr(self, "_access_cell_last", None)
-                    if last is not None and last[0] == base and now - last[1] < 1.5:
-                        self._access_dup_skip = True  # same cell just announced: drop Access's duplicate event
-                    else:
-                        self._access_cell_last = (base, now)
-                        self._override_text = f"{base}, {record}" if record else base
+                    # Access fires the ROW and REGION events for one cell a few ms apart; both resolve to this
+                    # same base. Stash it so the speak path can drop the duplicate once it is actually spoken -
+                    # deduping here would wrongly silence the surviving event when the first is discarded stale.
+                    self._access_speak_base = base
+                    self._override_text = f"{base}, {record}" if record else base
             elif info:
                 if info.replace_name:
                     node.name = info.replace_name
@@ -12125,6 +12122,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 query = state.pop("switch_query_ms", None) or 0
                 app = "whatsapp-desktop" if wa else "other"
                 self.log(f"window switch focus speech queued: app={app} elapsed={elapsed}ms max_query={query}ms")
+            access_base = None
+            if node.app_name.lower().removesuffix(".exe") == "msaccess":
+                access_base = getattr(self, "_access_speak_base", None)
+                self._access_speak_base = None
+                if access_base:
+                    now = time.monotonic()
+                    last = getattr(self, "_access_said_base", None)
+                    if last is not None and last[0] == access_base and now - last[1] < 1.5:
+                        return  # the same datasheet cell was just spoken: drop Access's duplicate event
+                    self._access_said_base = (access_base, now)
             if sr.settings.debug_log and node.app_name.lower().removesuffix(".exe") == "msaccess":
                 self.log("access speak: %.90r" % text)  # temporary: verify datasheet reading wording
             if getattr(self, "_first_announce", False):
