@@ -11808,6 +11808,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             # Web apps (WhatsApp is one) have no Windows groups worth naming, and walking their tree took seconds.
             self._focus_containers, self._context_text = [], ""
             return
+        from ..enterprise.access_datasheet_read import parse_datasheet_row
+        if node.app_name.lower().removesuffix(".exe") == "msaccess" and (
+                (node.role == Role.ROW and parse_datasheet_row(node.name))
+                or (node.role == Role.REGION and (node.class_name or "") == "OKttbx")):
+            # A datasheet cell already reads as "column, value"; announcing the grid container it sits in on
+            # every arrow press would just pad that clean reading, so leave the context empty here.
+            self._context_text = ""
+            return
         from ..core.focus_context import announce
         current = reader.focus_containers(getattr(reader, "last_focus_el", None))
         previous = getattr(self, "_focus_containers", [])
@@ -12102,6 +12110,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 query = state.pop("switch_query_ms", None) or 0
                 app = "whatsapp-desktop" if wa else "other"
                 self.log(f"window switch focus speech queued: app={app} elapsed={elapsed}ms max_query={query}ms")
+            if sr.settings.debug_log and node.app_name.lower().removesuffix(".exe") == "msaccess":
+                self.log("access speak: %.90r" % text)  # temporary: verify datasheet reading wording
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
