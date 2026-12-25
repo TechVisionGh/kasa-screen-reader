@@ -1,10 +1,10 @@
 {
-  "version": "0.56.54",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.54/KasaSetup-0.56.54-x64.exe",
-  "sha256": "e4f4a43d54bf21604266315fb5b2e2a73991af29ae67f8d93100cb3f8b3c5c79",
-  "notes": "The Twi voice has its own dictionary, like Eloquence: Kasa plus K, Speech, Twi voice words. Add how a word should sound, or let Kasa learn new words from Gemini, one word at a time, as you read.",
+  "version": "0.56.55",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.55/KasaSetup-0.56.55-x64.exe",
+  "sha256": "5d2e4917b79e7929b37bba0d23959b288fe1407247291993bf613240ad659cf8",
+  "notes": "Easier Twi voice: in Download natural voices, choose Twi voice and Kasa offers to speak in Twi at once. In settings, the natural voices you have downloaded now come first in the list.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.54/KasaSetup-0.56.54-x86.exe",
-    "sha256": "96fccc90020d273fc402a5ca1c969af0515ad4811fba6df17342b7c25e0c5969"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.55/KasaSetup-0.56.55-x86.exe",
+    "sha256": "1c0cecc8186a73b69fed935e94a4b7654021b5c6f00abb2b81cf6b9f3dc8934d"
   }
 }
