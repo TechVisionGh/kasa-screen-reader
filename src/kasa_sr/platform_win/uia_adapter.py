@@ -1135,6 +1135,31 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return False
 
+    def descendant_text(self, top: Any, limit: int = 600) -> str:
+        """The words of the text parts inside ``top``, in reading order. WhatsApp keeps a message's name as it
+        was before Read more, while the text inside grows (owner, 25 December: Read more was pressed, the whole
+        message was on screen, and Kasa still stopped where WhatsApp had cut it)."""
+        walker = self._uia.RawViewWalker
+        words, seen, stack = [], 0, [top]
+        while stack and seen < limit:
+            cur = stack.pop()
+            kids = []
+            child = walker.GetFirstChildElement(cur)
+            while child and seen < limit:
+                seen += 1
+                kids.append(child)
+                child = walker.GetNextSiblingElement(child)
+            for child in kids:
+                try:
+                    if getattr(child, "CurrentControlType", 0) == 50020:
+                        name = (child.CurrentName or "").strip()
+                        if name:
+                            words.append(name)
+                except Exception:
+                    pass
+            stack.extend(reversed(kids))  # depth first, in reading order
+        return " ".join(words)
+
     def _read_more_beside(self, row: Any, limit: int = 120):
         """(a Read more inside the row's parent and inside the row's own area on screen, how many parts looked)."""
         try:
@@ -1250,6 +1275,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         self.last_read_more = f"Read more at the end of {len(tails)} text parts; pressing it changed nothing"
                         return None
                 if button is None:
+                    # Already opened (by WhatsApp, by you, or by Kasa a moment ago) while the message's name still
+                    # holds only the shortened part: the text inside is the whole message.
+                    try:
+                        inner = self.descendant_text(row)
+                    except Exception:
+                        inner = ""
+                    from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
+                    rest = rest_after_expand(before, inner) if len(inner) > len(before) + 40 else ""
+                    whole = without_read_more(tidy_row_for_speech(inner))
+                    # Only when the text inside goes on past the last words of the name: a quoted reply or a link
+                    # preview inside the message must never make Kasa read the message again.
+                    if rest and rest != whole and len(rest) >= 40:
+                        self.last_read_more = "already open; read from the text inside"
+                        return inner
+                if button is None:
                     kinds = []
                     for part in tails:
                         try:
@@ -1276,7 +1316,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if now != before:
                 return now
             # Some WhatsApp versions keep the row's name as it was and only grow the text inside it.
-            inner = self.element_text(row) or ""
+            try:
+                inner = self.descendant_text(row)
+            except Exception:
+                inner = ""
+            inner = inner or self.element_text(row) or ""
             return inner if len(inner) > len(before) + 20 else None
         except Exception as exc:
             self.last_error = f"read more: {exc}"

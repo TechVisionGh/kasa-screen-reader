@@ -432,6 +432,15 @@ def rest_after_expand(short: str, full: str) -> str:
         rest = full[len(head):].lstrip(" .…,")
         if len(rest) >= 3:
             return rest
+    # The text inside a message does not start with the sender as its name does: find where the part already
+    # heard ends (its last words) and go on from there, so nothing is read twice.
+    tail = head[-60:].strip()
+    if len(tail) >= 20:
+        at = full.find(tail)
+        if at >= 0:
+            rest = full[at + len(tail):].lstrip(" .…,")
+            if len(rest) >= 3:
+                return rest
     return full
 
 
