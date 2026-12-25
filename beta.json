@@ -1,10 +1,10 @@
 {
-  "version": "0.56.37",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.37/KasaSetup-0.56.37-x64.exe",
-  "sha256": "a5d144d8e15009678e3a66eebe84e800140a91e1d93cae6f51fa748a63bc2876",
-  "notes": "The Speech output device setting now actually moves the Eloquence voice to the card you choose. Eloquence was refusing to hand its audio to Kasa because of an internal setup-order issue, so it kept playing on the default card. Fixed, so picking a card sends Eloquence there.",
+  "version": "0.56.38",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.38/KasaSetup-0.56.38-x64.exe",
+  "sha256": "ef3fa63272ab56851d9bdb7228b981834d2b1e7415f9eb2769d12928c22414b6",
+  "notes": "When you choose a Speech output device, Kasa's sounds now follow it too, not just the speech. The start and exit chimes and the mode and progress beeps play on the card you picked, so the whole sound scheme comes from one place, the way NVDA does.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.37/KasaSetup-0.56.37-x86.exe",
-    "sha256": "08b681fbb64bf52e0b6827acdaf32f80c2386b551bf58efdc2ae341623ed6db4"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.38/KasaSetup-0.56.38-x86.exe",
+    "sha256": "c4b13e87f18777e5d4330a6f9aa9fb3fc0e5e29acaa8f96bcbdfcb3f587092a4"
   }
 }
