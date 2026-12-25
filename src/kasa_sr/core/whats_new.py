@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.42": "Microsoft Access datasheets: fixes the double reading. Each cell now reads once as column and value, taken straight from Access rather than stitched from two separate signals, so the value comes through every time and moving to a new record no longer reads the wrong column.",
     "0.56.41": "Smooths out Microsoft Access datasheet reading so every cell reads the same clean way: the column and its value, without the extra grid context that was padding some cells. Part of the ongoing Access work.",
     "0.56.40": "Microsoft Access datasheets now read like a table in a document. Each cell says its column and value together, like Surname, Mensah; an empty cell says the column and blank, and a fresh row says new record, so you know where you are before you type. The old doubled Row, Column reading is gone.",
     "0.56.39": "Groundwork for better Microsoft Access reading. This build adds a quiet diagnostic that records what Access exposes as you move through a datasheet, so the next step can read the column, the value and the record clearly and stop any double reading.",

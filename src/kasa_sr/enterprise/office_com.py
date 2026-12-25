@@ -18,6 +18,8 @@ class OfficeInfo:
     prefix: str = ""   # spoken before the normal announcement
     suffix: str = ""   # spoken after it
     replace_name: Optional[str] = None  # better name for an unlabelled control
+    cell_column: str = ""   # datasheet: the focused cell's column heading, from COM
+    cell_value: Optional[str] = None   # datasheet: the focused cell's value, from COM (None = COM gave nothing)
 
 
 def _get_active(progid: str) -> Any:  # pragma: no cover - Windows only
@@ -176,6 +178,31 @@ def _access_field_labels(control):
     return label, name, field
 
 
+def _access_cell(ctl):
+    """A datasheet cell's (column heading, value) from the focused control, or ("", None) if COM gives nothing.
+
+    ActiveControl.Name is the column's field name; .Text is what the cell currently shows (preferred, since it
+    reflects an in-progress edit), falling back to .Value. .Text raises when there is no current record, so it
+    is guarded; a None value means COM supplied nothing, distinct from an empty cell ("").
+    """
+    column = ""
+    name = _access_attr(ctl, "Name")
+    if isinstance(name, str):
+        column = name.strip()
+    value = None
+    for attr in ("Text", "Value"):
+        try:
+            raw = getattr(ctl, attr)
+        except Exception:
+            continue
+        if raw is None:
+            value = ""   # Access returns Null for an empty or new-record cell
+            break
+        value = str(raw)
+        break
+    return column, value
+
+
 def _access_credential(*names):
     import re
     from ..apps.studio_review import credential_label
@@ -212,6 +239,8 @@ class AccessTracker:
             if best:
                 out.replace_name = best + (f" (field {source})" if source and source != best else "")
         view, kind = _access_view(screen)
+        if kind == "datasheet" and ctl is not None:
+            out.cell_column, out.cell_value = _access_cell(ctl)
         record = _positive_record(view)
         new = _access_attr(view, "NewRecord") is True
         key = (expected_hwnd, _access_attr(view, "Name"), kind, record, new)
@@ -224,7 +253,7 @@ class AccessTracker:
             self._last_record = None
         if not access_window_matches(app, expected_hwnd):
             return None
-        return out if (out.replace_name or out.suffix) else None
+        return out if (out.replace_name or out.suffix or out.cell_column or out.cell_value is not None) else None
 
 
 def _access_position(view, kind):
