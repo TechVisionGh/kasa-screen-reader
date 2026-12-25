@@ -149,13 +149,108 @@ def root_window(hwnd: int) -> int:  # pragma: no cover - Windows only
 
 
 def foreground_window() -> int:  # pragma: no cover - Windows only
+    """The window in front. A window that an app's web engine (WebView2) brings to the front counts as that
+    app's own window: after Read more in WhatsApp, msedgewebview2 came to the front and Kasa took it for
+    another program, switched to browse mode and cut off the message (owner, 25 December)."""
     import ctypes
     from ctypes import wintypes
     if not hasattr(ctypes, "windll"):
         return 0
     get_foreground = ctypes.windll.user32.GetForegroundWindow
     get_foreground.restype = wintypes.HWND
-    return int(get_foreground() or 0)
+    hwnd = int(get_foreground() or 0)
+    if not hwnd:
+        return 0
+    try:
+        return app_window_of(hwnd)
+    except Exception:
+        return hwnd
+
+
+_HOST_OF_HWND: dict = {}
+_LAST_WINDOW_OF_PID: dict = {}
+_HOST_PID: dict = {}
+
+
+def host_process_id(pid: int) -> int:  # pragma: no cover - Windows only
+    """For a WebView2 process (msedgewebview2), the app that hosts it (WhatsApp.Root, Teams...): its parent
+    processes are followed past the web engine's own. Any other process is its own host."""
+    if pid in _HOST_PID:
+        return _HOST_PID[pid]
+    from .uia_adapter import process_name
+    host = pid
+    if (process_name(pid) or "").lower() == "msedgewebview2":
+        parents = _parent_pids()
+        cur = pid
+        for _ in range(6):
+            cur = parents.get(cur, 0)
+            if not cur:
+                break
+            if (process_name(cur) or "").lower() != "msedgewebview2":
+                host = cur
+                break
+    if len(_HOST_PID) > 512:
+        _HOST_PID.clear()
+    _HOST_PID[pid] = host
+    return host
+
+
+def _parent_pids() -> dict:  # pragma: no cover - Windows only
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    out = {}
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return out
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            out[int(entry.th32ProcessID)] = int(entry.th32ParentProcessID)
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return out
+
+
+def app_window_of(hwnd: int) -> int:  # pragma: no cover - Windows only
+    """``hwnd``, or, for a window of a web engine process, the host app's window it belongs to."""
+    hit = _HOST_OF_HWND.get(hwnd)
+    if hit is not None:
+        return hit
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    pid = wintypes.DWORD()
+    u32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    host = host_process_id(int(pid.value))
+    result = hwnd
+    if host != pid.value:
+        u32.GetAncestor.restype = wintypes.HWND
+        owner = int(u32.GetAncestor(wintypes.HWND(hwnd), 3) or 0)  # GA_ROOTOWNER
+        opid = wintypes.DWORD()
+        if owner and owner != hwnd:
+            u32.GetWindowThreadProcessId(wintypes.HWND(owner), ctypes.byref(opid))
+        if owner and opid.value == host:
+            result = owner
+        else:
+            result = _LAST_WINDOW_OF_PID.get(host, hwnd)
+        if len(_HOST_OF_HWND) > 256:
+            _HOST_OF_HWND.clear()
+        _HOST_OF_HWND[hwnd] = result
+    else:
+        _LAST_WINDOW_OF_PID[int(pid.value)] = hwnd  # the app's own window, for its web engine's windows
+    return result
 
 
 WEB_CHILD_CLASSES = ("Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_0", "Chrome_WidgetWin_1",
