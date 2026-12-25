@@ -1,10 +1,10 @@
 {
-  "version": "0.56.47",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.47/KasaSetup-0.56.47-x64.exe",
-  "sha256": "a138c44f9114ccf2e7bc9df33b6c1917305b430429a7d9032c4ff8e18b4a0f64",
-  "notes": "Updates are found much sooner. Kasa plus U always looks again for the newest version, the check reads GitHub directly instead of an old copy, and beta testers are checked every 30 minutes instead of every six hours.",
+  "version": "0.56.48",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.48/KasaSetup-0.56.48-x64.exe",
+  "sha256": "5040f7b456e95d6c60b0fc04287a1541c49e8f3f8d53657f16c3135343383ab8",
+  "notes": "WhatsApp Read more: once a long message is opened, Kasa now reads on past where WhatsApp had cut it. WhatsApp kept the message's old short label, so the rest was never heard.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.47/KasaSetup-0.56.47-x86.exe",
-    "sha256": "e1d415fcaab3e93899398c955e7ca87e89bcb7dae0c871a8d5b9b7b7faa31115"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.48/KasaSetup-0.56.48-x86.exe",
+    "sha256": "faf6094a4ee54f58ffaa8866a78a6695b9ec6668ce11d0f6d1080c501cb491bd"
   }
 }
