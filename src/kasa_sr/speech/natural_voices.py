@@ -55,9 +55,19 @@ VAD = PackFile("silero_vad.onnx", f"{_ASR}/silero_vad.onnx",
                "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6", 643_854, "model")
 MOONSHINE_DIR = "sherpa-onnx-moonshine-tiny-en-int8"
 
+# Akan (Twi) listening: Whisper Small fine-tuned for Akan by the WAXAL benchmark (CC BY 4.0), converted for
+# sherpa-onnx and quantized to int8 for Kasa. About 31.7% word errors on its test set: good enough to follow a
+# voice message or dictate, and it runs on this computer with no internet.
+AKAN = PackFile("Twi speech recognition",
+                "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/models-akan-1/"
+                "kasa-whisper-small-akan-int8.tar.bz2",
+                "774c08a64d86df0a2617e9f3f18a6eda1d216e9636ec0a1c833df4a12d266116", 298_337_793, "archive")
+AKAN_DIR = "kasa-whisper-small-akan-int8"
+
 PARTS: Dict[str, tuple] = {"reading": ENGINE + (PIPER,), "more": ENGINE + (LIBRITTS, CORI),
                            "assistant": ENGINE + (KOKORO,),
-                           "listening": ENGINE + (MOONSHINE, VAD)}
+                           "listening": ENGINE + (MOONSHINE, VAD),
+                           "twi": ENGINE + (VAD, AKAN)}
 PIPER_DIR = "vits-piper-en_US-ljspeech-medium"
 #: Every Piper model: (folder, model file) by Kasa's model name.
 PIPER_MODELS = {"piper": (PIPER_DIR, "en_US-ljspeech-medium.onnx"),
@@ -133,9 +143,11 @@ def install(part: str, progress: Callable[[str], None] = lambda message: None,
     if reason and downloader is None:
         raise RuntimeError(reason)
     label = {"reading": "the natural reading voice", "more": "more natural voices",
-             "assistant": "the natural assistant voices", "listening": "speech recognition"}[part]
+             "assistant": "the natural assistant voices", "listening": "speech recognition",
+             "twi": "Twi speech recognition"}[part]
     install_files(pack_dir(), PARTS[part], progress, canceled, downloader, label)
-    progress("Speech recognition is ready." if part == "listening" else "The natural voice is ready.")
+    progress({"listening": "Speech recognition is ready.", "twi": "Twi speech recognition is ready."}.get(
+        part, "The natural voice is ready."))
 
 
 def part_for(voice_name: str) -> str:

@@ -1,0 +1,44 @@
+import unittest
+
+from kasa_sr.speech import natural_listen as nl
+from kasa_sr.speech import natural_voices as nv
+
+
+class Twi(unittest.TestCase):
+    def test_bytes_text(self):
+        original = "wɔn a wɔgyina hɔ ɛna"
+        as_latin1 = original.encode("utf-8").decode("latin-1")
+        self.assertEqual(nl.bytes_text(as_latin1), original)
+        self.assertEqual(nl.bytes_text("plain words"), "plain words")
+        self.assertEqual(nl.bytes_text("ɛ already"), "ɛ already")  # not Latin-1: left as it is
+
+    def test_pack(self):
+        names = [f.name for f in nv.PARTS["twi"]]
+        self.assertIn("Twi speech recognition", names)
+        self.assertIn("silero_vad.onnx", names)
+        self.assertTrue(nv.AKAN.url.startswith("https://github.com/TechVisionGh/kasa-screen-reader/releases/download/"))
+
+
+class QuietMicrophone(unittest.TestCase):
+    def test_quiet_speech_is_raised(self):
+        g = nl.Gain()
+        out = g([0.02, -0.03, 0.01])
+        self.assertGreater(max(abs(x) for x in out), 0.2)
+
+    def test_loud_speech_untouched(self):
+        g = nl.Gain()
+        chunk = [0.5, -0.6, 0.4]
+        self.assertEqual(g(chunk), chunk)
+
+    def test_silence_not_blown_up(self):
+        g = nl.Gain()
+        chunk = [0.001, -0.002]
+        self.assertEqual(g(chunk), chunk)
+
+    def test_never_clips_past_one(self):
+        g = nl.Gain()
+        self.assertTrue(all(-1.0 <= x <= 1.0 for x in g([0.05, 0.2, -0.2])))
+
+
+if __name__ == "__main__":
+    unittest.main()

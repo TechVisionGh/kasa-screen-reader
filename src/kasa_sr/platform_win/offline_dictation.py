@@ -250,7 +250,7 @@ def listen(prompt: str, *, confirm: bool = False, wake: bool = False, activate: 
             if not natural_listen.ready():
                 accurate = False
             else:
-                natural_listen.recognizer()
+                natural_listen._load(natural_listen.LANGUAGE)
         except Exception as exc:
             note_recognizer_failure(exc)
             accurate = False
@@ -385,7 +385,7 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
         return None
     stop = canceled or (lambda: False)
     try:
-        natural_listen.recognizer()  # loaded before the prompt, so nothing said right after it is lost
+        natural_listen._load(natural_listen.LANGUAGE)  # loaded before the prompt, so nothing said right after it is lost
     except Exception:
         return None
     if prompt:
