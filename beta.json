@@ -1,10 +1,10 @@
 {
-  "version": "0.56.58",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.58/KasaSetup-0.56.58-x64.exe",
-  "sha256": "bae4cd1f5b7f94cf59a84ddd913d0052bb0fecb586e2887da713f3ba92ada362",
-  "notes": "Kasa Assistant now hears both Twi and English when you have both recognizers, and keeps the one it understands. Africa-TTS says why it cannot start. Saving media in Kasa Browser works again.",
+  "version": "0.56.59",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.59/KasaSetup-0.56.59-x64.exe",
+  "sha256": "32656f562676a62fa1d8c2d25fdd0ebc55b5926d04b06999f7176a6bd32110ec",
+  "notes": "Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit so it does not crackle. Change it in Kasa settings, Speech, Eloquence loudness boost: 100 means no boost, up to 600.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.58/KasaSetup-0.56.58-x86.exe",
-    "sha256": "23fc0192fcf1f4c10d14c0a53e184477965f72cc370934696a1e3b28c1cce296"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.59/KasaSetup-0.56.59-x86.exe",
+    "sha256": "c69ec99bf04610366eaa50205667e67c2b03df40d17bb2357e67f847ba532850"
   }
 }
