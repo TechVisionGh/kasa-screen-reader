@@ -62,7 +62,7 @@ guide.
 | Keys | What it does |
 | --- | --- |
 | Kasa+1 | Keyboard help on or off. While it is on, press any key to hear what it does; nothing happens. Press Kasa+1 again to finish. |
-| Kasa+F1 | Open the Getting started tutorial: what Kasa is and how to start it, stop it and use it. Read it with the arrow keys, or press Play on the page to listen. |
+| Kasa+F1 | Open Kasa Academy at the lesson where you left off: courses with practice Kasa checks, typing drills and questions. See Kasa Academy below. |
 | Kasa+Shift+F1 | Read the list of Kasa commands and their keys: arrow through it, type a letter to jump. |
 | Kasa+Shift+H | Usage hints on or off, such as "Press Enter to type" on a text box. Off by default. |
 | Kasa+F2 | Send the next key straight to the program, without Kasa using it. |
@@ -1082,6 +1082,7 @@ between edits, I and O set in and out, C is the razor, V the selection tool.
 | Kasa+K | Kasa menu, like NVDA's Insert+N: Settings (every category), Tools (speech history, natural voices, braille, updates), Help, Restart speech and Exit. Arrow through it and press Enter. Navigator: also Kasa+N, as in NVDA. Classic: Kasa+K on desktop, Kasa+Ctrl+Shift+J on laptop. |
 | Kasa+Alt+Shift+K | Kasa settings, arranged like NVDA's. Categories are on the left (General, Speech, Keyboard, Browse mode, WhatsApp and more): Up and Down choose one, Tab goes into its settings. In a list such as Synthesizer, Voice or Keyboard profile, the arrows change the choice at once. Space ticks or unticks a checkbox. Tab moves to the next setting; Ctrl+Tab moves between categories from anywhere. Enter (OK) saves everything and closes, Apply saves and stays, Escape (Cancel) closes without saving. |
 | Kasa+U | Check for a Kasa update and install it. |
+| Kasa+Alt+U | What's new: every Kasa version from the first to now, oldest at the top, with the date and what changed. It opens on the newest version. |
 | Kasa+Alt+S | Start Kasa by itself when you sign in to Windows (on or off). |
 | Kasa+Ctrl+I | Choose Caps Lock, Insert, or both as the Kasa key. |
 
@@ -1321,11 +1322,33 @@ if you prefer less verbosity; explicit table navigation still works.
 Shift+Numpad Plus on the desktop layout or Kasa+Shift+Semicolon on the laptop layout opens touch-style keyboard review. Left and Right walk the exposed objects in reading order within the active window. Up goes to the parent, Down to the first child, Enter explicitly activates, and Escape restores ordinary navigation. Physical touchscreen gestures are not implemented by this mode.
 
 
-## Lessons
+## Kasa Academy
 
-Kasa menu (Kasa+K), Help, Lessons. Kasa teaches its keys one step at a time while you use the computer for real:
-moving with the keyboard, Kasa's reading keys, and reading web pages. Each step names the key as it is in your
-keyboard profile, and says the step again if you press two other keys. Open Lessons again to stop or repeat a step.
+Kasa+F1, or Kasa menu (Kasa+K), Help, Kasa Academy. You can also say "open Kasa Academy" to Kasa Assistant.
+The Academy teaches the whole computer, not only Kasa, the way a trainer does: it explains one idea, you do it
+while Kasa checks, and then it asks you a few questions. It remembers how far you got, and Kasa+F1 opens the
+lesson where you left off.
+
+Courses: Getting started with Kasa (20 lessons), Keyboard and typing, Windows essentials, Using the web, Writing
+and editing, WhatsApp and email, Kasa AI and the assistant, and Staying safe online.
+
+In the Academy window:
+
+| Keys | What it does |
+| --- | --- |
+| Up and Down, in Courses or Lessons | Choose a course or a lesson. A finished lesson says "done". |
+| Tab | Move to the lesson text, and read it with the arrows. |
+| Spacebar | Listen to the lesson in a natural voice; press again to pause. |
+| Alt+R | Practise: Kasa gives one step at a time and says well done when you do it. Some steps are checked by the key you press, some by the window that opens, such as Notepad or File Explorer. Typing lessons open a typing box: Kasa says a line, you type it and press Enter, and Kasa tells you which words were wrong and your speed. |
+| Alt+Q | Questions: two or three questions in a list. Two out of three right passes. |
+| Alt+N | Next lesson. |
+| Alt+E | Your progress in every course. |
+
+When you finish every lesson of a course, Kasa asks for your name and saves a certificate in Documents, Kasa
+Academy, to print or show a trainer. Your progress is in academy.json in Kasa's settings folder.
+
+Practise keys (Kasa menu, Help) still lets you run a key-practice lesson during a lesson: press it again to stop
+it or to hear the step again.
 
 ## Remote help for teachers
 

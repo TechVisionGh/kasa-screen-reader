@@ -38,7 +38,10 @@ Kasa menu. Kasa tells you when an update is ready and asks before installing it 
 
 Full key list: [docs/USER_GUIDE_AND_KEYMAP.md](docs/USER_GUIDE_AND_KEYMAP.md).
 - Braille displays that follow the USB HID braille standard, Windows Magnifier keys and a screen curtain
-- Built-in lessons with a practice window, remote help for teachers, and safe data-only app add-ons
+- Kasa Academy (Kasa+F1): eight courses, from the Kasa key to typing, Windows, the web, Word, WhatsApp, Kasa AI and staying safe online, with practice Kasa checks, typing drills, questions, saved progress and certificates
+- Remote help for teachers, and safe data-only app add-ons
+
+What changed in every version, oldest to newest: [docs/CHANGELOG.md](docs/CHANGELOG.md), or Kasa+Alt+U inside Kasa.
 - Lives beside NVDA, JAWS and Narrator: while one of them runs, Kasa sleeps so you never hear two voices
 
 ## Download size

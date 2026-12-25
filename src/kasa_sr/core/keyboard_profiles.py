@@ -219,7 +219,7 @@ def _rows() -> List[Row]:
         add("classic", layout, "Kasa+Alt+8", "mouse_left_click",
             "Click the left mouse button (alternate Kasa shortcut).", "kasa", "Kasa features")
         add("classic", layout, "Kasa+F2", "open_settings", "Open Kasa settings and tools.", J, "General")
-        add("navigator", layout, "Kasa+F1", "open_getting_started", "Open the Getting started tutorial.", "kasa", "Help")
+        add("navigator", layout, "Kasa+F1", "open_getting_started", "Open Kasa Academy.", "kasa", "Help")
         add("navigator", layout, "Kasa+Shift+F1", "open_help_search", "Read the list of Kasa commands.", "kasa", "Help")
         add("navigator", layout, "Kasa+Ctrl+C", "save_profile_settings", "Save current Kasa settings.", N, "Configuration")
         # Navigator keeps Kasa+Ctrl+V for speech settings, as NVDA does, so the version key moves here instead of

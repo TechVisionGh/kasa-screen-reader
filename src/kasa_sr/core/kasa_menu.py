@@ -49,12 +49,12 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"),
         ("&Windows list", "window_list"),
         ("Reload a&dd-ons", "addons_reload"),
-        ("Check for &updates", "check_update"),
+        ("Check for &updates", "check_update"), ("&What's new in every version...", "whats_new_history"),
         ("Send a &problem report...", "send_problem_report"),
     ]
     help_: List[Entry] = [
-        ("&Getting started tutorial...", "open_getting_started"),
-        ("&Lessons...", "lessons"),
+        ("Kasa &Academy: courses and lessons...", "open_getting_started"),
+        ("&Practise keys...", "lessons"),
         ("Read the &command list...", "open_help_search"),
         ("&Keyboard help on or off", "toggle_keyboard_help"),
         ("Kasa &version", "kasa_version"),
@@ -70,12 +70,12 @@ def tool_buttons() -> List[Tuple[str, str]]:
             ("Download &natural voices...", "natural_voices"), ("Speech &recognition, English or Twi...", "speech_recognition"),
             ("Connect &braille display", "braille_reconnect"),
             ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"), ("&Windows list", "window_list"),
-            ("Remote &help...", "remote_menu"), ("Check for &updates", "check_update"), ("Send a &problem report...", "send_problem_report"),
+            ("Remote &help...", "remote_menu"), ("Check for &updates", "check_update"), ("&What's new in every version...", "whats_new_history"), ("Send a &problem report...", "send_problem_report"),
             ("&Restart speech", "restart_speech"), ("E&xit Kasa", "quit")]
 
 
 def help_buttons() -> List[Tuple[str, str]]:
-    return [("&Getting started tutorial...", "open_getting_started"), ("&Lessons...", "lessons"),
+    return [("Kasa &Academy: courses and lessons...", "open_getting_started"), ("&Practise keys...", "lessons"),
             ("Read the &command list...", "open_help_search"),
             ("&Keyboard help on or off", "toggle_keyboard_help"),
             ("Kasa &version", "kasa_version"), ("&About Kasa", "about_kasa")]

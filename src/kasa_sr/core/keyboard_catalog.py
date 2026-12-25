@@ -358,7 +358,7 @@ JAWS: List[Entry] = [
     ("Dialogs", "Control hot key", "SHIFT+NUM PAD 5", "CAPS LOCK+SHIFT+COMMA", "shortcut_key"),
     ("Dialogs", "Open or close combo box", "ALT+DOWN ARROW", "ALT+DOWN ARROW", "app"),
     ("Help", "Command list", "INSERT+SPACEBAR J", "CAPS LOCK+SPACEBAR J", "open_help_search"),
-    ("Help", "Getting started tutorial", "INSERT+F1", "CAPS LOCK+F1", "open_getting_started"),
+    ("Help", "Kasa Academy", "INSERT+F1", "CAPS LOCK+F1", "open_getting_started"),
     ("Help", "Keyboard help", "INSERT+1", "CAPS LOCK+1", "toggle_keyboard_help"),
     ("Help", "Hot key help", "INSERT+H", "CAPS LOCK+CTRL+SHIFT+H", "open_help_search"),
     ("Help", "Windows key help", "INSERT+W", "CAPS LOCK+W", "windows_keys_help"),
