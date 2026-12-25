@@ -1,10 +1,10 @@
 {
-  "version": "0.56.30",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.30/KasaSetup-0.56.30-x64.exe",
-  "sha256": "ddf77dded0be8951b1114868e7c530c775ce40f9b23ea7e51efab656068804e2",
-  "notes": "In the Navigator (NVDA keys) profile, the version command now has a key again: Kasa plus Control plus Shift plus V, pressed twice quickly for Kasa's own version. Control plus V still opens speech settings there, as in NVDA. It works offline.",
+  "version": "0.56.37",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.37/KasaSetup-0.56.37-x64.exe",
+  "sha256": "a5d144d8e15009678e3a66eebe84e800140a91e1d93cae6f51fa748a63bc2876",
+  "notes": "The Speech output device setting now actually moves the Eloquence voice to the card you choose. Eloquence was refusing to hand its audio to Kasa because of an internal setup-order issue, so it kept playing on the default card. Fixed, so picking a card sends Eloquence there.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.30/KasaSetup-0.56.30-x86.exe",
-    "sha256": "1314a7a31bf8a4ac8a7bb3521402332f2fb74121c5898aa0edee6c3b93217fa1"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.37/KasaSetup-0.56.37-x86.exe",
+    "sha256": "08b681fbb64bf52e0b6827acdaf32f80c2386b551bf58efdc2ae341623ed6db4"
   }
 }
