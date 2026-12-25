@@ -1,10 +1,10 @@
 {
-  "version": "0.56.48",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.48/KasaSetup-0.56.48-x64.exe",
-  "sha256": "5040f7b456e95d6c60b0fc04287a1541c49e8f3f8d53657f16c3135343383ab8",
-  "notes": "WhatsApp Read more: once a long message is opened, Kasa now reads on past where WhatsApp had cut it. WhatsApp kept the message's old short label, so the rest was never heard.",
+  "version": "0.56.50",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.50/KasaSetup-0.56.50-x64.exe",
+  "sha256": "0772b833a4f4a54d89ddcfcbb5f4488cad7db9506cee0855fb5956989103bc31",
+  "notes": "Kasa plus Shift plus X writes out a WhatsApp voice message, or any sound that plays. And Kasa Assistant now hands anything it cannot do itself to Kasa AI, which works on the screen for you and asks out loud before anything that sends or pays.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.48/KasaSetup-0.56.48-x86.exe",
-    "sha256": "faf6094a4ee54f58ffaa8866a78a6695b9ec6668ce11d0f6d1080c501cb491bd"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.50/KasaSetup-0.56.50-x86.exe",
+    "sha256": "89c0c952dda5d523030e292917e0b913ea843b1c7823482eaae5aedee269b910"
   }
 }
