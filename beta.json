@@ -1,10 +1,10 @@
 {
-  "version": "0.56.33",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.33/KasaSetup-0.56.33-x64.exe",
-  "sha256": "db8b2c10e47019d84a7cda3f1bbd67ce2ee02a1ee13033149722eec893523f5e",
-  "notes": "The hidden-icons tray flyout behind the chevron now reads each button on its own, so Safely Remove Hardware and the rest are reachable, like the main tray. Also the chosen Speech output device is now set before the voice starts, with logging added to track down the sound-card switching.",
+  "version": "0.56.34",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.34/KasaSetup-0.56.34-x64.exe",
+  "sha256": "996f8fff106934fbca512427550a7b2ca91341cc79110c5b7765975a9ad577b7",
+  "notes": "Kasa now has its own start and exit sound: a warm, round open chime that rises when it starts and settles when it closes, lower and softer than the brighter scale it used before, so Kasa sounds like itself. If you had the old sound, the new one replaces it by itself.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.33/KasaSetup-0.56.33-x86.exe",
-    "sha256": "a737602596eaef7b4ed2b602e2f5103a1ef8f8aa95a0c0cff2fc86d795f5019c"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.34/KasaSetup-0.56.34-x86.exe",
+    "sha256": "a27cb68cf962c0d135d5f0674a4c34e7a650516f31c78d5468dccb89f095e03d"
   }
 }
