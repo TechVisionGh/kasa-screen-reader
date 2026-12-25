@@ -18,6 +18,11 @@ from . import natural_voices as nv
 from .backends import SpeechBackend
 
 
+#: The Twi voice's dictionary and its Gemini learner, set by the runtime (None: words are said as written).
+TWI_WORDS = None
+TWI_LEARNER = None
+
+
 def _call(out, name: str) -> None:
     method = getattr(out, name, None)
     if method is not None:
@@ -53,6 +58,14 @@ class NaturalSpeaker:
 
     # ------------------------------------------------------------------ public
     def speak(self, text: str, rate: int = 0, *, after: bool = False) -> int:
+        if self.voice.model == "nanotwi" and TWI_WORDS is not None:
+            # The Twi voice's own dictionary (twi_words.py): your words, and those learned from Gemini.
+            if TWI_LEARNER is not None:
+                try:
+                    TWI_LEARNER.offer(text)
+                except Exception:
+                    pass
+            text = TWI_WORDS.apply(text)
         with self._lock:
             if not after:
                 self._generation += 1
