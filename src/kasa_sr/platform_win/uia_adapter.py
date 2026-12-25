@@ -3397,11 +3397,11 @@ def foreground_process_id() -> int:  # pragma: no cover - Windows only
         return 0
     import ctypes
     from ctypes import wintypes
+    from .winevents import foreground_window
     u32 = ctypes.WinDLL("user32")
-    u32.GetForegroundWindow.restype = wintypes.HWND
     pid = wintypes.DWORD()
-    u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), ctypes.byref(pid))
-    return pid.value
+    u32.GetWindowThreadProcessId(wintypes.HWND(foreground_window()), ctypes.byref(pid))
+    return pid.value  # a WebView2 window in front counts as its host app's window (see foreground_window)
 
 
 #: Windows Terminal draws with TermControl; the classic console (conhost) is ConsoleWindowClass.
@@ -3418,10 +3418,10 @@ def foreground_window_title() -> str:  # pragma: no cover - Windows only
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.GetForegroundWindow.restype = wintypes.HWND
+    from .winevents import foreground_window
     user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    hwnd = user32.GetForegroundWindow()
+    hwnd = wintypes.HWND(foreground_window())
     if not hwnd:
         return ""
     cls = ctypes.create_unicode_buffer(64)

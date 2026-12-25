@@ -31,6 +31,19 @@ promote the previous version again: the stable channel always points at a versio
 | Read more still cut | WhatsApp needed about 2.05 s to open Read more, but Kasa waited 1.8 s. Kasa read the cut part, and the rest that arrived 0.25 s later was thrown away. | Kasa waits up to 3.5 s. If Read more opens after the start has been read, the rest is read after it, never dropped. |
 | Arrows do nothing, then focus jumps to the newest message | When Read more is pressed, WhatsApp rebuilds the message and keyboard focus falls off it. Six arrow presses (23:24:28–33) produced no focus change, and focus then landed on another message. | After Read more opens, focus is put back on the same message: on the row itself, or on the row whose text starts as the message did. This happens quietly, so nothing is read twice and waiting speech is not dropped. |
 
+### Fourth round (watched live with the owner, 23:42)
+
+Read more now opened, and the whole message (3,862 letters) started as one piece. 80 ms later the next focus event
+came from **msedgewebview2**, WhatsApp's web engine, because a window of that process was now in front. Kasa took it
+for another program. It said "window switch", turned on browse mode, built a page copy of WhatsApp (120 items) and
+cut the message off. From then on the arrows moved through the page copy instead of the messages, which was the
+"jumping" and the "blank".
+
+Fix (0.56.65): `winevents.foreground_window` treats a window of a WebView2 process as its host app's window. It
+finds the host by following the web engine's parent processes, then takes the host window that owns the WebView2
+window, or failing that the host's last window in front. `foreground_process_id` and `foreground_window_title` use
+the same lookup, so the program in front is still WhatsApp.
+
 ### Changes
 
 | Change | File | Version |
