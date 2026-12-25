@@ -121,3 +121,54 @@ class AgentRules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DetailsAndFollowUps(unittest.TestCase):
+    def test_secret_details_are_never_kept(self):
+        from kasa_sr.ai.agent import detail_allowed
+        for f in ("phone", "name", "address", "email"):
+            self.assertTrue(detail_allowed(f), f)
+        for f in ("password", "momo pin", "card number", "OTP", "bank account number", "pin"):
+            self.assertFalse(detail_allowed(f), f)
+
+    def test_remember_asks_and_saves(self):
+        host = Host(form(), allow=True)
+        saved = {}
+        host.remember = lambda k, v: saved.update({k: v})
+        host.details = lambda: dict(saved)
+        model = scripted([tool("remember_detail", {"field": "Phone", "value": "024 000 0000"})],
+                         [tool("my_details")], [tool("finish", {"say": "Saved."})])
+        Agent(model, host).run("remember my phone")
+        self.assertEqual(saved, {"phone": "024 000 0000"})
+        self.assertEqual(len(host.asked), 1)
+        self.assertIn("phone: 024 000 0000", model.seen[2]["content"][0]["content"])
+
+    def test_pin_is_refused_without_asking(self):
+        host = Host(form(), allow=True)
+        host.remember = lambda k, v: self.fail("must not save")
+        model = scripted([tool("remember_detail", {"field": "MoMo PIN", "value": "1234"})], [tool("finish", {"say": "x"})])
+        Agent(model, host).run("remember my pin")
+        self.assertEqual(host.asked, [])
+
+    def test_follow_up_keeps_the_conversation(self):
+        host = Host(form())
+        model = scripted([tool("look")], [tool("finish", {"say": "One."})], [tool("finish", {"say": "Two."})])
+        agent = Agent(model, host)
+        self.assertEqual(agent.run("first"), "One.")
+        self.assertEqual(agent.run("now the same again"), "Two.")
+        texts = [m["content"] for m in agent.messages if m["role"] == "user" and isinstance(m["content"], str)]
+        self.assertEqual(texts, ["The person asks: first", "The person asks: now the same again"])
+        # every tool call has its result, so the conversation stays valid for the API
+        for i, m in enumerate(agent.messages):
+            if m["role"] == "assistant" and isinstance(m["content"], list):
+                ids = [b["id"] for b in m["content"] if b.get("type") == "tool_use"]
+                if ids:
+                    nxt = agent.messages[i + 1]["content"]
+                    self.assertEqual(ids, [b["tool_use_id"] for b in nxt])
+
+    def test_read_page(self):
+        host = Host(form())
+        host.read_page = lambda: "A long article."
+        model = scripted([tool("read_page")], [tool("finish", {"say": "Summary."})])
+        Agent(model, host).run("summarise this page")
+        self.assertEqual(model.seen[1]["content"][0]["content"], "A long article.")

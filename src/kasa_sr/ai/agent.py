@@ -29,8 +29,29 @@ SYSTEM = (
     "never guess passwords, PINs or card numbers and never ask for them; if the task needs something only the "
     "person knows (their name, an amount, which option), call finish and ask them; for 'explain' or 'what can I "
     "do here' questions, look and answer without pressing anything; for summaries, read with look or read_chat "
-    "and answer in a few plain sentences. Speak simply, in short sentences, as to a friend. Never use markdown."
+    "and answer in a few plain sentences. Speak simply, in short sentences, as to a friend. Never use markdown. "
+    "The person may follow up on an earlier task ('now do the same for my sister', 'tell me more about point "
+    "two'): use what happened before. To fill in their own name, phone, email or address, use my_details; if "
+    "they ask you to remember a detail, use remember_detail. For a long page or document, read_page gives all "
+    "its text; summarise in a few short points they can ask about."
 )
+
+# Details Kasa may keep for you (in Windows Credential Manager, never in a file or the log). Never secrets.
+DETAIL_FIELDS = ("name", "first name", "last name", "phone", "email", "address", "city", "region", "country",
+                 "date of birth", "ghana card name", "school", "workplace", "job title", "momo name",
+                 "next of kin", "next of kin phone")
+_SECRET_FIELD = re.compile(r"pass|pin\b|card number|cvv|cvc|otp|code|secret|token|account number|security",
+                           re.IGNORECASE)
+
+
+def clean_field(field: str) -> str:
+    return " ".join((field or "").lower().replace("_", " ").split())[:40]
+
+
+def detail_allowed(field: str) -> bool:
+    """Ordinary details only: passwords, PINs, card numbers and one-time codes are never kept."""
+    f = clean_field(field)
+    return bool(f) and not _SECRET_FIELD.search(f)
 
 TOOLS: List[Dict[str, Any]] = [
     {"name": "look", "description": "What is on the screen now: the window, what has focus, and a numbered list "
@@ -52,6 +73,17 @@ TOOLS: List[Dict[str, Any]] = [
      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
     {"name": "read_chat", "description": "The WhatsApp messages on screen in the open chat, oldest first "
      "(reading only).", "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "read_page", "description": "All the text of the web page or document in front of the person, "
+     "for summaries and questions about it (long pages are cut at about 40,000 letters).",
+     "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "my_details", "description": "The person's saved details (name, phone, email, address...), for "
+     "filling in forms. Never passwords or PINs.", "input_schema": {"type": "object", "properties": {}, "required": []}},
+    {"name": "remember_detail", "description": "Save one of the person's details for later forms, when they ask "
+     "you to (\"remember my phone is ...\"). Never passwords, PINs, card numbers or codes.",
+     "input_schema": {"type": "object", "properties": {"field": {"type": "string"}, "value": {"type": "string"}},
+                      "required": ["field", "value"]}},
+    {"name": "forget_details", "description": "Delete all the person's saved details, when they ask.",
+     "input_schema": {"type": "object", "properties": {}, "required": []}},
     {"name": "finish", "description": "End the task with what to tell the person (done, the answer, or the "
      "question you need them to answer).",
      "input_schema": {"type": "object", "properties": {"say": {"type": "string"}}, "required": ["say"]}},
@@ -129,9 +161,40 @@ class Agent:
         self.model, self.host, self.max_steps = model, host, max_steps
         self.screen: Optional[Screen] = None
         self.actions: List[str] = []
+        self.messages: List[Dict[str, Any]] = []  # kept for follow-ups ("now do the same for...")
+
+    MAX_HISTORY_CHARS = 60000
+
+    def _trim(self) -> None:
+        """Keep follow-ups affordable: old screen lists and page texts are shortened, the conversation kept."""
+        total = len(json.dumps(self.messages))
+        if total <= self.MAX_HISTORY_CHARS:
+            return
+        for msg in self.messages[:-4]:
+            content = msg.get("content")
+            if isinstance(content, list):
+                for block in content:
+                    if block.get("type") == "tool_result" and isinstance(block.get("content"), str) \
+                            and len(block["content"]) > 400:
+                        block["content"] = block["content"][:400] + " (older reading shortened)"
+                    elif block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                        block["content"] = "(an older picture)"
 
     def run(self, task: str) -> str:
-        messages: List[Dict[str, Any]] = [{"role": "user", "content": f"The person asks: {task}"}]
+        last = self.messages[-1] if self.messages else None
+        if last is not None and last.get("role") == "assistant" and isinstance(last.get("content"), list):
+            open_calls = [b for b in last["content"] if b.get("type") == "tool_use"]
+            if open_calls:  # the last run was stopped in the middle: close its calls
+                self.messages.append({"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": b.get("id", ""), "content": "stopped by the person"}
+                    for b in open_calls]})
+        if self.messages and self.messages[-1].get("role") == "user":
+            # A follow-up after the previous run ended on a tool result: say so, then the new request.
+            self.messages.append({"role": "assistant", "content": [{"type": "text", "text": "(That task ended.)"}]})
+        self.messages.append({"role": "user", "content": f"The person asks: {task}"})
+        self.actions = []
+        self._trim()
+        messages = self.messages
         for _ in range(self.max_steps):
             if self.host.cancelled():
                 return "Stopped. " + self._done_so_far()
@@ -144,7 +207,13 @@ class Agent:
             results = []
             for call in calls:
                 if call.get("name") == "finish":
-                    return str((call.get("input") or {}).get("say") or "Done.").strip()
+                    say = str((call.get("input") or {}).get("say") or "Done.").strip()
+                    # Answer every tool call so the conversation stays valid for a follow-up.
+                    results = [r for r in results] + [{"type": "tool_result", "tool_use_id": c.get("id", ""),
+                                                       "content": "finished"} for c in calls[len(results):]]
+                    messages.append({"role": "user", "content": results})
+                    messages.append({"role": "assistant", "content": [{"type": "text", "text": say}]})
+                    return say
                 if self.host.cancelled():
                     return "Stopped. " + self._done_so_far()
                 results.append(self._tool_result(call))
@@ -196,6 +265,28 @@ class Agent:
                                                  "data": base64.b64encode(png).decode("ascii")}}]
         if name == "read_chat":
             return host.read_chat() or "No messages are on screen."
+        if name == "read_page":
+            text = host.read_page() or ""
+            return text[:40000] or "There is no page text here."
+        if name == "my_details":
+            details = host.details() or {}
+            if not details:
+                return "No details are saved yet. Ask the person, and offer to remember them."
+            return "\n".join(f"{k}: {v}" for k, v in details.items())
+        if name == "remember_detail":
+            field_name = clean_field(str(args.get("field", "")))
+            value = " ".join(str(args.get("value", "")).split())[:200]
+            if not detail_allowed(field_name) or not value:
+                raise Refused("That detail cannot be kept. Passwords, PINs, card numbers and codes are never saved.")
+            if not host.confirm(f"Save your {field_name} as {value}?"):
+                raise Refused("The person said no; it was not saved.")
+            host.remember(field_name, value)
+            return f"Saved {field_name}."
+        if name == "forget_details":
+            if not host.confirm("Delete all the details Kasa AI keeps for you?"):
+                raise Refused("The person said no; nothing was deleted.")
+            host.forget()
+            return "All saved details are deleted."
         if name == "open":
             target = " ".join(str(args.get("name", "")).split())[:120]
             if not target:

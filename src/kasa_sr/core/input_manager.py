@@ -200,6 +200,7 @@ class InputManager:
             GestureBinding("Kasa+Shift+I", "ai_describe", "AI: describe the focused item, image or window"),
             GestureBinding("Kasa+Shift+A", "ai_ask", "AI: ask a question about the screen"),
             GestureBinding("Kasa+Shift+X", "transcribe_audio", "Transcribe: on a WhatsApp voice message, plays it and writes out what is said; anywhere else, what plays next (a video, a recording) until it goes quiet. Any key stops it"),
+            GestureBinding("Kasa+Ctrl+Shift+X", "transcribe_all_voice", "Transcribe every voice message on screen in the open WhatsApp chat, one after another, with who sent each and when"),
             GestureBinding("Kasa+Shift+G", "ai_agent", "AI: do a task for me (fill a form, find something, summarise a chat, open an app); asks before anything that sends, pays or deletes"),
             GestureBinding("Kasa+Shift+L", "ai_accept_label", "Keep the suggested label for this control"),
             GestureBinding("Kasa+Ctrl+L", "name_control", "Type your own name for the control in focus"),
