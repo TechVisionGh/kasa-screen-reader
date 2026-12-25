@@ -286,7 +286,8 @@ public static class KasaEciHost {
     }
 }
 "@
-$asm = Join-Path $Cache "KasaEciHost32_v6.dll"
+$h = [BitConverter]::ToString(([Security.Cryptography.SHA256]::Create()).ComputeHash([Text.Encoding]::UTF8.GetBytes($src))).Replace('-','').Substring(0,16)
+$asm = Join-Path $Cache ("KasaEciHost32_" + $h + ".dll")
 if (Test-Path $asm) { try { Add-Type -Path $asm } catch {} }
 if (-not ("KasaEciHost" -as [type])) {
     try { Add-Type -TypeDefinition $src -OutputAssembly $asm } catch {}

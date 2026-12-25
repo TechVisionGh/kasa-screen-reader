@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.36": "Fixes why the sound-card setting had no effect for some testers. The Eloquence voice helper was loading an old cached copy of its own code, so the newest audio routing never actually ran. It now reloads whenever that code changes, so the sound-card work and its checks take effect.",
     "0.56.35": "The Getting Started course now teaches the way JAWS and NVDA training does. Every lesson has a Try it now step so you practise the key as you learn it, and a one line recap at the end. The lessons are also organised so more courses can be added later.",
     "0.56.34": "Kasa now has its own start and exit sound: a warm, round open chime that rises when it starts and settles when it closes, lower and softer than the brighter scale it used before, so Kasa sounds like itself. If you had the old sound, the new one replaces it by itself.",
     "0.56.33": "The hidden-icons tray flyout behind the chevron now reads each button on its own, so Safely Remove Hardware and the rest are reachable, like the main tray. Also the chosen Speech output device is now set before the voice starts, with logging added to track down the sound-card switching.",
