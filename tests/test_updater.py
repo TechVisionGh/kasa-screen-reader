@@ -43,7 +43,38 @@ class TestFreshCheck(unittest.TestCase):
         finally:
             urllib.request.urlopen = real
         self.assertEqual(info.version, "9.0.0")
-        self.assertIn("version.json?t=", seen["url"])
+        self.assertEqual(seen["url"], "https://api.github.com/repos/TechVisionGh/kasa-screen-reader/contents/"
+                                      "version.json?ref=main")
+
+    def test_falls_back_to_the_plain_file(self):
+        import urllib.request
+        from unittest import mock
+        from kasa_sr.core import arch, updater
+        body = (b'{"version": "9.0.0", "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/'
+                b'v9.0.0/KasaSetup-9.0.0-x64.exe", "sha256": "' + b"a" * 64 + b'"}')
+        urls = []
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return body
+
+        def opener(req, timeout=0):
+            urls.append(req.full_url)
+            if "api.github.com" in req.full_url:
+                raise OSError("rate limited")
+            return Resp()
+
+        with mock.patch.object(arch, "build_arch", return_value="x64"), \
+                mock.patch.object(urllib.request, "urlopen", opener):
+            info = updater.check("0.17.0")
+        self.assertEqual(info.version, "9.0.0")
+        self.assertIn("version.json?t=", urls[-1])
 
 
 class TestResumableDownload(unittest.TestCase):

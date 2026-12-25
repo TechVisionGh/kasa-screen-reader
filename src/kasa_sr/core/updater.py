@@ -64,12 +64,34 @@ def official_release(info: UpdateInfo) -> bool:
     return info.url in (base + "-x64.exe", base + "-ARM64.exe", base + "-x86.exe")
 
 
+def api_url(base_url: str) -> str:
+    """The same feed file through GitHub's API, which is current within a minute. raw.githubusercontent.com can
+    keep an old copy for five minutes or more after a release, so a new version was not found at once (owner,
+    25 December: "update takes longer time to reflect")."""
+    m = re.match(r"^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)$", base_url or "")
+    if not m:
+        return ""
+    owner, repo, ref, path = m.groups()
+    return f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}"
+
+
 def _fetch(base_url: str, current: str, timeout: float) -> Optional[UpdateInfo]:
+    from .arch import build_arch
+    api = api_url(base_url)
+    if api:
+        try:
+            req = urllib.request.Request(api, headers={"User-Agent": f"KasaScreenReader/{current}",
+                                                       "Accept": "application/vnd.github.raw+json",
+                                                       "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
+                info = parse_info(json.loads(resp.read(65536).decode("utf-8")), build_arch())
+            return info if info and official_release(info) else None
+        except Exception:
+            pass  # rate limit or a blocked API: the plain file below still works
     # A different query each time skips GitHub's 5 minute cache, so a version published a minute ago is seen.
     url = f"{base_url}?t={int(time.time())}"
     req = urllib.request.Request(url, headers={"User-Agent": f"KasaScreenReader/{current}", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https URL
-        from .arch import build_arch
         info = parse_info(json.loads(resp.read(65536).decode("utf-8")), build_arch())
     return info if info and official_release(info) else None
 

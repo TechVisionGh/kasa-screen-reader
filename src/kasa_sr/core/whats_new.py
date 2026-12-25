@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.47": "Updates are found much sooner. Kasa plus U always looks again for the newest version, the check reads GitHub directly instead of an old copy, and beta testers are checked every 30 minutes instead of every six hours.",
     "0.56.46": "Eloquence now keeps one steady sound stream open, as NVDA does, so speech no longer breaks up in small gaps while you type. WhatsApp Read more also works on status captions, where Read more is part of the text.",
     "0.56.45": "WhatsApp fixes. Menus stay open and read as you arrow, Enter on a message starts a reply much faster, Read more finds more shortened messages, and typed letters are no longer dropped while you type. Coming back to a web page now starts where focus is.",
     "0.56.44": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow.",
