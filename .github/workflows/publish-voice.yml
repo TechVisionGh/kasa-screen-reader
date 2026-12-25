@@ -1,0 +1,24 @@
+name: Publish Twi voice
+on:
+  push:
+    branches: [models-upload-voice]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join and check
+        run: |
+          cat voice.part0 voice.part1 > kasa-nano-twi.tar.bz2
+          echo "22a82a9846d3a63c8b7da94b233fc83cc320fa9f9113e53a8f9abaecb3e5f24d  kasa-nano-twi.tar.bz2" | sha256sum -c -
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create models-twi-voice-1 kasa-nano-twi.tar.bz2 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Offline Asante Twi voice (nano-twi)" \
+            --notes "Optional download for Kasa Screen Reader: nano-twi by the GhanaNLP community (MIT), Matcha-TTS with the Vocos vocoder, for sherpa-onnx. SHA-256 22a82a9846d3a63c8b7da94b233fc83cc320fa9f9113e53a8f9abaecb3e5f24d."
+          git push origin --delete models-upload-voice models-upload || true
