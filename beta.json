@@ -1,10 +1,10 @@
 {
-  "version": "0.56.55",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.55/KasaSetup-0.56.55-x64.exe",
-  "sha256": "5d2e4917b79e7929b37bba0d23959b288fe1407247291993bf613240ad659cf8",
-  "notes": "Easier Twi voice: in Download natural voices, choose Twi voice and Kasa offers to speak in Twi at once. In settings, the natural voices you have downloaded now come first in the list.",
+  "version": "0.56.58",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.58/KasaSetup-0.56.58-x64.exe",
+  "sha256": "bae4cd1f5b7f94cf59a84ddd913d0052bb0fecb586e2887da713f3ba92ada362",
+  "notes": "Kasa Assistant now hears both Twi and English when you have both recognizers, and keeps the one it understands. Africa-TTS says why it cannot start. Saving media in Kasa Browser works again.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.55/KasaSetup-0.56.55-x86.exe",
-    "sha256": "1c0cecc8186a73b69fed935e94a4b7654021b5c6f00abb2b81cf6b9f3dc8934d"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.58/KasaSetup-0.56.58-x86.exe",
+    "sha256": "23fc0192fcf1f4c10d14c0a53e184477965f72cc370934696a1e3b28c1cce296"
   }
 }
