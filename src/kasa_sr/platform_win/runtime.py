@@ -2034,18 +2034,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say("This message's options did not open.", SpeechPriority.DIRECT_REQUEST)
                     return
                 if op == "menu":
+                    here = self._focus_node()
+                    if here is None or here.role not in (Role.MENU, Role.MENU_ITEM):
+                        found = reader.wa_open_popup()  # open but without focus: go into it, so arrows choose
+                        if found is not None:
+                            try:
+                                found[1].SetFocus()
+                            except Exception:
+                                pass
                     return  # the options are open: WhatsApp reads them as you arrow
             if op == "reply":
                 deadline = time.monotonic() + 2.0
                 hwnd = foreground_window()
+                first = True
                 while time.monotonic() < deadline:
-                    time.sleep(0.1)
+                    if not first:
+                        time.sleep(0.08)
+                    first = False
                     if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
                         return
-                    if not wa_options_open(self._focus_node()):
+                    menus = reader.wa_open_menus()
+                    if not menus and not wa_options_open(self._focus_node()):
                         continue  # the options are not open (yet): never press a Reply elsewhere in the chat
-                    root = reader.foreground_root()
-                    if root is not None and self._wa_press(reader, [root], wa.REPLY, "reply",
+                    # Inside the open menu when there is one: quick, and never a Reply elsewhere in the chat.
+                    root = None if menus else reader.foreground_root()
+                    scopes = menus or ([root] if root is not None else [])
+                    if scopes and self._wa_press(reader, scopes, wa.REPLY, "reply",
                             guard=lambda: hwnd == foreground_window() and
                             (not context or getattr(self, "_last_move_key", 0.0) <= context[2])):
                         self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
@@ -3184,6 +3198,46 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return "wa:menu"       # Shift+Enter: WhatsApp's own options for the message
         return None
 
+    def _wa_watch_menu_focus(self, reader, node) -> None:
+        """WhatsApp opens a menu (the chat list's Right Arrow menu, a message's options), its first item takes focus,
+        and a moment later WhatsApp puts focus back on the item behind it while the menu is still on screen. The
+        menu item was cut off by the item behind, arrows went to the list behind, and the menu seemed not to
+        work (owner, 25 December). When that happens with no key pressed, Kasa puts focus back in the menu."""
+        now = time.monotonic()
+        if not self._wa_active:
+            self._wa_menu_seen = None
+            return
+        if node.role in (Role.MENU_ITEM, Role.MENU):
+            self._wa_menu_seen = (getattr(reader, "last_focus_el", None), now, getattr(self, "_focused_hwnd", 0))
+            return
+        seen = getattr(self, "_wa_menu_seen", None)
+        self._wa_menu_seen = None  # once for each menu: never a tug of war with WhatsApp
+        if (seen is None or now - seen[1] > 0.9 or getattr(self, "_last_key_time", 0.0) > seen[1]
+                or node.role == Role.EDIT or node.dialog_title):
+            return
+        threading.Thread(target=self._wa_menu_back, args=(reader, seen), name="kasa-wa-menu", daemon=True).start()
+
+    def _wa_menu_back(self, reader, seen) -> None:
+        from .winevents import foreground_window
+        item, seen_at, hwnd = seen
+        try:
+            if hwnd and foreground_window() != hwnd or getattr(self, "_last_key_time", 0.0) > seen_at:
+                return
+            found = reader.wa_open_popup()
+            if found is None or getattr(self, "_last_key_time", 0.0) > seen_at:
+                return  # the menu really closed: what has focus now is right
+            target = found[1]
+            try:
+                if item is not None and not item.CurrentIsOffscreen and item.CurrentName:
+                    target = item
+            except Exception:
+                pass
+            target.SetFocus()
+            self._wa_menu_open = True
+            self.log("whatsapp: focus slipped behind an open menu; put back on the menu")
+        except Exception:
+            self.log("whatsapp: menu focus:\n" + traceback.format_exc())
+
     @staticmethod
     def _wa_edge_row(reader, el, last: bool):
         """Where Home/End should go in a WhatsApp list. Returns ("move", row) for the first or last row to go
@@ -3234,15 +3288,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         hwnd = foreground_window()
         original = self._focus_node()
 
-        def wait(seconds, walking=False):
+        def wait(seconds, walking=False, popup=False):
             end = time.monotonic() + seconds
+            looks = 0
             while time.monotonic() < end:
-                time.sleep(0.08)
+                time.sleep(0.06)
                 if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
                     return None  # you moved on
                 outcome = step_outcome(self._focus_node(), original, walking)
                 if outcome == "open":
                     return True
+                looks += 1
+                if popup and looks % 3 == 0:
+                    # The menu often opens without taking focus (25 December: "options opened=False" though the
+                    # menu was there, and Reply took over 3 s). Found on screen counts as open.
+                    try:
+                        if self.sr_reader().wa_open_menus():
+                            return True
+                    except Exception:
+                        pass
                 if outcome == "elsewhere":
                     # Something else opened (a forward or send dialog, a voice note, a picture): it is yours now.
                     # 20 December: Kasa went on pressing Right Arrow and right-clicking inside such a dialog, and
@@ -3255,19 +3319,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return (hwnd == foreground_window() and self._focus_node() is original
                     and not (context and getattr(self, "_last_move_key", 0.0) > context[2]))
 
-        self.hook.send_key(0x0D)
-        opened = wait(0.8)
-        if opened is not False:
-            return bool(opened)
-        if not still_on_message():
-            return False
-        # The message's own menu button, found inside the message and pressed directly.
+        # The message's own menu button, found inside the message and pressed directly: the quickest way in
+        # today's WhatsApp, so it comes first (25 December: Enter first cost 0.8 s every time and never worked).
         try:
             reader = self.sr_reader()
             button, names = reader.wa_message_menu_button(getattr(reader, "last_focus_el", None))
             if button is not None:
                 reader.press_element(button)
-                opened = wait(1.2)
+                opened = wait(0.7, popup=True)
                 self.log(f"whatsapp: message menu button pressed directly, options opened={bool(opened)}")
                 if opened is not False:
                     return bool(opened)
@@ -3275,6 +3334,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"whatsapp: no menu button inside the message; controls={len(names)}")
         except Exception:
             self.log("whatsapp: message menu button:\n" + traceback.format_exc())
+        if not still_on_message():
+            return False
+        self.hook.send_key(0x0D)  # older WhatsApp: Enter on a message opens its options
+        opened = wait(0.5, popup=True)
+        if opened is not False:
+            return bool(opened)
         # Newer WhatsApp: "For more options, press left or right arrow key to access context menu". Right arrow
         # walks the buttons inside the message; press the one that opens its menu (owner's log, 20 December).
         from ..apps.wa_actions import is_message_menu_button
@@ -3283,7 +3348,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return False
         for _ in range(5):
             self.hook.send_key(0x27)
-            if self._stop.wait(0.35):
+            if self._stop.wait(0.22):
                 return False
             here = self._focus_node()
             if here is None:
@@ -3294,7 +3359,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 return False
             if here.role in (Role.BUTTON, Role.MENU_ITEM) and is_message_menu_button(here.name):
                 self.hook.send_key(0x0D)
-                opened = wait(1.2)
+                opened = wait(0.9, popup=True)
                 self.log(f"whatsapp: message menu button pressed, options opened={bool(opened)}")
                 if opened is not False:
                     return bool(opened)
@@ -3924,9 +3989,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             reader = getattr(self, "_uia_reader", None)
             observed = getattr(self, "_focus_observed_event_count", None)
             if (observed is not None and reader is not None
-                    and observed != getattr(reader, "focus_event_count", 0)):
+                    and observed != getattr(reader, "focus_event_count", 0)
+                    and not (node is not None and not node.is_protected
+                             and callable(getattr(reader, "latest_focus_event_is", None))
+                             and reader.latest_focus_event_is(node.runtime_id))):
                 # Focus may have moved to a protected field in the same window.
-                # Never retain or speak raw keys from an unverified new focus.
+                # Never retain or speak raw keys from an unverified new focus. A new focus event for the same
+                # box you are typing in is not a move: its letters are still said.
                 self.echo.reset()
                 self._wake.set()
                 return
@@ -7821,6 +7890,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 buffer, mode, _, page, focus_key = cached
                 self.buffer, self.mode = buffer, mode
                 self._buffer_page, self._buffer_focus_key = page, focus_key
+                if node.runtime_id and node.runtime_id != focus_key and buffer.sync_to_key(node.runtime_id):
+                    # Focus moved on this page while you were away (Claude put it in its message box): follow it,
+                    # as NVDA does, so the next arrow starts where focus is, not where you last read (owner,
+                    # 25 December: back from WhatsApp, the place jumped).
+                    self._buffer_focus_key = node.runtime_id
                 self._typing_field = mode == "focus"
                 self._building_key = None
                 # Refreshed when you next read (in the background, keeping your place), not now: a large page
@@ -10330,6 +10404,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     # message behind the menu as focused, so those would reply to it or jump to the box instead
                     # of activating the menu item the user chose (owner, delete-message menu, 23 December).
                     self._wa_menu_open = self._wa_active and node.role in (Role.MENU_ITEM, Role.MENU)
+                    self._wa_watch_menu_focus(reader, node)
                     self.echo.reset()
                     self._last_edit_selection = None
                     self._char_before_caret = self._text_before_caret = None
