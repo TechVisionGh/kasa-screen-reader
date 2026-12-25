@@ -55,7 +55,7 @@ class TestSettingsMenu(unittest.TestCase):
         data = {
             "drivers": [{"id": "eloquence", "label": "Eloquence", "voices": ["Reed"], "selected": "Reed"},
                         {"id": "windows", "label": "Windows voices", "voices": ["David"], "selected": "David"}],
-            "synth": "Eloquence", "rate": 100, "volume": 75,
+            "synth": "Eloquence", "rate": 100, "volume": 75, "boost": 250,
             "layouts": ["Caps Lock and Insert", "Insert"], "layout": "Caps Lock and Insert",
             "categories": [{"name": "General", "items": []},
                            {"name": "Speech", "items": [{"label": "Speak emoji", "checked": True,
@@ -94,7 +94,7 @@ class TestSettingsMenu(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
-            "driver": "windows", "voice": "David", "rate": 120, "volume": 60,
+            "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "boost": 250,
             "switches": {"speak_emoji": False}, "punctuation": "most", "line_length": 100, "category": "Speech",
             "profile": "navigator", "profile_layout": "desktop", "modifier": "insert",
             "duck_mode": None, "split_mode": None,  # no ducking choices in this data: nothing changes (0.55.32)
