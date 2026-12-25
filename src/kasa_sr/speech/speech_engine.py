@@ -160,7 +160,8 @@ class SpeechEngine:
                 continue
             if worker.start_error is None and worker.is_healthy():
                 return worker, index
-            self.recovery_events.append("Backend failed to start.")
+            error = worker.start_error
+            self.recovery_events.append("Backend failed to start." + (f" {str(error)[:200]}" if error else ""))
             worker.close()
         return None, start
 
