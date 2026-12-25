@@ -17,6 +17,13 @@ promote the previous version again: the stable channel always points at a versio
 | Enter on a box does nothing | Four Enters were dropped in silence because Kasa's copy of the page had just changed. |
 | Read more "not fixed" on a 3,797-letter story | The message was already open, and Kasa did read all 3,797 letters. The speech was then cut by the event above. A message whose name is shorter than its content is now also read from the page's text provider. |
 
+### Second round (owner's test of 0.56.62: "it reads but it breaks and misses sentences, and says blank")
+
+| Symptom | Cause found in the log | Fix (0.56.63) |
+| --- | --- | --- |
+| A long message breaks and loses sentences | The story is several WhatsApp messages of about 870 letters each, and each one is cut by Read more. Kasa read the cut part first, then opened Read more and added the rest as a second reading. Words were lost at the join. Once (23:01) the rest never came at all. | A message whose label is longer than 700 letters is held until Read more has been checked, for 1.8 seconds at most. Then the start and the rest are read as **one** piece. |
+| "Blank" on every arrow until the chat is reopened | Focus landed on the conversation document (role document, 22 letters, at 23:06:41). Up and Down then moved nothing, and the caret read "blank". | Up or Down on the conversation document puts focus back on the message next to the last one you heard. |
+
 ### Changes
 
 | Change | File | Version |
