@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.40": "Microsoft Access datasheets now read like a table in a document. Each cell says its column and value together, like Surname, Mensah; an empty cell says the column and blank, and a fresh row says new record, so you know where you are before you type. The old doubled Row, Column reading is gone.",
     "0.56.39": "Groundwork for better Microsoft Access reading. This build adds a quiet diagnostic that records what Access exposes as you move through a datasheet, so the next step can read the column, the value and the record clearly and stop any double reading.",
     "0.56.38": "When you choose a Speech output device, Kasa's sounds now follow it too, not just the speech. The start and exit chimes and the mode and progress beeps play on the card you picked, so the whole sound scheme comes from one place, the way NVDA does.",
     "0.56.37": "The Speech output device setting now actually moves the Eloquence voice to the card you choose. Eloquence was refusing to hand its audio to Kasa because of an internal setup-order issue, so it kept playing on the default card. Fixed, so picking a card sends Eloquence there.",
