@@ -1,10 +1,10 @@
 {
-  "version": "0.56.38",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.38/KasaSetup-0.56.38-x64.exe",
-  "sha256": "ef3fa63272ab56851d9bdb7228b981834d2b1e7415f9eb2769d12928c22414b6",
-  "notes": "When you choose a Speech output device, Kasa's sounds now follow it too, not just the speech. The start and exit chimes and the mode and progress beeps play on the card you picked, so the whole sound scheme comes from one place, the way NVDA does.",
+  "version": "0.56.39",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.39/KasaSetup-0.56.39-x64.exe",
+  "sha256": "9c496ac544056f8914697aae72ef712c9d395797ca974f6706677fe082923586",
+  "notes": "Groundwork for better Microsoft Access reading. This build adds a quiet diagnostic that records what Access exposes as you move through a datasheet, so the next step can read the column, the value and the record clearly and stop any double reading.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.38/KasaSetup-0.56.38-x86.exe",
-    "sha256": "c4b13e87f18777e5d4330a6f9aa9fb3fc0e5e29acaa8f96bcbdfcb3f587092a4"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.39/KasaSetup-0.56.39-x86.exe",
+    "sha256": "8ee03f73e4420dd811895e8610f4805376785c405518b2fe3419c2c3750c1ddd"
   }
 }
