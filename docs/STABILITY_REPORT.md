@@ -24,6 +24,13 @@ promote the previous version again: the stable channel always points at a versio
 | A long message breaks and loses sentences | The story is several WhatsApp messages of about 870 letters each, and each one is cut by Read more. Kasa read the cut part first, then opened Read more and added the rest as a second reading. Words were lost at the join. Once (23:01) the rest never came at all. | A message whose label is longer than 700 letters is held until Read more has been checked, for 1.8 seconds at most. Then the start and the rest are read as **one** piece. |
 | "Blank" on every arrow until the chat is reopened | Focus landed on the conversation document (role document, 22 letters, at 23:06:41). Up and Down then moved nothing, and the caret read "blank". | Up or Down on the conversation document puts focus back on the message next to the last one you heard. |
 
+### Third round (owner's test of 0.56.63: "it jumps to the recently posted message, and Read more is not solved")
+
+| Symptom | Cause found in the log (23:24) | Fix (0.56.64) |
+| --- | --- | --- |
+| Read more still cut | WhatsApp needed about 2.05 s to open Read more, but Kasa waited 1.8 s. Kasa read the cut part, and the rest that arrived 0.25 s later was thrown away. | Kasa waits up to 3.5 s. If Read more opens after the start has been read, the rest is read after it, never dropped. |
+| Arrows do nothing, then focus jumps to the newest message | When Read more is pressed, WhatsApp rebuilds the message and keyboard focus falls off it. Six arrow presses (23:24:28–33) produced no focus change, and focus then landed on another message. | After Read more opens, focus is put back on the same message: on the row itself, or on the row whose text starts as the message did. This happens quietly, so nothing is read twice and waiting speech is not dropped. |
+
 ### Changes
 
 | Change | File | Version |

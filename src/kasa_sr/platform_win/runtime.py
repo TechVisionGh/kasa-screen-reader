@@ -12860,11 +12860,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         the start and the rest as one piece. Reading the start and adding the rest afterwards broke the speech
         and lost sentences at the join, and once the rest never came (owner, 25 December)."""
         hold = {"rid": node.runtime_id, "name": node.name or "", "text": text, "done": threading.Event(),
-                "rest": ""}
+                "rest": "", "spoken": False, "lock": threading.Lock()}
         self._wa_hold = hold
 
         def run() -> None:
-            hold["done"].wait(1.8)
+            # WhatsApp takes up to about two seconds to open Read more (owner's log: 2.05 s). Waiting only 1.8 s
+            # read the cut part, and the rest that came a moment later was thrown away.
+            hold["done"].wait(3.5)
+            with hold["lock"]:
+                hold["spoken"] = True
             if getattr(self, "_wa_hold", None) is not hold:
                 return  # another message came first
             self._wa_hold = None
@@ -12957,9 +12961,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             text = hide_sender_number(rest_after_expand(short_label, full))  # numbers off means off here too
         if self.sr.settings.debug_log:
             self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
+        if press and not focus_row:
+            # WhatsApp rebuilt the message: keep keyboard focus on it, quietly, so the arrows go on from here.
+            self._wa_refocus_quiet = (time.monotonic(), " ".join((short_label or "").split())[:60])
+            try:
+                reader.refocus_message(row, short_label)
+            except Exception:
+                pass
         if hold is not None and not focus_row:
-            hold["rest"] = text  # read with the start, as one piece
-            return
+            with hold["lock"]:
+                if not hold["spoken"]:
+                    hold["rest"] = text  # read with the start, as one piece
+                    return
+            # The start is already being read: the rest follows it (below), never thrown away.
         if text:
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row,
                                  app_name="WhatsApp chat announcements")
@@ -13320,6 +13334,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._doc_title_said = (node.name, time.monotonic())  # the page reader need not say it again
             if not self._repeat.allow(text, source) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
+            quiet = getattr(self, "_wa_refocus_quiet", None)
+            if wa and row and quiet and time.monotonic() - quiet[0] < 3.0 and quiet[1] and \
+                    " ".join((node.name or "").split()).startswith(quiet[1]):
+                # Kasa put focus back on the message it is reading after Read more: neither read it again nor
+                # drop what is waiting to be said (the rest of that message).
+                self._wa_refocus_quiet = None
+                return
             dropped = sr.speech.drop_stale(SpeechPriority.KEYBOARD_NAV, keep_key_feedback=True)
             if dropped and sr.settings.debug_log:
                 self.log(f"stale speech dropped: {dropped}")

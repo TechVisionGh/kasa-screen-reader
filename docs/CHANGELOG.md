@@ -849,3 +849,7 @@ Long WhatsApp messages are read to the end: Kasa now reads the message from the 
 ## 0.56.63 (25 December 2026)
 
 WhatsApp: a long message is now read once, whole, after Kasa opens its Read more, with no break and no sentences lost at the join. When focus slips onto the chat itself and Kasa says blank, Up and Down now bring you back to the messages.
+
+## 0.56.64 (25 December 2026)
+
+WhatsApp: after Kasa opens Read more, focus stays on that message, so the arrows go on from where you were instead of doing nothing and then jumping to the newest message. Kasa also waits long enough for Read more to open, and never throws away the rest.
