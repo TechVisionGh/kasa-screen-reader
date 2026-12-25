@@ -63,13 +63,56 @@ def ensure_sound(folder: Path, name: str) -> Path:
     return path
 
 
+def _play_on_device(path: Path, wait: bool) -> bool:  # pragma: no cover - Windows only
+    """Play the sound through the chosen output device (the same card as the speech), not the default one.
+    Raises on any trouble so play() can fall back to the simple default-device path."""
+    import threading
+    import time
+    import wave as _wave
+    from ..platform_win.wave_out import open_output
+    with _wave.open(str(path), "rb") as w:
+        rate = w.getframerate()
+        pcm = w.readframes(w.getnframes())
+    out = open_output(rate)
+    out.play(pcm)
+    if wait:
+        while out.busy():
+            time.sleep(0.01)
+        out.close()
+        return True
+
+    def _drain() -> None:
+        try:
+            while out.busy():
+                time.sleep(0.02)
+        finally:
+            try:
+                out.close()
+            except Exception:
+                pass
+
+    threading.Thread(target=_drain, name="kasa-earcon", daemon=True).start()
+    return True
+
+
 def play(name: str, folder: Optional[Path] = None, wait: bool = False) -> bool:  # pragma: no cover - Windows only
     if sys.platform != "win32":
         return False
     try:
-        import winsound
         from ..core.settings import default_config_dir
         path = ensure_sound((folder or default_config_dir()) / "sounds", name)
+    except Exception:
+        return False
+    # When a specific sound card is chosen, play the sound there too, so Kasa's whole sound scheme follows the
+    # speech onto that card, the way NVDA does. Any trouble falls through to the default-device path below.
+    try:
+        from ..platform_win.wave_out import preferred_output_device
+        if preferred_output_device() and _play_on_device(path, wait):
+            return True
+    except Exception:
+        pass
+    try:
+        import winsound
         flags = winsound.SND_FILENAME | winsound.SND_NODEFAULT | (0 if wait else winsound.SND_ASYNC)
         winsound.PlaySound(str(path), flags)
         return True

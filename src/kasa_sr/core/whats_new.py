@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.38": "When you choose a Speech output device, Kasa's sounds now follow it too, not just the speech. The start and exit chimes and the mode and progress beeps play on the card you picked, so the whole sound scheme comes from one place, the way NVDA does.",
     "0.56.37": "The Speech output device setting now actually moves the Eloquence voice to the card you choose. Eloquence was refusing to hand its audio to Kasa because of an internal setup-order issue, so it kept playing on the default card. Fixed, so picking a card sends Eloquence there.",
     "0.56.36": "Fixes why the sound-card setting had no effect for some testers. The Eloquence voice helper was loading an old cached copy of its own code, so the newest audio routing never actually ran. It now reloads whenever that code changes, so the sound-card work and its checks take effect.",
     "0.56.35": "The Getting Started course now teaches the way JAWS and NVDA training does. Every lesson has a Try it now step so you practise the key as you learn it, and a one line recap at the end. The lessons are also organised so more courses can be added later.",
