@@ -1296,8 +1296,19 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                             kinds.append(f"{part.CurrentControlType}/{len(part.CurrentName or '')}")
                         except Exception:
                             pass
+                    shape = ""
+                    if len(before) > 2000:
+                        # A very long message (owner, 25 December: a story of 3797 letters "did not go beyond").
+                        # Record its shape only, never its words: how much text is inside, and how it ends.
+                        try:
+                            inner_len = len(self.descendant_text(row) or "")
+                        except Exception:
+                            inner_len = -1
+                        tail = before.rstrip()[-1:] if before.strip() else ""
+                        shape = (f"; long message: inner text {inner_len} letters, name ends with "
+                                 f"{'an ellipsis' if tail in '…' and tail else repr('letter' if tail.isalnum() else tail)}")
                     self.last_read_more = (f"no Read more button in {seen} parts"
-                                           + (f"; ends in read more: {', '.join(kinds)}" if kinds else ""))
+                                           + (f"; ends in read more: {', '.join(kinds)}" if kinds else "") + shape)
                     return None  # not a shortened message
                 if guard is not None and not guard():
                     return None

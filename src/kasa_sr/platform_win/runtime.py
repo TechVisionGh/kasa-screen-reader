@@ -51,6 +51,18 @@ from ..core.calm import is_notification_popup
 URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech", "toggle_capslock"})
 
 
+
+def _same_message_wrapper(row_name: str, container_name: str) -> bool:
+    """True when a container focused after a message holds only that message (WhatsApp's wrapper around it),
+    not the list of messages: it is about as long as the message and contains its text."""
+    row, box = " ".join((row_name or "").split()), " ".join((container_name or "").split())
+    if not row or not box:
+        return False
+    if len(box) > len(row) * 1.3 + 150:
+        return False  # many messages: the real message list
+    probe = row[:120]
+    return probe in box or box[:120] in row
+
 def ps_quote(text: str) -> str:
     """Text made safe inside PowerShell single quotes. PowerShell also ends such a string at the curly quotes
     ‘ ’ ‚ ‛, so each of those is doubled too: "Manage this screen’s labels" broke the accessibility recovery
@@ -8159,6 +8171,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"browse move {key}: to {item.kind if item else '-'} line {b.items[b.index].line}, "
                          f"passed fields={passed}")
             if item is None and key in ("down", "pagedown") and self.mode == "browse":
+                # The end of Kasa's copy is not always the end of the page: a chat or feed adds messages as you
+                # go, and a page read while loading was cut short (owner, 25 December: "Bottom" in the middle of
+                # a chat). Read the page again first, once, and carry on if more appeared.
+                mark = (b.title, len(b.items), b.index)
+                if getattr(self, "_bottom_check", None) != mark and not getattr(self, "_rebuilding", False):
+                    self._bottom_check = mark
+                    self._rebuilding = True
+                    self._request("rebuild_move", cmd)
+                    return
                 self._request("refresh_more")  # feeds load more posts as the page scrolls
         elif key == "top":
             item, text = b.top()
@@ -8218,6 +8239,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     source_buffer is not getattr(self, "buffer", None) or self._browser_transition_active())):
                 if op in ("refresh_bg", "rebuild_move", "rebuild_sync"):
                     self._rebuilding = False
+                if op == "activate" and hwnd == foreground_window():  # another app in front: drop it
+                    # Enter on a field or link while Kasa was reading the page again: it used to be dropped in
+                    # silence, so Enter "did nothing" (owner, 25 December: four Enters on a box, no focus mode).
+                    # Press the same item in the fresh copy of the page, or say so.
+                    why = "page re-read" if source_buffer is not getattr(self, "buffer", None) else "page loading"
+                    if hasattr(self, "log"):
+                        self.log(f"browse activate deferred: {why}")
+                    self._activate_again(req[1], hwnd)
                 continue
             try:
                 if op == "scroll":
@@ -8415,7 +8444,29 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 and scroll_item[2] is getattr(self, "buffer", None) and not self._browser_transition_active()):
             reader.scroll_into_view(scroll_item[1])
 
+    def _activate_again(self, item, hwnd) -> None:
+        """Enter arrived while the page copy changed: find that item in the new copy and press it."""
+        from .winevents import foreground_window
+        tries = getattr(self, "_activate_tries", 0)
+        b = getattr(self, "buffer", None)
+        fresh = None
+        if item is not None and b is not None and b.items:
+            key = getattr(item, "key", None)
+            fresh = next((it for it in b.items if key and it.key == key), None)
+            if fresh is None:
+                fresh = next((it for it in b.items if it.kind == item.kind and it.name == item.name), None)
+        if fresh is not None and tries < 3:
+            self._activate_tries = tries + 1
+            timer = threading.Timer(0.25 * (tries + 1), lambda: self._request("activate", fresh))
+            timer.daemon = True
+            timer.start()
+            return
+        self._activate_tries = 0
+        if hwnd == foreground_window() or tries:
+            self.say("The page is still changing. Press Enter again.", SpeechPriority.KEYBOARD_NAV)
+
     def _activate(self, reader, item) -> None:
+        self._activate_tries = 0
         if item is None or self.buffer is None:
             return
         if "disabled" in item.states:
@@ -13125,6 +13176,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 # sections). Reading it all is a wall of speech; say where you are. Kasa+Up reads it in full.
                 came_from_row = wa and prev is not None and is_message_row(prev.class_name, prev.role.value, prev.name)
                 vk = getattr(self, "_last_nav_vk", 0)
+                if came_from_row and _same_message_wrapper(prev.name, node.name):
+                    # WhatsApp moves focus from a message into the box around that same message half a second
+                    # later. It is not the end of the chat: saying "Top of loaded messages" there was a false
+                    # edge in the middle of a chat (owner, 25 December). Stay quiet: the message was just read.
+                    return
                 if came_from_row and vk == 0x28:
                     text = "End of messages."
                 elif came_from_row and vk == 0x26:
