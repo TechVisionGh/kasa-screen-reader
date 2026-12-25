@@ -195,16 +195,18 @@ class RealWindows(unittest.TestCase):
         state = aw.StateFile("kasa-academy-test-typing.json")
         script = aw.TYPING_SCRIPT.replace("[void]$f.ShowDialog()", """
             $box.Text = 'fff jjj'
-            $e = New-Object Windows.Forms.KeyEventArgs([Windows.Forms.Keys]::Return)
+            $e = [Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Return)
             $m = [Windows.Forms.Control].GetMethod('OnKeyDown', [Reflection.BindingFlags]'Instance,NonPublic')
-            $m.Invoke($box, @($e))
+            $m.Invoke($box, [object[]]@($e.psobject.BaseObject))
             $f.Dispose()
         """)
         env = dict(os.environ, KASA_ACADEMY_STATE=state.path)
         out = subprocess.run(powershell_file_command(script_file(script, "kasa_typing_test")), env=env,
                              capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
-        line = next(x for x in out.stdout.splitlines() if x.startswith("TYPED"))
+        lines = [x for x in out.stdout.splitlines() if x.startswith("TYPED")]
+        self.assertTrue(lines, f"no typed line. Output: {out.stdout!r}. Errors: {out.stderr[-1500:]!r}")
+        line = lines[0]
         self.assertEqual(aw.typed_text(line)[1], "fff jjj")
 
 
