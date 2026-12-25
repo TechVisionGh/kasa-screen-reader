@@ -1,10 +1,10 @@
 {
-  "version": "0.56.61",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.61/KasaSetup-0.56.61-x64.exe",
-  "sha256": "aaeac80d687661bffd37bea3e2cb41848ce7f1bbaf4f8c0bec93e02fef1b6150",
-  "notes": "WhatsApp no longer says Top of loaded messages in the middle of a chat. On web pages, Kasa no longer says Bottom before the page has finished loading, and Enter on a box while the page was changing now works instead of doing nothing.",
+  "version": "0.56.62",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.62/KasaSetup-0.56.62-x64.exe",
+  "sha256": "1a8ea316bacc27918a2ca9f9a14a8b8d213452cfb810b88b9d204063611f4157",
+  "notes": "Long WhatsApp messages are read to the end: Kasa now reads the message from the page itself, not only its label, and never presses Read more twice. Read more is also found when it says See more or Show more, or is in French, Spanish, Portuguese, German or Italian.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.61/KasaSetup-0.56.61-x86.exe",
-    "sha256": "7551a865cc3a6f2a8ee19175023d673f82be5ceef27b6a34d7c361a2cf853855"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.62/KasaSetup-0.56.62-x86.exe",
+    "sha256": "debe4cdffb643f4e172666b0b19b957e1597e651611c6266ab07929475df95a1"
   }
 }
