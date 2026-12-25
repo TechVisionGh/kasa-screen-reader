@@ -15,9 +15,11 @@ The lessons live here as data so the window and the tests read from the same sou
 TITLE = "Kasa Screen Reader — Getting started"
 
 
-# Each lesson: a title and its paragraphs. One idea at a time, with the real keys, in the plain spoken form a
-# learner hears ("Kasa plus L", "Control", "Shift"), the way NVDA's basic training and the JAWS help are written.
-CHAPTERS = (
+# Each lesson: a title and its teaching paragraphs. One idea at a time, with the real keys, in the plain spoken
+# form a learner hears ("Kasa plus L", "Control", "Shift"), the way NVDA's basic training and the JAWS help are
+# written. The hands-on "Try it now" step and the one-line recap for each lesson live in PRACTICE below, so the
+# teaching text stays clean and a lesson is easy to add, edit or group into a new course (see COURSES).
+_TEACH = (
     ("Welcome and how this course works", (
         "Welcome to Kasa. Kasa is a free, open source screen reader for Windows. A screen reader speaks what is on "
         "the screen, so you can use a computer by listening instead of looking. Kasa reads menus, buttons, web "
@@ -249,8 +251,106 @@ CHAPTERS = (
     )),
 )
 
+# For each lesson, in the same order as _TEACH: a hands-on step to do right now, and a one-line recap. This is
+# what makes the course teach like JAWS and NVDA training, where you practise the key, not only read about it.
+PRACTICE = (
+    ("Press the Spacebar now to hear this lesson read aloud, and press it again to pause. Then press the Tab key "
+     "to move into the text and read a line with the Down Arrow.",
+     "Arrow the lesson list, press Tab to read, and the Spacebar to listen."),
+    ("Find your Kasa key, the Insert key or Caps Lock, hold it down and press T. You should hear the title of "
+     "this window, which tells you that you have found your Kasa key.",
+     "The Kasa key is Insert or Caps Lock, held down while you press another key."),
+    ("Press Control plus Alt plus K now to restart Kasa. You will hear the start sound, then Kasa is ready, and "
+     "you will come straight back here.",
+     "Control plus Alt plus K starts or restarts Kasa, and Kasa plus Q, pressed twice, turns it off."),
+    ("Press Kasa plus 1 to turn on keyboard help, then press the Up Arrow, the Tab key and a letter and listen "
+     "to what each one does. Press Kasa plus 1 again to turn it off.",
+     "Kasa plus 1 lets you explore any key, Kasa plus Shift plus F1 lists every command, and Kasa plus F1 opens "
+     "this course."),
+    ("Press Kasa plus Down Arrow to start reading, then press the Control key on its own to stop it. Now press "
+     "Kasa plus R to hear the last thing again.",
+     "Control stops the speech, the Shift key pauses it, and Kasa plus R repeats the last thing said."),
+    ("Press Kasa plus L to hear this line, then Kasa plus Comma for a word, and Kasa plus Period twice quickly to "
+     "spell a letter as a word, like alpha for A.",
+     "Kasa plus Down Arrow reads to the end; Kasa plus L, Comma and Period read a line, a word and a letter."),
+    ("Press the Tab key a few times to move through the buttons and boxes of a window, listening to what each "
+     "one is, then Shift plus Tab to step back.",
+     "Tab moves forward through a window and Shift plus Tab back; Kasa plus Backspace returns you to where you "
+     "were."),
+    ("Open a text box, press Kasa plus 2 to turn on letter echo, and type your name to hear each letter. Then "
+     "arrow back over it with the Left and Right arrows to check it.",
+     "Kasa plus 2 and Kasa plus 3 control letter and word echo, and the arrows read your text back to check it."),
+    ("Press Kasa plus Page Up a few times to speed the voice up, then Kasa plus Page Down to slow it down, and "
+     "Kasa plus V to step through the voices on your computer.",
+     "Kasa plus Page Up and Page Down change the speed, and Kasa plus V changes the voice."),
+    ("Open any web page, press the Down Arrow to read it a line at a time, and when you reach a box to type in, "
+     "press Enter to switch to focus mode and Escape to come back.",
+     "On a page you read with the arrows in browse mode; Enter on a box, or Kasa plus Space, switches to focus "
+     "mode for typing."),
+    ("On a web page, press H to jump to the next heading and Shift plus H for the previous one, then press K to "
+     "jump between the links.",
+     "Single letters jump by kind, H for heading, K for link, B for button; add Shift to go back, and Kasa plus "
+     "F7 lists them all."),
+    ("On a page, press Kasa plus Control plus F, type a word you can see, and press Enter to jump to it. Then "
+     "hold Shift and press the Right Arrow to select, and Control plus C to copy.",
+     "Kasa plus Control plus F finds text, Shift with the arrows selects it, and Control plus C copies."),
+    ("Open WhatsApp, arrow up and down through your messages, and press Kasa plus Alt plus W to hear the newest "
+     "message you received.",
+     "The arrows move through chats and messages, Enter replies, and Kasa plus Alt plus W reads the newest "
+     "message."),
+    ("On a window or picture whose text is not being read, press Kasa plus O, then arrow through the recognised "
+     "text and press Escape when you are done.",
+     "Pictures are described as you reach them; Kasa plus O reads text by recognition, and Kasa plus Shift plus P "
+     "opens the Document Reader."),
+    ("On a screen that is hard to read, press Kasa plus Shift plus I to have Kasa describe what you are on. Kasa "
+     "will ask before it sends any picture online.",
+     "Kasa plus Shift plus I describes the screen, Kasa plus Shift plus A asks a question about it, and nothing "
+     "is sent without your yes."),
+    ("Press Kasa plus A, wait for the tone, and say what time is it. Then try once more and say open Notepad.",
+     "Kasa plus A starts the assistant; speak in plain words, and it asks before anything that closes a window "
+     "or locks the computer."),
+    ("Press Kasa plus N to turn on screen exploring, move around with the arrows to hear what is there, and "
+     "press Escape to leave.",
+     "Kasa plus N explores the screen by touch, Kasa plus Alt plus O turns the magnifier on, and HID braille "
+     "displays connect with Kasa plus Control plus Alt plus B."),
+    ("Press Kasa plus Shift plus N to open your recent notifications, arrow through them newest first, and press "
+     "Escape to close.",
+     "Kasa plus Shift plus N reviews notifications and Kasa plus Alt plus V the clipboard history, with extra "
+     "reading keys built for Excel and terminals."),
+    ("When you are ready for this one, bring REAPER or VirtualDJ to the front and press Kasa plus Alt plus Shift "
+     "plus V to hear the full set of music keys before you set up the bridge.",
+     "Kasa has its own bridges for REAPER and VirtualDJ; set them up once, then dedicated keys read the tracks, "
+     "the decks and the mixer."),
+    ("Press Kasa plus Control plus Shift plus K to open the profile chooser, and if you know JAWS or NVDA, pick "
+     "Kasa Classic or Kasa Navigator so your keys feel familiar.",
+     "Kasa plus Control plus Shift plus K switches keyboard profiles, Kasa plus Shift plus F1 is the full "
+     "command list, and Kasa plus F1 reopens this course."),
+)
+
+
+def _lesson_paragraphs(teach, practice):
+    """A lesson's teaching paragraphs followed by its hands-on step and recap, as display and speech both use."""
+    try_it, recap = practice
+    return tuple(teach) + (f"Try it now. {try_it}", f"Recap. {recap}")
+
+
+# The public lessons: teaching text plus the practice step and recap folded in. Still (title, paragraphs) pairs,
+# so everything that reads CHAPTERS keeps working.
+CHAPTERS = tuple(
+    (title, _lesson_paragraphs(paragraphs, PRACTICE[i]))
+    for i, (title, paragraphs) in enumerate(_TEACH)
+)
+
 # Kept as an alias so older references and tests that say SECTIONS still work.
 SECTIONS = CHAPTERS
+
+# Academy-ready: a course is a name, a short description and its lessons (each a (title, paragraphs) pair, the
+# same shape as CHAPTERS). "Getting started" is the first course. Future people can add more courses here, for
+# example a deeper web course or a music-production course, and present them through the same window and helpers
+# to grow Kasa into a learning academy. The helpers below operate on the default (first) course.
+COURSES = (
+    ("Getting started", "Learn Kasa from the beginning, one hands-on lesson at a time.", CHAPTERS),
+)
 
 
 def chapter_titles() -> list:
