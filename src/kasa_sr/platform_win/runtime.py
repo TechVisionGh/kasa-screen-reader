@@ -11877,7 +11877,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if words:
                 self._override_text = words + ". " + node.to_summary()
         elif app == "msaccess":
+            raw_name = node.name
             info = self._office("access", node.name)
+            try:  # diagnostic: what Access exposes per move, to build datasheet reading and find duplicates
+                self.log("access focus: role=%s raw=%.70r replace=%.70r suffix=%r status=%.40r"
+                         % (getattr(node.role, "name", node.role), raw_name,
+                            (info.replace_name if info else None), (info.suffix if info else None),
+                            node.item_status))
+            except Exception:
+                pass
             if info:
                 if info.replace_name:
                     node.name = info.replace_name

@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.39": "Groundwork for better Microsoft Access reading. This build adds a quiet diagnostic that records what Access exposes as you move through a datasheet, so the next step can read the column, the value and the record clearly and stop any double reading.",
     "0.56.38": "When you choose a Speech output device, Kasa's sounds now follow it too, not just the speech. The start and exit chimes and the mode and progress beeps play on the card you picked, so the whole sound scheme comes from one place, the way NVDA does.",
     "0.56.37": "The Speech output device setting now actually moves the Eloquence voice to the card you choose. Eloquence was refusing to hand its audio to Kasa because of an internal setup-order issue, so it kept playing on the default card. Fixed, so picking a card sends Eloquence there.",
     "0.56.36": "Fixes why the sound-card setting had no effect for some testers. The Eloquence voice helper was loading an old cached copy of its own code, so the newest audio routing never actually ran. It now reloads whenever that code changes, so the sound-card work and its checks take effect.",
