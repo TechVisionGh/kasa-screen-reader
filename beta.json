@@ -1,10 +1,10 @@
 {
-  "version": "0.56.59",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.59/KasaSetup-0.56.59-x64.exe",
-  "sha256": "32656f562676a62fa1d8c2d25fdd0ebc55b5926d04b06999f7176a6bd32110ec",
-  "notes": "Eloquence is much louder: Kasa boosts it two and a half times, with a soft limit so it does not crackle. Change it in Kasa settings, Speech, Eloquence loudness boost: 100 means no boost, up to 600.",
+  "version": "0.56.60",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.60/KasaSetup-0.56.60-x64.exe",
+  "sha256": "402ded6840ac8d457c1062d2e2a2b8702ad96345df25c61d4ee2e11233e0ac12",
+  "notes": "New: Kasa Academy, on Kasa plus F1. Eight courses, from the Kasa key to typing, Windows, the web and staying safe, with practice Kasa checks, questions, saved progress and certificates. And Kasa plus Alt plus U lists what changed in every version.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.59/KasaSetup-0.56.59-x86.exe",
-    "sha256": "c69ec99bf04610366eaa50205667e67c2b03df40d17bb2357e67f847ba532850"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.60/KasaSetup-0.56.60-x86.exe",
+    "sha256": "850f7422c3639f4c6d5304746c06ee6b0cb63bec0b835118844e2de8b03eda45"
   }
 }
