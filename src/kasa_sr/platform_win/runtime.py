@@ -381,12 +381,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # ------------------------------------------------------------------ updates
     def _update_check_later(self) -> None:
-        """When Kasa starts, and every six hours while it runs: look for a newer Kasa and ask before installing."""
+        """When Kasa starts, and every 30 minutes while it runs (beta testers) or every six hours: look for a newer
+        Kasa and ask before installing. Beta builds come out several times a day, and six hours was too slow."""
         def run():
             time.sleep(10)  # after the first announcement
             while not self._stop.is_set():
                 self._check_and_ask()
-                if self._stop.wait(6 * 3600):
+                hours = 0.5 if getattr(self.sr.settings, "beta_updates", False) else 6
+                if self._stop.wait(hours * 3600):
                     return
         threading.Thread(target=run, name="kasa-update-check", daemon=True).start()
 
@@ -2883,10 +2885,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             from .. import __version__
             from ..core import updater
             try:
-                info = getattr(self, "_update", None) or updater.check(__version__, beta=bool(getattr(self.sr.settings, 'beta_updates', False)))
+                # Always look again: the version found when Kasa started may no longer be the newest.
+                info = updater.check(__version__, beta=bool(getattr(self.sr.settings, 'beta_updates', False)))
             except Exception:
-                self.say("Could not check for updates. Check the internet connection.", SpeechPriority.DIRECT_REQUEST)
-                return
+                info = getattr(self, "_update", None)
+                if info is None:
+                    self.say("Could not check for updates. Check the internet connection.", SpeechPriority.DIRECT_REQUEST)
+                    return
             if not info:
                 self.say(f"Kasa is up to date, version {__version__}.", SpeechPriority.DIRECT_REQUEST)
                 return
