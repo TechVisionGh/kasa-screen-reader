@@ -194,6 +194,13 @@ public static class KasaEciHost {
         IntPtr h = eciNewEx(dialect);
         if (h == IntPtr.Zero) h = eciNew();
         if (h == IntPtr.Zero) { Say("ERR eciNew failed"); return; }
+        // Register the waveform and index callback BEFORE asking ECI to write into our buffer. Without a callback
+        // registered, ECI has no way to hand samples back, so eciSetOutputBuffer is refused (it returned 0) and
+        // the voice keeps playing to the default device. With the callback first, buffer mode engages and the
+        // audio flows through our waveOut to the chosen sound card.
+        keepAlive = new EciCallback(OnEci);
+        bool marks = false;
+        try { eciRegisterCallback(h, keepAlive, IntPtr.Zero); marks = true; } catch (Exception) { }
         int devIndex = ResolveDevice(device);
         int woRes = -99, sob = -99;  // for the diagnostic line below, so a tester log shows what the device did
         if (devIndex >= 0) {
@@ -217,9 +224,6 @@ public static class KasaEciHost {
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
         reader.IsBackground = true; reader.Start();
-        keepAlive = new EciCallback(OnEci);
-        bool marks = false;
-        try { eciRegisterCallback(h, keepAlive, IntPtr.Zero); marks = true; } catch (Exception) { }
         Say("READY " + eciGetVoiceParam(h, 0, 2));
         bool speaking = false;
         int phrase = 0;
