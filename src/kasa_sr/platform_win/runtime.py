@@ -12129,7 +12129,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if access_base:
                     now = time.monotonic()
                     last = getattr(self, "_access_said_base", None)
-                    if last is not None and last[0] == access_base and now - last[1] < 1.5:
+                    if last is not None and last[0] == access_base and now - last[1] < 3.0:
+                        # Two consecutive reads of the same column+value are always Access's paired events for
+                        # one cell - navigating to it again means passing through another cell first, which
+                        # resets this. Access sometimes delivers the second signal over a second late, so allow
+                        # a generous window; a genuine return to the cell after 3s is re-read.
                         return  # the same datasheet cell was just spoken: drop Access's duplicate event
                     self._access_said_base = (access_base, now)
             if sr.settings.debug_log and node.app_name.lower().removesuffix(".exe") == "msaccess":
