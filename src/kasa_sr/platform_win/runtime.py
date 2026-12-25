@@ -343,6 +343,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("ai_ask", lambda: self._ai_start(self._ai_ask, ""))
         im.register_handler("ai_agent", lambda: self._ai_start(self._ai_agent, ""))
         im.register_handler("transcribe_audio", lambda: self._ai_start(self._transcribe_audio, ""))
+        im.register_handler("transcribe_all_voice", lambda: self._ai_start(self._transcribe_all_voice, ""))
         im.register_handler("ai_accept_label", self._ai_accept_label)
         im.register_handler("ai_cloud_toggle", self._ai_cloud_toggle)
         im.register_handler("ai_set_key", lambda: self._ai_start(self._ai_set_key, ""))
@@ -6628,26 +6629,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.say("Working on it. Press any key to stop me." if listen is None else "Working on it.",
                  SpeechPriority.DIRECT_REQUEST)
         self.log(f"AI agent: task of {len(task)} letters, model {model}")  # never the task itself
-        agent = Agent(claude_model_call(key, model, router.http), host)
+        # A follow-up within 15 minutes continues the same conversation ("now do the same for my sister").
+        previous = getattr(self, "_agent_session", None)
+        if previous is not None and time.monotonic() - previous[1] < 900:
+            agent = previous[0]
+            agent.host, agent.model = host, claude_model_call(key, model, router.http)
+        else:
+            agent = Agent(claude_model_call(key, model, router.http), host)
         answer = agent.run(task.strip())
+        self._agent_session = (agent, time.monotonic())
         self.log(f"AI agent: finished after {len(agent.actions)} actions")
         if listen is not None:
             return answer
         self._show_text_for_review("Kasa AI", answer)
         return None
 
-    def _transcribe_audio(self) -> None:
-        """Write out what is said in a voice message, or in whatever plays next. Kasa listens to the sound the
-        computer plays (WASAPI loopback), keeps quiet meanwhile so it does not hear itself, and recognizes it on
-        this computer. Languages Kasa's recognizer does not know can go to Gemini, if you chose Gemini."""
-        from ..apps import wa_actions as wa
-        from ..apps.whatsapp import is_whatsapp
+    def _transcriber(self, node):
+        """(local recognizer ready, Gemini provider or None) for writing out speech, or None with what to say."""
         from ..speech import natural_listen
-        from .loopback import loudness, record_until_quiet, wav_bytes
-        node = self._focus_node()
-        if self.sr.security.private_mode or (node is not None and node.is_protected):
-            self.say("Not in private mode or a password box.", SpeechPriority.DIRECT_REQUEST)
-            return
         local = natural_listen.ready()
         router = self._router()
         gemini = None
@@ -6655,42 +6654,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                                    getattr(self.sr.settings, "ai_cloud_for_pictures", False)):
             own = router.cloud()
             gemini = own if hasattr(own, "ask_audio") else None
-        if not local and gemini is None:
-            self.say("To transcribe, turn on accurate speech recognition in Kasa's speech settings, so Kasa can "
-                     "recognize speech on this computer.", SpeechPriority.DIRECT_REQUEST)
-            return
-        reader = self.sr_reader()
-        row = getattr(reader, "last_focus_el", None)
-        whatsapp = node is not None and is_whatsapp(node.app_name)
+        return local, gemini
+
+    def _capture_and_write_out(self, start_sound, local, gemini, wait: float, since: float) -> tuple:
+        """Play (``start_sound``), listen with Kasa quiet, and write out what was said: (text, problem)."""
+        from ..speech import natural_listen
+        from .loopback import loudness, record_until_quiet, wav_bytes
         engine = self.sr.speech
-        self._assistant_speak_and_wait("Listening to the voice message. I will be quiet until it ends." if whatsapp
-                                       else "Play the sound now. I will be quiet and listen until it goes quiet.")
-        since = time.monotonic()
 
         def canceled():
             return getattr(self, "_last_key_time", 0.0) > since + 0.3 or self._stop.is_set()
 
         before_mode = engine.speech_mode
-        samples = []
         try:
             engine.speech_mode = "off"  # Kasa must not hear (and write out) its own voice
-            if whatsapp and row is not None:
-                threading.Timer(0.3, lambda: self._wa_press(reader, [row], wa.PLAY, "play")).start()
-            samples = record_until_quiet(canceled, wait_for_sound=8.0 if whatsapp else 15.0)
+            if start_sound is not None:
+                threading.Timer(0.3, start_sound).start()
+            samples = record_until_quiet(canceled, wait_for_sound=wait)
         except Exception as exc:
             self.log("transcribe: could not capture the sound:\n" + traceback.format_exc())
-            engine.speech_mode = before_mode
-            self.say(f"Kasa could not listen to the sound: {exc}", SpeechPriority.DIRECT_REQUEST)
-            return
+            return "", f"Kasa could not listen to the sound: {exc}"
         finally:
             engine.speech_mode = before_mode
         seconds = len(samples) / 16000
         self.log(f"transcribe: {seconds:.0f} s of sound captured")  # never the words
+        if canceled():
+            return "", "Stopped."
         if loudness(samples) < 0.001:
-            self.say("I heard nothing play. On a voice message, check that the sound is on and try again."
-                     if not canceled() else "Stopped.", SpeechPriority.DIRECT_REQUEST)
-            return
-        self.say("Writing it out.", SpeechPriority.DIRECT_REQUEST)
+            return "", "I heard nothing play. Check that the sound is on and try again."
         text = ""
         if local:
             try:
@@ -6706,10 +6697,94 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                         wav_bytes(samples)) or text
             except Exception:
                 self.log("transcribe: Gemini failed:\n" + traceback.format_exc())
+        return text, ("" if text else "I could not make out any words.")
+
+    def _transcribe_ready(self):
+        node = self._focus_node()
+        if self.sr.security.private_mode or (node is not None and node.is_protected):
+            self.say("Not in private mode or a password box.", SpeechPriority.DIRECT_REQUEST)
+            return None
+        local, gemini = self._transcriber(node)
+        if not local and gemini is None:
+            self.say("To transcribe, turn on accurate speech recognition in Kasa's speech settings, so Kasa can "
+                     "recognize speech on this computer.", SpeechPriority.DIRECT_REQUEST)
+            return None
+        return node, local, gemini
+
+    def _transcribe_audio(self) -> None:
+        """Write out what is said in a voice message, or in whatever plays next. Kasa listens to the sound the
+        computer plays (WASAPI loopback), keeps quiet meanwhile so it does not hear itself, and recognizes it on
+        this computer. Languages Kasa's recognizer does not know can go to Gemini, if you chose Gemini."""
+        from ..apps import wa_actions as wa
+        from ..apps.whatsapp import is_whatsapp
+        ready = self._transcribe_ready()
+        if ready is None:
+            return
+        node, local, gemini = ready
+        reader = self.sr_reader()
+        row = getattr(reader, "last_focus_el", None)
+        whatsapp = node is not None and is_whatsapp(node.app_name)
+        self._assistant_speak_and_wait("Listening to the voice message. I will be quiet until it ends." if whatsapp
+                                       else "Play the sound now. I will be quiet and listen until it goes quiet.")
+        since = time.monotonic()
+        press = (lambda: self._wa_press(reader, [row], wa.PLAY, "play")) if whatsapp and row is not None else None
+        text, problem = self._capture_and_write_out(press, local, gemini, 8.0 if whatsapp else 15.0, since)
         if not text:
-            self.say("I could not make out any words.", SpeechPriority.DIRECT_REQUEST)
+            self.say(problem, SpeechPriority.DIRECT_REQUEST)
             return
         self._show_text_for_review("Transcript", ("Voice message says: " if whatsapp else "Transcript: ") + text)
+
+    def _transcribe_all_voice(self) -> None:
+        """Every voice message on screen in the open WhatsApp chat, oldest first, written out one after another
+        with who sent it and when."""
+        from types import SimpleNamespace
+        from ..apps.chat_rows import tidy_row_for_speech
+        from ..apps.whatsapp import is_whatsapp
+        ready = self._transcribe_ready()
+        if ready is None:
+            return
+        node, local, gemini = ready
+        if node is None or not is_whatsapp(node.app_name):
+            self.say("Open a WhatsApp chat first.", SpeechPriority.DIRECT_REQUEST)
+            return
+        reader = self.sr_reader()
+        root = reader.foreground_root()
+        buttons = []
+        try:
+            uia = reader._uia
+            found = root.FindAll(4, uia.CreatePropertyCondition(30003, 50000))
+            for i in range(min(found.Length if found else 0, 800)):
+                b = found.GetElement(i)
+                name = " ".join((b.CurrentName or "").lower().split())
+                if ("play" in name and ("voice" in name or "audio" in name)) and not b.CurrentIsOffscreen:
+                    buttons.append(b)
+        except Exception:
+            self.log("transcribe all:\n" + traceback.format_exc())
+        if not buttons:
+            self.say("No voice messages are on screen in this chat.", SpeechPriority.DIRECT_REQUEST)
+            return
+        buttons.sort(key=lambda b: b.CurrentBoundingRectangle.top)
+        self._assistant_speak_and_wait(f"{len(buttons)} voice message{'s' if len(buttons) != 1 else ''} on screen. "
+                                       "I will play each one and stay quiet. Press any key to stop.")
+        since = time.monotonic()
+        lines = []
+        for n, button in enumerate(buttons, 1):
+            row = reader.message_row_of(button)
+            label = ""
+            try:
+                label = tidy_row_for_speech(row.CurrentName or "") if row is not None else ""
+            except Exception:
+                pass
+            press = (lambda b=button: reader.activate(SimpleNamespace(handle=b)))
+            text, problem = self._capture_and_write_out(press, local, gemini, 8.0, since)
+            if problem == "Stopped.":
+                break
+            who = label[:80] if label else f"Voice message {n}"
+            lines.append(f"{who}: {text or problem}")
+        if not lines:
+            self.say("Stopped.", SpeechPriority.DIRECT_REQUEST)
+            return
+        self._show_text_for_review("Voice messages", "\n".join(lines))
 
     def _suggest_label(self, node: AccessibleNode) -> None:
         """Unlabelled button or field: guess a label (AI if available, else nearby OCR text)."""
@@ -14926,6 +15001,46 @@ class _AgentHost:  # pragma: no cover - needs Windows
             return text[-20000:]
         except Exception:
             return ""
+
+    _DETAILS = "kasa_details"  # Windows Credential Manager, like the AI keys: never a file, never the log
+
+    def details(self) -> dict:
+        import json as _json
+        from ..ai.providers import load_key
+        try:
+            data = _json.loads(load_key(self._DETAILS) or "{}")
+            return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def remember(self, field: str, value: str) -> None:
+        import json as _json
+        from ..ai.providers import save_key
+        data = self.details()
+        data[field] = value
+        save_key(self._DETAILS, _json.dumps(data))
+
+    def forget(self) -> None:
+        from ..ai.providers import save_key
+        save_key(self._DETAILS, "{}")
+
+    def read_page(self) -> str:
+        rt = self.rt
+        reader = rt.sr_reader()
+        doc, _ = reader.web_document_for_focus()
+        if doc is not None:
+            buffer = reader.build_browse_buffer(doc)
+            return "\n".join((i.name or "") for i in buffer.items if not i.protected and (i.name or "").strip())
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            el = getattr(reader, "last_focus_el", None)
+            if el is not None and not el.CurrentIsPassword:
+                pat = el.GetCurrentPattern(reader.TEXT_PATTERN_ID)
+                if pat:
+                    return pat.QueryInterface(IUIAutomationTextPattern).DocumentRange.GetText(40000) or ""
+        except Exception:
+            pass
+        return reader.visible_text(getattr(reader, "last_focus_el", None)) or ""
 
     def confirm(self, question: str) -> bool:
         if self.listen is not None:
