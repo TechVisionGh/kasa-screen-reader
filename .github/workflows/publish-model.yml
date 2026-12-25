@@ -1,0 +1,23 @@
+name: Publish Akan speech model
+on:
+  push:
+    branches: [models-upload]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join and check
+        run: |
+          cat akan.part0 akan.part1 akan.part2 akan.part3 > kasa-whisper-small-akan-int8.tar.bz2
+          echo "774c08a64d86df0a2617e9f3f18a6eda1d216e9636ec0a1c833df4a12d266116  kasa-whisper-small-akan-int8.tar.bz2" | sha256sum -c -
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create models-akan-1 kasa-whisper-small-akan-int8.tar.bz2 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Offline Akan (Twi) speech recognition model" \
+            --notes "Optional download for Kasa Screen Reader. Whisper Small fine-tuned for Akan by WAXAL (waxal-benchmarking/whisper-small-waxal-aka, CC BY 4.0), converted to ONNX int8 for sherpa-onnx. SHA-256 774c08a64d86df0a2617e9f3f18a6eda1d216e9636ec0a1c833df4a12d266116."
