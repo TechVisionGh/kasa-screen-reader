@@ -1,10 +1,10 @@
 {
-  "version": "0.56.52",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.52/KasaSetup-0.56.52-x64.exe",
-  "sha256": "165ee617a8ffc075cb1b7d35aeb40f9cf051b9f0de5f7c6ae7b2d9da0262ee30",
-  "notes": "Kasa can now listen in Twi, with no internet: Kasa plus K, Tools, Speech recognition. Pressing OK with accurate recognition on now downloads it, and a quiet microphone is made louder so Kasa hears you.",
+  "version": "0.56.53",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.53/KasaSetup-0.56.53-x64.exe",
+  "sha256": "82e8de039f8a1d9c3d8a3c6ade97ff3f4a026325c707d3b3034dafc0dc0c1904",
+  "notes": "New: a Twi voice that works without the internet, in Download natural voices; choose Natural Twi to hear Kasa in Twi. And Kasa plus Control plus Shift plus T translates a document into Twi and reads it in the Twi voice.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.52/KasaSetup-0.56.52-x86.exe",
-    "sha256": "dc499082475f17927d676d9d9855e1c32def6e8339e69b7fb22ef4dc6c2ebe2f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.53/KasaSetup-0.56.53-x86.exe",
+    "sha256": "ffd22a7b6e71750ba3d93c744deca4d95dd0b4681e435db42732d3c92b9ab4cc"
   }
 }
