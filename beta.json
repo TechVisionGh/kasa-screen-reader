@@ -1,10 +1,10 @@
 {
-  "version": "0.56.86",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.86/KasaSetup-0.56.86-x64.exe",
-  "sha256": "6f0a025cb98acc93f05e2854aab3b94d62950669a7e0a4d3c0838457d83cab55",
-  "notes": "Windows plus M works again with Kasa running. After opening Read more, Kasa sometimes put focus back on the WhatsApp message, and that brought WhatsApp back up straight after you minimised it.",
+  "version": "0.56.88",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.88/KasaSetup-0.56.88-x64.exe",
+  "sha256": "826a82253dea6965a615b3da16726d5e09ed843802213371369f28fab5fe15e5",
+  "notes": "WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.86/KasaSetup-0.56.86-x86.exe",
-    "sha256": "7e4017d9ded67ea2cbd922bf5e5b9a9cf89bd2f71e102ef3efd987a979953b1a"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.88/KasaSetup-0.56.88-x86.exe",
+    "sha256": "50b47eec5ef9781038876bc5210353592d04a823031419913f1b426e5e50fcd3"
   }
 }
