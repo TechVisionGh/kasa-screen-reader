@@ -110,8 +110,14 @@ class TwiWords:
         return added
 
     # ------------------------------------------------------------------ speaking
-    def apply(self, text: str) -> str:
-        table = self.entries()
+    def apply(self, text: str, mine_only: bool = False) -> str:
+        """``mine_only``: only the words you set yourself (the Africa-TTS voices say English words in English, so
+        Gemini's Twi spellings of English words would make them worse)."""
+        if mine_only:
+            with self._lock:
+                table = dict(self.mine)
+        else:
+            table = self.entries()
         if not table:
             return text
 

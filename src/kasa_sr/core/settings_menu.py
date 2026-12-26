@@ -36,6 +36,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("classic_escape_feedback", "Classic: announce Escape"),
         ("navigator_command_feedback", "Navigator: speak command keys"),
         ("interrupt_on_typing", "Stop speech when you type"),
+        ("notifications_wait_for_typing", "Notifications wait while I type, then are read whole"),
         ("vdj_headphone_setup_confirmed", "VirtualDJ: I tested separate headphone and master outputs"),
         ("vdj_two_deck_mode", "VirtualDJ: two-deck Enter and Shift Space workflow"),
         ("vdj_guard_native_load_keys", "VirtualDJ: protect Control Left and Right when loading decks"),

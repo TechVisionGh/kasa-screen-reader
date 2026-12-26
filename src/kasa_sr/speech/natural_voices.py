@@ -277,6 +277,8 @@ def engine(model: str):
 
 _references: Dict[int, tuple] = {}
 _phonetic = None
+#: The native speakers' approved fixes (twi_pronunciations.TwiPronunciations), set by the runtime.
+PRONUNCIATIONS = None
 
 
 def afritts_reference(speaker: int):
@@ -327,7 +329,10 @@ def afritts_generate(voice: "Voice", text: str, speed: float):
     config.reference_sample_rate = rate
     # 0.3 is the model's own default and gave steadier Twi than sherpa's 0.7; a fixed seed makes a word sound
     # the same every time it is read.
-    ipa = afritts_phonetic().to_ipa(text)
+    phonetic = afritts_phonetic()
+    if PRONUNCIATIONS is not None:
+        phonetic.fixes = PRONUNCIATIONS.fixes()
+    ipa = phonetic.to_ipa(text)
     config.extra = {"temperature": "0.3", "seed": "7", "max_frames": str(afritts_max_frames(ipa))}
     audio = tts.generate(ipa, config)
     # The model has no speed control of its own, so Kasa's rate is applied afterwards, keeping the pitch.

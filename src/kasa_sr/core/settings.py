@@ -119,6 +119,8 @@ class UserSettings:
     diagnostics_id: str = ""            # random number for this installation, so its reports can be read together
     speech_gaps: bool = True            # pause between name, role and state, like NVDA
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
+    notifications_wait_for_typing: bool = True  # a notification waits while you type and is said whole after
+    typing_pause_ms: int = 1500         # how long a pause in typing must be before waiting notifications are said
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
     whatsapp_hide_numbers: bool = True  # "Maybe Ama +233 ..." is read "Ama" (Kasa+Shift+U)
     # Before Send, Pay or Confirm on a money screen: hear the amount in words and the number in groups.

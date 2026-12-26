@@ -188,6 +188,9 @@ class TwiPhonetic:
         self.english = english or EnglishLexicon()
         self.symbols = frozenset("".join(vocab)) if vocab is not None else None
         self.twi_words = set(TWI_COMMON) | {strip_tone(w.casefold()) for w in extra_twi}
+        #: Approved fixes from native speakers (twi_pronunciations.py): a phrase or word, lower case, to a Twi
+        #: respelling or "ipa:" and symbols. They win over every rule.
+        self.fixes: Dict[str, str] = {}
 
     # ---------------------------------------------------------------- deciding the language of each word
     def word_language(self, word: str) -> str:
@@ -236,6 +239,13 @@ class TwiPhonetic:
         return out
 
     def to_ipa(self, text: str) -> str:
+        whole = " ".join((text or "").split()).casefold()
+        fix = self.fixes.get(whole) or self.fixes.get(whole.rstrip(".?!"))
+        if fix:
+            if fix.startswith("ipa:"):
+                result = self._known(fix[4:].strip())
+                return result if not result or result[-1] in ".!?" else result + "."
+            text = fix + (text.rstrip()[-1] if text.rstrip()[-1:] in ".?!" else "")
         tokens = self.words(text)
         words = [t for t in tokens if t[:1] not in ".,!?;:"]
         kinds = iter(self.languages([w.lstrip("\x00") if w.startswith("\x00") else w for w in words]))
@@ -248,6 +258,10 @@ class TwiPhonetic:
             kind = next(kinds)
             if token.startswith("\x00"):
                 sound = "".join(_LETTERS.get(ch, "") for ch in token[1:])
+            elif token.casefold() in self.fixes:
+                fix = self.fixes[token.casefold()]
+                sound = fix[4:].strip() if fix.startswith("ipa:") else " ".join(
+                    twi_word_ipa(strip_tone(w.casefold())) for w in fix.split())
             else:
                 low = strip_tone(token.casefold())
                 sound = (self.english.ipa(low) if kind == "eng" else None) or twi_word_ipa(low)

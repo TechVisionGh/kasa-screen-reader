@@ -165,3 +165,37 @@ vowels, so a native speaker's ear decides whether these are good enough.
 
 **Still to do:** typing echo on the usual voice (Batch 3), the native-speaker tool and pronunciation database
 (Batch 2), and the start of each phrase, where "Mepa" is still often heard as "nnipa".
+
+## Batch 2 done (0.56.78, beta): the native-speaker review tool and the pronunciation database
+
+**Kasa menu, Preferences, Twi pronunciation review** (keyboard only, every step read aloud):
+
+1. **Review the test phrases.** This is the 45-item benchmark: your 17 phrases, 21 everyday words and 7 mixed
+   Twi and English sentences. Items marked wrong come first.
+2. For each item the Africa-TTS voice says it, and you choose:
+   - **Right**: approved.
+   - **Wrong: I will type how it should sound**: you type a respelling in Twi letters, hear it at once, and keep it,
+     try another, or undo it.
+   - **Wrong: I will say it myself**: Kasa records 4 seconds after a beep and keeps the recording beside the entry.
+   - **Wrong, no fix for now**, **Hear it again**, **Skip**, **Stop reviewing**.
+3. **Check any word or sentence**: type anything and judge it the same way.
+4. **Change the speaker**: review with any of the six voices.
+5. **Export my corrections to send**: writes a folder in Documents, Kasa Twi corrections, with the entries and
+   recordings. Nothing is sent by itself.
+6. **How far we are**: approved, wrong and not yet checked. When every benchmark item is approved, the voice has
+   passed the native-speaker test, the gate in your report for calling it production-ready.
+
+**The database** (`speech/twi_pronunciations.py`, twi_pronunciations.json in Kasa's settings folder):
+
+- Each entry has a status: approved, unverified or wrong.
+- **Only approved entries change the voice.**
+- Suggestions (from Gemini or rule experiments) are stored as unverified and can never replace an approved entry.
+- A fix that is later marked wrong stops being used, but is kept on record (`rejected_fix`).
+- KTPE applies approved fixes before every rule, for a whole phrase or a single word. A fix is a Twi respelling or
+  `ipa:` symbols for experts.
+- Gemini's Twi spellings of English words ("desktop" written "dɛskitɔp") are no longer used for the Africa-TTS
+  voices, because they say English words in English. They still serve the older Twi voice.
+
+**How corrections become rules (next):** once a few approved fixes share a pattern (for example a doubled vowel
+between consonants, or a phrase-initial m), the pattern becomes a KTPE rule. The rule is checked against every
+approved item, and the item-only fix is then removed.

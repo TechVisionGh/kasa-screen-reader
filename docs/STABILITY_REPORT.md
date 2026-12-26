@@ -192,4 +192,62 @@ Run each of these on the beta before promoting the version to stable:
 - **Watchdog (batch 4):** `core/watchdog.py` and `core/focus_watch.py` check focus and speech health and recover each one separately. Ctrl+Alt+K restarts speech.
 - **Performance targets:** `tests/test_performance_stress.py` measures the median, 95th and 99th percentiles of speech start (target 80 ms) and speech cancellation (target 30 ms), under load as well.
 
-Next: batch 2, speech stability. The owner chose it first.
+## Batch 2: speech stability while typing (0.56.78, beta)
+
+### Root causes found in the code and the owner's log
+
+1. **Notifications started between two letters and were cut off by the next one.** A notification (a WhatsApp
+   toast, for example) waited only while a letter was sounding. In the short gap before the next key it started,
+   then the next key stopped it mid-word. Anything that arrived during typing was heard as broken pieces of
+   speech. This matches the owner's "speech breaking and coming back in mid typing". Background speech (update
+   progress, tips) behaved the same way.
+2. **A cancellation was sent for every key, even when nothing was sounding.** `stop_for_typing` always called the
+   synthesizer's cancel. With Eloquence that is a stop plus a reset of the sound card's queue in the helper
+   process for every letter: needless work in the audio path, and a possible cause of clicks and of lost starts of
+   letters. The owner's log had 2,375 cancellations in a few hours.
+3. **A typed letter was not marked as key feedback.** A focus or text-change announcement caused by the same key
+   could therefore replace the letter instead of waiting for it.
+4. **The log said "first phrase after 500 s quiet" before nearly every phrase.** Speech that was cut off never
+   reset the quiet timer. The log was misleading, not the speech.
+
+### Changes
+
+- `speech/speech_engine.py`:
+  - While you type, a notification waits and is said whole once you pause for 1.5 seconds. A notification that a
+    key cut off is kept and said again from the start, not lost.
+  - Duplicate notices are said once, and at most 20 are kept.
+  - Background speech always waits for a pause in typing.
+  - No cancellation is sent when the synthesizer is already quiet.
+  - At the end of each burst of typing, a **typing report** line goes to the log. It holds only counts and times,
+    never text: keys, speech cut, cancellations sent, notices held, kept whole and released, and the median and
+    slowest time from key to voice.
+- `platform_win/runtime.py`:
+  - Typed letters and words are spoken as key feedback.
+  - Key-to-voice time is measured from the keyboard hook's time stamp.
+  - Toast notifications use the wait.
+- Settings, Keyboard: **"Notifications wait while I type, then are read whole"**, on by default. `typing_pause_ms`
+  sets the pause (1500 ms by default, 300 to 5000).
+- `speech/backends.py`: the quiet timer is fixed.
+- Kasa's own app notifications (UIA notifications from the program you are in, such as search suggestions) are not
+  held, because they belong to what you are typing.
+
+### Tests
+
+- `tests/test_typing_speech_0_56_78.py` has 10 tests:
+  - a notice waits, then is said
+  - continued typing keeps it waiting
+  - a notice cut off by a key is said again whole
+  - the same notice twice is said once
+  - background speech waits
+  - the setting off behaves as before
+  - letters are never held
+  - a quiet synthesizer gets no cancel
+  - a letter that is sounding is still replaced
+  - the report has counts and no text
+- Two existing tests were updated for the new behaviour.
+- Full suite: 1636 passed, 16 skipped.
+
+### Measurements still needed (owner, on beta)
+
+Type for a minute with WhatsApp open, then Kasa reads the "typing report" lines. Those give the before and after
+numbers that the directive asks for: key-to-voice median and slowest, and how often speech was cut.
