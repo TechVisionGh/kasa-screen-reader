@@ -897,3 +897,7 @@ WhatsApp: a very long message is read as soon as its first Read more opens, and 
 ## 0.56.75 (26 December 2026)
 
 WhatsApp: when the arrow keys get stuck on a long message, Kasa now searches the whole chat for the next message. Before, it searched only around the long message and found nothing.
+
+## 0.56.76 (26 December 2026)
+
+WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching further out until it finds the next message in the direction you pressed, instead of stopping at the first small group of messages it finds.
