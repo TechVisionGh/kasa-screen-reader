@@ -869,3 +869,7 @@ WhatsApp: the arrow keys keep working after Read more. Kasa puts focus back on t
 ## 0.56.68 (26 December 2026)
 
 WhatsApp: when an arrow key does not move you, Kasa now really moves you to the next message (in 0.56.67 this failed with an error). Long messages also start almost a second sooner after Read more opens.
+
+## 0.56.69 (26 December 2026)
+
+WhatsApp: when an arrow key does not move you after Read more, Kasa now moves you to the next message even though WhatsApp leaves broken copies of the message in the chat. Before, one broken copy stopped the move.

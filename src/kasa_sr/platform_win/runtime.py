@@ -4551,19 +4551,39 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     last_key = reader.runtime_key(last)
                 except Exception:
                     last, last_key = None, None
+            def live_rows(top):
+                """The message rows under ``top``. After Read more WhatsApp leaves dead copies of a message in
+                the list; reading one failed with COM error -2147220991 and stopped the whole move (owner, 26
+                December). A dead copy is skipped."""
+                try:
+                    found = top.FindAll(4, condition)
+                    count = min(found.Length, 600)
+                except Exception:
+                    return []
+                rows = []
+                for i in range(count):
+                    try:
+                        item = found.GetElement(i)
+                        if "focusable-list-item" in (item.CurrentClassName or "").split():
+                            rows.append(item)
+                    except Exception:
+                        continue
+                return rows
+
+            def key_of(el):
+                try:
+                    return reader.runtime_key(el)
+                except Exception:
+                    return None
+
             for start in (last, getattr(reader, "last_focus_el", None)):
                 cur = start
                 for _ in range(10):
                     if not cur:
                         break
-                    found = cur.FindAll(4, condition)
-                    rows = []
-                    for i in range(min(found.Length, 600)):
-                        item = found.GetElement(i)
-                        if "focusable-list-item" in (item.CurrentClassName or "").split():
-                            rows.append(item)
+                    rows = live_rows(cur)
                     if len(rows) >= 2:
-                        keys = [reader.runtime_key(r) for r in rows]
+                        keys = [key_of(r) for r in rows]
                         here = None
                         if last_key in keys:
                             here = keys.index(last_key)
@@ -4585,7 +4605,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         target.SetFocus()
                         self.log("whatsapp: focus was on the conversation; back on a message")
                         return True
-                    cur = walker.GetParentElement(cur)
+                    try:
+                        cur = walker.GetParentElement(cur)
+                    except Exception:
+                        break  # a dead element: try the next starting point
         except Exception:
             self.log("whatsapp: back to messages failed:\n" + traceback.format_exc())
         return False
