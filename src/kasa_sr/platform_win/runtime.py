@@ -4601,7 +4601,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except Exception:
                     return None
 
-            for start in (last, getattr(reader, "last_focus_el", None)):
+            edge = None
+            for start in (getattr(reader, "last_focus_el", None), last):
                 cur = start
                 for _ in range(20):
                     if not cur:
@@ -4616,52 +4617,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         except Exception:
                             return False
                         return bool(text) and not (len(same_text) >= 20 and text.startswith(same_text))
-                    if len(rows) >= 2 and not any(other(r) for r in rows):
-                        rows = []  # only copies of this message (Read more): look further out (owner, 07:31)
                     if len(rows) >= 2:
                         keys = [key_of(r) for r in rows]
-                        here = None
-                        if last_key in keys:
-                            here = keys.index(last_key)
-                        else:
-                            # WhatsApp rebuilt the message (Read more): find it by its text, never jump away.
-                            node = getattr(self, "_loop_state", {}).get("last_node")
-                            probe = " ".join((getattr(node, "name", "") or "").split())[:60]
-                            if len(probe) >= 20:
-                                for i, r in enumerate(rows):
-                                    try:
-                                        if " ".join((r.CurrentName or "").split()).startswith(probe):
-                                            here = i
-                                            break
-                                    except Exception:
-                                        pass
-                        if here is None:
-                            self.log(f"whatsapp: not moved: this message not found among {len(rows)} rows")
-                            return False  # not sure where you are: never move you somewhere else
-                        # Step past copies of the same message (Read more leaves them) to the next real one.
-                        node = getattr(self, "_loop_state", {}).get("last_node")
-                        same = " ".join((getattr(node, "name", "") or "").split())[:60]
-                        step = -1 if up else 1
-                        at = here + step
-                        while 0 <= at < len(rows):
-                            try:
-                                text = " ".join((rows[at].CurrentName or "").split())
-                            except Exception:
-                                text = ""
-                            if text and not (len(same) >= 20 and text.startswith(same)):
-                                break
-                            at += step
-                        if not 0 <= at < len(rows):
-                            self.log(f"whatsapp: not moved: row {here + 1} of {len(rows)} is the last that way")
-                            return False  # already the first or last message: nothing to move to
-                        target = rows[at]
-                        target.SetFocus()
-                        self.log("whatsapp: focus was on the conversation; back on a message")
-                        return True
+                        here = keys.index(last_key) if last_key in keys else None
+                        if here is None and len(same_text) >= 20:
+                            # WhatsApp rebuilt the message (Read more): find it by its text.
+                            for i, r in enumerate(rows):
+                                try:
+                                    if " ".join((r.CurrentName or "").split()).startswith(same_text):
+                                        here = i
+                                        break
+                                except Exception:
+                                    pass
+                        if here is not None:
+                            step = -1 if up else 1
+                            at = here + step
+                            while 0 <= at < len(rows) and not other(rows[at]):
+                                at += step  # copies of this message, left by Read more
+                            if 0 <= at < len(rows):
+                                rows[at].SetFocus()
+                                self.log(f"whatsapp: moved to the next message (row {at + 1} of {len(rows)})")
+                                return True
+                            edge = (here + 1, len(rows))
+                        # Not here, or nothing that way in this group: the group may be one message's own box or
+                        # the chat list (owner, 26 December, 08:04). Keep looking further out.
                     try:
                         cur = walker.GetParentElement(cur)
                     except Exception:
                         break  # a dead element: try the next starting point
+            if edge:
+                self.log(f"whatsapp: not moved: row {edge[0]} of {edge[1]} is the last that way")
+                return False
             self.log(f"whatsapp: not moved: no list of messages found around focus (levels {seen['levels']}, "
                      f"focusable up to {seen['focusable']}, messages up to {seen['rows']}, kinds {len(kinds)})")
         except Exception:

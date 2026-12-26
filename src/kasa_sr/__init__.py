@@ -1,7 +1,7 @@
 """Kasa Screen Reader — Production-oriented Windows screen reader."""
 
 __app_name__ = "Kasa Screen Reader"
-__version__ = "0.56.75"
+__version__ = "0.56.76"
 __author__ = "Benjamin Ofori Ofankor & Kasa Screen Reader contributors"
 __license__ = "MIT"
 __copyright__ = "Copyright (c) 2026 Benjamin Ofori, Tech Vision GH Digital Solutions (Accra, Ghana)"

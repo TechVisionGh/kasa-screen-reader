@@ -147,6 +147,15 @@ which can be WhatsApp's box around a message rather than the message itself, and
 Fix (0.56.75): it filters on the element kinds recorded for real messages as they are read, climbs up to 20 levels,
 and logs what it found (levels, focusable elements, messages) whenever it cannot move.
 
+### Fifteenth round (owner's test at 08:04 to 08:05, on 0.56.75)
+
+The safety net now ran each time. It logged "row 1 of 2 is the last that way" and "this message not found among 23
+rows". It stopped at the first group with two or more messages, which could be one message's own box or the chat
+list.
+
+Fix (0.56.76): at each level outward, Kasa moves only if the group contains the current message **and** has
+another message in the direction of the key. Otherwise it keeps climbing, up to 20 levels.
+
 ### Changes
 
 | Change | File | Version |
