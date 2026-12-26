@@ -1,10 +1,10 @@
 {
-  "version": "0.56.84",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.84/KasaSetup-0.56.84-x64.exe",
-  "sha256": "4864fe9ed6634ab57aa3b8fe2817e5b3eaa282fba91a352c132ad15b8fd1dbba",
-  "notes": "The WhatsApp search helper now really starts. In 0.56.83 it closed at once, so WhatsApp could still freeze Kasa. If Kasa ever has to search by itself and it is slow, it stops searching for ten minutes instead of freezing.",
+  "version": "0.56.85",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.85/KasaSetup-0.56.85-x64.exe",
+  "sha256": "17243dfcf44a72f6e06d3047d20295519d16f27c543d76c8f6802a256b0f206a",
+  "notes": "Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements now wait until you stop typing or using the computer. When an arrow sticks in WhatsApp, Kasa now finds the message beside it quickly.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.84/KasaSetup-0.56.84-x86.exe",
-    "sha256": "f1fbdbcf590094d8348f53d63422a550ad528ad22b79417cf14aefc77f10b33f"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.85/KasaSetup-0.56.85-x86.exe",
+    "sha256": "c378fa0d9329eaca178eb6193efe28b4a4e4c4dc9e9275607a3e9c3f9098b032"
   }
 }
