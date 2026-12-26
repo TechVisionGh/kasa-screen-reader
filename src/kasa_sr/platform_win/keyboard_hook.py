@@ -250,6 +250,7 @@ class ChordTracker:
         # Windows shortcuts remain native except specifically bound Classic mouse locks.
         if vk in (VK_LWIN, VK_RWIN):
             if down:
+                self.last_win_key = time.monotonic()  # Windows shortcuts count as keys you pressed (0.56.86)
                 self._win_keys.add(vk)
                 self._shift_clean = False
             else:
@@ -293,6 +294,7 @@ class ChordTracker:
             return False, None, None
 
         if self.win_down:
+            self.last_win_key = time.monotonic()  # Windows+M, Windows+D...: Kasa must not undo what they did
             # Only the foreground REAPER dialog can reserve its explicit bookmark chords.
             if (vk == VK_TAB and self.mods in (set(), {"Ctrl"}) and self.kasa_down is None
                     and not self.pass_through_armed() and not self.help_mode() and not self.layer_pending()):
