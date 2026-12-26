@@ -873,3 +873,7 @@ WhatsApp: when an arrow key does not move you, Kasa now really moves you to the 
 ## 0.56.69 (26 December 2026)
 
 WhatsApp: when an arrow key does not move you after Read more, Kasa now moves you to the next message even though WhatsApp leaves broken copies of the message in the chat. Before, one broken copy stopped the move.
+
+## 0.56.70 (26 December 2026)
+
+WhatsApp: when Up or Down leaves you on the same message, because WhatsApp bounces between copies of a message that Read more opened, Kasa moves you on to the next real message.

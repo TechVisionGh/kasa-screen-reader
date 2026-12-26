@@ -4521,16 +4521,27 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if reader is None or last is None or not is_message_row(last.class_name, last.role.value, last.name):
             return  # not on a message: an edit box, a menu, the chat list keep their own arrows
         from .winevents import foreground_window
-        before = getattr(reader, "focus_event_count", 0)
         token = object()
         self._wa_arrow_token = token
         hwnd = foreground_window()
+        probe = " ".join((last.name or "").split())[:60]
+
+        def same_message() -> bool:
+            # WhatsApp bounces focus between copies of the message just opened by Read more (owner, 26 December):
+            # focus events come, but you are still on that message. Only a different message counts as moved.
+            now = getattr(self, "_loop_state", {}).get("last_node")
+            if now is None:
+                return True
+            if now.runtime_id == last.runtime_id:
+                return True
+            text = " ".join((now.name or "").split())
+            return bool(probe) and len(probe) >= 20 and (text.startswith(probe) or probe.startswith(text[:60]))
 
         def run() -> None:
             time.sleep(0.5)
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
-                    or getattr(reader, "focus_event_count", 0) != before or self.mode != "app"):
-                return  # focus moved, another key came, or you left WhatsApp
+                    or self.mode != "app" or not same_message()):
+                return  # you reached another message, another key came, or you left WhatsApp
             # UI Automation must be used from Kasa's own UI Automation thread: called from here it failed with
             # "an event was unable to invoke any of the subscribers" and the arrows stayed dead (owner, 26 Dec).
             self._request("wa_back", up)
@@ -4601,7 +4612,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                         pass
                         if here is None:
                             return False  # not sure where you are: never move you somewhere else
-                        target = rows[max(0, min(here + (-1 if up else 1), len(rows) - 1))]
+                        # Step past copies of the same message (Read more leaves them) to the next real one.
+                        node = getattr(self, "_loop_state", {}).get("last_node")
+                        same = " ".join((getattr(node, "name", "") or "").split())[:60]
+                        step = -1 if up else 1
+                        at = here + step
+                        while 0 <= at < len(rows):
+                            try:
+                                text = " ".join((rows[at].CurrentName or "").split())
+                            except Exception:
+                                text = ""
+                            if text and not (len(same) >= 20 and text.startswith(same)):
+                                break
+                            at += step
+                        if not 0 <= at < len(rows):
+                            return False  # already the first or last message: nothing to move to
+                        target = rows[at]
                         target.SetFocus()
                         self.log("whatsapp: focus was on the conversation; back on a message")
                         return True
