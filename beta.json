@@ -1,10 +1,10 @@
 {
-  "version": "0.56.70",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.70/KasaSetup-0.56.70-x64.exe",
-  "sha256": "e1f273fa17c2b143fa8b4de588007b2f54fe6524b627c3d71e8281e391dc46df",
-  "notes": "WhatsApp: when Up or Down leaves you on the same message, because WhatsApp bounces between copies of a message that Read more opened, Kasa moves you on to the next real message.",
+  "version": "0.56.71",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.71/KasaSetup-0.56.71-x64.exe",
+  "sha256": "e773cd66c7ff9451d9c4074344c14d3f685ef28a29c4dfac9e3268b5ac83e8e8",
+  "notes": "WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you back to the message you just left.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.70/KasaSetup-0.56.70-x86.exe",
-    "sha256": "d3eaf352bb69cd358ad2ac1ac57eff77d223cb0bdb3fc9c22dee74e9cac03ff1"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.71/KasaSetup-0.56.71-x86.exe",
+    "sha256": "4f065fcb5c8c30d45ea351fb2bbf01f19f782beef5424ae6072a61e1267b2c44"
   }
 }
