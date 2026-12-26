@@ -2532,9 +2532,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                       "from this menu: Kasa then hears both and keeps the one it understands.")
         self.say(words, SpeechPriority.DIRECT_REQUEST)
 
-    def _use_twi_voice(self) -> None:
-        """Switch Kasa to the Twi voice now, after asking: no need to find it in the settings lists."""
-        name = "Natural Twi, Asante Twi, fast"
+    def _use_twi_voice(self, name: str = "Natural Twi, Asante Twi, fast") -> None:
+        """Switch Kasa to a Twi voice now, after asking: no need to find it in the settings lists."""
         answer = self._ask_user("The Twi voice is downloaded. Use it for Kasa now? You can go back to Eloquence in "
                                 "Kasa settings, Speech, Synthesizer.", "Twi voice",
                                 choices=["Yes, speak in Twi now", "Not now"])
@@ -2569,7 +2568,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 ("reading", "Quick voice: Linda", "The natural reading voice"),
                 ("assistant", "Richer but slower voices: Bella, Sarah, Emma, Adam, George and five more",
                  "The Kokoro natural voices"),
-                ("twi_voice", "Twi voice: Asante Twi, fast, also says English words with Twi sounds", "The Twi voice")]
+                ("twi_voice", "Twi voice: Asante Twi, fast, also says English words with Twi sounds", "The Twi voice"),
+                ("africa_voice", "Africa-TTS voices, preview: clearer Twi, English words said in English, six "
+                 "speakers; about a second to start", "The Africa-TTS voices")]
         choices = [f"{label}{' (already downloaded)' if self._natural_installed(part) else ''}"
                    for part, label, _ in sets]
         answer = self._ask_user("Which natural voices do you want? The quick voices start at once; the richer ones "
@@ -2580,6 +2581,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         part, _, what = sets[choices.index(answer)]
         if part == "twi_voice" and (self._natural_installed(part) or self._offer_natural(part, what)):
             self._use_twi_voice()
+            return
+        if part == "africa_voice" and (self._natural_installed(part) or self._offer_natural(part, what)):
+            speakers = [v.name for v in nv.VOICES if v.model == "afritts"]
+            pick = self._ask_user("Which Africa-TTS speaker? Each reads Twi and English; they differ in voice. You "
+                                  "can change later with Kasa plus Shift plus V.", "Africa-TTS voices",
+                                  choices=speakers)
+            if pick in speakers:
+                self._use_twi_voice(pick)
             return
         if self._natural_installed(part):
             self._say_after_box("These voices are already downloaded. Choose them under Synthesizer, natural voice, "
@@ -2939,7 +2948,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..speech import natural_voices as nv
         part = nv.part_for(voice)
         what = {"more": "More natural voices", "assistant": "The Kokoro natural voices",
-                "twi_voice": "The Twi voice"}.get(part, "The natural reading voice")
+                "twi_voice": "The Twi voice", "africa_voice": "The Africa-TTS voices"}.get(
+                    part, "The natural reading voice")
         if not self._offer_natural(part, what):
             return
         if self.sr.switch_driver("natural") != "natural":

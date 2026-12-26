@@ -108,3 +108,60 @@ required, as the senior engineer says.
 
 The release rule from the owner's report stands: the voice is not offered as production-ready until greetings,
 everyday words and mixed sentences pass native-speaker review.
+
+## Batch 1 done (0.56.77, beta)
+
+**KTPE, the Kasa Twi Phonetic Engine** (`src/kasa_sr/speech/twi_phonetic.py`), Kasa's own code:
+
+- Longest-match Twi spelling (ky, gy, hy, ny, kw, hw, tw, dw, nw, ng), with symbols in africa-g2p's style, because
+  the voice learned Twi from symbols written that way.
+- Nasal assimilation: n before p, b or m is said m; before k, g or w it is said ŋ ("Kenkan" is now keŋkan).
+- Tone marks typed by the user are taken off (the voice has no Twi tone yet). ɛ and ɔ are kept.
+- **English words are said in English.** Each word is judged Twi or English: ɛ or ɔ means Twi; c, j, q, v, x or z
+  means English; common Twi words stay Twi; words that are both ("me", "no", "to") follow their neighbours.
+  English pronunciations come from the CMU Pronouncing Dictionary (BSD), 124,895 words, shipped with Kasa.
+  "Mepa wo kyɛw, open Microsoft Word" is now `mepa wo t͡ɕɛw, oʊpən maɪkɹoʊsɔːft wɜːd`, not `mit͡ʃɾosoft`.
+- Numbers and short capitals are written out in English ("5" is five, "PDF" is P D F).
+- Symbols the voice does not know are dropped instead of being sent as noise.
+- About 0.06 ms per sentence.
+- Regression suite: `tests/test_twi_phonetic.py`, starting with the owner's 17 phrases. Any change to their
+  expected symbols must first be heard and approved by a native speaker.
+
+**The voice in Kasa**, as a preview download (Kasa settings, Speech, Download natural voices, Africa-TTS):
+
+- AfriSpeech's own sherpa-onnx export is downloaded unchanged from their Hugging Face repository at a fixed
+  revision, checked against its SHA-256. Kasa ships none of AfriSpeech's proprietary server code.
+- Temperature 0.3 and a fixed seed, so a word sounds the same every time.
+- A ceiling on each phrase's length. With some speakers the model kept talking after a short word: "Kasa" became
+  3 seconds of babble with the Fante speaker.
+- Kasa's speech rate works: the model has no speed control, so Kasa stretches the audio without changing the
+  pitch.
+- The quiet output is brought up to Kasa's normal level.
+- The first clause is said on its own and the next sentence is made while the current one plays.
+
+**Choosing the speakers.** The model copies the voice of a short recording, and the pack has 95. I had 14 West
+African speakers read the 17 phrases twice each, and Kasa's Twi recogniser scored them (letters wrong per 100):
+
+| Speaker | Wrong | Pitch | Offered |
+| --- | --- | --- | --- |
+| Frafra (gur) | 21.5 | 96 Hz | yes, male |
+| Ewe (ewe) | 25.4 | 109 Hz | yes, male |
+| Hausa (hau) | 25.6 | 163 Hz | yes, female |
+| Krio (kri) | 26.7 | 108 Hz | yes, male |
+| Dangme (ada) | 27.4 | 125 Hz | yes, male |
+| Asante Twi (twi) | 28.8 | 162 Hz | yes, female (listed first) |
+| Dagaare (dga) | 37.8 | 93 Hz | no |
+| Nzema (nzi) | 40.5 | 95 Hz | no |
+| Yoruba (yor) | 57.3 | 162 Hz | no |
+| Baoulé (bci) | 58.4 | 107 Hz | no |
+| African English (eng) | 88.8 | 172 Hz | no |
+| Ga (gaa) | 98.2 | 93 Hz | no |
+| Ahanta (aha) | 155.8 | 104 Hz | no |
+| Fante (fat) | 239.0 | 100 Hz | no |
+
+Scores above 100 mean the voice said much more than the text. Every speaker still reads Twi through KTPE, so
+"Ewe speaker" means a Twi reading in that speaker's voice, not Ewe. The recogniser cannot judge tone or long
+vowels, so a native speaker's ear decides whether these are good enough.
+
+**Still to do:** typing echo on the usual voice (Batch 3), the native-speaker tool and pronunciation database
+(Batch 2), and the start of each phrase, where "Mepa" is still often heard as "nnipa".

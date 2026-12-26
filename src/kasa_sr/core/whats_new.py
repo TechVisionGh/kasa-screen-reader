@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.77": "New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunciation engine and say English words in English, such as Microsoft Word. Download them from Kasa settings, Speech, Download natural voices. Each phrase takes about a second to start, so they suit reading more than typing.",
     "0.56.76": "WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching further out until it finds the next message in the direction you pressed, instead of stopping at the first small group of messages it finds.",
     "0.56.75": "WhatsApp: when the arrow keys get stuck on a long message, Kasa now searches the whole chat for the next message. Before, it searched only around the long message and found nothing.",
     "0.56.74": "WhatsApp: a very long message is read as soon as its first Read more opens, and each further part is read straight after it. When an arrow key leaves you on a message that Read more opened, Kasa now finds the next message instead of stopping.",

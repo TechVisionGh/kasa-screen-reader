@@ -901,3 +901,7 @@ WhatsApp: when the arrow keys get stuck on a long message, Kasa now searches the
 ## 0.56.76 (26 December 2026)
 
 WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching further out until it finds the next message in the direction you pressed, instead of stopping at the first small group of messages it finds.
+
+## 0.56.77 (26 December 2026)
+
+New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunciation engine and say English words in English, such as Microsoft Word. Download them from Kasa settings, Speech, Download natural voices. Each phrase takes about a second to start, so they suit reading more than typing.

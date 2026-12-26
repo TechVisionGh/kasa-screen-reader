@@ -74,7 +74,23 @@ def extract_wheel(wheel: str, site: Path) -> None:
 
 
 def extract_archive(path: str, folder: Path) -> None:
-    """Unpack a .tar.bz2 of plain files and folders. Links, devices and unsafe paths are skipped."""
+    """Unpack a .tar.bz2 or .zip of plain files and folders. Links, devices and unsafe paths are skipped."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                member = safe_member(info.filename)
+                if member is None:
+                    continue
+                target = folder / member
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    continue  # a link
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info) as source, open(target, "wb") as out:
+                    shutil.copyfileobj(source, out, 1 << 20)
+        return
     with tarfile.open(path, "r:bz2") as archive:
         for info in archive:
             member = safe_member(info.name)
