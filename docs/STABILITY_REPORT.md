@@ -449,3 +449,19 @@ or with the synthesizer.
    Windows: it swallows none except Kasa's own table commands. Windows itself does not minimise some windows with
    Windows+M, for example WhatsApp's or a window showing a dialog, while Windows+D always shows the desktop. To be
    confirmed: the owner tries Windows+M on the same window with Kasa closed.
+
+### 0.56.86: Windows+M with Kasa running (owner, 26 December, 12:47)
+
+With Kasa off, Windows+M worked; with Kasa on, it sometimes did not. Kasa was at fault.
+
+**Root cause.** When focus lands on a long WhatsApp message, Kasa opens Read more. Once WhatsApp has rebuilt the
+message, Kasa puts focus back on it (`refocus_message`, 0.56.64), skipping that step if you pressed a key in the
+meantime. But Kasa's keyboard hook passes every Windows-key shortcut straight to Windows, so Windows+M never
+counted as a key. Kasa then moved focus into the minimised WhatsApp, which brings a window back up. It happened only
+when Windows+M came while a long message was being opened, hence "sometimes".
+
+**Fix.**
+- The keyboard hook records Windows-key shortcuts (`last_win_key`) and still passes them to Windows untouched.
+- Kasa's "you moved on" check (`_last_any_key`) includes them.
+- Before Kasa moves focus by itself after Read more, the window must still be in front and not minimised
+  (`_window_still_in_front`).

@@ -13407,6 +13407,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if hold is not None:
                 hold["done"].set()  # read it now, opened or not
 
+    def _last_any_key(self) -> float:
+        """The last key you pressed, Windows shortcuts included (Windows+M, Windows+D, Windows+Tab): Kasa's own
+        keyboard hook passes those straight to Windows, so they never reached _last_key_time."""
+        tracker = getattr(getattr(self, "hook", None), "tracker", None)
+        return max(getattr(self, "_last_key_time", 0.0), getattr(tracker, "last_win_key", 0.0) or 0.0)
+
+    @staticmethod
+    def _window_still_in_front(hwnd: int) -> bool:
+        """Before Kasa moves focus by itself: the window must still be in front and not minimised. Kasa putting
+        focus back into WhatsApp after Read more brought WhatsApp back up after Windows+M (owner, 26 December)."""
+        if not hwnd or sys.platform != "win32":
+            return True
+        try:
+            import ctypes
+            from .winevents import foreground_window
+            return foreground_window() == hwnd and not ctypes.windll.user32.IsIconic(hwnd)
+        except Exception:
+            return True
+
     def _read_more_stages(self, reader, row, full: str, guard, keys_at_start: float) -> None:
         """The second and later stages of Read more, each read right after what came before it."""
         from ..apps.chat_rows import hide_sender_number, rest_after_expand
@@ -13415,7 +13434,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return
         opened = reader.__dict__.setdefault("_opened_messages", {})
         for _ in range(4):
-            if (guard is not None and not guard()) or getattr(self, "_last_key_time", 0.0) > keys_at_start:
+            if (guard is not None and not guard()) or self._last_any_key() > keys_at_start:
                 return  # you moved on
             try:
                 opened.pop(reader.runtime_key(row), None)  # it grew: its next Read more may be pressed
@@ -13435,7 +13454,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
         reader.last_read_more = ""
-        keys_at_start = getattr(self, "_last_key_time", 0.0)
+        keys_at_start = self._last_any_key()
+        from .winevents import foreground_window as _fg
+        window_at_start = _fg() if sys.platform == "win32" else 0
         if guard is not None and not guard():
             return
         # The first stage of Read more only: the message is read as soon as it opens, and any further stage
@@ -13456,7 +13477,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             text = without_read_more(tidy_row_for_speech(full))
             self._repeat.allow(text, reader.runtime_key(row))  # the focus move below must not read it twice
             try:
-                row.SetFocus()
+                if self._window_still_in_front(window_at_start):
+                    row.SetFocus()
             except Exception:
                 pass
         else:  # Kasa pressed it as you arrived: the start was just read, so continue with the rest
@@ -13477,11 +13499,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if press and full:
             self._read_more_stages(reader, row, full, guard, keys_at_start)
         if press and not focus_row:
-            if getattr(self, "_last_key_time", 0.0) > keys_at_start:
+            if self._last_any_key() > keys_at_start or not self._window_still_in_front(window_at_start):
                 # You pressed a key while Read more was opening: you have moved on. Putting focus back pulled you
-                # back to the message you had just left (owner, 26 December, 06:40:50).
+                # back to the message you had just left (owner, 26 December, 06:40:50), and after Windows+M it
+                # brought WhatsApp back up (owner, 26 December, 12:47).
                 self._wa_refocus_quiet = None
-                self.log("whatsapp: focus not put back after Read more: you pressed a key")
+                self.log("whatsapp: focus not put back after Read more: you pressed a key or left the window")
             else:
                 try:
                     reader.refocus_message(row, short_label)

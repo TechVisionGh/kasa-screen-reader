@@ -937,3 +937,7 @@ The WhatsApp search helper now really starts. In 0.56.83 it closed at once, so W
 ## 0.56.85 (26 December 2026)
 
 Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements now wait until you stop typing or using the computer. When an arrow sticks in WhatsApp, Kasa now finds the message beside it quickly.
+
+## 0.56.86 (26 December 2026)
+
+Windows plus M works again with Kasa running. After opening Read more, Kasa sometimes put focus back on the WhatsApp message, and that brought WhatsApp back up straight after you minimised it.
