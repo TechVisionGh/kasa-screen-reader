@@ -4531,8 +4531,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
                     or getattr(reader, "focus_event_count", 0) != before or self.mode != "app"):
                 return  # focus moved, another key came, or you left WhatsApp
-            if self._wa_back_to_messages(reader, up):
-                self.log("whatsapp: arrow did not move focus; Kasa moved to the next message")
+            # UI Automation must be used from Kasa's own UI Automation thread: called from here it failed with
+            # "an event was unable to invoke any of the subscribers" and the arrows stayed dead (owner, 26 Dec).
+            self._request("wa_back", up)
         threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
 
     def _wa_back_to_messages(self, reader, up: bool) -> bool:
@@ -8349,6 +8350,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self._select_tab(req[1])
                 elif op == "activate":
                     self._activate(reader, req[1])
+                elif op == "wa_back":
+                    if self._wa_back_to_messages(reader, req[1]):
+                        self.log("whatsapp: arrow did not move focus; Kasa moved to the next message")
                 elif op == "hover_browse":
                     self._hover_browse_now(reader, source_buffer, req[1], hwnd, req[2])
                 elif op == "voice_activate":
@@ -13006,16 +13010,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if press and not focus_row:
             # WhatsApp rebuilt the message: keep keyboard focus on it, quietly, so the arrows go on from here.
             self._wa_refocus_quiet = (time.monotonic(), " ".join((short_label or "").split())[:60])
-            try:
-                reader.refocus_message(row, short_label)
-            except Exception:
-                pass
         if hold is not None and not focus_row:
             with hold["lock"]:
                 if not hold["spoken"]:
                     hold["rest"] = text  # read with the start, as one piece
-                    return
-            # The start is already being read: the rest follows it (below), never thrown away.
+                    hold["done"].set()  # start reading now; putting focus back can follow
+                    text = ""
+            # Otherwise the start is already being read: the rest follows it (below), never thrown away.
+        if press and not focus_row:
+            try:
+                reader.refocus_message(row, short_label)
+            except Exception:
+                pass
+        if not text:
+            return
         if text:
             self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=not focus_row,
                                  app_name="WhatsApp chat announcements")
