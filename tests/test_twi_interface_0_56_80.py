@@ -39,3 +39,25 @@ class KasasWords(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TwiNumbers(unittest.TestCase):
+    """Checked against learnakan.com, Omniglot, BU 200 Word Project, Harvard ELIAS and Wikivoyage."""
+
+    def test_number_words(self):
+        from kasa_sr.speech.twi_phonetic import twi_number_words as t
+        cases = {0: "hwee", 1: "baako", 2: "mmienu", 3: "mmiɛnsa", 4: "ɛnan", 5: "enum", 8: "nwɔtwe", 10: "edu",
+                 11: "dubaako", 12: "dumienu", 19: "dunkron", 20: "aduonu", 24: "aduonu nan", 25: "aduonu num",
+                 70: "aduɔson", 100: "ɔha", 101: "ɔha ne baako", 104: "ɔha ne nan", 132: "ɔha ne aduasa mmienu",
+                 200: "ahanu", 1000: "apem", 1005: "apem ne num", 2000: "mpem mmienu", 4000: "mpem nan",
+                 10000: "mpem du", 100000: "mpem ɔha", 1000000: "ɔpepem", 10000000: "ɔpepem du"}
+        for number, words in cases.items():
+            self.assertEqual(t(number), words, number)
+
+    def test_africa_voice_says_numbers_in_twi(self):
+        k = TwiPhonetic(EnglishLexicon(), twi_numbers=True)
+        self.assertEqual(k.to_ipa("3 wɔ 12 mu"), "mmiɛnsa wɔ dumienu mu.")
+        self.assertIn("hʷee enum ɛnan", k.to_ipa("0540"))  # a phone number, digit by digit
+        self.assertIn("pɔint", k.to_ipa("2.5"))
+        english = TwiPhonetic(EnglishLexicon())
+        self.assertNotIn("mmiɛnsa", english.to_ipa("3"))  # off unless asked for

@@ -41,6 +41,8 @@ BENCHMARK = (
     # mixed Twi and English, as Kasa reads them
     "Mepa wo kyɛw, bue Microsoft Word.", "Kenkan document no.", "Bue WhatsApp.", "Wowɔ nkrataa 5 a wonkenkanee.",
     "Akwaaba ba Kasa Screen Reader.", "Kyerɛw wo din wɔ ha.", "Fa krataa no sie wɔ desktop so.",
+    # numbers, said in Twi by the Africa-TTS voices
+    "5", "12", "25", "132", "2026",
 )
 
 _WORD_KEY = re.compile(r"\s+")

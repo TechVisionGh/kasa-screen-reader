@@ -170,7 +170,7 @@ vowels, so a native speaker's ear decides whether these are good enough.
 
 **Kasa menu, Preferences, Twi pronunciation review** (keyboard only, every step read aloud):
 
-1. **Review the test phrases.** This is the 45-item benchmark: your 17 phrases, 21 everyday words and 7 mixed
+1. **Review the test phrases.** This is the benchmark (45 items, 50 from 0.56.81 with numbers): your 17 phrases, 21 everyday words and 7 mixed
    Twi and English sentences. Items marked wrong come first.
 2. For each item the Africa-TTS voice says it, and you choose:
    - **Right**: approved.
@@ -231,3 +231,23 @@ written.
 - Kasa menu, Twi pronunciation review, "Kasa's words in Twi" plays each one. The owner marks it right, types the
   correct Twi, or records it.
 - Corrections are kept as `ui:<word>` entries and always win over the draft. They never change screen text.
+
+## Numbers in Twi (0.56.81)
+
+The owner asked for numbers in Twi ("1 is baako, 2 is mmienu"). KTPE now says numbers in Twi for the Africa-TTS
+voices. The rules agree across learnakan.com, Omniglot, Boston University's 200 Word Project, Harvard's ELIAS
+Akan course and Wikivoyage:
+
+- 1 to 10: baako, mmienu, mmiɛnsa, ɛnan, enum, nsia, nson, nwɔtwe, nkron, edu.
+- 11 to 19: dubaako to dunkron.
+- The tens: aduonu, aduasa, aduanan, aduonum, aduosia, aduɔson, aduɔwɔtwe, aduɔkron.
+- The hundreds: ɔha, ahanu, ahasa and so on.
+- The large numbers: apem (1,000), mpem mmienu (2,000), ɔpepem (a million), ɔpepepem (a billion).
+- After a ten, a hundred, "ne" or "mpem", four, five and ten are said nan, num and du: 24 is aduonu nan, 104 is ɔha
+  ne nan, 10,000 is mpem du.
+- Parts are joined with "ne": 132 is ɔha ne aduasa mmienu, 2026 is mpem mmienu ne aduonu nsia.
+- A number that starts with 0, or has 7 or more digits with no commas, such as a phone number, is read digit by
+  digit.
+- A decimal uses "pɔint".
+
+Five numbers (5, 12, 25, 132 and 2026) have been added to the review benchmark, which now has 50 items.

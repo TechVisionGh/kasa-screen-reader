@@ -83,6 +83,39 @@ _ONES = ("zero one two three four five six seven eight nine ten eleven twelve th
 _TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
 
 
+# Twi numbers, as taught by learnakan.com, Omniglot, Boston University's 200 Word Project, Harvard's ELIAS Akan
+# course and Wikivoyage (they agree): 1 baako, 2 mmienu ... 25 aduonu num, 132 ɔha ne aduasa mmienu,
+# 2000 mpem mmienu, a million ɔpepem. After a ten, a hundred or "ne", four and five are said nan and num.
+_TWI_ONES = ("hwee baako mmienu mmiɛnsa ɛnan enum nsia nson nwɔtwe nkron").split()
+_TWI_ONES_AFTER = ("hwee baako mmienu mmiɛnsa nan num nsia nson nwɔtwe nkron").split()
+_TWI_TEENS = ("edu dubaako dumienu dumiɛnsa dunan dunum dunsia dunson dunwɔtwe dunkron").split()
+_TWI_TENS = ("_ _ aduonu aduasa aduanan aduonum aduosia aduɔson aduɔwɔtwe aduɔkron").split()
+_TWI_HUNDREDS = ("_ ɔha ahanu ahasa ahanan ahanum ahansia ahanson ahanwɔtwe ahankron").split()
+
+
+def twi_number_words(number: int, after: bool = False) -> str:
+    """A whole number in Twi words. ``after``: it follows a ten, a hundred or "ne" (4 is nan, 5 is num)."""
+    if number < 0:
+        return "mmeae " + twi_number_words(-number)
+    if number < 10:
+        return (_TWI_ONES_AFTER if after else _TWI_ONES)[number]
+    if number < 20:
+        return "du" if number == 10 and after else _TWI_TEENS[number - 10]
+    if number < 100:
+        tens, ones = divmod(number, 10)
+        return _TWI_TENS[tens] + (" " + twi_number_words(ones, True) if ones else "")
+    if number < 1000:
+        hundreds, rest = divmod(number, 100)
+        return _TWI_HUNDREDS[hundreds] + (" ne " + twi_number_words(rest, True) if rest else "")
+    for size, one, many in ((10 ** 9, "ɔpepepem", "ɔpepepem"), (10 ** 6, "ɔpepem", "ɔpepem"),
+                            (1000, "apem", "mpem")):
+        if number >= size:
+            high, rest = divmod(number, size)
+            head = one if high == 1 else f"{many} {twi_number_words(high, True)}"  # mpem nan, mpem du
+            return head + (" ne " + twi_number_words(rest, True) if rest else "")
+    return str(number)
+
+
 def arpabet_to_ipa(phones: Sequence[str]) -> str:
     out = []
     for phone in phones:
@@ -184,7 +217,9 @@ class TwiPhonetic:
     English lexicon. Both are optional, so the rules can be tested on their own."""
 
     def __init__(self, english: Optional[EnglishLexicon] = None, vocab: Optional[Iterable[str]] = None,
-                 extra_twi: Iterable[str] = ()) -> None:
+                 extra_twi: Iterable[str] = (), twi_numbers: bool = False) -> None:
+        #: Say numbers in Twi (baako, mmienu...) instead of English (the Africa-TTS voices: owner, 26 December).
+        self.twi_numbers = twi_numbers
         self.english = english or EnglishLexicon()
         self.symbols = frozenset("".join(vocab)) if vocab is not None else None
         self.twi_words = set(TWI_COMMON) | {strip_tone(w.casefold()) for w in extra_twi}
@@ -222,7 +257,9 @@ class TwiPhonetic:
         out: List[str] = []
         for match in _WORD.finditer(text):
             token = match.group(0)
-            if token[0].isdigit():
+            if token[0].isdigit() and self.twi_numbers:
+                out.extend("\x01" + w for w in self._twi_number(token))
+            elif token[0].isdigit():
                 digits = token.replace(",", "")
                 if re.fullmatch(r"\d{1,12}", digits):
                     out.extend(number_words(int(digits)).split())
@@ -238,6 +275,23 @@ class TwiPhonetic:
                 out.append(token)
         return out
 
+    @staticmethod
+    def _twi_number(token: str) -> List[str]:
+        """Twi words for a number as written: 1,250 as a whole number; 2.5 with "pɔint"; a phone number or code
+        (a leading 0, or 7 digits or more with no commas) digit by digit."""
+        digits = token.replace(",", "")
+        if re.fullmatch(r"\d+", digits):
+            if (token.startswith("0") and len(token) > 1) or ("," not in token and len(digits) >= 7):
+                return [_TWI_ONES[int(d)] if d != "0" else "hwee" for d in digits]
+            return twi_number_words(int(digits)).split()
+        words: List[str] = []
+        for n, part in enumerate(re.split(r"[.,]", token)):
+            if n:
+                words.append("pɔint")
+            if part:
+                words.extend(TwiPhonetic._twi_number(part))
+        return words
+
     def to_ipa(self, text: str) -> str:
         whole = " ".join((text or "").split()).casefold()
         fix = self.fixes.get(whole) or self.fixes.get(whole.rstrip(".?!"))
@@ -248,7 +302,9 @@ class TwiPhonetic:
             text = fix + (text.rstrip()[-1] if text.rstrip()[-1:] in ".?!" else "")
         tokens = self.words(text)
         words = [t for t in tokens if t[:1] not in ".,!?;:"]
-        kinds = iter(self.languages([w.lstrip("\x00") if w.startswith("\x00") else w for w in words]))
+        kinds_list = self.languages([w.lstrip("\x00\x01") for w in words])
+        kinds_list = ["twi" if w.startswith("\x01") else k for w, k in zip(words, kinds_list)]
+        kinds = iter(kinds_list)
         pieces: List[str] = []
         for token in tokens:
             if token[:1] in ".,!?;:":
@@ -258,6 +314,8 @@ class TwiPhonetic:
             kind = next(kinds)
             if token.startswith("\x00"):
                 sound = "".join(_LETTERS.get(ch, "") for ch in token[1:])
+            elif token.startswith("\x01"):
+                sound = twi_word_ipa(token[1:])
             elif token.casefold() in self.fixes:
                 fix = self.fixes[token.casefold()]
                 sound = fix[4:].strip() if fix.startswith("ipa:") else " ".join(
@@ -287,10 +345,11 @@ def _vocab_symbols(path: str) -> Tuple[str, ...]:
     return tuple(data.keys() if isinstance(data, dict) else data)
 
 
-def for_voice_folder(folder: Path, english: Optional[Path] = None, extra_twi: Iterable[str] = ()) -> TwiPhonetic:
+def for_voice_folder(folder: Path, english: Optional[Path] = None, extra_twi: Iterable[str] = (),
+                     twi_numbers: bool = True) -> TwiPhonetic:
     """KTPE set up for a downloaded voice folder (its vocab.json) and an English word file."""
     english_file = english or Path(__file__).with_name("english_ipa.tsv.gz")
     english = EnglishLexicon.load(english_file) if english_file.exists() else EnglishLexicon()
     vocab_file = folder / "vocab.json"
     vocab = _vocab_symbols(str(vocab_file)) if vocab_file.exists() else None
-    return TwiPhonetic(english, vocab, extra_twi)
+    return TwiPhonetic(english, vocab, extra_twi, twi_numbers)
