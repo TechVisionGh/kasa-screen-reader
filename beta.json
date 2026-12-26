@@ -1,10 +1,10 @@
 {
-  "version": "0.56.78",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.78/KasaSetup-0.56.78-x64.exe",
-  "sha256": "7402f41c816fcbad57a2812d41e25e8c0b38e4b7dfc6d7cd362364fe6cc9c273",
-  "notes": "Typing is steadier: a notification that comes while you type now waits and is read whole when you pause. New in the Kasa menu: Twi pronunciation review. Hear each phrase, say if it is right, and type or record the fix.",
+  "version": "0.56.79",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.79/KasaSetup-0.56.79-x64.exe",
+  "sha256": "d070cb8512d3ae8665e2807abf30988507a86edb414b156279242110d9e60ead",
+  "notes": "The Africa voices now really speak after you choose them. Before, Kasa stopped halfway and kept reading in English with Linda. Choosing Africa-TTS in settings now uses the downloaded Africa voices too.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.78/KasaSetup-0.56.78-x86.exe",
-    "sha256": "a814c8dc5364d391d06cec6756b5690fcde056aaf34e14cac4e9236c6bc9838e"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.79/KasaSetup-0.56.79-x86.exe",
+    "sha256": "0eaaa42a02cfc2069e25f440f4e17be6de0c59779d1f05057fb45f5ab2ffffe0"
   }
 }
