@@ -1,10 +1,10 @@
 {
-  "version": "0.56.79",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.79/KasaSetup-0.56.79-x64.exe",
-  "sha256": "d070cb8512d3ae8665e2807abf30988507a86edb414b156279242110d9e60ead",
-  "notes": "The Africa voices now really speak after you choose them. Before, Kasa stopped halfway and kept reading in English with Linda. Choosing Africa-TTS in settings now uses the downloaded Africa voices too.",
+  "version": "0.56.81",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.81/KasaSetup-0.56.81-x64.exe",
+  "sha256": "5afc59a4f5494cbb8086eeda5f591508feec86ce29cba95302d38f6231043224",
+  "notes": "The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, \u0254ha, apem. Phone numbers are read digit by digit. Check them in Kasa menu, Twi pronunciation review.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.79/KasaSetup-0.56.79-x86.exe",
-    "sha256": "0eaaa42a02cfc2069e25f440f4e17be6de0c59779d1f05057fb45f5ab2ffffe0"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.81/KasaSetup-0.56.81-x86.exe",
+    "sha256": "8d70f8d99a56daea3385a1313adc5ce1b7ac261eb0f429155a67b02bc52bb624"
   }
 }
