@@ -119,6 +119,15 @@ already handles those rows.
 Fix (0.56.72): both now find messages by `is_message_row` among the focusable elements that have the same control
 type as the message you are on. Each element is read on its own, so a dead copy is skipped.
 
+### Twelfth round: Read more in stages (07:03, on 0.56.71)
+
+One story message opened to 3,954 letters on the first visit and to 5,901 letters on a later one (07:03:28).
+WhatsApp opens very long messages in stages: after the first Read more there is a second. Kasa pressed only the
+first, so about a third of that message was never read. This is the original "Read more is not solved".
+
+Fix (0.56.73): `expand_fully` keeps pressing Read more, up to 4 more times, while the message keeps growing, and
+only then is the message read.
+
 ### Changes
 
 | Change | File | Version |

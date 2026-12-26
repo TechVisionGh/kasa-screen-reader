@@ -59,3 +59,14 @@ class Words(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Stages(unittest.TestCase):
+    def test_read_more_is_opened_until_the_message_stops_growing(self):
+        stages = iter([START + REST, START + REST + REST, None])
+        r = reader(provider="")
+        calls = []
+        r.expand_read_more = lambda row, press=True, guard=None, timeout=1.5: calls.append(1) or next(stages)
+        row = types.SimpleNamespace(CurrentName=START)
+        self.assertEqual(r.expand_fully(row), START + REST + REST)
+        self.assertEqual(len(calls), 3)

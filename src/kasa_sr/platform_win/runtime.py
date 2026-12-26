@@ -13050,7 +13050,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys_at_start = getattr(self, "_last_key_time", 0.0)
         if guard is not None and not guard():
             return
-        full = reader.expand_read_more(row, press=press, guard=guard)
+        from .uia_adapter import UIAReader as _Reader
+        if isinstance(reader, _Reader):
+            full = reader.expand_fully(row, press=press, guard=guard)  # every stage of Read more
+        else:
+            full = reader.expand_read_more(row, press=press, guard=guard)
         if guard is not None and not guard():
             return
         if not full and self.sr.settings.debug_log:
