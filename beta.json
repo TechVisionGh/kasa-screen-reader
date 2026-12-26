@@ -1,10 +1,10 @@
 {
-  "version": "0.56.82",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.82/KasaSetup-0.56.82-x64.exe",
-  "sha256": "610b5ed9dc377774eee650dbb202ff84ad227722d38dd379571e13d3d439ca9a",
-  "notes": "Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.",
+  "version": "0.56.83",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.83/KasaSetup-0.56.83-x64.exe",
+  "sha256": "3bb99d932bd689159956ddac7f0b2c9bb236f54209eedb78ab5eb2ef0da92484",
+  "notes": "WhatsApp searches now run in a separate helper, so a slow chat can never freeze Kasa. Typing never cuts an urgent alert. Notifications wait 0.8 seconds after you stop typing, and several become one short summary.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.82/KasaSetup-0.56.82-x86.exe",
-    "sha256": "34794eda2eba662c50b0b8d9c935f007a7dd8dfec4e22ef9f05aab3c993e9d32"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.83/KasaSetup-0.56.83-x86.exe",
+    "sha256": "1b4b466ca33058e6670f3cfebba17d60bc874943eef3dd5bf39b996f2962210c"
   }
 }
