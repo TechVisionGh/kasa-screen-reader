@@ -89,7 +89,8 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa Classic keys (Desktop, then Laptop) | What it does |
 | --- | --- |
 | Kasa+Down Arrow; Kasa+A | Read continuously from here until you press a key. |
-| Kasa+Ctrl+Alt+R | Continue reading from where Say all was stopped. Your caret is not moved; if the document changed too much, Kasa says "Previous reading position unavailable." |
+| Kasa+Ctrl+Alt+R | Continue reading from where Say all was stopped. Your caret is not moved; if the document changed too much, Kasa says "Previous reading position unavailable." In WhatsApp it goes on in the long message you were hearing, from the last sentence you heard. |
+| Kasa+Ctrl+Alt+H | Start Kasa's WhatsApp and accessibility helper again now (Kasa also retries it by itself after 5, 15, 30 and 60 seconds). |
 | Kasa+Space then J | Search Kasa's commands by name. |
 | Kasa+Space then H | Speech history. |
 | Kasa+Space then O then W | Read the window in front with text recognition. |

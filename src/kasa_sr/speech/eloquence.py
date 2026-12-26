@@ -136,13 +136,24 @@ public static class KasaEciHost {
         for (uint i = 0; i < n; i++) { WaveOutCaps c; if (waveOutGetDevCapsW((UIntPtr)i, out c, sz) == 0) { string p = c.szPname ?? ""; if (p.Length > 0 && (p.StartsWith(key) || name.StartsWith(p.Length > 31 ? p.Substring(0, 31) : p))) return (int)i; } }
         return -1;
     }
+    // Heard-progress (0.56.90): a sentence mark counts as HEARD only when the sound card has played every buffer
+    // written before Eloquence reached that mark (not when Eloquence merely synthesized it). Marks are cleared before
+    // any reset, so a stop never reports unheard sentences as heard.
+    static long buffersWritten = 0, buffersDone = 0;
+    static List<long[]> heardMarks = new List<long[]>();
+    static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
     static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
         for (int i = pending.Count - 1; i >= 0; i--) {
             WaveHdr wh = (WaveHdr)Marshal.PtrToStructure(pending[i][0], typeof(WaveHdr));
             if ((wh.dwFlags & 1) != 0) {  // WHDR_DONE
                 waveOutUnprepareHeader(waveOut, pending[i][0], hdrSize);
                 Marshal.FreeHGlobal(pending[i][1]); Marshal.FreeHGlobal(pending[i][0]); pending.RemoveAt(i);
+                buffersDone++;
             }
+        }
+        for (int i = 0; i < heardMarks.Count; ) {
+            if (heardMarks[i][1] <= buffersDone) { heardNow.Enqueue((int)heardMarks[i][0]); heardMarks.RemoveAt(i); }
+            else i++;
         }
     }
     // Loudness boost. Eloquence's own output peaks well below full scale, so at 100 percent volume it was much
@@ -185,11 +196,12 @@ public static class KasaEciHost {
                 Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
             }
             pending.Add(new IntPtr[] { hdr, data });
+            buffersWritten++;
         }
         if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)(DateTime.UtcNow - commandAt).TotalMilliseconds; onsetReady = true; }
     }
     static bool Draining() { lock (waveLock) { Reclaim(); return pending.Count > 0; } }
-    static void DropQueued() { lock (waveLock) { if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim(); } }
+    static void DropQueued() { lock (waveLock) { heardMarks.Clear(); if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim(); } }
     // The end of each phrase is marked with a numbered index; Eloquence calls back when playback reaches it.
     // NVDA's Eloquence driver relies on these markers too: eciSpeaking alone stayed "speaking" for 9 to 14 s.
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int EciCallback(IntPtr h, int msg, int lParam, IntPtr data);
@@ -199,7 +211,13 @@ public static class KasaEciHost {
     static volatile int reachedIndex = 0;
     static int OnEci(IntPtr h, int msg, int lParam, IntPtr data) {
         if (msg == 0) Feed(lParam);          // eciWaveformBuffer: lParam samples are ready in eciBuf
-        else if (msg == 2) reachedIndex = lParam;  // eciIndexReply
+        else if (msg == 2) {  // eciIndexReply
+            if (lParam >= 1000000) {  // a sentence mark: heard once its audio has played
+                if (buffered) { lock (waveLock) { heardMarks.Add(new long[] { lParam - 1000000, buffersWritten }); } }
+                else heardNow.Enqueue(lParam - 1000000);  // Eloquence plays it itself: reached is heard
+            }
+            else reachedIndex = lParam;
+        }
         return 1;  // eciDataProcessed
     }
     // Eloquence plays sound through Windows, which tells it a sound has finished by a message to this thread.
@@ -278,6 +296,19 @@ public static class KasaEciHost {
                     eciSynthesize(h);
                     speaking = true; started = DateTime.UtcNow; Say("B");
                 }
+                else if (op == "M") {  // like S, with a mark after each sentence (separated by \x1f): heard progress
+                    eciStop(h); DropQueued();
+                    string[] parts = arg.Split((char)31);
+                    for (int k = 0; k < parts.Length; k++) {
+                        eciAddText(h, ansi.GetBytes(parts[k] + " \0"));
+                        if (marks) { try { eciInsertIndex(h, 1000000 + k); } catch (Exception) { } }
+                    }
+                    phrase = phrase % 100000 + 1;
+                    if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
+                    commandAt = DateTime.UtcNow; awaitingOnset = buffered;
+                    eciSynthesize(h);
+                    speaking = true; started = DateTime.UtcNow; Say("B");
+                }
                 else if (op == "A") {  // add after what is playing: no eciStop, so nothing is cut off
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
@@ -309,6 +340,9 @@ public static class KasaEciHost {
             }
             Pump();
             if (onsetReady) { onsetReady = false; Say("O " + onsetMs); }
+            if (buffered) { lock (waveLock) { Reclaim(); } }
+            int heardIndex;
+            while (heardNow.TryDequeue(out heardIndex)) Say("H " + heardIndex);
             if (speaking) {
                 int still = eciSpeaking(h);  // also lets Eloquence deliver the index and waveform callbacks
                 bool synthDone = (marks && reachedIndex == phrase) || still == 0;
@@ -472,6 +506,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     pass
             elif line == "B":
                 self._speaking = True
+            elif line.startswith("H "):
+                from .backends import speech_progress
+                try:
+                    speech_progress(int(line.split()[1]))  # this sentence has been heard
+                except ValueError:
+                    pass
             elif line.startswith("O "):
                 import time as _time
                 from .backends import audio_onset
@@ -536,6 +576,22 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))  # keep the chosen pitch after a restart
             self._speaking = True
             self._send("S", sanitize_for_eci(text))
+
+    def speak_progress(self, text: str, rate: int, pitch: int) -> None:
+        """Speak with a mark after each sentence; the helper answers "H <n>" as sentence n is heard."""
+        from ..reading.reading_tools import sentences
+        parts = [sanitize_for_eci(p).replace("\x1f", " ") for p in sentences(text) if p.strip()]
+        if len(parts) < 2:
+            self.speak(text, rate, pitch)
+            return
+        self._ensure_alive()
+        self._param("R", rate_to_eci_speed(rate))
+        self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+        self._speaking = True
+        try:
+            self._send("M", "\x1f".join(parts))
+        except (OSError, RuntimeError):
+            self.speak(text, rate, pitch)
 
     def speak_after(self, text: str, rate: int, pitch: int) -> None:
         self._ensure_alive()

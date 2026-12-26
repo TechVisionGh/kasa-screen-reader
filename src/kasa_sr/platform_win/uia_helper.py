@@ -96,6 +96,7 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
         calls, cur = 0, origin
         for _level in range(6):  # the message, its wrapper, a day group...
             sib = cur
+            ended = False
             for _hop in range(15):
                 if cancelled():
                     return "cancelled", calls
@@ -104,9 +105,11 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
                 try:
                     sib = walker.GetPreviousSiblingElement(sib) if up else walker.GetNextSiblingElement(sib)
                 except Exception:
-                    sib = None
+                    # A failed call is not "no neighbour": it never proves a boundary (second senior review).
+                    return "unreadable", calls + 1
                 calls += 1
                 if not sib:
+                    ended = True
                     break
                 target = target_in(sib)
                 if target is None:
@@ -115,10 +118,12 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
                 if not name or (len(here) >= 20 and name.startswith(here)):
                     continue  # a copy of this message left by Read more
                 return target, calls
+            if not ended:
+                return "too far", calls  # 15 things that are not messages: no evidence either way
             try:
                 parent = walker.GetParentElement(cur)
             except Exception:
-                parent = None
+                return "unreadable", calls
             if not parent or parent.CurrentControlType == WINDOW:
                 break
             cur = parent

@@ -48,7 +48,8 @@ def helper_command(executable: str = sys.executable, frozen: bool = bool(getattr
 class UiaHelperClient:
     def __init__(self, log: Callable[[str], None] = lambda message: None,
                  spawn: Optional[Callable[[], "subprocess.Popen"]] = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.perf_counter) -> None:
+        # perf_counter: Windows' monotonic clock ticks in 16 ms steps, so every round trip read 0 or 16 ms.
         self.log = log
         self._spawn = spawn or self._default_spawn
         self._clock = clock
@@ -62,6 +63,10 @@ class UiaHelperClient:
         self._last_pong = 0.0
         self._ping_sent: Dict[int, float] = {}
         self.round_trips_ms: List[float] = []
+        #: How long each answered request waited (queued behind another, or in the pipes) beyond its own work:
+        #: round trip minus the helper's own search time (second senior review, item 6).
+        self.waits_ms: List[float] = []
+        self.blocked_waits = 0  # requests that waited more than 250 ms behind a busy one
         self._stop = threading.Event()
         self._monitor: Optional[threading.Thread] = None
         # Everything to the helper goes through this queue and one writer thread (concern D): a helper that stops
@@ -255,7 +260,25 @@ class UiaHelperClient:
         with self._lock:
             entry = self._pending.pop(rid, None)
         if entry is not None:
+            work = answer.get("ms")
+            if isinstance(work, (int, float)):
+                waited = max(0.0, (now - entry[0]) * 1000 - work)
+                self.waits_ms.append(waited)
+                del self.waits_ms[:-200]
+                if waited > 250:
+                    self.blocked_waits += 1
             self._deliver(entry[2], answer)
+
+    def revive(self) -> None:
+        """Try once more after a rest (Kasa's adaptive recovery, or your command Kasa+Ctrl+Alt+H). One failure
+        turns it off again at once, so retries are paced by Kasa's schedule, never a restart loop."""
+        now = self._clock()
+        with self._lock:
+            self.disabled = False
+            self._restarts = [now] * MAX_RESTARTS
+            self._stop.clear()
+            if self._monitor is not None and not self._monitor.is_alive():
+                self._monitor = None
 
     @staticmethod
     def _deliver(callback, answer: dict) -> None:
@@ -321,5 +344,11 @@ class UiaHelperClient:
         if not trips:
             return "uia helper: no round trips yet"
         pick = lambda q: trips[min(len(trips) - 1, int(q * len(trips)))]
-        return (f"uia helper round trip: median {pick(0.5):.1f} ms, 95th {pick(0.95):.1f} ms, "
+        text = (f"uia helper round trip: median {pick(0.5):.1f} ms, 95th {pick(0.95):.1f} ms, "
                 f"99th {pick(0.99):.1f} ms over {len(trips)} pings; restarts {len(self._restarts)}")
+        waits = sorted(self.waits_ms)
+        if waits:
+            at = lambda q: waits[min(len(waits) - 1, int(q * len(waits)))]
+            text += (f"; requests waited median {at(0.5):.0f} ms, 99th {at(0.99):.0f} ms, max {waits[-1]:.0f} ms, "
+                     f"{self.blocked_waits} behind a busy one")
+        return text

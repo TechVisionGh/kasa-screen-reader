@@ -69,6 +69,9 @@ class UtteranceRecord:
     notice_source: str = field(default="", compare=False, repr=False)
     conversation: str = field(default="", compare=False, repr=False)
     reheld: int = field(default=0, compare=False, repr=False)
+    #: Spoken with heard-progress (Eloquence marks each sentence); ``heard`` = sentences heard so far.
+    progress: bool = field(default=False, compare=False, repr=False)
+    heard: int = field(default=0, compare=False, repr=False)
 
 
 class SpeechEngine:
@@ -169,6 +172,7 @@ class SpeechEngine:
         from . import backends as _backends
         _backends.AUDIO_ONSET = self._on_audio_onset
         _backends.CANCEL_DONE = self._on_cancel_done
+        _backends.SPEECH_PROGRESS = self._on_speech_progress
         self.on_typing_report: Optional[Callable[[str], None]] = None
 
     # ------------------------------------------------------------- typing
@@ -220,6 +224,13 @@ class SpeechEngine:
                 self.on_navigation_report(report)
             except Exception:
                 pass
+
+    def _on_speech_progress(self, index: int) -> None:
+        """Sentence ``index`` of the phrase sounding now has been heard."""
+        with self._lock:
+            cur = self.current_utterance
+            if cur is not None and cur.progress:
+                cur.heard = max(cur.heard, index + 1)
 
     def note_nav_key(self, key_perf: float) -> None:
         """A navigation key's announcement is being requested now: key to request, and (when its first audio
@@ -550,7 +561,10 @@ class SpeechEngine:
             return
         self._unsent = None
         pitch = max(-10, min(10, self._effective_pitch() + pitch_delta))
-        self.worker.speak(rec.spoken_text, self._effective_rate(), pitch, after=after)
+        if rec.progress:
+            self.worker.speak(rec.spoken_text, self._effective_rate(), pitch, after=after, progress=True)
+        else:
+            self.worker.speak(rec.spoken_text, self._effective_rate(), pitch, after=after)
 
     def _on_backend_idle(self, worker=None, generation=None, *, expected_record=None) -> None:
         with self._lock:
@@ -663,6 +677,8 @@ class SpeechEngine:
             audio_device=self.active_audio_device,
             app_name=app_name,
         )
+        rec.progress = bool(getattr(self, "_next_progress", False))
+        self._next_progress = False
         self._next_id += 1
         if getattr(self, "_recording_secret", False):
             rec.secret = True
@@ -748,6 +764,7 @@ class SpeechEngine:
         hold_while_typing: bool = False,
         notice_source: str = "",
         conversation: str = "",
+        progress: bool = False,
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
         ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed).
@@ -756,6 +773,7 @@ class SpeechEngine:
         # Background speech (update progress, tips, what is new) always waits for a pause in typing.
         hold_while_typing = hold_while_typing or (priority == SpeechPriority.BACKGROUND and not key_feedback)
         with self._lock:
+            self._next_progress = progress
             if not hold_while_typing and priority >= SpeechPriority.DIRECT_REQUEST:
                 self._last_user_speech = time.monotonic()
             if hold_while_typing and not force and self._typing_recent():
