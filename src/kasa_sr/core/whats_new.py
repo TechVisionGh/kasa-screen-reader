@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.79": "The Africa voices now really speak after you choose them. Before, Kasa stopped halfway and kept reading in English with Linda. Choosing Africa-TTS in settings now uses the downloaded Africa voices too.",
     "0.56.78": "Typing is steadier: a notification that comes while you type now waits and is read whole when you pause. New in the Kasa menu: Twi pronunciation review. Hear each phrase, say if it is right, and type or record the fix.",
     "0.56.77": "New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunciation engine and say English words in English, such as Microsoft Word. Download them from Kasa settings, Speech, Download natural voices. Each phrase takes about a second to start, so they suit reading more than typing.",
     "0.56.76": "WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching further out until it finds the next message in the direction you pressed, instead of stopping at the first small group of messages it finds.",

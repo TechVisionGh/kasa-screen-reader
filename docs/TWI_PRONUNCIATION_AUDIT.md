@@ -199,3 +199,19 @@ vowels, so a native speaker's ear decides whether these are good enough.
 **How corrections become rules (next):** once a few approved fixes share a pattern (for example a doubled vowel
 between consonants, or a phrase-initial m), the pattern becomes a KTPE rule. The rule is checked against every
 approved item, and the item-only fix is then removed.
+
+### Fix 0.56.79 (owner's first try, 26 December, 10:09)
+
+The owner downloaded the voices and chose them, but Kasa kept reading in English. His log showed three problems:
+
+1. After "Use it now?", Kasa crashed on a log line that sliced a deque (`recovery_events[-2:]`). The natural driver
+   had started with its first voice, Linda, and the chosen speaker was never set. The older Twi voice switch had
+   the same crash.
+2. "Default" for the natural voices meant the first downloaded voice, which was Linda. Twi voices now come first
+   once they are downloaded.
+3. The owner then chose "Africa-TTS Server" in the Synthesizer list. That is AfriSpeech's separate program, so
+   Kasa fell back to Eloquence. With the Africa voices downloaded, that choice now uses them, and its label says
+   where the downloaded voices are.
+
+Also: the hang check now allows the Africa voices 0.25 seconds per letter, so their slower start is not taken for a
+stuck voice.

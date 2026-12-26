@@ -2168,7 +2168,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 voices = [n for _, n in ABENA_VOICES]
             drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL,
                                                   "abena": "Abena AI (online Twi, uses credits)",
-                                                  "africa_tts": "Africa-TTS Server"}.get(name, name),
+                                                  "africa_tts": "Africa-TTS Server program (separate AfriSpeech app; "
+                                                                "the downloaded Africa voices are under natural voices)"}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
             drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
@@ -2704,7 +2705,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         before = st.speech_driver
         started = self.sr.switch_driver("natural") if before != "natural" else "natural"
         engine = self.sr.speech
-        self.log(f"Twi voice: natural driver {started}; recovery: {'; '.join(engine.recovery_events[-2:])}")
+        self.log(f"Twi voice: natural driver {started}; recovery: {'; '.join(list(engine.recovery_events)[-2:])}")
         if started != "natural" or name not in engine.installed_voice_names():
             self._say_after_box("The Twi voice could not start, so Kasa kept speaking with your old voice. Please send "
                                 "a problem report from Kasa plus K, Tools, so the reason can be fixed.")
@@ -2807,10 +2808,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                              name="kasa-natural-download", daemon=True).start()
             driver = settings.speech_driver
             result = "Settings applied. Kasa will offer to download the natural voice next."
+        if driver == "africa_tts" and self._natural_installed("africa_voice"):
+            # The downloaded Africa-TTS voices run inside Kasa's natural voices; the "Africa-TTS Server" choice is
+            # AfriSpeech's separate program. Choosing it with the voices downloaded means "use the Africa voices"
+            # (owner, 26 December: he chose it and heard "Africa-TTS could not be started, using Eloquence").
+            from ..speech.natural_voices import VOICES as _NV
+            driver = "natural"
+            if not draft.get("voice") or draft.get("voice") not in [v.name for v in _NV if v.model == "afritts"]:
+                draft["voice"] = next(v.name for v in _NV if v.model == "afritts")
+            self.log("settings: Africa-TTS chosen; using the downloaded Africa voices")
         if driver != settings.speech_driver:
             started = self.sr.switch_driver(driver)
             self.log(f"settings: synthesizer {driver} requested, {started} started"
-                     + (f" ({'; '.join(self.sr.speech.recovery_events[-2:])})" if started != driver else ""))
+                     + (f" ({'; '.join(list(self.sr.speech.recovery_events)[-2:])})" if started != driver else ""))
             if started != driver:
                 result = {
                     "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
