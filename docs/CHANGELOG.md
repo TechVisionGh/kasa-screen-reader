@@ -885,3 +885,7 @@ WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you ba
 ## 0.56.72 (26 December 2026)
 
 WhatsApp: when an arrow key leaves you on the same message, Kasa can now find the next message even in chats where WhatsApp leaves messages unlabelled. Before, it could not find the list of messages there and did nothing.
+
+## 0.56.73 (26 December 2026)
+
+WhatsApp: very long messages that open in stages, where Read more appears again after the first one, are now opened to the end, so the whole message is read the first time.

@@ -1135,6 +1135,29 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         return False
 
+    def expand_fully(self, row: Any, press: bool = True, guard=None, rounds: int = 4) -> Optional[str]:
+        """Open Read more until the message stops growing. WhatsApp opens a very long message in stages: the first
+        Read more gave 3,954 letters and a second one, found only on a later visit, gave 5,901 (owner, 26
+        December), so the rest of the message was never heard."""
+        full = self.expand_read_more(row, press=press, guard=guard)
+        if not full or not press:
+            return full
+        opened = self.__dict__.setdefault("_opened_messages", {})
+        for _ in range(rounds):
+            if guard is not None and not guard():
+                break
+            try:
+                key = self.runtime_key(row)
+                row.CurrentName  # still there?
+            except Exception:
+                break  # WhatsApp rebuilt it: the next visit opens the rest
+            opened.pop(key, None)  # it grew: allow pressing its next Read more
+            more = self.expand_read_more(row, press=True, guard=guard)
+            if not more or len(more) <= len(full) + 20:
+                break
+            full = more
+        return full
+
     def provider_text(self, el: Any, max_chars: int = 200000) -> str:
         """The whole text of ``el`` as the page's own text provider (UI Automation TextPattern) gives it:
         RangeFromChild on the nearest document around it. A name is a label and can be cut short; the text
