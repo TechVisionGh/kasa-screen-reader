@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.68": "WhatsApp: when an arrow key does not move you, Kasa now really moves you to the next message (in 0.56.67 this failed with an error). Long messages also start almost a second sooner after Read more opens.",
     "0.56.67": "WhatsApp: the arrow keys keep working after Read more. Kasa puts focus back on the rebuilt message, and if Up or Down ever fails to move focus on a message, Kasa moves you to the next message itself, never to a different part of the chat.",
     "0.56.66": "WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.",
     "0.56.65": "WhatsApp: after Read more opens, Kasa no longer thinks you switched to a web page. That cut off the message, turned on browse mode and made the arrows jump around the chat. A window that WhatsApp's web engine brings to the front now counts as WhatsApp.",

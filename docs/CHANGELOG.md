@@ -865,3 +865,7 @@ WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no lon
 ## 0.56.67 (26 December 2026)
 
 WhatsApp: the arrow keys keep working after Read more. Kasa puts focus back on the rebuilt message, and if Up or Down ever fails to move focus on a message, Kasa moves you to the next message itself, never to a different part of the chat.
+
+## 0.56.68 (26 December 2026)
+
+WhatsApp: when an arrow key does not move you, Kasa now really moves you to the next message (in 0.56.67 this failed with an error). Long messages also start almost a second sooner after Read more opens.

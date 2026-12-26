@@ -69,6 +69,16 @@ Fix (0.56.67):
   above or below. It finds where you are by the message's identity or its text. If it cannot tell, it does nothing
   rather than jump.
 
+### Seventh round (watched live, 00:35 to 00:39, on 0.56.67)
+
+Working: from 00:38:45 to 00:38:53, four story messages in a row opened, were read whole and moved with the
+arrows. Problem found: after the owner arrowed onto WhatsApp's Read more button and back down to a message, 11 arrows
+did nothing (00:38:59 to 00:39:04). The safety net fired but failed with COM error -2147220991 ("an event was unable
+to invoke any of the subscribers"), because it called UI Automation from its own timer thread.
+
+Fix (0.56.68): the safety net hands the move to Kasa's UI Automation thread (`wa_back` request). After Read more,
+reading now starts before focus is put back, which saves about 0.9 s.
+
 ### Changes
 
 | Change | File | Version |
