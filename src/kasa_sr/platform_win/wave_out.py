@@ -151,7 +151,16 @@ class WaveOut:  # pragma: no cover - Windows only
         winmm.waveOutClose.argtypes = [wintypes.HANDLE]
         self._handle = wintypes.HANDLE()
         fmt = WaveFormat(1, 1, rate, rate * 2, 2, 16, 0)
-        result = winmm.waveOutOpen(ctypes.byref(self._handle), self.device, ctypes.byref(fmt), 0, 0, 0)
+        # A sound card that is busy for a moment (a call starting, Windows switching devices) refuses to open:
+        # error 32 once lost a whole phrase (owner's log, 26 December, 10:25). Try again briefly, then the
+        # Windows default device, before giving up.
+        result = 0
+        for attempt in range(4):
+            device = self.device if attempt < 3 else WAVE_MAPPER
+            result = winmm.waveOutOpen(ctypes.byref(self._handle), device, ctypes.byref(fmt), 0, 0, 0)
+            if not result:
+                break
+            time.sleep(0.12)
         if result:
             raise OSError(f"Windows could not open the audio output ({result}).")
         self._queued: List[tuple] = []  # (header, buffer): both must stay alive until played

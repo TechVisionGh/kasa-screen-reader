@@ -251,3 +251,37 @@ Run each of these on the beta before promoting the version to stable:
 
 Type for a minute with WhatsApp open, then Kasa reads the "typing report" lines. Those give the before and after
 numbers that the directive asks for: key-to-voice median and slowest, and how often speech was cut.
+
+## Batch 3 begins: Kasa must not freeze (0.56.82, beta)
+
+### Root causes found in the owner's log (26 December, 00:38 to 10:41)
+
+1. **Focus tracking froze 31 times, for 5 to 10 seconds each, and the watchdog had to restart it.** The owner
+   twice pressed Ctrl+Alt+K himself. All 14 recent freezes had the same stack:
+   `_process_uia_requests → _wa_back_to_messages → live_rows`. This is the WhatsApp arrow safety net (0.56.67 to
+   0.56.76). When an arrow left him on the same message (111 times that morning), it searched WhatsApp's tree
+   level by level, up to 20 levels from two starting points. At each level it read every row's name, class and
+   kind with separate cross-process calls, up to 800 rows. On a long chat that took 5 to 10 seconds on Kasa's UI
+   Automation thread, and during that time Kasa read and said nothing. This was a true blocking call in the
+   accessibility path, the problem the directive's section 5 names.
+2. **One phrase was lost when the sound card refused to open** (`waveOutOpen` error 32 at 10:25). It never
+   retried.
+3. **The typing report from 0.56.78 only appeared when a notification had been held**, so most typing produced
+   no measurements.
+
+### Changes
+
+- `_wa_back_to_messages`:
+  - Each level is one `FindAllBuildCache` call that brings back runtime id, kind, name and class together,
+    instead of up to 2,400 separate calls.
+  - The search never searches a whole window, and stops when a search returns more than 1,500 elements.
+  - It has a **0.8 second time limit** (`WA_BACK_BUDGET_S`), well under the watchdog's 5 seconds.
+  - Every outcome is logged with how long it took.
+- `wave_out.WaveOut`: tries to open the sound card three times over about a third of a second, then the Windows
+  default device, before it gives up.
+- `stop_for_typing` schedules the typing report at every pause.
+
+### Measurements to take on beta
+
+The time on each "whatsapp: moved / not moved" line (target under 800 ms), the count of "focus tracking
+restarted" lines (target none), and the typing report lines.
