@@ -1,10 +1,10 @@
 {
-  "version": "0.56.89",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.89/KasaSetup-0.56.89-x64.exe",
-  "sha256": "3e143c5799fab0737bec8fe311d6f5b44b6a7cb4954fff0725fdc03dcf630134",
-  "notes": "Kasa now measures how quickly it speaks when you move with the arrow keys and how quickly speech stops, so these can be checked against their targets. Nothing changes in how it sounds.",
+  "version": "0.56.90",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.90/KasaSetup-0.56.90-x64.exe",
+  "sha256": "f707aeb09fde8fd2f3da9757852092bd7944d57b5d1027993ddcdeb6bb4ffd8b",
+  "notes": "WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.89/KasaSetup-0.56.89-x86.exe",
-    "sha256": "d250060abe636598ae24b26751223a1b10e888b37d1ae534f8f39adba3f71014"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.90/KasaSetup-0.56.90-x86.exe",
+    "sha256": "5d0a27731c857f8c547f273cb05ddb0c02b10cdb7270bb2e323cda616dd771e6"
   }
 }
