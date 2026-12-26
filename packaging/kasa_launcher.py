@@ -63,6 +63,11 @@ def _quick_start() -> bool:
 _ensure_streams()
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--uia-helper"]:
+        # Kasa's UI Automation helper process (kasa_sr/platform_win/uia_helper.py): slow searches run here, so a
+        # program that stops answering can never freeze Kasa itself.
+        from kasa_sr.platform_win.uia_helper import main as helper_main
+        raise SystemExit(helper_main())
     if not _quick_start():
         raise SystemExit(0)
     if sys.argv[1:] == ["--protection-self-test"]:

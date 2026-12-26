@@ -3000,7 +3000,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
                 setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
-            elif changed in ("notifications_wait_for_typing", "typing_pause_ms"):
+            elif changed in ("notifications_wait_for_typing", "typing_pause_ms", "notifications_summarize",
+                             "keep_reading_while_typing"):
                 self._apply_typing_pause()
             elif changed == "report_table_coordinates":
                 from ..core import models
@@ -4273,6 +4274,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.stop(clear_pending=True)
             self._exit_chime_played = play("exit", wait=True)
         self._stop.set()
+        helper = getattr(self, "_uia_helper_client", None)
+        if helper is not None:
+            helper.close()
         if self.hook is not None:
             self.hook.stop()
         return "Kasa Screen Reader exiting."
@@ -4478,7 +4482,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             res = self.echo.on_char(action[5:], protected=protected)
             if self.sr.settings.interrupt_on_typing:
                 # With echo disabled, there may be no next utterance to release queued alerts.
-                self.sr.speech.stop_for_typing(resume_pending=not bool(res.speak))
+                if not self.sr.speech.stop_for_typing(resume_pending=not bool(res.speak)):
+                    res.speak = None  # Say all goes on (you chose that); the letter is not said over it
             if not protected and node is not None and node.role in (Role.EDIT, Role.COMBOBOX) \
                     and self.mode not in ("browse", "ocr"):
                 # Address bars and search boxes fill in the rest and select it ("tube.com" after "you").
@@ -4526,7 +4531,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
         if res.speak and key_context is not None:
-            self.sr.speech.note_key_latency(time.monotonic() - key_context[1])
+            self.sr.speech.note_key_latency(time.monotonic() - key_context[1], key_at=key_context[1])
         if res.speak and res.secret:
             self.sr.speech.speak(res.speak, priority=SpeechPriority.KEYBOARD_NAV, secret=True, key_feedback=True)
         elif res.speak:
@@ -4537,8 +4542,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _apply_typing_pause(self) -> None:
         st = self.sr.settings
         wait = bool(getattr(st, "notifications_wait_for_typing", True))
-        pause = max(300, min(5000, int(getattr(st, "typing_pause_ms", 1500) or 1500)))
-        self.sr.speech.typing_quiet_s = pause / 1000.0 if wait else 0.0
+        pause = max(250, min(5000, int(getattr(st, "typing_pause_ms", 800) or 800)))
+        engine = self.sr.speech
+        engine.typing_quiet_s = pause / 1000.0 if wait else 0.0
+        engine.summarize_at = 2 if getattr(st, "notifications_summarize", False) else 3
+        engine.typing_over_reading = "keep" if getattr(st, "keep_reading_while_typing", False) else "stop"
 
     def _edit_selection_request(self) -> str:
         if self._focus_state()[0]:
@@ -4751,10 +4759,57 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     or self.mode != "app" or not same_message()):
                 return  # you reached another message, another key came, or you left WhatsApp
             self.log("whatsapp: arrow left you on the same message; moving on")
+            if self._wa_move_in_helper(up, token):
+                return
             # UI Automation must be used from Kasa's own UI Automation thread: called from here it failed with
             # "an event was unable to invoke any of the subscribers" and the arrows stayed dead (owner, 26 Dec).
             self._request("wa_back", up)
         threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
+
+    def _uia_helper(self):
+        """The UI Automation helper process, started on first use (uia_helper.py). None if it cannot run."""
+        if sys.platform != "win32" or getattr(self.sr.settings, "uia_helper", True) is False:
+            return None
+        client = getattr(self, "_uia_helper_client", None)
+        if client is None:
+            from .uia_helper_client import UiaHelperClient
+            client = self._uia_helper_client = UiaHelperClient(log=self.log)
+        return None if client.disabled else client
+
+    def _wa_move_in_helper(self, up: bool, token=None) -> bool:
+        """The WhatsApp safety net, run in the helper process so a slow WhatsApp can never freeze Kasa (senior
+        engineering decision 1, 26 December). True when the request was sent; the answer arrives later. False:
+        do it in Kasa itself, with the time limit."""
+        client = self._uia_helper()
+        if client is None:
+            return False
+        last = getattr(self, "_loop_state", {}).get("last_node")
+        probe = " ".join(((last.name if last is not None else "") or "").split())[:60]
+        payload = {"up": bool(up), "last_key": getattr(self, "_wa_last_row_key", "") or "", "probe": probe,
+                   "kinds": sorted(int(k) for k in getattr(self, "_wa_row_kinds", set()) if isinstance(k, int))}
+        sent_at = time.monotonic()
+        previous = getattr(self, "_wa_helper_request", None)
+        if previous is not None:
+            client.cancel(previous)
+
+        def answered(answer: dict) -> None:
+            took = int((time.monotonic() - sent_at) * 1000)
+            if token is not None and getattr(self, "_wa_arrow_token", None) is not token:
+                self.log(f"whatsapp: helper answer dropped (a newer key came), {took} ms")
+                return
+            if not answer.get("ok"):
+                self.log(f"whatsapp: helper could not search ({answer.get('error')}); Kasa searches itself")
+                self._request("wa_back", up)
+                return
+            where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
+            if answer.get("moved"):
+                self.log(f"whatsapp: helper moved to the next message ({where}search {answer.get('ms')} ms, "
+                         f"round trip {took} ms)")
+            else:
+                self.log(f"whatsapp: helper did not move: {answer.get('reason')} ({where}search "
+                         f"{answer.get('ms')} ms, round trip {took} ms)")
+        self._wa_helper_request = client.request("wa_move", payload, answered, deadline_s=2.5)
+        return self._wa_helper_request is not None
 
     #: The longest the WhatsApp arrow safety net may search. It runs on Kasa's UI Automation thread, so while it
     #: searches nothing else is read: it must never hold speech up for long.
@@ -4910,7 +4965,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         runtime_id, unit, vk, ctrl, shift = request[:5]
         if (vk in (VK_UP, VK_DOWN) and not ctrl and not shift and node.role == Role.DOCUMENT
                 and "whatsapp" in (node.app_name or "").casefold()
-                and self._wa_back_to_messages(reader, vk == VK_UP)):
+                and (self._wa_move_in_helper(vk == VK_UP) or self._wa_back_to_messages(reader, vk == VK_UP))):
             return
         if shift and vk in (VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END):
             selection = reader.read_selection()
@@ -8127,6 +8182,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             speak = False  # the page's own "loading" and "loaded" notices, kept in history, not spoken
         if self.sr.settings.debug_log:
             self.log(f"notification read without moving focus: chars={len(text)} app={node.app_name}")
+        if getattr(self.sr.settings, "notifications_history_only", False):
+            speak = False  # kept in notification history (Kasa+Shift+N), never read out
         if self.sr.settings.read_notifications and speak:
             # Heard after what Kasa is saying now, never cutting off your reading, in a higher voice. While you are
             # typing it waits, and is said whole when you pause (unless you chose to hear notifications at once).
@@ -13775,6 +13832,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("access speak: %.90r" % text)  # temporary: verify datasheet reading wording
             if wa and row:
                 self._wa_last_row_el = getattr(self.sr_reader(), "last_focus_el", None)
+                self._wa_last_row_key = node.runtime_id  # plain text: the helper process can use it
                 try:
                     self.__dict__.setdefault("_wa_row_kinds", set()).add(self._wa_last_row_el.CurrentControlType)
                 except Exception:

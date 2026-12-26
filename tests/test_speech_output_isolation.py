@@ -170,8 +170,9 @@ class TestTypingAndRemoteShutdown(unittest.TestCase):
         self.assertEqual(e._typing_held, [bg])  # background speech waits for a pause in typing (0.56.78)
         self.assertEqual(nav.status, UtteranceStatus.INTERRUPTED)
         self.assertEqual(reading.status, UtteranceStatus.INTERRUPTED)
-        self.assertIsNone(e.current_utterance)
-        e.worker.cancel.assert_called_once()
+        # 0.56.83 (senior engineering decision 2): an urgent alert being said finishes; typing never cuts it.
+        self.assertEqual(e.current_utterance.original_text, "current urgent")
+        e.worker.cancel.assert_not_called()
 
     def test_remote_close_does_not_wait_for_blocked_send_lock(self):
         ws = WebSocket.__new__(WebSocket)

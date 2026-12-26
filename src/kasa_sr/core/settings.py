@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-SETTINGS_VERSION = 9
+SETTINGS_VERSION = 10
 
 
 def default_config_dir() -> Path:
@@ -120,7 +120,10 @@ class UserSettings:
     speech_gaps: bool = True            # pause between name, role and state, like NVDA
     interrupt_on_typing: bool = True    # typing a character stops whatever Kasa is saying (like NVDA)
     notifications_wait_for_typing: bool = True  # a notification waits while you type and is said whole after
-    typing_pause_ms: int = 1500         # how long a pause in typing must be before waiting notifications are said
+    typing_pause_ms: int = 800          # pause in typing before waiting notifications are said (250 to 5000)
+    notifications_summarize: bool = False  # two or more waiting notifications: one short summary (else from three)
+    notifications_history_only: bool = False  # notifications are never spoken, only kept (Kasa+Shift+N)
+    keep_reading_while_typing: bool = False  # typing does not stop Say all; letters are not echoed over it
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
     whatsapp_hide_numbers: bool = True  # "Maybe Ama +233 ..." is read "Ama" (Kasa+Shift+U)
     # Before Send, Pay or Confirm on a money screen: hear the amount in words and the number in groups.
@@ -214,6 +217,12 @@ def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
         if data.get("notification_pitch") == 4:
             data["notification_pitch"] = 0
         data["version"] = 9
+    if int(data.get("version", 9)) < 10:
+        # v10: the pause before waiting notifications are read is 800 ms (senior engineering decision 3); 1500 ms
+        # was 0.56.78's first default. A pause you set yourself is kept.
+        if data.get("typing_pause_ms") == 1500:
+            data["typing_pause_ms"] = 800
+        data["version"] = 10
     return data
 
 

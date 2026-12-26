@@ -161,6 +161,11 @@ public static class KasaEciHost {
         }
         lut = t;
     }
+    // When the first sound of a phrase reaches the sound card: reported as "O <ms>", so Kasa can measure from the
+    // key you pressed to the sound you hear.
+    static volatile bool awaitingOnset = false, onsetReady = false;
+    static DateTime commandAt;
+    static int onsetMs;
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
         int bytes = nSamples * 2;
@@ -181,6 +186,7 @@ public static class KasaEciHost {
             }
             pending.Add(new IntPtr[] { hdr, data });
         }
+        if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)(DateTime.UtcNow - commandAt).TotalMilliseconds; onsetReady = true; }
     }
     static bool Draining() { lock (waveLock) { Reclaim(); return pending.Count > 0; } }
     static void DropQueued() { lock (waveLock) { if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim(); } }
@@ -268,6 +274,7 @@ public static class KasaEciHost {
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
+                    commandAt = DateTime.UtcNow; awaitingOnset = buffered;
                     eciSynthesize(h);
                     speaking = true; started = DateTime.UtcNow; Say("B");
                 }
@@ -301,6 +308,7 @@ public static class KasaEciHost {
                 }
             }
             Pump();
+            if (onsetReady) { onsetReady = false; Say("O " + onsetMs); }
             if (speaking) {
                 int still = eciSpeaking(h);  // also lets Eloquence deliver the index and waveform callbacks
                 bool synthDone = (marks && reachedIndex == phrase) || still == 0;
@@ -464,6 +472,10 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     pass
             elif line == "B":
                 self._speaking = True
+            elif line.startswith("O "):
+                import time as _time
+                from .backends import audio_onset
+                audio_onset(_time.monotonic())  # the phrase's first sound reached the sound card
             elif line == "D" or line.startswith("D ") and not line.startswith("DICT"):
                 self._speaking = False
                 self._note_end(line)

@@ -142,12 +142,20 @@ class SpeechEngine:
         # Typing: notifications wait until you pause instead of starting between two letters and being cut off by
         # the next one (heard as speech "breaking and coming back while typing", owner, 25 December; engineering
         # directive section 3). 0 turns the wait off.
-        self.typing_quiet_s: float = 1.5
+        self.typing_quiet_s: float = 0.8   # senior engineering decision 3: 800 ms default, 250 ms to 5 s
+        #: Typing over continuous reading: "stop" (stop it, like NVDA; you resume with Say all) or "keep" (reading
+        #: goes on and typed letters are not echoed over it). Urgent alerts always finish.
+        self.typing_over_reading: str = "stop"
+        self._last_user_speech = 0.0  # when navigation or a command last spoke: notices wait 300 ms after it
         self._last_typing = 0.0
         self._typing_held: List[UtteranceRecord] = []
         self._release_timer: Optional[threading.Timer] = None
         self.typing_stats: Dict[str, int] = {}
         self._typing_latencies: List[float] = []
+        self._sound_latencies: List[float] = []
+        self._key_waiting_sound: Optional[float] = None
+        from . import backends as _backends
+        _backends.AUDIO_ONSET = self._on_audio_onset
         self.on_typing_report: Optional[Callable[[str], None]] = None
 
     # ------------------------------------------------------------- typing
@@ -157,11 +165,21 @@ class SpeechEngine:
     def _count(self, name: str, n: int = 1) -> None:
         self.typing_stats[name] = self.typing_stats.get(name, 0) + n
 
-    def note_key_latency(self, seconds: float) -> None:
-        """How long a typed letter took from the keyboard to the synthesizer (for the typing report)."""
+    def note_key_latency(self, seconds: float, key_at: Optional[float] = None) -> None:
+        """How long a typed letter took from the keyboard to the synthesizer (for the typing report). ``key_at``
+        (time.monotonic() of the key) lets the sound's real start be measured too."""
         with self._lock:
             if len(self._typing_latencies) < 2000:
                 self._typing_latencies.append(max(0.0, seconds))
+            if key_at is not None:
+                self._key_waiting_sound = key_at
+
+    def _on_audio_onset(self, at: float) -> None:
+        with self._lock:
+            key_at = getattr(self, "_key_waiting_sound", None)
+            self._key_waiting_sound = None
+            if key_at is not None and 0 <= at - key_at < 5.0 and len(self._sound_latencies) < 2000:
+                self._sound_latencies.append(at - key_at)
 
     def _hold(self, rec: UtteranceRecord) -> None:  # caller holds the lock
         if any(r.original_text == rec.original_text for r in self._typing_held):
@@ -173,27 +191,58 @@ class SpeechEngine:
         self._count("held")
         self._schedule_release()
 
-    def _schedule_release(self) -> None:  # caller holds the lock
+    REPORT_PAUSE_S = 0.8     # a pause this long ends a burst of typing (for the typing report)
+    AFTER_USER_SPEECH_S = 0.3
+    NOTICE_STALE_S = 120.0   # a notice held this long is no longer read out (it stays in notification history)
+
+    def _schedule_release(self, wait: Optional[float] = None) -> None:  # caller holds the lock
         if self._release_timer is not None:
             return
-        wait = max(0.05, self.typing_quiet_s - (time.monotonic() - self._last_typing))
+        pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
+        if wait is None:
+            wait = max(0.05, pause - (time.monotonic() - self._last_typing))
         timer = threading.Timer(wait, self._release_held)
         timer.daemon = True
         self._release_timer = timer
         timer.start()
 
     def _release_held(self) -> None:
+        """When typing pauses: say what waited (senior engineering decision 3). Released only once you have
+        stopped typing for the pause, nothing you asked for spoke in the last 300 ms, and no navigation speech is
+        waiting. Several notices at once become one short summary; very old ones are left to the history."""
         report = None
         with self._lock:
             self._release_timer = None
-            if self._typing_recent():
+            now = time.monotonic()
+            pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
+            if now - self._last_typing < pause:
                 self._schedule_release()  # still typing: look again when the pause is long enough
                 return
+            if self._typing_held and (now - self._last_user_speech < self.AFTER_USER_SPEECH_S or any(
+                    r.priority >= SpeechPriority.KEYBOARD_NAV for r in self.deferred_queue)):
+                self._schedule_release(self.AFTER_USER_SPEECH_S)  # let what you asked for be heard first
+                return
             held, self._typing_held = self._typing_held, []
+            fresh = []
             for rec in held:
                 if not rec.force and self.silenced(rec.priority):
                     rec.status = UtteranceStatus.SILENCED
-                    continue
+                elif time.perf_counter() - rec.started > self.NOTICE_STALE_S:
+                    rec.status = UtteranceStatus.HELD_FOR_REVIEW
+                    self._count("stale")
+                else:
+                    fresh.append(rec)
+            notices = [r for r in fresh if r.priority == SpeechPriority.DIRECT_REQUEST]
+            if self.summarize_at and len(notices) >= self.summarize_at:
+                for rec in notices:
+                    rec.status = UtteranceStatus.HELD_FOR_REVIEW
+                    fresh.remove(rec)
+                summary = self._record(self._normalize(self.notice_summary(notices), ""),
+                                       SpeechPriority.DIRECT_REQUEST, UtteranceStatus.DEFERRED, "")
+                summary.pitch_delta = notices[-1].pitch_delta
+                fresh.insert(0, summary)
+                self._count("summarized", len(notices))
+            for rec in fresh:
                 self._count("released")
                 rec.status = UtteranceStatus.DEFERRED
                 if self.current_utterance is None:
@@ -207,21 +256,40 @@ class SpeechEngine:
             except Exception:
                 pass
 
+    #: Held notices at once that become one summary (0: never). 3 by default; 2 with the "summarize" policy.
+    summarize_at: int = 3
+    summary_hint: str = "Kasa plus Shift plus N for all of them."
+
+    def notice_summary(self, notices: Sequence[UtteranceRecord]) -> str:
+        words = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine"}
+        count = words.get(len(notices), str(len(notices)))
+        newest = notices[-1].original_text
+        return f"{count} notifications while you typed. The newest: {newest}. {self.summary_hint}"
+
     def _typing_report_locked(self) -> Optional[str]:
-        """One line of counts for the log, when a burst of typing ends: no letters, only how many and how fast."""
-        stats, lat = self.typing_stats, sorted(self._typing_latencies)
+        """One line of counts for the log, when a burst of typing ends: no letters, only how many and how fast.
+        Times are median, 95th and 99th percentile: key to request (Kasa's own work) and key to sound (what you
+        hear; Eloquence and the natural voices report when sound really starts)."""
+        stats = self.typing_stats
         if not stats.get("keys"):
             return None
-        self.typing_stats, self._typing_latencies = {}, []
+        lat, sound = sorted(self._typing_latencies), sorted(self._sound_latencies)
+        self.typing_stats, self._typing_latencies, self._sound_latencies = {}, [], []
+
+        def spread(values: List[float]) -> str:
+            pick = lambda q: values[min(len(values) - 1, int(q * len(values)))] * 1000
+            return f"median {pick(0.5):.0f} ms, 95th {pick(0.95):.0f} ms, 99th {pick(0.99):.0f} ms"
         timing = ""
         if lat:
-            timing = (f" key to voice median {lat[len(lat) // 2] * 1000:.0f} ms, slowest {lat[-1] * 1000:.0f} ms,"
-                      f" over 150 ms {sum(1 for x in lat if x > 0.15)}")
+            timing += f" key to request {spread(lat)}, over 150 ms {sum(1 for x in lat if x > 0.15)},"
+        if sound:
+            timing += f" key to sound {spread(sound)} ({len(sound)} measured),"
+        extra = "".join(f", {name} {stats[name]}" for name in ("alert kept", "reading kept", "summarized", "stale")
+                        if stats.get(name))
         return (f"typing report: keys {stats.get('keys', 0)}, cut speech {stats.get('cut', 0)}, cancels sent "
                 f"{stats.get('cancels', 0)}, notices held {stats.get('held', 0)}, notices kept whole "
-                f"{stats.get('rehold', 0)}, released {stats.get('released', 0)},{timing}".rstrip(","))
+                f"{stats.get('rehold', 0)}, released {stats.get('released', 0)}{extra},{timing}").rstrip(",")
 
-    # ------------------------------------------------------------- backends
     def attach_backends(self, factories: Sequence[Callable[[], SpeechBackend]]) -> str:
         """Start the first working backend in ``factories``; later entries are fallbacks."""
         return self._replace_backends(factories, clear_override=False)
@@ -580,6 +648,8 @@ class SpeechEngine:
         # Background speech (update progress, tips, what is new) always waits for a pause in typing.
         hold_while_typing = hold_while_typing or (priority == SpeechPriority.BACKGROUND and not key_feedback)
         with self._lock:
+            if not hold_while_typing and priority >= SpeechPriority.DIRECT_REQUEST:
+                self._last_user_speech = time.monotonic()
             if hold_while_typing and not force and self._typing_recent():
                 if self.silenced(priority):
                     return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED,
@@ -701,7 +771,7 @@ class SpeechEngine:
                 self._discard_deferred(self.deferred_queue)
             self._stop_current()
 
-    def stop_for_typing(self, *, resume_pending: bool = False) -> None:
+    def stop_for_typing(self, *, resume_pending: bool = False) -> bool:
         """Cancel existing audio and old navigation/reading queued before typing.
 
         Unlike repeated generic stop(), send only one cancellation and preserve
@@ -712,14 +782,27 @@ class SpeechEngine:
         with self._lock:
             self._last_typing = time.monotonic()
             self._count("keys")
+            if self.typing_quiet_s > 0:
+                for rec in [r for r in self.deferred_queue if r.hold_while_typing]:
+                    self.deferred_queue.remove(rec)
+                    self._hold(rec)
+            cur = self.current_utterance
+            if cur is not None and cur.priority >= SpeechPriority.URGENT_ALERT:
+                # An urgent alert finishes; the newest typed letter waits behind it (older ones are dropped, so
+                # speech never runs seconds behind your typing).
+                self._discard_deferred([r for r in self.deferred_queue if r.key_feedback or r.priority in (
+                    SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)])
+                self._count("alert kept")
+                self._schedule_release()
+                return True
+            if (cur is not None and cur.priority == SpeechPriority.CONTINUOUS_READING
+                    and self.typing_over_reading == "keep"):
+                self._count("reading kept")
+                self._schedule_release()
+                return False  # reading goes on; the letter is not said over it
             stale = [r for r in self.deferred_queue
                      if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
             self._discard_deferred(stale)
-            if self.typing_quiet_s > 0:
-                waiting = [r for r in self.deferred_queue if r.hold_while_typing]
-                for rec in waiting:
-                    self.deferred_queue.remove(rec)
-                    self._hold(rec)
             cur = self.current_utterance
             if cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0:
                 self.current_utterance = None
@@ -734,10 +817,10 @@ class SpeechEngine:
                     self._count("cut")
                 self._count("cancels")
                 self._stop_current()
-            if self.typing_quiet_s > 0:
-                self._schedule_release()  # also writes the typing report when you pause
+            self._schedule_release()  # also writes the typing report when you pause
             if resume_pending:
                 self._on_backend_idle()
+            return True
 
     def _stop_current(self) -> None:
         """Stop audio and update the active record while holding the speech lock."""

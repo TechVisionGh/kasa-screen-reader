@@ -267,6 +267,20 @@ def default_backend_factories() -> List[Callable[[], SpeechBackend]]:
 TRACE = None  # set by Kasa to its log when debug logging is on: how long each phrase really took
 
 
+#: Called with time.monotonic() when a phrase's sound really starts playing (set by the speech engine), so Kasa
+#: measures key to sound, not only key to request (senior engineering decision, acceptance criteria).
+AUDIO_ONSET = None
+
+
+def audio_onset(at: float) -> None:
+    hook = AUDIO_ONSET
+    if hook is not None:
+        try:
+            hook(at)
+        except Exception:
+            pass
+
+
 def _trace(msg: str) -> None:
     if TRACE is not None:
         try:
