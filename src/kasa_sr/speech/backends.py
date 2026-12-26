@@ -287,6 +287,19 @@ def cancel_done(seconds: float) -> None:
             pass
 
 
+#: Called with n when sentence n of a phrase spoken with progress has been HEARD (Eloquence's played-buffer check).
+SPEECH_PROGRESS = None
+
+
+def speech_progress(index: int) -> None:
+    hook = SPEECH_PROGRESS
+    if hook is not None:
+        try:
+            hook(index)
+        except Exception:
+            pass
+
+
 def audio_onset(at: float) -> None:
     hook = AUDIO_ONSET
     if hook is not None:
@@ -347,7 +360,8 @@ class BackendWorker:
             self._stop.set()
 
     # ---------------------------------------------------------------- public API
-    def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False) -> None:
+    def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False,
+              progress: bool = False) -> None:
         with self._submit_lock:
             if self._stop.is_set():
                 return
@@ -355,7 +369,7 @@ class BackendWorker:
             if interrupt and not after:
                 self._drain_pending()
             queued_at = time.perf_counter() if TRACE is not None else None
-            self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at))
+            self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at, progress))
 
     def cancel(self) -> None:
         with self._submit_lock:
@@ -540,6 +554,8 @@ class BackendWorker:
             dispatch_at = time.perf_counter() if self._speech_submitted_at is not None else None
             if len(cmd) > 4 and cmd[4] and hasattr(b, "speak_after"):
                 b.speak_after(cmd[1], cmd[2], cmd[3])  # after what is playing, never cutting it off
+            elif len(cmd) > 7 and cmd[7] and hasattr(b, "speak_progress"):
+                b.speak_progress(cmd[1], cmd[2], cmd[3])  # reports each sentence as it is heard
             else:
                 b.speak(cmd[1], cmd[2], cmd[3])
             self._speaking = True

@@ -19,6 +19,8 @@ UNKNOWN, COLLAPSED, REQUESTED, WAITING, EXPANDED, FAILED, GONE = (
 PENDING = (REQUESTED, WAITING)
 FAILED_WORDS = "Message is partially displayed. Unable to expand."
 PENDING_LIMIT_S = 8.0  # a request older than this is no longer pending (WhatsApp never answered)
+MAX_ATTEMPTS = 3       # presses of one message's Read more within ATTEMPT_WINDOW_S: never endless attempts
+ATTEMPT_WINDOW_S = 120.0
 
 
 def _norm(text: str) -> str:
@@ -30,6 +32,7 @@ class ExpansionController:
         self._state: Dict[str, Tuple[str, float, int]] = {}  # key -> (state, since, length seen)
         self._clock = clock
         self.history: List[Tuple[str, str]] = []  # (key, state) transitions, for the log and tests
+        self._attempts: Dict[str, List[float]] = {}
 
     def _set(self, key: str, state: str, length: int = 0) -> None:
         old = self._state.get(key)
@@ -55,8 +58,25 @@ class ExpansionController:
         rebuilds a chat, may be opened again.)"""
         if self.state(key) in PENDING:
             return False
+        now = self._clock()
+        recent = [t for t in self._attempts.get(key, []) if now - t < ATTEMPT_WINDOW_S]
+        if len(recent) >= MAX_ATTEMPTS:
+            self._attempts[key] = recent
+            return False  # tried enough: no endless presses (second senior review, item 4)
+        self._attempts[key] = recent + [now]
         self._set(key, REQUESTED, len(_norm(text)))
         return True
+
+    def cancel(self, key: str) -> None:
+        """You pressed a key, left the window or the conversation while it was opening: the request is dropped
+        (not failed, not expanded), so it may be asked again later."""
+        if self.state(key) in PENDING:
+            self._set(key, COLLAPSED)
+
+    def cancel_all(self) -> None:
+        """Another conversation: nothing pending belongs to it."""
+        for key in [k for k in self._state if self.state(k) in PENDING]:
+            self._set(key, COLLAPSED)
 
     def waiting(self, key: str) -> None:
         if self.state(key) == REQUESTED:
@@ -65,6 +85,11 @@ class ExpansionController:
     def result(self, key: str, before: str, after: Optional[str], still_has_read_more: bool) -> str:
         """What the expansion achieved. Expanded only with proof: longer text that no longer offers Read more."""
         grew = after is not None and len(_norm(after)) > len(_norm(before)) + 10
+        start = _norm(before).replace("\u2026", " ").split(" read more")[0][:40].strip()
+        if grew and start and not _norm(after).startswith(start[:30]):
+            # Text from somewhere else (WhatsApp rebuilt the list, another message took its place): stale.
+            self._set(key, GONE)
+            return GONE
         if grew and not still_has_read_more:
             self._set(key, EXPANDED, len(_norm(after)))
             return EXPANDED
@@ -83,3 +108,4 @@ class ExpansionController:
 
     def forget(self) -> None:
         self._state.clear()
+        self._attempts.clear()

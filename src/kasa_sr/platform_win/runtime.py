@@ -56,6 +56,16 @@ URGENT_ACTIONS = frozenset({"stop_speech", "pause_resume_speech", "toggle_capslo
 # A WhatsApp message whose label is this long may be cut by WhatsApp's Read more: Kasa checks before reading it.
 LONG_MESSAGE = 700
 
+_TAIL_TIME = re.compile(r"[\s,…]*(?:\bread more\b[\s,.…]*)?(?:\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?"
+                        r"(?:[\s,]+(?:read|delivered|sent|seen|edited|pending)\b)*)?[\s,.…]*$", re.IGNORECASE)
+
+
+def _without_tail_time(text: str) -> str:
+    """The start of a cut message without the time and ticks WhatsApp puts after "Read more": the rest follows
+    straight on and the time is said once, at the end (owner, 26 December, 21:30)."""
+    return _TAIL_TIME.sub("", text or "").rstrip()
+
+
 def _same_message_wrapper(row_name: str, container_name: str) -> bool:
     """True when a container focused after a message holds only that message (WhatsApp's wrapper around it),
     not the list of messages: it is about as long as the message and contains its text."""
@@ -231,6 +241,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im = self.sr.input_manager
         im.register_handler("classic_typing_echo", self._classic_typing_echo)
         im.register_handler("continue_reading", self._continue_reading)
+        im.register_handler("recover_helper", self._recover_helper_request)
         im.register_handler("navigator_command_feedback", self._toggle_navigator_command_feedback)
         im.register_handler("toggle_single_letter_navigation", self._toggle_single_letter_navigation)
         im.register_handler("quit", self._quit)
@@ -3491,6 +3502,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _chat_changed(self, old: str, new: str) -> None:
         self._wa_chat_generation = getattr(self, "_wa_chat_generation", 0) + 1  # conversation identity
+        controller = self.__dict__.get("_wa_expansions")
+        if controller is not None:
+            controller.cancel_all()  # nothing pending belongs to the new conversation
+        self._wa_message_session = None  # Continue Reading never reads another chat's message
+        self.__dict__.pop("_wa_full_texts", None)  # opened messages belong to their own conversation
         dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
@@ -4786,7 +4802,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._request("wa_back", up)
         threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
 
-    HELPER_REST_S = 600.0
 
     def _uia_helper(self):
         """The UI Automation helper process, started on first use (uia_helper.py). None if it cannot run. After it
@@ -4797,19 +4812,51 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if client is None:
             from .uia_helper_client import UiaHelperClient
             client = self._uia_helper_client = UiaHelperClient(log=self.log)
+        backoff = self.__dict__.get("_uia_helper_backoff")
+        if backoff is None:
+            from ..core.recovery import Backoff
+            backoff = self._uia_helper_backoff = Backoff()
         if client.disabled:
-            off_since = getattr(self, "_uia_helper_off_since", None)
-            if off_since is None:
+            # Adaptive recovery (second senior review, item 5): tried again after 5, 15, 30 and 60 seconds, then
+            # less often up to every 5 minutes. Until then the safe way: arrows go to WhatsApp, no searches here.
+            if getattr(self, "_uia_helper_off_since", None) is None:
                 self._uia_helper_off_since = time.monotonic()
-            elif time.monotonic() - off_since > self.HELPER_REST_S:
-                self._uia_helper_off_since = None
-                self._wa_degraded_said = False
-                client.disabled = False
-                client._restarts.clear()
-                self.log("uia helper: trying again after its rest")
-                return client
-            return None
+                backoff.failed()
+                self.log(f"uia helper: off; trying again in {backoff.wait():.0f} s")
+                return None
+            if not backoff.due():
+                return None
+            self._uia_helper_off_since = None
+            self._uia_helper_revived_at = time.monotonic()
+            client.revive()
+            self.log(f"uia helper: trying again (attempt {backoff.failures})")
+            return client
+        revived = getattr(self, "_uia_helper_revived_at", None)
+        if revived is not None and client.ready.is_set() and time.monotonic() - revived > 30:
+            self._uia_helper_revived_at = None
+            backoff.succeeded()
+            self._wa_degraded_said = False
+            self.log("uia helper: working again")
         return client
+
+    def _recover_helper_request(self) -> str:
+        """Kasa+Ctrl+Alt+H: bring Kasa's WhatsApp and accessibility helper back now, without waiting."""
+        if sys.platform != "win32":
+            return "The helper runs on Windows only."
+        client = getattr(self, "_uia_helper_client", None)
+        if client is None:
+            return "The helper is working." if self._uia_helper() is not None else "The helper is turned off in settings."
+        if not client.disabled and client.ready.is_set():
+            return "The helper is working."
+        backoff = self.__dict__.get("_uia_helper_backoff")
+        if backoff is not None:
+            backoff.succeeded()
+        self._uia_helper_off_since = None
+        self._uia_helper_revived_at = time.monotonic()
+        self._wa_degraded_said = False
+        client.revive()
+        self.log("uia helper: started again by your command")
+        return "Starting the helper again." if client.start() else "The helper could not start. Your keys still work."
 
     def _wa_degraded(self) -> bool:
         """The helper is off: Kasa does NOT search WhatsApp itself, because one call into a slow WhatsApp cannot be
@@ -4817,7 +4864,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         go to WhatsApp as usual."""
         if not getattr(self, "_wa_degraded_said", False):
             self._wa_degraded_said = True
-            self.say("Kasa's help for stuck arrows in WhatsApp is resting for a few minutes. Your keys still work.",
+            self.say("Kasa's help for stuck arrows in WhatsApp is resting. Your keys still work. "
+                     "Kasa+Control+Alt+H starts it again.",
                      SpeechPriority.DIRECT_REQUEST)
         self.log("whatsapp: not moved: the helper is resting, and Kasa does not search WhatsApp itself")
         return True
@@ -4827,10 +4875,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         the one you were on: if there is one, go there; if the helper confirms there is none, say "End of
         messages" or "Top of loaded messages"; if it cannot tell, say nothing (no false boundary). True when the
         helper took it; False (old behaviour) only where there is no helper (tests, other systems)."""
-        if sys.platform != "win32" or self._uia_helper() is None:
+        if sys.platform != "win32":
             return False
+        if self._uia_helper() is None:
+            self._wa_degraded()
+            return True  # no helper: no evidence, so no boundary is said (second senior review, item 3)
         self._wa_last_row_key = getattr(prev, "runtime_id", "") or getattr(self, "_wa_last_row_key", "")
-        words = "Top of loaded messages." if up else "End of messages."
+        from ..apps.wa_reading import boundary_for, boundary_words
+        words = boundary_words(boundary_for(up, "edge")) + "."
         return self._wa_move_in_helper(up, None, edge_words=words, probe_text=getattr(prev, "name", "") or "")
 
     def _wa_move_in_helper(self, up: bool, token=None, edge_words: str = "", probe_text: str = "") -> bool:
@@ -4851,9 +4903,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         last = getattr(self, "_loop_state", {}).get("last_node")
         probe = " ".join((probe_text or (last.name if last is not None else "") or "").split())[:60]
         direction = -1 if up else 1
+        # Moves are counted from the committed position (second senior review, item 7): presses while a search
+        # is still running add up as a signed total (Down, Down, Up = one Down); a search whose focus move was
+        # already sent is committed and no longer counted, so a search that ends just before a newer one can
+        # never move you twice.
         pending = getattr(self, "_wa_pending_steps", (0, 0))
-        steps = pending[1] + 1 if pending[0] == direction and getattr(self, "_wa_helper_request", None) else 1
-        self._wa_pending_steps = (direction, steps)
+        in_flight = getattr(self, "_wa_helper_request", None) is not None
+        net = (pending[0] * pending[1] if in_flight else 0) + direction
+        previous = getattr(self, "_wa_helper_request", None)
+        if net == 0:
+            if previous is not None:
+                client.cancel(previous)
+            self._wa_helper_request = None
+            self._wa_pending_steps = (0, 0)
+            self.log("whatsapp: presses cancelled each other out: not moved")
+            return True
+        up = net < 0
+        steps = abs(net)
+        if (-1 if up else 1) != direction:
+            edge_words = ""  # the total goes the other way: this key's edge words do not apply
+        self._wa_pending_steps = (-1 if up else 1, steps)
         payload = {"up": bool(up), "steps": steps, "last_key": getattr(self, "_wa_last_row_key", "") or "",
                    "probe": probe,
                    "kinds": sorted(int(k) for k in getattr(self, "_wa_row_kinds", set()) if isinstance(k, int))}
@@ -4861,10 +4930,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         keys_at_send = self._last_any_key()
         hwnd = foreground_window()
         chat_generation = getattr(self, "_wa_chat_generation", 0)
-        deadline = sent_at + 2.5
-        previous = getattr(self, "_wa_helper_request", None)
+        from ..core.recovery import DEADLINES
+        deadline = sent_at + DEADLINES.user_response_s  # past it, the answer may neither move focus nor speak
         if previous is not None:
             client.cancel(previous)
+        mine = [None]
+
+        def current() -> bool:
+            return mine[0] is not None and getattr(self, "_wa_helper_request", None) == mine[0]
 
         def still_valid() -> str:
             if token is not None and getattr(self, "_wa_arrow_token", None) is not token:
@@ -4883,8 +4956,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def focused(answer: dict) -> None:
             took = int((time.monotonic() - sent_at) * 1000)
-            self._wa_pending_steps = (0, 0)
-            self._wa_helper_request = None
             if answer.get("moved"):
                 self.log(f"whatsapp: helper moved {answer_steps[0]} message(s) ({took} ms in all)")
             else:
@@ -4894,13 +4965,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
         def found(answer: dict) -> None:
             took = int((time.monotonic() - sent_at) * 1000)
+            if not current():
+                # A newer press took over: this answer may not change the count, move focus or speak.
+                self.log(f"whatsapp: an older search answered ({answer.get('reason') or 'found'}): ignored")
+                return
             if not answer.get("ok"):
+                self._wa_helper_request = None
                 self._wa_pending_steps = (0, 0)
                 self.log(f"whatsapp: helper could not search ({answer.get('error')}); waiting for the next key")
                 return
             if not answer.get("found"):
-                if answer.get("reason") != "superseded":
-                    self._wa_pending_steps = (0, 0)
+                self._wa_helper_request = None
+                self._wa_pending_steps = (0, 0)
                 if edge_words and answer.get("reason") == "edge" and not still_valid():
                     self.say(edge_words, SpeechPriority.KEYBOARD_NAV)  # verified: nothing beyond that way
                 elif edge_words:
@@ -4910,15 +4986,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          f"{answer.get('ms')} ms, round trip {took} ms)")
                 return
             why = still_valid()
+            self._wa_helper_request = None
+            self._wa_pending_steps = (0, 0)  # committed (or dropped): the next press counts from here
             if why:
-                self._wa_pending_steps = (0, 0)
                 self.log(f"whatsapp: found the message but did not move: {why} ({took} ms)")
                 return
             answer_steps[0] = answer.get("steps_done", 1)
             client.request("wa_focus", {"target_key": answer.get("target_key"),
                                         "expect_key": answer.get("start_key", ""), "hwnd": int(hwnd or 0)},
                            focused, deadline_s=1.0)
-        self._wa_helper_request = client.request("wa_find", payload, found, deadline_s=2.5)
+        self._wa_helper_request = mine[0] = client.request("wa_find", payload, found, deadline_s=DEADLINES.request_s)
         if self._wa_helper_request is None:
             self._wa_pending_steps = (0, 0)
             return self._wa_degraded()
@@ -4947,21 +5024,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _wa_back_search(self, reader, up: bool) -> bool:
         from ..apps.chat_rows import is_message_row
-        from .uia_helper import sibling_move
+        from .uia_helper import sibling_find
         began = time.monotonic()
         try:
             start = getattr(reader, "last_focus_el", None) or reader._uia.GetFocusedElement()
             last = getattr(self, "_loop_state", {}).get("last_node")
             probe = " ".join(((last.name if last is not None else "") or "").split())[:60]
-            quick = sibling_move(reader._uia, start, up, probe, is_message_row, began + self.WA_BACK_BUDGET_S,
+            quick = sibling_find(reader._uia, start, up, 1, probe, is_message_row, began + self.WA_BACK_BUDGET_S,
                                  lambda: False)
         except Exception:
             quick = None
         if quick is not None:
             took = int((time.monotonic() - began) * 1000)
-            if quick.get("moved"):
-                self.log(f"whatsapp: moved to the next message (beside it, {took} ms)")
-                return True
+            if quick.get("found") and quick.get("_el") is not None:
+                try:
+                    quick["_el"].SetFocus()
+                except Exception:
+                    quick = None
+                else:
+                    self.log(f"whatsapp: moved to the next message (beside it, {took} ms)")
+                    return True
+        if quick is not None:
+            took = int((time.monotonic() - began) * 1000)
             if quick.get("reason") == "edge":
                 self.log(f"whatsapp: not moved: no message beside it that way ({took} ms)")
                 return False
@@ -12661,6 +12745,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._say_all_browse, args=(run,), name="kasa-continue-reading",
                              daemon=True).start()
             return ""
+        if getattr(self, "_wa_message_session", None) is not None and "whatsapp" in app.casefold():
+            return self._continue_message(node)
         if node is not None and node.role in _TEXT_ROLES:
             session = sessions.latest(app, self._document_identity(node))
             if session is None:
@@ -13516,8 +13602,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         el = getattr(reader, "last_focus_el", None)
         if el is None:
             return
-        quiet = getattr(self, "_wa_refocus_quiet", None)
-        if quiet and time.monotonic() - quiet[0] < 3.0 and getattr(self, "_last_key_time", 0.0) < quiet[0]:
+        if self._wa_refocused_here(node):
             return  # focus put back on the message being read: it was opened already, never open it again
         if node.role == Role.BUTTON and is_read_more_button(node.name):
             self._read_more_button = (reader, el)
@@ -13530,6 +13615,37 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._expand_when_settled, args=(reader, el, node, context),
                              name="kasa-read-more", daemon=True).start()
 
+    def _wa_full_cached(self, label: str) -> str:
+        """The full text of a message Kasa opened before in this conversation (memory only, never written)."""
+        from ..apps.wa_reading import fingerprint as _fp
+        cache = self.__dict__.get("_wa_full_texts") or {}
+        entry = cache.get((getattr(self, "_wa_chat_generation", 0), _fp(label)))
+        return entry or ""
+
+    def _wa_remember_full(self, label: str, full: str) -> None:
+        from ..apps.wa_reading import fingerprint as _fp
+        cache = self.__dict__.setdefault("_wa_full_texts", {})
+        key = (getattr(self, "_wa_chat_generation", 0), _fp(label))
+        if key[1]:
+            cache.pop(key, None)
+            cache[key] = full
+            while len(cache) > 40:
+                cache.pop(next(iter(cache)))
+
+    def _wa_refocused_here(self, node) -> bool:
+        """Focus came back to the message Kasa is reading after Read more (Kasa put it back, or WhatsApp rebuilt
+        it): it must not be read again. Before, this held for 3 seconds only; when opening took longer, the
+        rebuilt message was announced and the reading stopped and started again (owner, 26 December, 21:30).
+        Now: until your next key, for the same message (its start), up to 20 seconds; any message for 3."""
+        quiet = getattr(self, "_wa_refocus_quiet", None)
+        if not quiet or getattr(self, "_last_key_time", 0.0) >= quiet[0]:
+            return False
+        age = time.monotonic() - quiet[0]
+        if age < 3.0:
+            return True
+        start = " ".join((getattr(node, "name", "") or "").split())[:60]
+        return age < 20.0 and bool(quiet[1]) and len(quiet[1]) >= 20 and start[:40] == quiet[1][:40]
+
     def _hold_long_message(self, node, text: str) -> None:
         """A long message is read once, whole: Kasa first checks Read more (up to about 1.8 seconds), then reads
         the start and the rest as one piece. Reading the start and adding the rest afterwards broke the speech
@@ -13537,6 +13653,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         hold = {"rid": node.runtime_id, "name": node.name or "", "text": text, "done": threading.Event(),
                 "rest": "", "spoken": False, "lock": threading.Lock()}
         self._wa_hold = hold
+        cached = self._wa_full_cached(node.name or "")
+        if cached:
+            # Opened before in this chat: read the whole message at once, without waiting for WhatsApp's Read more
+            # (it took up to 2 seconds each time, owner, 26 December, 21:30). The press that follows reads nothing.
+            from ..apps.chat_rows import hide_sender_number, rest_after_expand
+            rest = hide_sender_number(rest_after_expand(node.name or "", cached))
+            if rest:
+                hold["rest"] = rest
+                hold["done"].set()
+                from ..apps.wa_reading import fingerprint as _fp
+                self._wa_read_from_cache = (_fp(node.name or ""), time.monotonic())
+                self.log("whatsapp: long message read from what Kasa already opened")
 
         def run() -> None:
             # WhatsApp takes up to about two seconds to open Read more (owner's log: 2.05 s). Waiting only 1.8 s
@@ -13550,11 +13678,101 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             last = getattr(self, "_loop_state", {}).get("last_node")
             if last is not None and last.runtime_id != hold["rid"] and not _same_message_wrapper(hold["name"], last.name):
                 return  # you moved on before it was read
-            words = f"{hold['text']} {hold['rest']}".strip() if hold["rest"] else hold["text"]
+            words = (f"{_without_tail_time(hold['text'])} {hold['rest']}".strip() if hold["rest"]
+                     else hold["text"])
             if self.sr.settings.debug_log:
                 self.log(f"whatsapp: long message read whole, chars={len(words)}, opened={bool(hold['rest'])}")
-            self.say(words, SpeechPriority.KEYBOARD_NAV, app=node.app_name)
+            self._read_message_tracked(node, words, expanded=bool(hold["rest"]), label=hold["name"])
         threading.Thread(target=run, name="kasa-long-message", daemon=True).start()
+
+    def _wa_identity(self, node, label: str = ""):
+        """The composite identity of a WhatsApp message (second senior review, item 2)."""
+        from ..apps.wa_reading import identity_of
+        chat = getattr(self, "chat", None)
+        before = after = ""
+        rows = list(getattr(chat, "rows", []) or [])
+        texts = [getattr(m, "text", "") or "" for m, _el in rows]
+        from ..apps.wa_reading import fingerprint as _fp
+        label = label or (getattr(node, "name", "") or "")
+        mine = _fp(label)
+        same = [i for i, t in enumerate(texts) if _fp(t) == mine]
+        if len(same) == 1:  # neighbours only when the row is known for certain
+            i = same[0]
+            before = texts[i - 1] if i > 0 else ""
+            after = texts[i + 1] if i + 1 < len(texts) else ""
+        incoming = rows[same[0]][0].incoming if len(same) == 1 else None
+        return identity_of(label, getattr(chat, "title", "") or "",
+                           getattr(self, "_wa_chat_generation", 0), str(getattr(node, "runtime_id", "") or ""),
+                           incoming, before, after)
+
+    def _read_message_tracked(self, node, words: str, expanded: bool = False, start: int = 0,
+                              label: str = "") -> None:
+        """Read a long WhatsApp message and remember the last sentence you heard, so Continue Reading
+        (Kasa+Ctrl+Alt+R) goes on from there (second senior review, item 1). Eloquence reports each sentence once
+        the sound card has played it; with other voices the saved place is the start of the message."""
+        from ..apps.wa_reading import MessageSession
+        from ..reading.reading_tools import sentences
+        pieces = [p for p in sentences(words) if p.strip()]
+        identity = self._wa_identity(node, label or words)
+        text = " ".join(pieces[start:]) if start else words
+        rec = self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
+                                   progress=len(pieces) - start >= 2)
+        if rec is None or len(pieces) < 2:
+            return
+        session = MessageSession(identity, pieces, start, expanded)
+        self._wa_message_session = session
+
+        def watch() -> None:
+            from ..speech.speech_engine import UtteranceStatus
+            limit = time.monotonic() + 30 + len(text) * 0.12
+            while time.monotonic() < limit:
+                spoken_parts = len([p for p in sentences(rec.spoken_text or "") if p.strip()])
+                if spoken_parts == len(pieces) - start:  # the same sentences: Eloquence's count is ours
+                    session.heard = start + min(int(getattr(rec, "heard", 0) or 0), len(pieces) - start)
+                if rec.status == UtteranceStatus.INTERRUPTED:
+                    session.reason = "interrupted"
+                    self.log(f"whatsapp: message reading stopped at sentence {session.heard + 1} of {len(pieces)}")
+                    return
+                if rec.completed and rec.status != UtteranceStatus.INTERRUPTED:
+                    if getattr(self, "_wa_message_session", None) is session:
+                        self._wa_message_session = None  # read to the end: nothing to continue
+                    return
+                if getattr(self, "_wa_message_session", None) is not session:
+                    return
+                time.sleep(0.1)
+        threading.Thread(target=watch, name="kasa-message-progress", daemon=True).start()
+
+    def _continue_message(self, node) -> str:
+        """Continue Reading in WhatsApp: the saved message found again by its identity (never the first of several
+        matches), the place mapped into its text as it is now (also after Read more), then read on. Focus and the
+        caret stay where they are."""
+        from ..apps.wa_reading import AMBIGUOUS, UNAVAILABLE, find_message, map_position
+        from ..reading.reading_tools import sentences
+        session = getattr(self, "_wa_message_session", None)
+        if session is None or not session.reason:
+            return "Nothing to continue here."
+        chat = getattr(self, "chat", None)
+        candidates, labels = [], []
+        if node is not None and node.name:
+            candidates.append(self._wa_identity(node))
+            labels.append(node.name)
+        for message, _el in list(getattr(chat, "rows", []) or []):
+            text = getattr(message, "text", "") or ""
+            if text and text not in labels:
+                candidates.append(self._wa_identity(node, text))
+                labels.append(text)
+        at = find_message(session.identity, candidates)
+        if at is None:
+            matching = [c for c in candidates if c.fingerprint == session.identity.fingerprint]
+            self._wa_message_session = None
+            return AMBIGUOUS if len(matching) > 1 else UNAVAILABLE
+        pieces = [p for p in sentences(labels[at]) if p.strip()]
+        start = map_position(session, pieces)
+        if start is None:
+            self._wa_message_session = None
+            return UNAVAILABLE
+        self._read_message_tracked(node, " ".join(pieces), expanded=session.expanded, start=start, label=labels[at])
+        return ""
 
     def _expand_when_settled(self, reader, el, node, context=None) -> None:
         from .winevents import foreground_window
@@ -13565,7 +13783,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     and (last is None or (last.runtime_id == node.runtime_id
                          and (last.name == node.name or last.name.startswith(node.name.split("…", 1)[0])))
                          or _same_message_wrapper(node.name, last.name)))  # WhatsApp's box around it
-        time.sleep(0.35)
+        time.sleep(0.2)  # long enough to skip messages you only pass; shorter so it opens sooner
         if current():
             self._expand_and_read(reader, el, node.name, True, False, guard=current)
 
@@ -13669,9 +13887,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if controller is None:
             controller = self._wa_expansions = ExpansionController()
         try:
-            key = reader.runtime_key(row) or " ".join((short_label or "").split())[:60]
+            key = reader.runtime_key(row) or ""
         except Exception:
-            key = " ".join((short_label or "").split())[:60]
+            key = ""
+        if not key:  # no runtime id: the composite identity, so two identical messages never share one request
+            ident = self._wa_identity(None, short_label) if hasattr(self, "chat") else None
+            key = f"{chat_at_start}|{getattr(ident, 'fingerprint', '')}|{getattr(ident, 'before', '')}|" \
+                  f"{getattr(ident, 'after', '')}|{getattr(ident, 'timestamp', '')}"
         if press and not controller.begin(key, short_label):
             self.log(f"whatsapp: Read more not pressed again: this message is {controller.state(key)}")
             return  # never a second press for the same pending request (senior review, Batch 2)
@@ -13682,6 +13904,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             controller.waiting(key)
         full = reader.expand_read_more(row, press=press, guard=guard)
         if guard is not None and not guard():
+            if press:
+                controller.cancel(key)  # you moved on: dropped, not failed, and focus is not touched
             return
         if not full and self.sr.settings.debug_log:
             self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
@@ -13699,6 +13923,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             outcome = controller.result(key, short_label, full, has_read_more(full))
             if self.sr.settings.debug_log:
                 self.log(f"whatsapp: expansion {outcome}, chars {len(short_label or '')} to {len(full)}")
+            if outcome == "gone":
+                self.log("whatsapp: Read more brought other text (stale): not read, focus not moved")
+                return
+            if outcome == "expanded":
+                self._wa_remember_full(short_label, full)
         if focus_row:  # you pressed Read more yourself: hear the whole message, and keep your place on it
             text = without_read_more(tidy_row_for_speech(full))
             self._repeat.allow(text, reader.runtime_key(row))  # the focus move below must not read it twice
@@ -13734,10 +13963,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("whatsapp: focus not put back after Read more: you pressed a key, left the window or "
                          "changed conversation")
             else:
+                # Counted from now: the stages above can take seconds, and the rebuilt message must stay quiet.
+                self._wa_refocus_quiet = (time.monotonic(), " ".join((short_label or "").split())[:60])
                 try:
                     reader.refocus_message(row, short_label)
                 except Exception:
                     pass
+        from ..apps.wa_reading import fingerprint as _fp
+        from_cache = getattr(self, "_wa_read_from_cache", None)
+        if (text and not focus_row and from_cache and from_cache[0] == _fp(short_label)
+                and time.monotonic() - from_cache[1] < 20):
+            text = ""  # already read whole from what Kasa opened before: never twice
         if not text:
             return
         if text:
@@ -14109,9 +14345,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._doc_title_said = (node.name, time.monotonic())  # the page reader need not say it again
             if not self._repeat.allow(text, source) and not event.is_meaningful_repeat:
                 return  # the same words for the same item a moment ago (an echo of one focus change)
-            quiet = getattr(self, "_wa_refocus_quiet", None)
-            if wa and row and quiet and time.monotonic() - quiet[0] < 3.0 \
-                    and getattr(self, "_last_key_time", 0.0) < quiet[0]:
+            if wa and row and self._wa_refocused_here(node):
                 # Kasa put focus back on the message it is reading after Read more, and WhatsApp rebuilt that
                 # message, sometimes with a different label (871 letters, then 801, owner watched live). Until
                 # you press a key, no message focus is read: the whole message is being read now.

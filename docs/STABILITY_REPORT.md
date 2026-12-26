@@ -607,7 +607,7 @@ and queue length are logged every 5 minutes, and every search logs its own time.
 - The full regression list: the message types, rapid navigation, switching conversations, Windows+M and Alt+Tab
   during expansion, the helper killed during expansion, and group chats.
 - A reading position within a long message that was interrupted part-way is not yet resumable with Continue
-  Reading; that command works in browse mode and documents.
+  Reading; that command works in browse mode and documents. (Done in 0.56.90, below.)
 
 ## Directive section 12: navigation and stop timing measured (0.56.89)
 
@@ -633,3 +633,56 @@ and queue length are logged every 5 minutes, and every search logs its own time.
 | 12. Performance targets | Typing, navigation and stopping are reported with percentiles; app switching and cached retrieval are logged per event (`elapsed`, `max_query`) |
 | 13. Structured logs | Every report is counts and timings only, never text |
 | 14 and 15. Regression tests and order | 1,719 automated tests; batches in the engineer's order; beta only |
+
+## Second senior review, Batch 2 corrections, and the owner's Read more notes (0.56.90, beta)
+
+**Owner's notes (26 December, 21:30).**
+- *The reading restarted after Read more.* Focus that comes back to the message being read was kept quiet for 3 s
+  only; when opening took longer, the rebuilt message was announced again. Now it stays quiet until your next key
+  for the same message (by its start, up to 20 s), and the 3 s window starts when Kasa puts focus back, not
+  before the stages. (`_wa_refocused_here`)
+- *The time was read at the join.* The start of a cut message ended with "… Read more 10:42"; the time and ticks
+  are now removed before the rest is joined, so the time is said once, at the end. (`_without_tail_time`)
+- *Long messages slow to load.* WhatsApp itself takes up to about 2 s to open Read more. Kasa now remembers the
+  full text of messages it opened in this conversation (memory only, cleared when you change chat), so a second
+  visit is read at once; the pause before pressing Read more is 0.2 s instead of 0.35 s.
+
+**Item 1, WhatsApp Message Reading Session.** Long messages are spoken with a mark after each sentence. The
+Eloquence host reports a sentence as heard ("H n") only once the sound card has played every buffer written
+before it (buffers written versus buffers done), and drops pending marks on stop. Kasa+Ctrl+Alt+R in WhatsApp
+finds the message again by its identity, maps the place into the text as it is now (after Read more too, by the
+words of the last sentence heard) and reads on, without moving focus or the caret. Other voices: the saved place
+is the start of the message. (`apps/wa_reading.py`, `_read_message_tracked`, `_continue_message`)
+
+**Item 2, composite identity.** Conversation title and generation, sender, time, direction, a fingerprint of the
+start, first and last words, the neighbours' fingerprints, and the runtime id as a hint. Two equally good matches
+are never resolved by taking the first: Kasa says "Message position unavailable." The Read more request key uses
+the same identity when there is no runtime id.
+
+**Item 3, boundary states.** Message, paragraph, visible end, loaded end and top, conversation begin and end,
+unknown. Only a verified "edge" from the helper is a boundary; a failed neighbour call is now "unreadable" (it was
+treated as no neighbour), 15 non-message neighbours are "too far", and in degraded mode no boundary is said.
+"Beginning of conversation" needs evidence that nothing older exists; a collapsed message never has an end.
+
+**Item 4, expansion failure cases.** Tested: control gone without new text, rebuilt before the text came, stale
+text (now "gone", not read, focus untouched), shown but not in UI Automation, conversation change while pending
+(cancelled), identical messages (separate requests), expiry, arrow during expansion (dropped, not failed), and at
+most 3 presses per message in 2 minutes.
+
+**Item 5, adaptive recovery.** The helper is retried after 5, 15, 30, 60 s, then 2, 4 and 5 minutes; one failure
+after a retry turns it off again, so there is no restart loop. Kasa+Ctrl+Alt+H restarts it now. Arrows still go to
+WhatsApp while it is off; nothing blocking runs in Kasa's main process. (`core/recovery.py`)
+
+**Item 6, separate deadlines.** User-facing answer 2.5 s (an answer past it neither moves focus nor speaks), one
+request 2.5 s, worker stuck 8 s, process restart 12 s past the deadline. The helper's report adds how long
+requests waited beyond their own work, and how many waited over 250 ms behind a busy one. The client clock is now
+`perf_counter` (the old reading of 0 or 16 ms was the clock's resolution).
+
+**Item 7, rapid navigation.** Presses while a search runs are a signed total from the committed position (Down,
+Down, Up is one Down; Down, Up is nothing). An older search that answers late is ignored and cannot change the
+count. Once a focus move is sent it is committed, so the next press counts from there and nothing moves twice.
+Tests: 20 Downs, 20 Ups, alternating, a direction change while blocked, late answers, edges, a list rebuilt
+during loading.
+
+**Not yet done (next):** Batch 3A to 3C (speech continuity instrumentation, synthesizer lifecycle, the Speech
+Health Monitor) and the Windows acceptance measurements, which need the owner's computer.

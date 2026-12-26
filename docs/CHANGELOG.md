@@ -953,3 +953,7 @@ WhatsApp: Kasa says End of messages only when it has checked there is nothing mo
 ## 0.56.89 (26 December 2026)
 
 Kasa now measures how quickly it speaks when you move with the arrow keys and how quickly speech stops, so these can be checked against their targets. Nothing changes in how it sounds.
+
+## 0.56.90 (26 December 2026)
+
+WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.

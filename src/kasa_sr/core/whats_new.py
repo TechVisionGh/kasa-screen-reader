@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.90": "WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.",
     "0.56.89": "Kasa now measures how quickly it speaks when you move with the arrow keys and how quickly speech stops, so these can be checked against their targets. Nothing changes in how it sounds.",
     "0.56.88": "WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.",
     "0.56.87": "New: Kasa plus Control plus Alt plus R continues reading from where Say all stopped. Notification summaries now say where messages came from. WhatsApp's arrow help moves only if nothing changed meanwhile.",

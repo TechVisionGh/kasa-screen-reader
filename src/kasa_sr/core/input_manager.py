@@ -116,6 +116,8 @@ class InputManager:
             GestureBinding("Kasa+Down", "say_all", "Say all: read on from here until a key is pressed"),
             GestureBinding("Kasa+Ctrl+Alt+R", "continue_reading",
                            "Continue reading from where Say all was stopped (your caret is not moved)"),
+            GestureBinding("Kasa+Ctrl+Alt+H", "recover_helper",
+                           "Start Kasa's WhatsApp and accessibility helper again now"),
             GestureBinding("Kasa+L", "read_line", "Read the current line (twice: spell it)"),
             GestureBinding("Kasa+,", "read_word", "Read the current word (twice: spell it)"),
             GestureBinding("Kasa+.", "read_char", "Read the current letter (twice: phonetic, as in alpha)"),
