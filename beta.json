@@ -1,10 +1,10 @@
 {
-  "version": "0.56.73",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.73/KasaSetup-0.56.73-x64.exe",
-  "sha256": "11fa58387c2bf4b82f14aacec5229099476f96b2ba107596f15bf4025b174b17",
-  "notes": "WhatsApp: very long messages that open in stages, where Read more appears again after the first one, are now opened to the end, so the whole message is read the first time.",
+  "version": "0.56.74",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.74/KasaSetup-0.56.74-x64.exe",
+  "sha256": "f70f7aa6a3764ff14242698a77306537678e6f7b7347068a11cf8fa9931af994",
+  "notes": "WhatsApp: a very long message is read as soon as its first Read more opens, and each further part is read straight after it. When an arrow key leaves you on a message that Read more opened, Kasa now finds the next message instead of stopping.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.73/KasaSetup-0.56.73-x86.exe",
-    "sha256": "f34e869a260c161906633695b87148ffbc0a3f7c661d587252ff6161f2fe9c5c"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.74/KasaSetup-0.56.74-x86.exe",
+    "sha256": "a840f29a5a61013e5a2bd28dbe2a470576ce924e1fd2a0ff5346d92e04e69168"
   }
 }
