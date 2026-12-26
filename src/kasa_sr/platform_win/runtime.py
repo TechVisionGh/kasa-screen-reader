@@ -4511,6 +4511,30 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if text:
             self.say(text, SpeechPriority.KEYBOARD_NAV)
 
+    def _wa_arrow_watch(self, up: bool) -> None:
+        """Up or Down on a WhatsApp message must always move. After Read more, WhatsApp sometimes kept keyboard
+        focus nowhere and a dozen arrows did nothing until the chat was closed and opened again (owner, 26
+        December). If focus has not moved half a second after the key, Kasa moves it to the next message."""
+        reader = self.sr_reader()
+        last = getattr(self, "_loop_state", {}).get("last_node")
+        from ..apps.chat_rows import is_message_row
+        if reader is None or last is None or not is_message_row(last.class_name, last.role.value, last.name):
+            return  # not on a message: an edit box, a menu, the chat list keep their own arrows
+        from .winevents import foreground_window
+        before = getattr(reader, "focus_event_count", 0)
+        token = object()
+        self._wa_arrow_token = token
+        hwnd = foreground_window()
+
+        def run() -> None:
+            time.sleep(0.5)
+            if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
+                    or getattr(reader, "focus_event_count", 0) != before or self.mode != "app"):
+                return  # focus moved, another key came, or you left WhatsApp
+            if self._wa_back_to_messages(reader, up):
+                self.log("whatsapp: arrow did not move focus; Kasa moved to the next message")
+        threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
+
     def _wa_back_to_messages(self, reader, up: bool) -> bool:
         """Focus slipped from a message onto WhatsApp's conversation itself: Up and Down did nothing there and
         Kasa said "blank" until the chat was closed and opened again (owner, 25 December). Put focus back on the
@@ -4539,11 +4563,24 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             rows.append(item)
                     if len(rows) >= 2:
                         keys = [reader.runtime_key(r) for r in rows]
+                        here = None
                         if last_key in keys:
-                            at = keys.index(last_key) + (-1 if up else 1)
-                            target = rows[max(0, min(at, len(rows) - 1))]
+                            here = keys.index(last_key)
                         else:
-                            target = rows[-1]
+                            # WhatsApp rebuilt the message (Read more): find it by its text, never jump away.
+                            node = getattr(self, "_loop_state", {}).get("last_node")
+                            probe = " ".join((getattr(node, "name", "") or "").split())[:60]
+                            if len(probe) >= 20:
+                                for i, r in enumerate(rows):
+                                    try:
+                                        if " ".join((r.CurrentName or "").split()).startswith(probe):
+                                            here = i
+                                            break
+                                    except Exception:
+                                        pass
+                        if here is None:
+                            return False  # not sure where you are: never move you somewhere else
+                        target = rows[max(0, min(here + (-1 if up else 1), len(rows) - 1))]
                         target.SetFocus()
                         self.log("whatsapp: focus was on the conversation; back on a message")
                         return True
@@ -4708,6 +4745,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"key dispatch: gesture={shown_gesture} action={shown_action} mode={self.mode}")
             if getattr(self, "_lesson", None) is not None:
                 self._lesson_feed(gesture, action)
+            if action in ("nav:38", "nav:40") and self.mode == "app" and getattr(self, "_wa_active", False):
+                self._wa_arrow_watch(action == "nav:38")
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
                     self._speak_current_key_feedback(action[1], action[2])

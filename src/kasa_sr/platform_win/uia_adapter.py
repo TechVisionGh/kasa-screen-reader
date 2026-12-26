@@ -1166,26 +1166,34 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         """After Read more, WhatsApp rebuilds the message and keyboard focus falls off it: arrows then did nothing
         and focus later jumped to the newest message (owner, 25 December). Put focus back on the same message:
         the row itself if it still exists, else the row whose text starts as the message did."""
+        import time as _time
+        # Windows can still report focus on the old copy of the message although WhatsApp has lost it (owner,
+        # 26 December): never trust that. Let WhatsApp finish rebuilding, then focus the rebuilt message.
+        _time.sleep(0.2)
+        focused = None
         try:
             focused = self.focused_element()
-            if row is not None and focused is not None and self.runtime_key(focused) == self.runtime_key(row):
-                return True  # focus is still on it
-        except Exception:
-            focused = None
-        try:
-            if row is not None and (row.CurrentName or ""):
-                row.SetFocus()
-                return True
         except Exception:
             pass
         probe = " ".join((label or "").split())[:60]
         if len(probe) < 20:
+            try:
+                if row is not None and (row.CurrentName or ""):
+                    row.SetFocus()
+                    return True
+            except Exception:
+                pass
             return False
         try:
             uia = self._uia
             walker = uia.ControlViewWalker
             condition = uia.CreatePropertyCondition(30009, True)  # keyboard focusable
-            cur = focused or self.focused_element()
+            cur = row if row is not None else focused
+            try:
+                if cur is not None:
+                    cur.CurrentName  # still there?
+            except Exception:
+                cur = focused
             for _ in range(12):
                 if not cur:
                     break
@@ -1200,10 +1208,16 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         if " ".join((item.CurrentName or "").split()).startswith(probe):
                             item.SetFocus()
                             return True
-                    return False
+                    break
                 cur = walker.GetParentElement(cur)
         except Exception as exc:
             self.last_error = f"refocus message: {exc}"
+        try:
+            if row is not None and (row.CurrentName or ""):
+                row.SetFocus()
+                return True
+        except Exception:
+            pass
         return False
 
     def descendant_text(self, top: Any, limit: int = 600) -> str:
