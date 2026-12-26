@@ -949,3 +949,7 @@ New: Kasa plus Control plus Alt plus R continues reading from where Say all stop
 ## 0.56.88 (26 December 2026)
 
 WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.
+
+## 0.56.89 (26 December 2026)
+
+Kasa now measures how quickly it speaks when you move with the arrow keys and how quickly speech stops, so these can be checked against their targets. Nothing changes in how it sounds.

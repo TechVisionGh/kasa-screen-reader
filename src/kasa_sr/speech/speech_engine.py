@@ -159,8 +159,16 @@ class SpeechEngine:
         self._typing_latencies: List[float] = []
         self._sound_latencies: List[float] = []
         self._key_waiting_sound: Optional[float] = None
+        # Navigation keys (arrows, Tab) and stopping speech, measured like typing (directive section 12).
+        self._nav_request: List[float] = []
+        self._nav_sound: List[float] = []
+        self._nav_waiting: Optional[float] = None
+        self._cancel_latencies: List[float] = []
+        self.on_navigation_report: Optional[Callable[[str], None]] = None
+        self.NAV_REPORT_EVERY = 60
         from . import backends as _backends
         _backends.AUDIO_ONSET = self._on_audio_onset
+        _backends.CANCEL_DONE = self._on_cancel_done
         self.on_typing_report: Optional[Callable[[str], None]] = None
 
     # ------------------------------------------------------------- typing
@@ -194,11 +202,53 @@ class SpeechEngine:
                 self._key_waiting_sound = key_at
 
     def _on_audio_onset(self, at: float) -> None:
+        report = None
         with self._lock:
             key_at = getattr(self, "_key_waiting_sound", None)
             self._key_waiting_sound = None
             if key_at is not None and 0 <= at - key_at < 5.0 and len(self._sound_latencies) < 2000:
                 self._sound_latencies.append(at - key_at)
+                self._nav_waiting = None
+            elif self._nav_waiting is not None:
+                if 0 <= at - self._nav_waiting < 5.0:
+                    self._nav_sound.append(at - self._nav_waiting)
+                self._nav_waiting = None
+                if len(self._nav_sound) >= self.NAV_REPORT_EVERY:
+                    report = self._navigation_report_locked()
+        if report and self.on_navigation_report is not None:
+            try:
+                self.on_navigation_report(report)
+            except Exception:
+                pass
+
+    def note_nav_key(self, key_perf: float) -> None:
+        """A navigation key's announcement is being requested now: key to request, and (when its first audio
+        buffer reaches the card) key to first audio, for the navigation report."""
+        with self._lock:
+            if len(self._nav_request) < 2000:
+                self._nav_request.append(max(0.0, time.perf_counter() - key_perf))
+            self._nav_waiting = key_perf
+
+    def _on_cancel_done(self, seconds: float) -> None:
+        with self._lock:
+            if 0 <= seconds < 5.0 and len(self._cancel_latencies) < 2000:
+                self._cancel_latencies.append(seconds)
+
+    def _navigation_report_locked(self) -> Optional[str]:
+        req, sound, stop = sorted(self._nav_request), sorted(self._nav_sound), sorted(self._cancel_latencies)
+        self._nav_request, self._nav_sound, self._cancel_latencies = [], [], []
+        if not sound:
+            return None
+
+        def spread(values: List[float]) -> str:
+            pick = lambda q: values[min(len(values) - 1, int(q * len(values)))] * 1000
+            return f"median {pick(0.5):.0f} ms, 95th {pick(0.95):.0f} ms, 99th {pick(0.99):.0f} ms"
+        line = f"navigation report: {len(sound)} keys, key to first audio {spread(sound)}"
+        if req:
+            line += f", key to request {spread(req)}"
+        if stop:
+            line += f"; speech stopped {spread(stop)} after the stop ({len(stop)} stops)"
+        return line
 
     def _hold(self, rec: UtteranceRecord) -> None:  # caller holds the lock
         if any(r.original_text == rec.original_text for r in self._typing_held):

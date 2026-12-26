@@ -478,6 +478,11 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                 audio_onset(_time.perf_counter())  # the phrase's first sound reached the sound card
             elif line == "D" or line.startswith("D ") and not line.startswith("DICT"):
                 self._speaking = False
+                if line == "D stop" and getattr(self, "_cancel_at", None) is not None:
+                    import time as _time
+                    from .backends import cancel_done
+                    cancel_done(_time.perf_counter() - self._cancel_at)  # the card is silent now
+                    self._cancel_at = None
                 self._note_end(line)
             elif line.startswith("DICT"):
                 self.dict_status = line
@@ -550,6 +555,9 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             pass
 
     def cancel(self) -> None:
+        import time as _time
+        if self._speaking:
+            self._cancel_at = _time.perf_counter()  # for the stop time: answered by "D stop"
         self._speaking = False
         self._send_quietly("X")
 

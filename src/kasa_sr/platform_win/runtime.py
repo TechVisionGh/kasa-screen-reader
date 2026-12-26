@@ -14066,6 +14066,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             context, self._context_text = getattr(self, "_context_text", ""), ""
             if context and not row:
                 text = f"{context}, {text}"
+            key_perf = getattr(self, "_last_key_perf", None)
+            if (key_perf is not None and time.perf_counter() - key_perf < 2.0
+                    and getattr(self, "_last_nav_key", 0.0) >= getattr(self, "_last_key_time", 0.0) - 0.001):
+                sr.speech.note_nav_key(key_perf)  # navigation report: key to first audio (directive section 12)
             if sr.settings.debug_log:
                 after = int((time.monotonic() - getattr(self, "_last_key_time", 0.0)) * 1000)
                 self.log(f"announce focus chars={len(text)} speech={sr.speech.backend_name}"
@@ -16160,6 +16164,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=spare().warm, name="kasa-ps-spare", daemon=True).start()
         sr.speech.on_spoken = self._on_spoken  # braille and remote help follow what Kasa says
         sr.speech.on_typing_report = self.log  # counts and timings only, never what was typed
+        sr.speech.on_navigation_report = self.log
         self._apply_typing_pause()
         if not secure:
             self._start_audio_mix()
