@@ -921,3 +921,7 @@ The Africa voices now say Kasa's own words in Twi, such as button, checked, list
 ## 0.56.81 (26 December 2026)
 
 The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, ɔha, apem. Phone numbers are read digit by digit. Check them in Kasa menu, Twi pronunciation review.
+
+## 0.56.82 (26 December 2026)
+
+Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.

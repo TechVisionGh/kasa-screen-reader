@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.82": "Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.",
     "0.56.81": "The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, ɔha, apem. Phone numbers are read digit by digit. Check them in Kasa menu, Twi pronunciation review.",
     "0.56.80": "The Africa voices now say Kasa's own words in Twi, such as button, checked, list and Kasa ready. Screen text stays as written. Correct any word in Kasa menu, Twi pronunciation review.",
     "0.56.79": "The Africa voices now really speak after you choose them. Before, Kasa stopped halfway and kept reading in English with Linda. Choosing Africa-TTS in settings now uses the downloaded Africa voices too.",

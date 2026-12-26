@@ -4756,6 +4756,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._request("wa_back", up)
         threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
 
+    #: The longest the WhatsApp arrow safety net may search. It runs on Kasa's UI Automation thread, so while it
+    #: searches nothing else is read: it must never hold speech up for long.
+    WA_BACK_BUDGET_S = 0.8
+
     def _wa_back_to_messages(self, reader, up: bool) -> bool:
         """Focus slipped from a message onto WhatsApp's conversation itself: Up and Down did nothing there and
         Kasa said "blank" until the chat was closed and opened again (owner, 25 December). Put focus back on the
@@ -4778,13 +4782,31 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             kinds = set(getattr(self, "_wa_row_kinds", set()))
             seen = {"levels": 0, "focusable": 0, "rows": 0}
 
+            # One cross-process call per level: the rows' name, class, kind and runtime id come back with the
+            # search. Reading each row's properties one by one took 5 to 10 seconds on a long chat and froze
+            # Kasa's focus tracking 31 times on 26 December (owner's log): speech stopped until it restarted.
+            cache = uia.CreateCacheRequest()
+            for pid in (30000, 30003, 30005, 30012):  # runtime id, control type, name, class name
+                cache.AddProperty(pid)
+            deadline = time.monotonic() + self.WA_BACK_BUDGET_S
+
+            def cached(el, pid, default=None):
+                try:
+                    value = el.GetCachedPropertyValue(pid)
+                    return default if value is None else value
+                except Exception:
+                    return default
+
             def live_rows(top):
                 """The message rows under ``top``, by Kasa's own message rule: many WhatsApp messages carry no
                 class names at all, so looking only for "focusable-list-item" found no list (owner, 26 December,
                 07:00). After Read more WhatsApp leaves dead copies of a message; reading one failed with COM
                 error -2147220991 and stopped the whole move, so a dead copy is skipped."""
+                if time.monotonic() > deadline:
+                    seen["timed_out"] = 1
+                    return []
                 try:
-                    found = top.FindAll(4, condition)
+                    found = top.FindAllBuildCache(4, condition, cache)
                     count = min(found.Length, 800)
                 except Exception:
                     return []
@@ -4794,36 +4816,51 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 for i in range(count):
                     try:
                         item = found.GetElement(i)
-                        if kinds and item.CurrentControlType not in kinds:
+                        if kinds and cached(item, 30003) not in kinds:
                             continue
-                        if is_message_row(item.CurrentClassName or "", "region", item.CurrentName or ""):
+                        if is_message_row(cached(item, 30012, "") or "", "region", cached(item, 30005, "") or ""):
                             rows.append(item)
                     except Exception:
                         continue
                 seen["rows"] = max(seen["rows"], len(rows))
+                if found.Length > 1500:
+                    seen["too_big"] = 1  # the whole window: nothing further out can help
                 return rows
 
             def key_of(el):
+                rid = cached(el, 30000)
+                if rid:
+                    try:
+                        return ".".join(str(x) for x in rid)
+                    except TypeError:
+                        pass
                 try:
                     return reader.runtime_key(el)
                 except Exception:
                     return None
 
+            def name_of(el) -> str:
+                return " ".join((cached(el, 30005, "") or "").split())
+
             edge = None
             for start in (getattr(reader, "last_focus_el", None), last):
                 cur = start
+                seen.pop("too_big", None)
                 for _ in range(20):
                     if not cur:
                         break
+                    try:
+                        kind = cur.CurrentControlType
+                    except Exception:
+                        break  # a dead element: try the next starting point
+                    if kind == 50032:
+                        break  # the whole window: searching all of it is what froze Kasa
                     rows = live_rows(cur)
                     node_now = getattr(self, "_loop_state", {}).get("last_node")
                     same_text = " ".join((getattr(node_now, "name", "") or "").split())[:60]
 
                     def other(r) -> bool:
-                        try:
-                            text = " ".join((r.CurrentName or "").split())
-                        except Exception:
-                            return False
+                        text = name_of(r)
                         return bool(text) and not (len(same_text) >= 20 and text.startswith(same_text))
                     if len(rows) >= 2:
                         keys = [key_of(r) for r in rows]
@@ -4831,12 +4868,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         if here is None and len(same_text) >= 20:
                             # WhatsApp rebuilt the message (Read more): find it by its text.
                             for i, r in enumerate(rows):
-                                try:
-                                    if " ".join((r.CurrentName or "").split()).startswith(same_text):
-                                        here = i
-                                        break
-                                except Exception:
-                                    pass
+                                if name_of(r).startswith(same_text):
+                                    here = i
+                                    break
                         if here is not None:
                             step = -1 if up else 1
                             at = here + step
@@ -4844,17 +4878,27 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                 at += step  # copies of this message, left by Read more
                             if 0 <= at < len(rows):
                                 rows[at].SetFocus()
-                                self.log(f"whatsapp: moved to the next message (row {at + 1} of {len(rows)})")
+                                took = int((time.monotonic() - deadline + self.WA_BACK_BUDGET_S) * 1000)
+                                self.log(f"whatsapp: moved to the next message (row {at + 1} of {len(rows)}, "
+                                         f"{took} ms)")
                                 return True
                             edge = (here + 1, len(rows))
                         # Not here, or nothing that way in this group: the group may be one message's own box or
                         # the chat list (owner, 26 December, 08:04). Keep looking further out.
+                    if seen.get("timed_out") or seen.get("too_big"):
+                        break
                     try:
                         cur = walker.GetParentElement(cur)
                     except Exception:
                         break  # a dead element: try the next starting point
+                if seen.get("timed_out"):
+                    break
+            took = int((time.monotonic() - deadline + self.WA_BACK_BUDGET_S) * 1000)
+            if seen.get("timed_out"):
+                self.log(f"whatsapp: not moved: search stopped at its time limit ({took} ms, levels {seen['levels']})")
+                return False
             if edge:
-                self.log(f"whatsapp: not moved: row {edge[0]} of {edge[1]} is the last that way")
+                self.log(f"whatsapp: not moved: row {edge[0]} of {edge[1]} is the last that way ({took} ms)")
                 return False
             self.log(f"whatsapp: not moved: no list of messages found around focus (levels {seen['levels']}, "
                      f"focusable up to {seen['focusable']}, messages up to {seen['rows']}, kinds {len(kinds)})")

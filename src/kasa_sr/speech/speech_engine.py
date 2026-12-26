@@ -734,6 +734,8 @@ class SpeechEngine:
                     self._count("cut")
                 self._count("cancels")
                 self._stop_current()
+            if self.typing_quiet_s > 0:
+                self._schedule_release()  # also writes the typing report when you pause
             if resume_pending:
                 self._on_backend_idle()
 
