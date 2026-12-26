@@ -881,3 +881,7 @@ WhatsApp: when Up or Down leaves you on the same message, because WhatsApp bounc
 ## 0.56.71 (26 December 2026)
 
 WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you back to the message you just left.
+
+## 0.56.72 (26 December 2026)
+
+WhatsApp: when an arrow key leaves you on the same message, Kasa can now find the next message even in chats where WhatsApp leaves messages unlabelled. Before, it could not find the list of messages there and did nothing.

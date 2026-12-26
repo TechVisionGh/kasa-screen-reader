@@ -4563,10 +4563,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     last_key = reader.runtime_key(last)
                 except Exception:
                     last, last_key = None, None
+            from ..apps.chat_rows import is_message_row
+            kind = None
+            for el in (getattr(reader, "last_focus_el", None), last):
+                try:
+                    kind = el.CurrentControlType
+                    break
+                except Exception:
+                    continue
+            if kind is not None:
+                condition = uia.CreateAndCondition(condition, uia.CreatePropertyCondition(30003, kind))
+
             def live_rows(top):
-                """The message rows under ``top``. After Read more WhatsApp leaves dead copies of a message in
-                the list; reading one failed with COM error -2147220991 and stopped the whole move (owner, 26
-                December). A dead copy is skipped."""
+                """The message rows under ``top``, by Kasa's own message rule: many WhatsApp messages carry no
+                class names at all, so looking only for "focusable-list-item" found no list (owner, 26 December,
+                07:00). After Read more WhatsApp leaves dead copies of a message; reading one failed with COM
+                error -2147220991 and stopped the whole move, so a dead copy is skipped."""
                 try:
                     found = top.FindAll(4, condition)
                     count = min(found.Length, 600)
@@ -4576,7 +4588,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 for i in range(count):
                     try:
                         item = found.GetElement(i)
-                        if "focusable-list-item" in (item.CurrentClassName or "").split():
+                        if is_message_row(item.CurrentClassName or "", "region", item.CurrentName or ""):
                             rows.append(item)
                     except Exception:
                         continue

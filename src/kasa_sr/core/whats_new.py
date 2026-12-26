@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.72": "WhatsApp: when an arrow key leaves you on the same message, Kasa can now find the next message even in chats where WhatsApp leaves messages unlabelled. Before, it could not find the list of messages there and did nothing.",
     "0.56.71": "WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you back to the message you just left.",
     "0.56.70": "WhatsApp: when Up or Down leaves you on the same message, because WhatsApp bounces between copies of a message that Read more opened, Kasa moves you on to the next real message.",
     "0.56.69": "WhatsApp: when an arrow key does not move you after Read more, Kasa now moves you to the next message even though WhatsApp leaves broken copies of the message in the chat. Before, one broken copy stopped the move.",
