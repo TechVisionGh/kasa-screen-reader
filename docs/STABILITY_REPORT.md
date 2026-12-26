@@ -410,3 +410,42 @@ or with the synthesizer.
   - no letter over 150 ms.
 
   All are within the engineer's targets (typing feedback within 100 ms).
+
+### 0.56.85: owner's test of 0.56.84 (26 December, 12:09 to 12:20)
+
+**Results.**
+- **No freezes**: zero "focus tracking restarted" lines, against 10 on 0.56.83 and 31 that morning. Running the
+  search in a separate process does keep Kasa responsive.
+- **Typing**: key to sound a median of 16 to 31 ms again, with no key over 150 ms.
+
+**Remaining problems and their causes.**
+1. **The helper's searches were still slow, and the helper was switched off.** WhatsApp kept the descendant search
+   waiting 5 to 6 seconds, even in the helper. The client took each slow search for a hang, ended the helper, and
+   after three it stayed off. From then on, stuck arrows got "Kasa's own search is resting".
+   - **Fix:**
+     - **a quick search, tried first.** From the stuck message, Kasa asks WhatsApp only for the element beside it,
+       one step at a time. It steps over date lines, spacers, wrappers and Read more copies, and checks before
+       moving that focus has not moved meanwhile. A test on a 120-message chat moves in 1 step, with no full
+       search.
+     - The full search runs only if the quick one cannot tell where it is.
+     - Kasa's own fallback uses the quick search too.
+     - **A slow search is no longer a hang.** The helper answers pings while WhatsApp keeps it waiting, so a
+       search more than 1 s past its limit is answered "too slow" to Kasa and the helper keeps going. Only one
+       12 s past its limit, or no ping answered for 4 s, ends the helper.
+     - After a helper restart, Kasa no longer searches by itself; the next arrow uses the new helper.
+2. **Notifications still cut into typing** (owner: "NVDA and JAWS wait until you stop typing or using the PC, not
+   the other way round"). Only Windows pop-up notifications waited. WhatsApp's own announcements in the open chat
+   (new messages, "Ama is typing") went straight to speech at navigation priority, and the urgent ones did not even
+   wait for the letter being said. Live regions behaved the same way.
+   - **Fix:**
+     - WhatsApp chat announcements and unprompted live regions (more than 0.6 s after your last key) now wait like
+       notifications.
+     - "Is typing" or "is recording" while you are typing is dropped, because it is stale by the time you stop.
+     - **Every key counts as using the computer**, not only typed letters, so notices wait while you navigate
+       too.
+     - A live region that answers the key you just pressed, such as search suggestions or "Saved", is still said
+       at once.
+3. **Windows+M sometimes does nothing.** Kasa's keyboard hook passes every Windows-key shortcut straight to
+   Windows: it swallows none except Kasa's own table commands. Windows itself does not minimise some windows with
+   Windows+M, for example WhatsApp's or a window showing a dialog, while Windows+D always shows the desktop. To be
+   confirmed: the owner tries Windows+M on the same window with Kasa closed.

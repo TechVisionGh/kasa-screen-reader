@@ -160,7 +160,21 @@ class SpeechEngine:
 
     # ------------------------------------------------------------- typing
     def _typing_recent(self) -> bool:
-        return self.typing_quiet_s > 0 and time.monotonic() - self._last_typing < self.typing_quiet_s
+        """You are typing or using the computer: any key in the last pause (owner, 26 December: like NVDA and JAWS,
+        a notification waits until you stop typing or using the PC, not the other way round)."""
+        last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
+        return self.typing_quiet_s > 0 and time.monotonic() - last < self.typing_quiet_s
+
+    def note_activity(self) -> None:
+        """Any key you press (navigation, commands): notices keep waiting while you work."""
+        with self._lock:
+            self._last_activity = time.monotonic()
+            if self._typing_held:
+                self._schedule_release()
+
+    def typing_or_active(self) -> bool:
+        with self._lock:
+            return self._typing_recent()
 
     def _count(self, name: str, n: int = 1) -> None:
         self.typing_stats[name] = self.typing_stats.get(name, 0) + n
@@ -200,7 +214,8 @@ class SpeechEngine:
             return
         pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
         if wait is None:
-            wait = max(0.05, pause - (time.monotonic() - self._last_typing))
+            last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
+            wait = max(0.05, pause - (time.monotonic() - last))
         timer = threading.Timer(wait, self._release_held)
         timer.daemon = True
         self._release_timer = timer
@@ -215,8 +230,9 @@ class SpeechEngine:
             self._release_timer = None
             now = time.monotonic()
             pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
-            if now - self._last_typing < pause:
-                self._schedule_release()  # still typing: look again when the pause is long enough
+            last = max(self._last_typing, getattr(self, "_last_activity", 0.0) if self._typing_held else 0.0)
+            if now - last < pause:
+                self._schedule_release()  # still typing or using the computer: look again after the pause
                 return
             if self._typing_held and (now - self._last_user_speech < self.AFTER_USER_SPEECH_S or any(
                     r.priority >= SpeechPriority.KEYBOARD_NAV for r in self.deferred_queue)):

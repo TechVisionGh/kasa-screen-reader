@@ -3475,8 +3475,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return f"{label} {'on' if value else 'off'}."
 
     def _chat_speak(self, text: str, urgent: bool) -> None:
-        self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp chat announcements",
-                             defer_if_busy=not urgent)
+        """New messages and "Ama is typing" in the open WhatsApp chat. They cut into your own typing (owner, 26
+        December): now they wait until you stop typing or using the computer, as NVDA and JAWS do. "Is typing"
+        while you type is dropped (it is old news by the time you stop), unless it came with a message."""
+        engine = self.sr.speech
+        wait = bool(getattr(self.sr.settings, "notifications_wait_for_typing", True))
+        if wait and urgent and engine.typing_or_active() and text.strip().endswith(("typing", "typing.",
+                                                                                     "recording", "recording.")):
+            return
+        engine.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp chat announcements",
+                     defer_if_busy=not urgent, hold_while_typing=wait)
 
     def _chat_changed(self, old: str, new: str) -> None:
         dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
@@ -4798,6 +4806,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"whatsapp: helper answer dropped (a newer key came), {took} ms")
                 return
             if not answer.get("ok"):
+                if answer.get("error") == "helper restarted" or client.disabled is False:
+                    # The helper was stuck in WhatsApp and has been replaced. Searching in Kasa now would put Kasa
+                    # into the same stuck call (owner's log, 26 December, 12:09): the next arrow uses the new helper.
+                    self.log(f"whatsapp: helper could not search ({answer.get('error')}); waiting for the next key")
+                    return
                 self.log(f"whatsapp: helper could not search ({answer.get('error')}); Kasa searches itself")
                 self._request("wa_back", up)
                 return
@@ -4833,6 +4846,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log(f"whatsapp: Kasa's own search took {time.monotonic() - began:.1f} s; it rests 10 minutes")
 
     def _wa_back_search(self, reader, up: bool) -> bool:
+        from ..apps.chat_rows import is_message_row
+        from .uia_helper import sibling_move
+        began = time.monotonic()
+        try:
+            start = getattr(reader, "last_focus_el", None) or reader._uia.GetFocusedElement()
+            last = getattr(self, "_loop_state", {}).get("last_node")
+            probe = " ".join(((last.name if last is not None else "") or "").split())[:60]
+            quick = sibling_move(reader._uia, start, up, probe, is_message_row, began + self.WA_BACK_BUDGET_S,
+                                 lambda: False)
+        except Exception:
+            quick = None
+        if quick is not None:
+            took = int((time.monotonic() - began) * 1000)
+            if quick.get("moved"):
+                self.log(f"whatsapp: moved to the next message (beside it, {took} ms)")
+                return True
+            if quick.get("reason") == "edge":
+                self.log(f"whatsapp: not moved: no message beside it that way ({took} ms)")
+                return False
         try:
             uia = reader._uia
             walker = uia.ControlViewWalker
@@ -5082,6 +5114,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 continue
             if profile_epoch and profile_epoch[0] != getattr(self, "_keyboard_profile_epoch", 0):
                 continue  # A queued shortcut belongs to the keys active when it was pressed.
+            self.sr.speech.note_activity()  # notices wait while you use the computer
             if getattr(self, "mode", "app") == "math" and getattr(self, "_math_invalidated", False):
                 self._math_exit(self._keyboard_focus_is_current() and not self._browser_transition_active())
             browse_seq = None
@@ -12166,7 +12199,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 continue  # filtered with Kasa's live region key (JAWS: Windows+Ctrl+Dash)
             source = f"Browser live region: {document}" if document else ""
             priority = SpeechPriority.DIRECT_REQUEST if alert else SpeechPriority.KEYBOARD_NAV
-            self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert)
+            # A live region that changes by itself (a chat, a ticker) waits while you type or work. One that answers
+            # the key you just pressed (search suggestions, "Saved") is said at once.
+            unasked = created - getattr(self, "_last_key_time", 0.0) > 0.6
+            self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert,
+                                 hold_while_typing=unasked and not alert and bool(getattr(
+                                     getattr(self.sr, "settings", None), "notifications_wait_for_typing", True)))
 
     @staticmethod
     def _from_foreground_program(pid: int) -> bool:

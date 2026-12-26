@@ -933,3 +933,7 @@ WhatsApp searches now run in a separate helper, so a slow chat can never freeze 
 ## 0.56.84 (26 December 2026)
 
 The WhatsApp search helper now really starts. In 0.56.83 it closed at once, so WhatsApp could still freeze Kasa. If Kasa ever has to search by itself and it is slow, it stops searching for ten minutes instead of freezing.
+
+## 0.56.85 (26 December 2026)
+
+Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements now wait until you stop typing or using the computer. When an arrow sticks in WhatsApp, Kasa now finds the message beside it quickly.
