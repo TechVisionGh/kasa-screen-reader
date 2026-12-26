@@ -211,7 +211,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr.typing_echo = self.echo
 
     # ------------------------------------------------------------------ helpers
-    def say(self, text: str, priority: SpeechPriority = SpeechPriority.DIRECT_REQUEST, app: str = "") -> None:
+    def say(self, text: str, priority: SpeechPriority = SpeechPriority.DIRECT_REQUEST, app: str = "",
+            key_feedback: bool = False) -> None:
         if text:
             # A single capital letter: "cap A" and/or a higher pitch, as you chose in Kasa settings (like NVDA).
             delta = 0
@@ -221,7 +222,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     delta = self.sr.speech.capital_pitch
                 if getattr(st, "say_cap_before_capitals", True):
                     text = f"cap {text}"
-            self.sr.speech.speak(text, priority=priority, app_name=app, pitch_delta=delta)
+            if key_feedback:  # a typed letter: what this key causes waits for it instead of cutting it off
+                self.sr.speech.speak(text, priority=priority, app_name=app, pitch_delta=delta, key_feedback=True)
+            else:
+                self.sr.speech.speak(text, priority=priority, app_name=app, pitch_delta=delta)
 
     def _register_runtime_handlers(self) -> None:
         im = self.sr.input_manager
@@ -2382,6 +2386,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if action == "twi_words":
             self._twi_words_menu()
             return
+        if action == "twi_review":
+            self._twi_review_menu()
+            return
         if action == "abena_key":
             self._abena_key_menu()
             return
@@ -2390,6 +2397,159 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             words = handler()
             if words:
                 self.say(words, SpeechPriority.DIRECT_REQUEST)
+
+    def _twi_pronunciations(self):
+        """The native speakers' pronunciation database, shared with the Africa-TTS voices."""
+        from ..core.settings import default_config_dir
+        from ..speech import natural_voices as nv
+        from ..speech.twi_pronunciations import TwiPronunciations
+        if nv.PRONUNCIATIONS is None:
+            nv.PRONUNCIATIONS = TwiPronunciations(default_config_dir() / "twi_pronunciations.json")
+        return nv.PRONUNCIATIONS
+
+    def _twi_review_menu(self) -> None:
+        """Kasa menu, Twi pronunciation review: a native speaker listens to the Africa-TTS voice say test phrases
+        and any text, marks each right or wrong, types how it should sound or records it, and hears the fix.
+        Only approved fixes change the voice. Batch 2 of docs/TWI_PRONUNCIATION_AUDIT.md."""
+        from ..speech import natural_voices as nv
+        from ..speech.twi_pronunciations import BENCHMARK
+        if not self._wait_for_boxes():
+            return
+        if not self._natural_installed("africa_voice"):
+            if not self._offer_natural("africa_voice", "The Africa-TTS voices"):
+                return
+        db = self._twi_pronunciations()
+        speakers = [v for v in nv.VOICES if v.model == "afritts"]
+        current = nv.find_voice(getattr(self.sr.settings, "system_voice", "") or "")
+        voice = current if current is not None and current.model == "afritts" else speakers[0]
+        while True:
+            left = len(db.to_review())
+            review = f"Review the test phrases ({left} left)" if left else "Review the test phrases again"
+            choices = [review, "Check any word or sentence", "Change the speaker (now " +
+                       voice.name.split(", ", 1)[1] + ")", "Export my corrections to send", "How far we are"]
+            answer = self._ask_user("Twi pronunciation review. Listen to the voice, then say if it is right. Only "
+                                    "what you approve changes how Kasa speaks. " + db.summary(),
+                                    "Twi pronunciation review", choices=choices)
+            if not answer:
+                return
+            if answer == choices[0]:
+                items = db.to_review() or list(BENCHMARK)
+                for text in items:
+                    if not self._twi_review_one(db, voice, text):
+                        break
+                self._say_after_box(db.summary())
+            elif answer == choices[1]:
+                text = self._ask_user("Type a Twi word or sentence to hear.", "Twi pronunciation review")
+                if text and text.strip():
+                    self._twi_review_one(db, voice, text.strip())
+            elif answer == choices[2]:
+                names = [v.name for v in speakers]
+                pick = self._ask_user("Which speaker?", "Twi pronunciation review", choices=names,
+                                      selected=names.index(voice.name))
+                if pick in names:
+                    voice = speakers[names.index(pick)]
+            elif answer == choices[3]:
+                self._twi_review_export(db)
+            else:
+                self._say_after_box(db.summary())
+
+    def _twi_review_say(self, voice, text: str) -> None:
+        from ..speech.natural_backend import NaturalSpeaker
+        speakers = self.__dict__.setdefault("_twi_review_speakers", {})
+        speaker = speakers.get(voice.name)
+        if speaker is None:
+            speaker = speakers[voice.name] = NaturalSpeaker(voice)
+        self.sr.speech.stop()
+        speaker.speak(text, 0)
+        speaker.wait(timeout=30.0)
+
+    def _twi_review_one(self, db, voice, text: str) -> bool:
+        """One phrase: hear it, judge it, fix it. False when the reviewer wants to stop."""
+        right, typed, record = "Right", "Wrong: I will type how it should sound", "Wrong: I will say it myself"
+        wrong, again, skip, stop = "Wrong, no fix for now", "Hear it again", "Skip", "Stop reviewing"
+        self._twi_review_say(voice, text)
+        while True:
+            answer = self._ask_user(f"Was that right? {text}", "Twi pronunciation review",
+                                    choices=[right, typed, record, wrong, again, skip, stop])
+            if answer == again:
+                self._twi_review_say(voice, text)
+                continue
+            if answer == right:
+                db.approve(text)
+                return True
+            if answer == wrong:
+                db.mark_wrong(text)
+                return True
+            if answer == typed:
+                fix = self._ask_user(f"Type {text} the way it should sound, in Twi letters. For example, write the "
+                                     "vowel twice for a long sound.", "Twi pronunciation review")
+                if not fix or not fix.strip():
+                    continue
+                db.approve(text, said_as=fix.strip())
+                self._twi_review_say(voice, text)
+                after = self._ask_user("Is it right now?", "Twi pronunciation review",
+                                       choices=["Yes, keep it", "No, try another spelling", "No, undo my spelling"])
+                if after == "No, undo my spelling":
+                    db.mark_wrong(text)
+                elif after == "No, try another spelling":
+                    continue
+                return True
+            if answer == record:
+                self._twi_review_record(db, text)
+                continue
+            return answer == skip
+
+    def _twi_review_record(self, db, text: str) -> None:
+        """Record the reviewer saying the phrase (4 seconds, after a beep), kept beside the entry for AfriSpeech or
+        training later. Kept only on this computer unless the reviewer exports and sends it."""
+        import array
+        import wave
+        from ..core.settings import default_config_dir
+        from ..speech.twi_pronunciations import recording_name
+        go = self._ask_user(f"After the beep, say: {text}. Kasa records four seconds.", "Twi pronunciation review",
+                            choices=["Start recording", "Cancel"])
+        if go != "Start recording":
+            return
+        folder = default_config_dir() / "twi_recordings"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = recording_name(text)
+        try:
+            import winsound
+            from .wave_in import Microphone
+            samples: list = []
+            with Microphone(16000) as mic:
+                mic.discard_buffered()
+                winsound.Beep(880, 150)
+                for chunk in mic.chunks():
+                    samples.extend(chunk)
+                    if len(samples) >= 16000 * 4:
+                        break
+            pcm = array.array("h", (int(max(-1.0, min(1.0, x)) * 32767) for x in samples))
+            with wave.open(str(folder / name), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(16000)
+                out.writeframes(pcm.tobytes())
+        except Exception as exc:
+            self.log(f"Twi review: recording failed ({type(exc).__name__})")
+            self._say_after_box("Kasa could not record from the microphone.")
+            return
+        db.add_recording(text, name)
+        if db.status(text) != "approved":
+            db.mark_wrong(text, note="recorded")
+        self.log("Twi review: recording kept (4 seconds)")
+        self._say_after_box("Recorded and kept. You can also type how it should sound.")
+
+    def _twi_review_export(self, db) -> None:
+        from ..core.settings import default_config_dir
+        target = Path.home() / "Documents" / "Kasa Twi corrections" / time.strftime("%Y-%m-%d %H%M")
+        try:
+            db.export(target, default_config_dir() / "twi_recordings")
+        except OSError:
+            self._say_after_box("Kasa could not write the corrections folder.")
+            return
+        self._say_after_box(f"Saved in Documents, Kasa Twi corrections, {target.name}. Nothing was sent: send this "
+                            "folder to AfriSpeech or Tech Vision when you choose.")
 
     def _twi_words_setup(self) -> None:
         """The Twi voice's dictionary, and (when you allowed it) learning new words from Gemini."""
@@ -2621,6 +2781,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.sr._apply_settings()
         self.sr.switch_driver(st.speech_driver)
         self.echo.echo_characters, self.echo.echo_words = st.echo_characters, st.echo_words
+        self._apply_typing_pause()
         self.echo.password_letters = bool(getattr(st, "password_letters", False))
         models.SUMMARY_SEPARATOR = ", " if st.speech_gaps else " "
         self._apply_keyboard_profile()
@@ -2814,6 +2975,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._start_mouse_thread()
             elif changed in ("echo_characters", "echo_words"):
                 setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
+            elif changed in ("notifications_wait_for_typing", "typing_pause_ms"):
+                self._apply_typing_pause()
             elif changed == "report_table_coordinates":
                 from ..core import models
                 models.REPORT_TABLE_COORDINATES = st.report_table_coordinates
@@ -4337,10 +4500,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._backspace_unsaid = False
                 self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
+        if res.speak and key_context is not None:
+            self.sr.speech.note_key_latency(time.monotonic() - key_context[1])
         if res.speak and res.secret:
-            self.sr.speech.speak(res.speak, priority=SpeechPriority.KEYBOARD_NAV, secret=True)
+            self.sr.speech.speak(res.speak, priority=SpeechPriority.KEYBOARD_NAV, secret=True, key_feedback=True)
         elif res.speak:
-            self.say(res.speak, SpeechPriority.KEYBOARD_NAV)
+            # Key feedback: a focus or text-change announcement caused by this key waits for the letter instead of
+            # cutting it off; the next letter still replaces it at once.
+            self.say(res.speak, SpeechPriority.KEYBOARD_NAV, key_feedback=True)
+
+    def _apply_typing_pause(self) -> None:
+        st = self.sr.settings
+        wait = bool(getattr(st, "notifications_wait_for_typing", True))
+        pause = max(300, min(5000, int(getattr(st, "typing_pause_ms", 1500) or 1500)))
+        self.sr.speech.typing_quiet_s = pause / 1000.0 if wait else 0.0
 
     def _edit_selection_request(self) -> str:
         if self._focus_state()[0]:
@@ -7886,9 +8059,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if self.sr.settings.debug_log:
             self.log(f"notification read without moving focus: chars={len(text)} app={node.app_name}")
         if self.sr.settings.read_notifications and speak:
-            # Heard after what Kasa is saying now, never cutting off your reading, in a higher voice.
+            # Heard after what Kasa is saying now, never cutting off your reading, in a higher voice. While you are
+            # typing it waits, and is said whole when you pause (unless you chose to hear notifications at once).
             self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True,
-                                 pitch_delta=self.sr.settings.notification_pitch)
+                                 pitch_delta=self.sr.settings.notification_pitch,
+                                 hold_while_typing=bool(getattr(self.sr.settings, "notifications_wait_for_typing",
+                                                                True)))
 
     BUFFER_CACHE_SECONDS = 1800
     BUFFER_CACHE_SIZE = 8
@@ -15541,12 +15717,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         backend = sr.start_speech()
         try:
             self._twi_words_setup()  # the Twi voice's dictionary, before its first word
+            self._twi_pronunciations()  # native speakers' approved fixes for the Africa-TTS voices
         except Exception:
             self.log("Twi words:\n" + traceback.format_exc())
         if not secure:
             from .ps_spare import spare
             threading.Thread(target=spare().warm, name="kasa-ps-spare", daemon=True).start()
         sr.speech.on_spoken = self._on_spoken  # braille and remote help follow what Kasa says
+        sr.speech.on_typing_report = self.log  # counts and timings only, never what was typed
+        self._apply_typing_pause()
         if not secure:
             self._start_audio_mix()
         if getattr(sr.settings, "braille", True):

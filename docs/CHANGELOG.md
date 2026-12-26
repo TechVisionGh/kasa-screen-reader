@@ -905,3 +905,7 @@ WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching 
 ## 0.56.77 (26 December 2026)
 
 New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunciation engine and say English words in English, such as Microsoft Word. Download them from Kasa settings, Speech, Download natural voices. Each phrase takes about a second to start, so they suit reading more than typing.
+
+## 0.56.78 (26 December 2026)
+
+Typing is steadier: a notification that comes while you type now waits and is read whole when you pause. New in the Kasa menu: Twi pronunciation review. Hear each phrase, say if it is right, and type or record the fix.

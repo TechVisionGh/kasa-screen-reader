@@ -55,7 +55,7 @@ class TestTypingLikeNvda(unittest.TestCase):
         rt._focus_node = lambda: node
         rt._char_before_caret = ("box", "k")
         rt._handle_typing("nav:8")
-        rt.say.assert_called_once_with("k", rt.say.call_args.args[1])
+        rt.say.assert_called_once_with("k", rt.say.call_args.args[1], key_feedback=True)
         self.assertIsNone(rt._char_before_caret)   # until Kasa looks again
         self.assertEqual(rt._caret_requests[-1][1], None)
         rt.say.reset_mock()

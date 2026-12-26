@@ -504,6 +504,9 @@ class BackendWorker:
             if not self._speaking and idle > 20:
                 _trace(f"speech: first phrase after {idle:.0f}s quiet")
                 self._trace_next = True
+            # Counted from the last phrase too: speech that was cut off never reached "idle", so every phrase after
+            # it was logged as "first phrase after 500 s quiet".
+            self._idle_since = time.monotonic()
             self._last_len = len(cmd[1] or "")
             dispatch_at = time.perf_counter() if self._speech_submitted_at is not None else None
             if len(cmd) > 4 and cmd[4] and hasattr(b, "speak_after"):

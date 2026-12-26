@@ -58,7 +58,7 @@ class NaturalSpeaker:
 
     # ------------------------------------------------------------------ public
     def speak(self, text: str, rate: int = 0, *, after: bool = False) -> int:
-        if self.voice.model in ("nanotwi", "afritts") and TWI_WORDS is not None:
+        if self.voice.model == "nanotwi" and TWI_WORDS is not None:
             # The Twi voice's own dictionary (twi_words.py): your words, and those learned from Gemini.
             if TWI_LEARNER is not None:
                 try:
@@ -66,6 +66,8 @@ class NaturalSpeaker:
                 except Exception:
                     pass
             text = TWI_WORDS.apply(text)
+        elif self.voice.model == "afritts" and TWI_WORDS is not None:
+            text = TWI_WORDS.apply(text, mine_only=True)  # English words stay English for this voice
         with self._lock:
             if not after:
                 self._generation += 1
