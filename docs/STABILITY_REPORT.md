@@ -608,3 +608,28 @@ and queue length are logged every 5 minutes, and every search logs its own time.
   during expansion, the helper killed during expansion, and group chats.
 - A reading position within a long message that was interrupted part-way is not yet resumable with Continue
   Reading; that command works in browse mode and documents.
+
+## Directive section 12: navigation and stop timing measured (0.56.89)
+
+- **Navigation report.** Every 60 announcements that follow a navigation key, Kasa logs "navigation report: N
+  keys". The line gives key to first audio and key to request, each at the median, 95th and 99th percentile.
+- **Stop time.** The same line gives how quickly speech really stopped after a stop: from Kasa sending the stop to
+  the Eloquence helper's "D stop", which it sends after `eciStop` and `waveOutReset` have silenced the card.
+- These cover the directive's targets for navigation speech (100 to 150 ms) and explicit cancellation (100 ms), on
+  the owner's computer. Typing is already reported.
+- Timestamps come from `perf_counter` (QueryPerformanceCounter) and contain no text.
+
+### The rest of the first directive (sections 5 to 15): where each stands
+
+| Section | Status |
+| --- | --- |
+| 5. Nonblocking accessibility | The proven blocking call (the WhatsApp search) is isolated in the helper process; others move only when profiled (review, decision 3) |
+| 6. Event deduplication | Measured first: 5 repeats of the same announcement within 0.4 s in 1,136 (0.4 %), so no rework needed now; the repeat guard and stale-speech dropping remain |
+| 7. Navigation and app switching | Browse buffers are cached per page (0.55.x); old speech from the app you leave is dropped (`drop_from`) |
+| 8. Synthesizer and audio stability | Already in place: recovery and fallback synthesizer, device-loss handling, keep the device awake. Since then: a sound card that is busy for a moment is retried, and the Eloquence helper's C# is compiled in CI |
+| 9. Watchdog and recovery | `core/watchdog.py` recovers each component separately, with bounded attempts; Ctrl+Alt+K is the emergency restart; the helper has its own heartbeat and worker check |
+| 10. Application adapters | WhatsApp logic lives in `apps/whatsapp.py`, `apps/chat_rows.py`, `apps/wa_expansion.py` and the helper; Word and Chrome do not use them |
+| 11. Keyboard profiles | New keys are checked free in Standard, Classic and Navigator by tests; no new hooks |
+| 12. Performance targets | Typing, navigation and stopping are reported with percentiles; app switching and cached retrieval are logged per event (`elapsed`, `max_query`) |
+| 13. Structured logs | Every report is counts and timings only, never text |
+| 14 and 15. Regression tests and order | 1,719 automated tests; batches in the engineer's order; beta only |

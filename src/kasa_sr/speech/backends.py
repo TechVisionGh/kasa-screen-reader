@@ -273,6 +273,20 @@ TRACE = None  # set by Kasa to its log when debug logging is on: how long each p
 AUDIO_ONSET = None
 
 
+#: Called with the seconds from a stop being sent to the sound really stopping (Eloquence: its helper's "D stop",
+#: sent after eciStop and waveOutReset have silenced the card).
+CANCEL_DONE = None
+
+
+def cancel_done(seconds: float) -> None:
+    hook = CANCEL_DONE
+    if hook is not None:
+        try:
+            hook(seconds)
+        except Exception:
+            pass
+
+
 def audio_onset(at: float) -> None:
     hook = AUDIO_ONSET
     if hook is not None:

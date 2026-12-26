@@ -193,3 +193,31 @@ class NoticeRules(unittest.TestCase):
         e.stop(clear_pending=True)
         self.assertEqual(notice.status, S.HELD_FOR_REVIEW)
         self.assertEqual(e._typing_held, [])
+
+
+class NavigationReport(unittest.TestCase):
+    """0.56.89 (directive section 12): navigation speech and speech stopping are measured, like typing."""
+
+    def test_navigation_and_stop_times(self):
+        e = engine()
+        e.NAV_REPORT_EVERY = 3
+        lines = []
+        e.on_navigation_report = lines.append
+        for delay in (0.04, 0.05, 0.06):
+            key = time.perf_counter()
+            e.note_nav_key(key)
+            backends.cancel_done(0.012)
+            backends.audio_onset(key + delay)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("navigation report: 3 keys, key to first audio median 50 ms", lines[0])
+        self.assertIn("speech stopped median 12 ms", lines[0])
+
+    def test_typing_is_not_counted_as_navigation(self):
+        e = engine()
+        e.NAV_REPORT_EVERY = 1
+        lines = []
+        e.on_navigation_report = lines.append
+        key = time.perf_counter()
+        e.note_key_latency(0.001, key_at=key)
+        backends.audio_onset(key + 0.02)
+        self.assertEqual(lines, [])
