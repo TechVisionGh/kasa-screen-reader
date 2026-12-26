@@ -64,6 +64,11 @@ class UtteranceRecord:
     # A notification or other speech that waits while you type and is said whole once you pause (see
     # SpeechEngine.typing_quiet_s). Never cut off mid-word by the next key.
     hold_while_typing: bool = field(default=False, compare=False, repr=False)
+    #: Where a held notice came from, for summaries: "whatsapp" (a chat's own announcement), "notification" (a
+    #: Windows notification), "live" (a page that changed by itself) or "" (Kasa itself). ``conversation``: the chat.
+    notice_source: str = field(default="", compare=False, repr=False)
+    conversation: str = field(default="", compare=False, repr=False)
+    reheld: int = field(default=0, compare=False, repr=False)
 
 
 class SpeechEngine:
@@ -234,6 +239,12 @@ class SpeechEngine:
             if now - last < pause:
                 self._schedule_release()  # still typing or using the computer: look again after the pause
                 return
+            reading = self.reading_session_active or (
+                self.current_utterance is not None
+                and self.current_utterance.priority == SpeechPriority.CONTINUOUS_READING)
+            if self._typing_held and reading and not any(r.force for r in self._typing_held):
+                self._schedule_release(1.0)  # Say all is protected: notices wait until it ends
+                return
             if self._typing_held and (now - self._last_user_speech < self.AFTER_USER_SPEECH_S or any(
                     r.priority >= SpeechPriority.KEYBOARD_NAV for r in self.deferred_queue)):
                 self._schedule_release(self.AFTER_USER_SPEECH_S)  # let what you asked for be heard first
@@ -248,7 +259,7 @@ class SpeechEngine:
                     self._count("stale")
                 else:
                     fresh.append(rec)
-            notices = [r for r in fresh if r.priority == SpeechPriority.DIRECT_REQUEST]
+            notices = [r for r in fresh if r.notice_source or r.priority == SpeechPriority.DIRECT_REQUEST]
             if self.summarize_at and len(notices) >= self.summarize_at:
                 for rec in notices:
                     rec.status = UtteranceStatus.HELD_FOR_REVIEW
@@ -272,20 +283,49 @@ class SpeechEngine:
             except Exception:
                 pass
 
+    #: True while Say all reads (set by the runtime): held notices wait until it ends.
+    reading_session_active: bool = False
+    #: Read the newest notice's words in a summary ("sender and message"); False keeps them private.
+    summary_includes_message: bool = True
+
     #: Held notices at once that become one summary (0: never). 3 by default; 2 with the "summarize" policy.
     summarize_at: int = 3
     summary_hint: str = "Kasa plus Shift plus N for all of them."
 
     def notice_summary(self, notices: Sequence[UtteranceRecord]) -> str:
-        words = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine"}
-        count = words.get(len(notices), str(len(notices)))
-        newest = notices[-1].original_text
-        return f"{count} notifications while you typed. The newest: {newest}. {self.summary_hint}"
+        """One short line for several held notices (senior review, decision 2): says where they came from when
+        Kasa knows (a WhatsApp chat, Windows notifications), never guesses a sender, and says the newest notice's
+        words only when the user allows it."""
+        words = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine"}
+
+        def count(n: int, one: str, many: str) -> str:
+            return f"{words.get(n, str(n))} {one if n == 1 else many}"
+        chats = [r for r in notices if r.notice_source == "whatsapp"]
+        others = [r for r in notices if r.notice_source != "whatsapp"]
+        rooms = {r.conversation for r in chats if r.conversation}
+        if chats and not others:
+            if len(rooms) == 1 and all(r.conversation for r in chats):
+                head = f"{count(len(chats), 'new message', 'new messages')} in {next(iter(rooms))}"
+            elif len(rooms) > 1:
+                head = (f"{count(len(chats), 'new message', 'new messages')} from "
+                        f"{words.get(len(rooms), str(len(rooms))).lower()} conversations")
+            else:
+                head = count(len(chats), "new WhatsApp message", "new WhatsApp messages")
+        elif chats and others:
+            head = (f"{count(len(chats), 'WhatsApp message', 'WhatsApp messages')} and "
+                    f"{count(len(others), 'other notification', 'other notifications').lower()}")
+        else:
+            head = count(len(notices), "new notification", "new notifications")
+        line = f"{head}."
+        if self.summary_includes_message:
+            line += f" Latest: {notices[-1].original_text}."
+        return f"{line} {self.summary_hint}"
 
     def _typing_report_locked(self) -> Optional[str]:
         """One line of counts for the log, when a burst of typing ends: no letters, only how many and how fast.
-        Times are median, 95th and 99th percentile: key to request (Kasa's own work) and key to sound (what you
-        hear; Eloquence and the natural voices report when sound really starts)."""
+        Times are median, 95th and 99th percentile, from the key (QueryPerformanceCounter, in the keyboard hook):
+        "key to request" = to the speech request (Kasa's own work); "key to first audio" = to the first audio buffer
+        handed to the sound card. Audible sound follows that by the card's buffering, which Kasa cannot measure."""
         stats = self.typing_stats
         if not stats.get("keys"):
             return None
@@ -299,7 +339,7 @@ class SpeechEngine:
         if lat:
             timing += f" key to request {spread(lat)}, over 150 ms {sum(1 for x in lat if x > 0.15)},"
         if sound:
-            timing += f" key to sound {spread(sound)} ({len(sound)} measured),"
+            timing += f" key to first audio {spread(sound)} ({len(sound)} measured),"
         extra = "".join(f", {name} {stats[name]}" for name in ("alert kept", "reading kept", "summarized", "stale")
                         if stats.get(name))
         return (f"typing report: keys {stats.get('keys', 0)}, cut speech {stats.get('cut', 0)}, cancels sent "
@@ -656,6 +696,8 @@ class SpeechEngine:
         key_feedback: bool = False,
         secret: bool = False,
         hold_while_typing: bool = False,
+        notice_source: str = "",
+        conversation: str = "",
     ) -> UtteranceRecord:
         """``after``: play once what is sounding now has finished, never cutting it off (usage hints).
         ``force``: speak even in speech mode off or sleep mode (the words that say the mode changed).
@@ -672,6 +714,7 @@ class SpeechEngine:
                                         app_name)
                 rec = self._record(self._normalize(text, app_name), priority, UtteranceStatus.DEFERRED, app_name)
                 rec.pitch_delta, rec.hold_while_typing = pitch_delta, True
+                rec.notice_source, rec.conversation = notice_source, conversation
                 self._hold(rec)
                 return rec
             self._recording_secret = secret
@@ -679,6 +722,7 @@ class SpeechEngine:
                 rec = self._speak_locked(text, priority, app_name, defer_if_busy, pitch_delta, after, force,
                                          key_feedback)
                 rec.hold_while_typing = hold_while_typing
+                rec.notice_source, rec.conversation = notice_source, conversation
                 return rec
             finally:
                 self._recording_secret = False
@@ -785,6 +829,11 @@ class SpeechEngine:
         with self._lock:
             if clear_pending:
                 self._discard_deferred(self.deferred_queue)
+                # Stop speech (Ctrl) also silences notices waiting for a pause, urgent ones included; they stay in
+                # the notification history (Kasa+Shift+N).
+                for rec in self._typing_held:
+                    rec.status = UtteranceStatus.HELD_FOR_REVIEW
+                self._typing_held = []
             self._stop_current()
 
     def stop_for_typing(self, *, resume_pending: bool = False) -> bool:
@@ -822,11 +871,17 @@ class SpeechEngine:
             cur = self.current_utterance
             if cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0:
                 self.current_utterance = None
-                self._count("rehold")
                 if self.worker is not None:
                     self._count("cancels")
                     self.worker.cancel()
-                self._hold(cur)  # said again from the start, whole, when you pause
+                if cur.reheld < 1:
+                    cur.reheld += 1
+                    self._count("rehold")
+                    self._hold(cur)  # said again from the start, whole, when you pause
+                else:
+                    # Cut off twice: not restarted again and again (senior review); it stays in the history.
+                    cur.status = UtteranceStatus.HELD_FOR_REVIEW
+                    self._count("left to history")
                 self._completion_changed.notify_all()
             elif cur is not None or self.paused:
                 if cur is not None and not cur.key_feedback:

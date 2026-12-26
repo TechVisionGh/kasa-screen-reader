@@ -89,6 +89,7 @@ means the screen reader key you chose. Their first shortcuts:
 | Kasa Classic keys (Desktop, then Laptop) | What it does |
 | --- | --- |
 | Kasa+Down Arrow; Kasa+A | Read continuously from here until you press a key. |
+| Kasa+Ctrl+Alt+R | Continue reading from where Say all was stopped. Your caret is not moved; if the document changed too much, Kasa says "Previous reading position unavailable." |
 | Kasa+Space then J | Search Kasa's commands by name. |
 | Kasa+Space then H | Speech history. |
 | Kasa+Space then O then W | Read the window in front with text recognition. |

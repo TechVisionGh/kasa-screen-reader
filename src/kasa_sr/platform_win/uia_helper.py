@@ -48,27 +48,31 @@ def _key(rid) -> str:
 
 
 # --------------------------------------------------------------------------------------------- the search
-def sibling_move(uia, start, up: bool, probe: str, is_message_row, deadline: float, cancelled,
-                 start_key: str = "") -> Optional[dict]:
-    """The quick way: from the message you are stuck on, ask WhatsApp for the message beside it, one step at a
-    time. A handful of calls instead of a search of the whole chat (which took 5 to 14 seconds on 26 December).
-    None when it cannot tell (focus is not inside a message): then the full search runs."""
+# Search and focus are separate operations (senior engineering review, concern B): a search only FINDS the message
+# to go to and remembers it here; focus moves only when Kasa then sends "wa_focus", after checking that the key,
+# the window, the conversation and the navigation generation are all still the ones the search was for.
+
+def _row_info(el):
+    try:
+        return el.CurrentClassName or "", _text(el.CurrentName)
+    except Exception:
+        return None
+
+
+def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, deadline: float,
+                 cancelled) -> Optional[dict]:
+    """The quick way: from the message you are stuck on, step to the message beside it ``steps`` times, asking
+    WhatsApp only for neighbours: a handful of calls instead of a search of the whole chat (5 to 14 seconds on
+    26 December). None when it cannot tell (focus is not inside a message): then the full search runs."""
     walker = uia.ControlViewWalker
     focusable = uia.CreatePropertyCondition(KEYBOARD_FOCUSABLE, True)
 
-    def row_name(el):
-        try:
-            return el.CurrentClassName or "", _text(el.CurrentName)
-        except Exception:
-            return None
-
     def is_row(el) -> bool:
-        info = row_name(el)
+        info = _row_info(el)
         return info is not None and is_message_row(info[0], "region", info[1])
 
-    # The message itself: focus may be on it, or on something inside it (WhatsApp's box around a message).
     row = start
-    for _ in range(4):
+    for _ in range(4):  # focus may be on the message or on something inside it (WhatsApp's box around it)
         if row and is_row(row):
             break
         try:
@@ -77,7 +81,6 @@ def sibling_move(uia, start, up: bool, probe: str, is_message_row, deadline: flo
             row = None
     if not row or not is_row(row):
         return None
-    here = row_name(row)[1][:60] or probe
 
     def target_in(el):
         if is_row(el):
@@ -88,62 +91,76 @@ def sibling_move(uia, start, up: bool, probe: str, is_message_row, deadline: flo
             return None
         return inner if inner and is_row(inner) else None
 
-    calls = 0
-    cur = row
-    for _level in range(6):  # the message, its wrapper, a day group...
-        sib = cur
-        for _hop in range(15):
-            if cancelled() or time.monotonic() > deadline:
-                return {"moved": False, "reason": "cancelled" if cancelled() else "time limit", "quick": True}
+    def next_from(origin):
+        here = (_row_info(origin) or ("", ""))[1][:60] or probe
+        calls, cur = 0, origin
+        for _level in range(6):  # the message, its wrapper, a day group...
+            sib = cur
+            for _hop in range(15):
+                if cancelled():
+                    return "cancelled", calls
+                if time.monotonic() > deadline:
+                    return "time limit", calls
+                try:
+                    sib = walker.GetPreviousSiblingElement(sib) if up else walker.GetNextSiblingElement(sib)
+                except Exception:
+                    sib = None
+                calls += 1
+                if not sib:
+                    break
+                target = target_in(sib)
+                if target is None:
+                    continue  # a date line, "unread messages", an empty spacer
+                name = (_row_info(target) or ("", ""))[1]
+                if not name or (len(here) >= 20 and name.startswith(here)):
+                    continue  # a copy of this message left by Read more
+                return target, calls
             try:
-                sib = walker.GetPreviousSiblingElement(sib) if up else walker.GetNextSiblingElement(sib)
+                parent = walker.GetParentElement(cur)
             except Exception:
-                sib = None
-            calls += 1
-            if not sib:
+                parent = None
+            if not parent or parent.CurrentControlType == WINDOW:
                 break
-            target = target_in(sib)
-            if target is None:
-                continue  # a date line, "unread messages", an empty spacer
-            name = _text(row_name(target)[1] if row_name(target) else "")
-            if not name or (len(here) >= 20 and name.startswith(here)):
-                continue  # a copy of this message left by Read more
-            try:
-                if start_key and _key(uia.GetFocusedElement().GetRuntimeId()) != start_key:
-                    return {"moved": False, "reason": "focus moved", "quick": True}  # never pull you back
-            except Exception:
-                pass
-            try:
-                target.SetFocus()
-            except Exception:
-                return {"moved": False, "reason": "focus refused", "quick": True}
-            return {"moved": True, "quick": True, "calls": calls}
-        try:
-            parent = walker.GetParentElement(cur)
-        except Exception:
-            parent = None
-        if not parent or parent.CurrentControlType == WINDOW:
-            break
-        cur = parent
-    return {"moved": False, "reason": "edge", "quick": True, "calls": calls}
+            cur = parent
+        return "edge", calls
+
+    target, total, moved = row, 0, 0
+    for _ in range(max(1, steps)):
+        found, calls = next_from(target)
+        total += calls
+        if isinstance(found, str):
+            if moved and found == "edge":
+                break  # as far as it goes: the last message that way
+            return {"found": False, "reason": found, "quick": True, "calls": total}
+        target, moved = found, moved + 1
+    return {"found": True, "quick": True, "calls": total, "steps_done": moved, "_el": target}
 
 
-def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
-            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool]) -> dict:
-    """Move focus to the WhatsApp message above or below the one focus is stuck on. The same rules as Kasa's
-    in-process search (runtime._wa_back_to_messages), with UI Automation objects that live only here."""
+def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
+            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool], steps: int = 1) -> dict:
+    """Find the WhatsApp message ``steps`` above or below the one focus is stuck on. Nothing is focused here."""
     started = time.monotonic()
     kinds = set(kinds or ())
     seen = {"levels": 0, "focusable": 0, "rows": 0}
     probe = _text(probe)[:60]
+
+    def ms() -> int:
+        return int((time.monotonic() - started) * 1000)
+
+    try:
+        start = uia.GetFocusedElement()
+        start_key = _key(start.GetRuntimeId())
+    except Exception:
+        return {"found": False, "reason": "no focus", "ms": ms()}
+    quick = sibling_find(uia, start, up, steps, probe, is_message_row, deadline, cancelled)
+    if quick is not None and (quick["found"] or quick["reason"] in ("edge", "cancelled")):
+        quick.update(ms=ms(), start_key=start_key)
+        return quick
     condition = uia.CreatePropertyCondition(KEYBOARD_FOCUSABLE, True)
     cache = uia.CreateCacheRequest()
     for pid in (RUNTIME_ID, CONTROL_TYPE, NAME, CLASS_NAME):
         cache.AddProperty(pid)
     walker = uia.ControlViewWalker
-
-    def ms() -> int:
-        return int((time.monotonic() - started) * 1000)
 
     def cached(el, pid, default=None):
         try:
@@ -152,22 +169,13 @@ def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         except Exception:
             return default
 
-    try:
-        start = uia.GetFocusedElement()
-        start_key = _key(start.GetRuntimeId())
-    except Exception:
-        return {"moved": False, "reason": "no focus", "ms": ms()}
-    quick = sibling_move(uia, start, up, probe, is_message_row, deadline, cancelled, start_key)
-    if quick is not None and (quick["moved"] or quick["reason"] in ("edge", "cancelled", "focus moved")):
-        quick["ms"] = ms()
-        return quick
     edge = None
     cur = start
     for _ in range(20):
         if cur is None or cancelled():
-            return {"moved": False, "reason": "cancelled", "ms": ms(), "levels": seen["levels"]}
+            return {"found": False, "reason": "cancelled", "ms": ms(), "levels": seen["levels"]}
         if time.monotonic() > deadline:
-            return {"moved": False, "reason": "time limit", "ms": ms(), "levels": seen["levels"]}
+            return {"found": False, "reason": "time limit", "ms": ms(), "levels": seen["levels"]}
         try:
             if cur.CurrentControlType == WINDOW:
                 break  # the whole window: never searched
@@ -196,24 +204,17 @@ def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
                 here = next((i for i, n in enumerate(names) if n.startswith(probe)), None)
             if here is not None:
                 step = -1 if up else 1
-                at = here + step
-                while 0 <= at < len(rows) and (not names[at] or (len(probe) >= 20 and names[at].startswith(probe))):
-                    at += step  # copies of this message left by Read more, and nameless rows
-                if 0 <= at < len(rows):
-                    # Stale check: if focus moved since this search began (the user pressed another key, or
-                    # WhatsApp moved it), do nothing rather than pull the user back.
-                    try:
-                        if _key(uia.GetFocusedElement().GetRuntimeId()) != start_key:
-                            return {"moved": False, "reason": "focus moved", "ms": ms(), "levels": seen["levels"]}
-                    except Exception:
-                        pass
-                    if cancelled():
-                        return {"moved": False, "reason": "cancelled", "ms": ms(), "levels": seen["levels"]}
-                    try:
-                        rows[at].SetFocus()
-                    except Exception:
-                        return {"moved": False, "reason": "focus refused", "ms": ms(), "levels": seen["levels"]}
-                    return {"moved": True, "row": at + 1, "of": len(rows), "ms": ms(), "levels": seen["levels"]}
+                at, moved = here, 0
+                while moved < max(1, steps):
+                    nxt = at + step
+                    while 0 <= nxt < len(rows) and (not names[nxt] or (len(probe) >= 20 and names[nxt].startswith(probe))):
+                        nxt += step  # copies of this message left by Read more, and nameless rows
+                    if not 0 <= nxt < len(rows):
+                        break
+                    at, moved = nxt, moved + 1
+                if moved:
+                    return {"found": True, "row": at + 1, "of": len(rows), "ms": ms(), "levels": seen["levels"],
+                            "steps_done": moved, "start_key": start_key, "_el": rows[at]}
                 edge = (here + 1, len(rows))
         if found.Length > 1500:
             break
@@ -222,14 +223,55 @@ def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         except Exception:
             break
     if edge:
-        return {"moved": False, "reason": "edge", "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"]}
-    return {"moved": False, "reason": "no list", "ms": ms(), **seen}
+        return {"found": False, "reason": "edge", "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"]}
+    return {"found": False, "reason": "no list", "ms": ms(), **seen}
+
+
+def foreground_hwnd() -> int:  # pragma: no cover - Windows only
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+    except Exception:
+        return 0
+
+
+def apply_focus(uia, target, expect_key: str, hwnd: int = 0, foreground=foreground_hwnd) -> dict:
+    """Move focus to a message found earlier, only if nothing has changed: focus is still where the search began
+    and the same window is still in front. Checked right before SetFocus, as late as possible."""
+    try:
+        if expect_key and _key(uia.GetFocusedElement().GetRuntimeId()) != expect_key:
+            return {"moved": False, "reason": "focus moved"}  # never pull you back
+    except Exception:
+        pass
+    if hwnd and foreground() not in (0, hwnd):
+        return {"moved": False, "reason": "window changed"}  # never restore a window you left or minimised
+    try:
+        target.SetFocus()
+    except Exception:
+        return {"moved": False, "reason": "focus refused"}
+    return {"moved": True}
+
+
+def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
+            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool], steps: int = 1) -> dict:
+    """Find and move in one go (tests, and older callers): wa_find then apply_focus."""
+    result = wa_find(uia, up, last_key, probe, kinds, deadline, cancelled, is_message_row, steps)
+    target = result.pop("_el", None)
+    if not result.get("found"):
+        result["moved"] = False
+        return result
+    if cancelled():
+        return {**result, "moved": False, "reason": "cancelled"}
+    outcome = apply_focus(uia, target, result.get("start_key", ""), foreground=lambda: 0)
+    return {**result, **outcome}
 
 
 # --------------------------------------------------------------------------------------------- the server
 class Server:
-    """Reads requests, runs them one at a time on one worker thread, keeps only the newest search (older ones are
-    stale the moment a newer key arrives), and answers pings at once even while a search runs."""
+    """Reads requests, runs searches one at a time on one worker thread, keeps only the newest search (older ones
+    are stale once a newer key arrives), and answers pings at once even while a search runs, saying what the worker
+    is doing (concern C: the process and its worker are watched separately). Found messages wait in a small store
+    for Kasa's "wa_focus"; a found message that is not used within its deadline is forgotten."""
 
     def __init__(self, uia, out=None, is_message_row=None, uia_factory=None) -> None:
         self.uia = uia
@@ -239,6 +281,8 @@ class Server:
         self._jobs: "queue.Queue" = queue.Queue(maxsize=8)
         self._cancelled: set = set()
         self._newest = 0
+        self._busy: Optional[tuple] = None  # (request id, started) of the search running now
+        self._found: dict = {}  # target key -> (element, expires)
         if is_message_row is None:
             from ..apps.chat_rows import is_message_row
         self.is_message_row = is_message_row
@@ -252,11 +296,14 @@ class Server:
     def handle(self, request: dict) -> None:
         op, rid = request.get("op"), request.get("id")
         if op == "ping":
-            self.send({"id": rid, "ok": True, "pong": True})
+            busy = self._busy
+            status = {"busy_id": busy[0], "busy_ms": int((time.monotonic() - busy[1]) * 1000)} if busy else {}
+            self.send({"id": rid, "ok": True, "pong": True, "queued": self._jobs.qsize(), **status})
         elif op == "cancel":
             self._cancelled.add(request.get("target"))
-        elif op == "wa_move":
-            self._newest = max(self._newest, int(rid or 0))
+        elif op in ("wa_move", "wa_find", "wa_focus"):
+            if op != "wa_focus":
+                self._newest = max(self._newest, int(rid or 0))
             try:
                 self._jobs.put_nowait(request)
             except queue.Full:
@@ -266,20 +313,54 @@ class Server:
         else:
             self.send({"id": rid, "ok": False, "error": f"unknown op {op}"})
 
+    def _focus(self, request: dict) -> None:
+        rid = request.get("id")
+        key = request.get("target_key") or ""
+        entry = self._found.pop(key, None)
+        if entry is None or time.monotonic() > entry[1]:
+            self.send({"id": rid, "ok": True, "moved": False, "reason": "expired"})  # no late side effects
+            return
+        self.send({"id": rid, "ok": True, **apply_focus(self.uia, entry[0], request.get("expect_key") or "",
+                                                         int(request.get("hwnd") or 0))})
+
     def work_one(self, request: dict) -> None:
         rid = request.get("id")
-        if rid in self._cancelled or int(rid or 0) < self._newest:
-            self.send({"id": rid, "ok": True, "moved": False, "reason": "superseded", "ms": 0})
+        if request.get("op") == "wa_focus":
+            self._focus(request)
             return
-        deadline = time.monotonic() + min(5.0, max(0.2, request.get("deadline_ms", 2500) / 1000))
+        if rid in self._cancelled or int(rid or 0) < self._newest:
+            self.send({"id": rid, "ok": True, "found": False, "moved": False, "reason": "superseded", "ms": 0})
+            return
+        limit = min(5.0, max(0.2, request.get("deadline_ms", 2500) / 1000))
+        deadline = time.monotonic() + limit
+        self._busy = (rid, time.monotonic())
+        args = (self.uia, bool(request.get("up")), request.get("last_key") or "", request.get("probe") or "",
+                request.get("kinds") or (), deadline,
+                lambda: rid in self._cancelled or int(rid or 0) < self._newest, self.is_message_row,
+                max(1, min(20, int(request.get("steps") or 1))))
         try:
-            result = wa_move(self.uia, bool(request.get("up")), request.get("last_key") or "",
-                             request.get("probe") or "", request.get("kinds") or (), deadline,
-                             lambda: rid in self._cancelled or int(rid or 0) < self._newest, self.is_message_row)
+            if request.get("op") == "wa_move":
+                result = wa_move(*args)
+            else:
+                result = wa_find(*args)
+                target = result.pop("_el", None)
+                if target is not None:
+                    try:
+                        key = _key(target.GetRuntimeId())
+                    except Exception:
+                        key = ""
+                    if key:
+                        now = time.monotonic()
+                        self._found = {k: v for k, v in self._found.items() if v[1] > now}
+                        self._found[key] = (target, deadline + 1.0)  # usable only until the request's deadline
+                        result["target_key"] = key
+                    else:
+                        result.update(found=False, reason="no key")
             self.send({"id": rid, "ok": True, **result})
         except Exception as exc:  # never die on one bad search
             self.send({"id": rid, "ok": False, "error": type(exc).__name__})
         finally:
+            self._busy = None
             self._cancelled.discard(rid)
 
     def worker(self) -> None:

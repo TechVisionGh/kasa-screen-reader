@@ -218,6 +218,91 @@ class QuickSearch(unittest.TestCase):
         self.assertEqual(uia.searches, 0)
 
 
+class FindThenFocus(unittest.TestCase):
+    """0.56.87 (concern B): the helper's search only finds; focus moves on a separate, checked request."""
+
+    def test_steps_and_separate_focus(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=10)
+        uia.focus = rows[2]
+        r = wa_find(uia, False, "42.2", "", (), time.monotonic() + 2, lambda: False, is_row, steps=3)
+        self.assertTrue(r["found"])
+        self.assertIs(r["_el"], rows[5])
+        self.assertIs(uia.focus, rows[2])  # nothing moved yet
+
+    def test_steps_stop_at_the_last_message(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=4)
+        uia.focus = rows[2]
+        r = wa_find(uia, False, "42.2", "", (), time.monotonic() + 2, lambda: False, is_row, steps=5)
+        self.assertIs(r["_el"], rows[3])
+        self.assertEqual(r["steps_done"], 1)
+
+    def test_server_find_then_focus_and_expiry(self):
+        uia = FakeUia()
+        _, _, rows = chat(uia)
+        uia.focus = rows[1]
+        out = io.StringIO()
+        server = Server(uia, out=out, is_message_row=is_row)
+        server.work_one({"id": 1, "op": "wa_find", "up": False, "last_key": "42.1"})
+        found = json.loads(out.getvalue().splitlines()[-1])
+        self.assertTrue(found["found"])
+        self.assertIs(uia.focus, rows[1])
+        server.work_one({"id": 2, "op": "wa_focus", "target_key": found["target_key"], "expect_key": "42.1"})
+        self.assertTrue(json.loads(out.getvalue().splitlines()[-1])["moved"])
+        self.assertIs(uia.focus, rows[2])
+        # the same found message cannot be used twice, and an unknown one is refused
+        server.work_one({"id": 3, "op": "wa_focus", "target_key": found["target_key"], "expect_key": "42.2"})
+        self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["reason"], "expired")
+
+    def test_focus_refused_when_focus_or_window_changed(self):
+        from kasa_sr.platform_win.uia_helper import apply_focus
+        uia = FakeUia()
+        _, _, rows = chat(uia)
+        uia.focus = rows[0]
+        self.assertEqual(apply_focus(uia, rows[3], "42.1")["reason"], "focus moved")
+        uia.focus = rows[1]
+        self.assertEqual(apply_focus(uia, rows[3], "42.1", hwnd=7, foreground=lambda: 9)["reason"], "window changed")
+        self.assertIs(uia.focus, rows[1])
+
+    def test_ping_reports_the_worker(self):
+        out = io.StringIO()
+        server = Server(FakeUia(), out=out, is_message_row=is_row)
+        server._busy = (4, time.monotonic() - 2.0)
+        server.handle({"id": 9, "op": "ping"})
+        pong = json.loads(out.getvalue().splitlines()[-1])
+        self.assertEqual(pong["busy_id"], 4)
+        self.assertGreaterEqual(pong["busy_ms"], 1900)
+
+
+class WorkerHealth(unittest.TestCase):
+    def test_stuck_worker_with_newer_requests_is_replaced(self):
+        logs, procs, now = [], [], [100.0]
+        client = UiaHelperClient(log=logs.append, spawn=lambda: procs.append(FakeProc()) or procs[-1],
+                                 clock=lambda: now[0])
+        client._watch = lambda: None
+        first = client.request("wa_find", {}, lambda a: None, deadline_s=30)
+        client.request("wa_find", {}, lambda a: None, deadline_s=30)
+        client._on_answer({"id": 0, "ok": True, "ready": True})
+        client._on_answer({"id": 99, "ok": True, "pong": True, "busy_id": first, "busy_ms": 9000})
+        client._ping_sent[99] = now[0]
+        client.check()
+        self.assertTrue(procs[0].killed)
+        self.assertTrue(any("search worker was stuck" in line for line in logs))
+
+    def test_busy_worker_without_waiting_requests_is_left_alone(self):
+        procs, now = [], [100.0]
+        client = UiaHelperClient(spawn=lambda: procs.append(FakeProc()) or procs[-1], clock=lambda: now[0])
+        client._watch = lambda: None
+        first = client.request("wa_find", {}, lambda a: None, deadline_s=30)
+        client._on_answer({"id": 0, "ok": True, "ready": True})
+        client._on_answer({"id": 98, "ok": True, "pong": True, "busy_id": first, "busy_ms": 9000})
+        client.check()
+        self.assertFalse(procs[0].killed)
+
+
 class ServerLines(unittest.TestCase):
     def test_ping_search_and_superseded(self):
         uia = FakeUia()
@@ -242,6 +327,8 @@ class ServerLines(unittest.TestCase):
 
 # ------------------------------------------------------------------------------------------ the client
 class FakeProc:
+    direct_writes = True  # the test reads what was written at once (no writer thread)
+
     def __init__(self):
         self.lines, self.killed, self.alive = [], False, True
         self.stdin = self
@@ -331,6 +418,29 @@ class Client(unittest.TestCase):
     def test_command(self):
         self.assertEqual(helper_command("python", frozen=False)[1:], ["-m", "kasa_sr.platform_win.uia_helper"])
         self.assertEqual(helper_command(r"C:\\Kasa\\KasaScreenReader.exe", frozen=True)[-1], "--uia-helper")
+
+
+class PipeNeverBlocks(unittest.TestCase):
+    """Concern D: a helper that stops reading its pipe must not block the caller of request()."""
+
+    def test_blocked_pipe_does_not_block_requests(self):
+        gate = threading.Event()
+
+        class Stuck(FakeProc):
+            direct_writes = False
+
+            def write(self, text):
+                gate.wait(5)  # the helper stopped reading: a real pipe write would block here
+
+        procs = []
+        client = UiaHelperClient(spawn=lambda: procs.append(Stuck()) or procs[-1])
+        client._watch = lambda: None
+        started = time.perf_counter()
+        answers = [client.request("wa_find", {"up": True}, lambda a: None) for _ in range(100)]
+        took = (time.perf_counter() - started) * 1000
+        gate.set()
+        self.assertLess(took, 100)
+        self.assertTrue(any(a is None for a in answers))  # once the outbox is full, requests are refused, not waited on
 
 
 class RealProcess(unittest.TestCase):

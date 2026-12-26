@@ -465,3 +465,91 @@ when Windows+M came while a long message was being opened, hence "sometimes".
 - Kasa's "you moved on" check (`_last_any_key`) includes them.
 - Before Kasa moves focus by itself after Read more, the window must still be in front and not minimised
   (`_window_still_in_front`).
+
+## Senior engineering review of Batch 1 (26 December): changes in 0.56.87
+
+### Architecture concerns
+
+- **A. The fallback must not freeze.** When the helper is resting, Kasa no longer searches WhatsApp itself on
+  Windows. It says once: "Kasa's help for stuck arrows in WhatsApp is resting for a few minutes. Your keys still
+  work." The helper is tried again after 10 minutes. The in-process search remains only off Windows (tests).
+- **B. A stale result must not move focus.** Search and focus are now separate operations:
+  - `wa_find` only finds the target and keeps it in the helper.
+  - Kasa authorizes the move only if all of these hold:
+    - no key since the request (navigation generation, Windows-key shortcuts included);
+    - the same window still in front and not minimised;
+    - the same conversation (a chat generation counter, raised on every chat change);
+    - Kasa still in app mode;
+    - the request within its deadline.
+  - `wa_focus` then has the helper check, right before `SetFocus`, that focus has not moved and the foreground
+    window is unchanged.
+  - A found target expires with its request and can be used only once ("expired"), so an expired request has no
+    visible effect.
+- **C. Process health is not worker health.** Pings now report the search worker's current request and how long it
+  has run, and the queue length.
+  - The helper is replaced when its worker has been stuck for 8 s *and* a newer request is waiting. That limit is
+    based on measured WhatsApp waits of 5 to 6 s.
+  - A busy worker with nothing waiting is left alone.
+  - The 12 s past-deadline rule is kept only as a last resort.
+- **D. No blocking pipe writes.** Messages go through a bounded outbox (64) and one writer thread per helper. A
+  helper that stops reading can block only that thread; a full outbox refuses the request instead of waiting.
+  Test: 100 requests to a helper whose pipe is blocked take under 100 ms in total.
+- **E. No lost movement.** Arrows pressed while a search runs add up: five Downs search for the fifth message, not
+  the first. A change of direction starts the count again. The helper moves as far as there are messages.
+- **F. Timing accuracy.**
+  - Key times now come from `time.perf_counter()` (QueryPerformanceCounter), taken in the keyboard hook.
+  - "Key to request" is the time to Kasa's speech request.
+  - "Key to first audio" is the time to the first audio buffer handed to the sound card: Eloquence's first
+    `waveOutWrite`, or a natural voice's first `play`.
+  - Audible sound follows that by the sound card's buffering, which Kasa cannot measure. The report now says
+    exactly this.
+
+### Decision 1: Continue Reading
+
+- `core/reading_session.py` is the Reading Session Manager.
+- Each Say all, browse mode or document, follows the piece being read and moves on only when the voice reports it
+  finished. So the place saved when Say all stops is the piece being heard, which is read again from its start,
+  never skipped.
+- A session records the program, the document identity, the mode, the index, anchor words for the piece and the
+  one before it, the reason it stopped (typing or another key), and a document generation.
+- **Kasa+Ctrl+Alt+R, Continue Reading**, is free in the Standard, Classic and Navigator profiles (checked by a
+  test).
+  - It validates the place against the document as it is now: first the saved index, then a search for the anchor,
+    preferring the copy whose previous piece matches.
+  - It reads on without moving the editing caret. For documents it reads the whole text through the text pattern.
+  - If the place cannot be found safely: "Previous reading position unavailable."
+- Ordinary Say all is unchanged.
+
+### Decision 2: Notifications
+
+- Summaries now name the source when Kasa knows it, never guessing a sender:
+  - "Three new messages in Kasa Testing."
+  - "Five new messages from three conversations."
+  - "Two WhatsApp messages and one other notification."
+  - "Four new notifications."
+
+  They then say "Latest: …", unless the new setting "Notification summaries do not read the message" is on.
+- Held notices wait while Say all reads (`reading_session_active`).
+- A notice cut off twice by typing is not restarted again; it stays in the history.
+- Ctrl (stop speech) also silences waiting notices, urgent ones included, and they stay in the history.
+- Sender-only and sender-and-message modes wait for verified sender metadata, as the review decided.
+
+### Decision 3
+
+No new queries were moved to the helper. Windows measurements of the helper come first: round trip, worker time
+and queue length are logged every 5 minutes, and every search logs its own time.
+
+### Tests
+
+- `test_wa_two_phase_0_56_87.py`: find then authorized focus; no focus after a key, a window change, a chat change
+  or a mode change; expiry; five Downs move five; a change of direction; the degraded mode said once.
+- In `test_uia_helper_0_56_83.py`:
+  - steps, stopping at the last message, server find then focus, a single use, refusal on a focus or window
+    change;
+  - pings report the worker; a stuck worker with newer requests is replaced, and one without is left alone;
+  - a blocked pipe never blocks requests.
+- `test_reading_session_0_56_87.py`: the saved place is the heard piece; the place moves with edits; repeated
+  paragraphs use the context; a rewritten document is unavailable; one session per document; the key is free in
+  all profiles.
+- `test_speech_batch1_0_56_83.py`: summaries by source, private summaries, cut off twice, Say all protected, stop
+  silences waiting notices.
