@@ -6,7 +6,8 @@ Nothing here ever blocks the caller: a request is one short write to a pipe. Ans
 Safeguards (senior engineering decision 1):
 * one helper, kept running; a request id on every message; a deadline on every search
 * stale answers dropped: a newer search cancels the older one, and the caller checks its own token too
-* a heartbeat every 2 seconds; no answer for 4 seconds, or a search 3 seconds past its deadline, ends the helper
+* a heartbeat every 2 seconds; no answer to pings for 4 seconds, or a search 12 seconds past its deadline, ends the
+  helper (pings are answered even while WhatsApp keeps a search waiting, so a slow search alone is not a hang)
 * at most 3 restarts in 10 minutes, then the helper stays off and Kasa uses its own bounded search
 * round-trip time of pings is measured, so the cost of the extra process is known (``stats``)
 """
@@ -24,7 +25,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 PING_EVERY_S = 2.0
 PING_LIMIT_S = 4.0
-DEADLINE_SLACK_S = 3.0
+DEADLINE_SLACK_S = 12.0  # a slow search is not a hang: pings are answered while it runs (owner's test, 12:16)
 MAX_RESTARTS = 3
 RESTART_WINDOW_S = 600.0
 
@@ -228,6 +229,12 @@ class UiaHelperClient:
         if overdue:
             self._restart(f"a search ran {DEADLINE_SLACK_S:.0f} s past its time limit")
             return
+        late = [rid for rid, (_, deadline, _) in list(self._pending.items()) if now > deadline + 1.0]
+        for rid in late:  # too late to help: the caller hears so now, the helper keeps going
+            with self._lock:
+                entry = self._pending.pop(rid, None)
+            if entry is not None:
+                self._deliver(entry[2], {"ok": True, "moved": False, "reason": "too slow"})
         if now - self._last_pong > PING_LIMIT_S and self.ready.is_set():
             self._restart(f"no answer for {PING_LIMIT_S:.0f} s")
             return

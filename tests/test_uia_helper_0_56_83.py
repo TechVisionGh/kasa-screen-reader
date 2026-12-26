@@ -28,6 +28,17 @@ class El:
     def GetRuntimeId(self):
         return self.rid
 
+    @property
+    def CurrentName(self):
+        return self.name
+
+    @property
+    def CurrentClassName(self):
+        return self.cls
+
+    def FindFirst(self, scope, condition):
+        return next(iter(self.descendants()), None)
+
     def GetCachedPropertyValue(self, pid):
         return {30000: self.rid, 30003: self.kind, 30005: self.name, 30012: self.cls}[pid]
 
@@ -53,14 +64,32 @@ class Found:
 
 
 class Walker:
+    def __init__(self, uia=None):
+        self.uia = uia
+
     def GetParentElement(self, el):
         return el.parent
+
+    def _sibling(self, el, step):
+        if el.parent is None:
+            return None
+        kids = el.parent.children
+        i = kids.index(el) + step
+        if self.uia is not None:
+            self.uia.hops += 1
+        return kids[i] if 0 <= i < len(kids) else None
+
+    def GetNextSiblingElement(self, el):
+        return self._sibling(el, 1)
+
+    def GetPreviousSiblingElement(self, el):
+        return self._sibling(el, -1)
 
 
 class FakeUia:
     def __init__(self):
-        self.focus, self.searches = None, 0
-        self.ControlViewWalker = Walker()
+        self.focus, self.searches, self.hops = None, 0, 0
+        self.ControlViewWalker = Walker(self)
 
     def CreatePropertyCondition(self, pid, value):
         return (pid, value)
@@ -115,8 +144,8 @@ class Search(unittest.TestCase):
         uia.focus = rows[4]
         r = wa_move(uia, False, "42.4", "", (), time.monotonic() + 2, lambda: False, is_row)
         self.assertFalse(r["moved"])
-        self.assertEqual((r["reason"], r["row"], r["of"]), ("edge", 5, 5))
-        self.assertEqual(uia.searches, 2)  # the message itself and its box; never the window
+        self.assertEqual(r["reason"], "edge")
+        self.assertEqual(uia.searches, 0)  # found by stepping to siblings; the window is never searched
 
     def test_cancel_and_time_limit(self):
         uia = FakeUia()
@@ -132,16 +161,61 @@ class Search(unittest.TestCase):
         uia = FakeUia()
         _, box, rows = chat(uia)
         uia.focus = rows[2]
-        original = box.FindAllBuildCache
+        original = uia.ControlViewWalker.GetNextSiblingElement
 
-        def search_then_user_moves(*a):
-            found = original(*a)
+        def step_then_user_moves(el):
+            found = original(el)
             uia.focus = rows[0]  # the user pressed another key while the search ran
             return found
-        box.FindAllBuildCache = search_then_user_moves
+        uia.ControlViewWalker.GetNextSiblingElement = step_then_user_moves
         r = wa_move(uia, False, "42.2", "", (), time.monotonic() + 2, lambda: False, is_row)
         self.assertEqual(r["reason"], "focus moved")
         self.assertIs(uia.focus, rows[0])
+
+
+class QuickSearch(unittest.TestCase):
+    """0.56.85: the message beside the stuck one, found by stepping to siblings, never searching the chat."""
+
+    def test_next_message_without_any_full_search(self):
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=120)
+        uia.focus = rows[60]
+        r = wa_move(uia, False, "42.60", "", (), time.monotonic() + 2, lambda: False, is_row)
+        self.assertTrue(r["moved"] and r["quick"])
+        self.assertIs(uia.focus, rows[61])
+        self.assertEqual(uia.searches, 0)
+        self.assertLessEqual(uia.hops, 3)
+
+    def test_steps_over_date_lines_and_read_more_copies(self):
+        uia = FakeUia()
+        _, box, rows = chat(uia)
+        date = El((42, 500), "TODAY", "", kind=50020, uia=uia)
+        copy = El((42, 501), rows[2].name, "focusable-list-item", uia=uia)
+        for at, el in ((3, copy), (4, date)):
+            box.children.insert(at, el)
+            el.parent = box
+        uia.focus = rows[2]
+        r = wa_move(uia, False, "42.2", "", (), time.monotonic() + 2, lambda: False, is_row)
+        self.assertTrue(r["moved"])
+        self.assertIs(uia.focus, rows[3])
+
+    def test_message_in_a_wrapper(self):
+        uia = FakeUia()
+        inner = [El((7, i), f"Wrapped message {i} from Kofi, 9:1{i} AM", "focusable-list-item", uia=uia)
+                 for i in range(3)]
+        wrappers = [El((8, i), "", "x1n2onr6", kind=50026, children=[m], uia=uia) for i, m in enumerate(inner)]
+        El((9, 0), "", "", kind=50033, children=wrappers, uia=uia)
+        uia.focus = inner[0]
+        self.assertTrue(wa_move(uia, False, "7.0", "", (), time.monotonic() + 2, lambda: False, is_row)["moved"])
+        self.assertIs(uia.focus, inner[1])
+
+    def test_edge_found_quickly(self):
+        uia = FakeUia()
+        _, _, rows = chat(uia)
+        uia.focus = rows[0]
+        r = wa_move(uia, True, "42.0", "", (), time.monotonic() + 2, lambda: False, is_row)
+        self.assertEqual((r["moved"], r["reason"]), (False, "edge"))
+        self.assertEqual(uia.searches, 0)
 
 
 class ServerLines(unittest.TestCase):
@@ -217,15 +291,23 @@ class Client(unittest.TestCase):
         self.assertTrue(self.procs[0].killed)
         self.assertEqual(len(self.procs), 2)
 
-    def test_overdue_search_restarts_and_fails_its_callback(self):
+    def test_slow_search_is_not_a_hang(self):
+        """0.56.85 (owner's test, 12:16): a search WhatsApp keeps waiting is answered "too slow" to Kasa, but the
+        helper, which still answers pings, is not ended for it. Only a search far past its limit ends it."""
         client = self.make()
         got = []
         client.request("wa_move", {}, got.append, deadline_s=1.0)
         client._on_answer({"id": 0, "ok": True, "ready": True})
         self.now += 4.5
-        client._last_pong = self.now  # pings fine: only the search is stuck
+        client._last_pong = self.now  # pings fine: only the search is slow
         client.check()
-        self.assertEqual(got[0]["error"], "helper restarted")
+        self.assertEqual(got[0]["reason"], "too slow")
+        self.assertFalse(self.procs[0].killed)
+        client.request("wa_move", {}, got.append, deadline_s=1.0)
+        self.now += 14
+        client._last_pong = self.now
+        client.check()
+        self.assertTrue(self.procs[0].killed)
 
     def test_restart_loop_is_stopped(self):
         client = self.make()
@@ -306,7 +388,7 @@ class NeverBlocks(unittest.TestCase):
         now[0] += 6
         client.check()
         self.assertTrue(procs[0].killed)
-        self.assertTrue(got and all(not a["ok"] for a in got))
+        self.assertTrue(got and all(not a.get("moved") for a in got))
 
 
 def _has_comtypes() -> bool:

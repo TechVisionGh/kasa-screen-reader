@@ -48,6 +48,86 @@ def _key(rid) -> str:
 
 
 # --------------------------------------------------------------------------------------------- the search
+def sibling_move(uia, start, up: bool, probe: str, is_message_row, deadline: float, cancelled,
+                 start_key: str = "") -> Optional[dict]:
+    """The quick way: from the message you are stuck on, ask WhatsApp for the message beside it, one step at a
+    time. A handful of calls instead of a search of the whole chat (which took 5 to 14 seconds on 26 December).
+    None when it cannot tell (focus is not inside a message): then the full search runs."""
+    walker = uia.ControlViewWalker
+    focusable = uia.CreatePropertyCondition(KEYBOARD_FOCUSABLE, True)
+
+    def row_name(el):
+        try:
+            return el.CurrentClassName or "", _text(el.CurrentName)
+        except Exception:
+            return None
+
+    def is_row(el) -> bool:
+        info = row_name(el)
+        return info is not None and is_message_row(info[0], "region", info[1])
+
+    # The message itself: focus may be on it, or on something inside it (WhatsApp's box around a message).
+    row = start
+    for _ in range(4):
+        if row and is_row(row):
+            break
+        try:
+            row = walker.GetParentElement(row)
+        except Exception:
+            row = None
+    if not row or not is_row(row):
+        return None
+    here = row_name(row)[1][:60] or probe
+
+    def target_in(el):
+        if is_row(el):
+            return el
+        try:
+            inner = el.FindFirst(TREE_DESCENDANTS, focusable)  # a message inside a wrapper or a day group
+        except Exception:
+            return None
+        return inner if inner and is_row(inner) else None
+
+    calls = 0
+    cur = row
+    for _level in range(6):  # the message, its wrapper, a day group...
+        sib = cur
+        for _hop in range(15):
+            if cancelled() or time.monotonic() > deadline:
+                return {"moved": False, "reason": "cancelled" if cancelled() else "time limit", "quick": True}
+            try:
+                sib = walker.GetPreviousSiblingElement(sib) if up else walker.GetNextSiblingElement(sib)
+            except Exception:
+                sib = None
+            calls += 1
+            if not sib:
+                break
+            target = target_in(sib)
+            if target is None:
+                continue  # a date line, "unread messages", an empty spacer
+            name = _text(row_name(target)[1] if row_name(target) else "")
+            if not name or (len(here) >= 20 and name.startswith(here)):
+                continue  # a copy of this message left by Read more
+            try:
+                if start_key and _key(uia.GetFocusedElement().GetRuntimeId()) != start_key:
+                    return {"moved": False, "reason": "focus moved", "quick": True}  # never pull you back
+            except Exception:
+                pass
+            try:
+                target.SetFocus()
+            except Exception:
+                return {"moved": False, "reason": "focus refused", "quick": True}
+            return {"moved": True, "quick": True, "calls": calls}
+        try:
+            parent = walker.GetParentElement(cur)
+        except Exception:
+            parent = None
+        if not parent or parent.CurrentControlType == WINDOW:
+            break
+        cur = parent
+    return {"moved": False, "reason": "edge", "quick": True, "calls": calls}
+
+
 def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
             cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool]) -> dict:
     """Move focus to the WhatsApp message above or below the one focus is stuck on. The same rules as Kasa's
@@ -77,6 +157,10 @@ def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         start_key = _key(start.GetRuntimeId())
     except Exception:
         return {"moved": False, "reason": "no focus", "ms": ms()}
+    quick = sibling_move(uia, start, up, probe, is_message_row, deadline, cancelled, start_key)
+    if quick is not None and (quick["moved"] or quick["reason"] in ("edge", "cancelled", "focus moved")):
+        quick["ms"] = ms()
+        return quick
     edge = None
     cur = start
     for _ in range(20):

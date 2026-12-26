@@ -111,3 +111,23 @@ class KeyToSound(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WaitWhileUsingTheComputer(unittest.TestCase):
+    """0.56.85 (owner): like NVDA and JAWS, an announcement waits until you stop typing or using the computer."""
+
+    def test_any_key_keeps_announcements_waiting(self):
+        e = engine(quiet=0.3)
+        e.note_activity()  # an arrow key, not typing
+        chat = e.speak("Ama: are you there", P.KEYBOARD_NAV, hold_while_typing=True)
+        self.assertIn(chat, e._typing_held)
+        for _ in range(3):
+            time.sleep(0.15)
+            e.note_activity()
+        self.assertIn(chat, e._typing_held)
+        self.assertTrue(wait_for(lambda: e.current_utterance is chat))
+
+    def test_idle_computer_hears_it_at_once(self):
+        e = engine(quiet=0.3)
+        chat = e.speak("Ama: are you there", P.KEYBOARD_NAV, hold_while_typing=True)
+        self.assertIs(e.current_utterance, chat)
