@@ -1,10 +1,10 @@
 {
-  "version": "0.56.74",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.74/KasaSetup-0.56.74-x64.exe",
-  "sha256": "f70f7aa6a3764ff14242698a77306537678e6f7b7347068a11cf8fa9931af994",
-  "notes": "WhatsApp: a very long message is read as soon as its first Read more opens, and each further part is read straight after it. When an arrow key leaves you on a message that Read more opened, Kasa now finds the next message instead of stopping.",
+  "version": "0.56.75",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.75/KasaSetup-0.56.75-x64.exe",
+  "sha256": "7eb08fe4788dd1582aac7ba2c79f362007789449529bdd14232e33f5aaa9e085",
+  "notes": "WhatsApp: when the arrow keys get stuck on a long message, Kasa now searches the whole chat for the next message. Before, it searched only around the long message and found nothing.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.74/KasaSetup-0.56.74-x86.exe",
-    "sha256": "a840f29a5a61013e5a2bd28dbe2a470576ce924e1fd2a0ff5346d92e04e69168"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.75/KasaSetup-0.56.75-x86.exe",
+    "sha256": "f4b99006da72451f2fe625a450e66aa70d5c4d4a0a5d970ee21378e4bcb44f1a"
   }
 }
