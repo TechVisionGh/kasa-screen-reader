@@ -2426,7 +2426,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         while True:
             left = len(db.to_review())
             review = f"Review the test phrases ({left} left)" if left else "Review the test phrases again"
-            choices = [review, "Check any word or sentence", "Change the speaker (now " +
+            from ..speech.twi_interface import TWI_UI, ui_key
+            ui_left = sum(1 for k in TWI_UI if db.status(ui_key(k)) != "approved")
+            ui = f"Kasa's words in Twi, button, checked and the rest ({ui_left} to check)"
+            choices = [review, ui, "Check any word or sentence", "Change the speaker (now " +
                        voice.name.split(", ", 1)[1] + ")", "Export my corrections to send", "How far we are"]
             answer = self._ask_user("Twi pronunciation review. Listen to the voice, then say if it is right. Only "
                                     "what you approve changes how Kasa speaks. " + db.summary(),
@@ -2440,16 +2443,25 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         break
                 self._say_after_box(db.summary())
             elif answer == choices[1]:
+                from ..speech.twi_interface import twi_for
+                todo = [k for k in TWI_UI if db.status(ui_key(k)) == "wrong"] + \
+                       [k for k in TWI_UI if db.status(ui_key(k)) not in ("approved", "wrong")]
+                for english in todo or list(TWI_UI):
+                    shown = f"{english}, said in Twi as {twi_for(english, db.fixes())}"
+                    if not self._twi_review_one(db, voice, english, key=ui_key(english), shown=shown,
+                                                ask_fix=f"Type the Twi Kasa should say for {english}."):
+                        break
+            elif answer == choices[2]:
                 text = self._ask_user("Type a Twi word or sentence to hear.", "Twi pronunciation review")
                 if text and text.strip():
                     self._twi_review_one(db, voice, text.strip())
-            elif answer == choices[2]:
+            elif answer == choices[3]:
                 names = [v.name for v in speakers]
                 pick = self._ask_user("Which speaker?", "Twi pronunciation review", choices=names,
                                       selected=names.index(voice.name))
                 if pick in names:
                     voice = speakers[names.index(pick)]
-            elif answer == choices[3]:
+            elif answer == choices[4]:
                 self._twi_review_export(db)
             else:
                 self._say_after_box(db.summary())
@@ -2464,43 +2476,45 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         speaker.speak(text, 0)
         speaker.wait(timeout=30.0)
 
-    def _twi_review_one(self, db, voice, text: str) -> bool:
-        """One phrase: hear it, judge it, fix it. False when the reviewer wants to stop."""
+    def _twi_review_one(self, db, voice, text: str, key: str = "", shown: str = "", ask_fix: str = "") -> bool:
+        """One phrase: hear it, judge it, fix it. False when the reviewer wants to stop. ``key`` is where the verdict
+        is kept (Kasa's own words use "ui:" keys, so a fix never changes screen text)."""
+        key = key or text
         right, typed, record = "Right", "Wrong: I will type how it should sound", "Wrong: I will say it myself"
         wrong, again, skip, stop = "Wrong, no fix for now", "Hear it again", "Skip", "Stop reviewing"
         self._twi_review_say(voice, text)
         while True:
-            answer = self._ask_user(f"Was that right? {text}", "Twi pronunciation review",
+            answer = self._ask_user(f"Was that right? {shown or text}", "Twi pronunciation review",
                                     choices=[right, typed, record, wrong, again, skip, stop])
             if answer == again:
                 self._twi_review_say(voice, text)
                 continue
             if answer == right:
-                db.approve(text)
+                db.approve(key)
                 return True
             if answer == wrong:
-                db.mark_wrong(text)
+                db.mark_wrong(key)
                 return True
             if answer == typed:
-                fix = self._ask_user(f"Type {text} the way it should sound, in Twi letters. For example, write the "
-                                     "vowel twice for a long sound.", "Twi pronunciation review")
+                fix = self._ask_user(ask_fix or f"Type {text} the way it should sound, in Twi letters. For example, "
+                                     "write the vowel twice for a long sound.", "Twi pronunciation review")
                 if not fix or not fix.strip():
                     continue
-                db.approve(text, said_as=fix.strip())
+                db.approve(key, said_as=fix.strip())
                 self._twi_review_say(voice, text)
                 after = self._ask_user("Is it right now?", "Twi pronunciation review",
                                        choices=["Yes, keep it", "No, try another spelling", "No, undo my spelling"])
                 if after == "No, undo my spelling":
-                    db.mark_wrong(text)
+                    db.mark_wrong(key)
                 elif after == "No, try another spelling":
                     continue
                 return True
             if answer == record:
-                self._twi_review_record(db, text)
+                self._twi_review_record(db, text, key)
                 continue
             return answer == skip
 
-    def _twi_review_record(self, db, text: str) -> None:
+    def _twi_review_record(self, db, text: str, key: str = "") -> None:
         """Record the reviewer saying the phrase (4 seconds, after a beep), kept beside the entry for AfriSpeech or
         training later. Kept only on this computer unless the reviewer exports and sends it."""
         import array
@@ -2535,9 +2549,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"Twi review: recording failed ({type(exc).__name__})")
             self._say_after_box("Kasa could not record from the microphone.")
             return
-        db.add_recording(text, name)
-        if db.status(text) != "approved":
-            db.mark_wrong(text, note="recorded")
+        key = key or text
+        db.add_recording(key, name)
+        if db.status(key) != "approved":
+            db.mark_wrong(key, note="recorded")
         self.log("Twi review: recording kept (4 seconds)")
         self._say_after_box("Recorded and kept. You can also type how it should sound.")
 

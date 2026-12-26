@@ -215,3 +215,19 @@ The owner downloaded the voices and chose them, but Kasa kept reading in English
 
 Also: the hang check now allows the Africa voices 0.25 seconds per letter, so their slower start is not taken for a
 stuck voice.
+
+## Kasa's own words in Twi (0.56.80)
+
+The owner tried the Asante speaker: "the voice is actually nice", but everything was read in English, because
+Kasa's own words and the screen are English. His choice was to have Kasa's words in Twi while screen text stays as
+written.
+
+- `speech/twi_interface.py` has about 100 of Kasa's words and short sayings in Twi: control types, states, "3 of
+  12", "heading level 2", "Kasa ready", "top", "bottom" and others.
+- Only a piece of an announcement that is wholly one of those words changes, for example "button" in "Save,
+  button, Alt S". A file name or message that contains "button" or "list" is left exactly as written.
+- **The Twi is a first draft and has not been checked by a native speaker.** Where Twi has no settled word, the
+  English loan is written in Twi letters ("bɔtɔn", "mɛnu", "linki").
+- Kasa menu, Twi pronunciation review, "Kasa's words in Twi" plays each one. The owner marks it right, types the
+  correct Twi, or records it.
+- Corrections are kept as `ui:<word>` entries and always win over the draft. They never change screen text.

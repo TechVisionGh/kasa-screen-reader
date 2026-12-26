@@ -310,9 +310,10 @@ def afritts_phonetic():
     global _phonetic
     with _engine_lock:
         if _phonetic is None:
+            from .twi_interface import twi_words
             from .twi_phonetic import for_voice_folder
             _phonetic = for_voice_folder(pack_dir() / AFRITTS_DIR, english=Path(__file__).with_name(
-                "english_ipa.tsv.gz"))
+                "english_ipa.tsv.gz"), extra_twi=twi_words())
         return _phonetic
 
 
@@ -334,10 +335,12 @@ def afritts_generate(voice: "Voice", text: str, speed: float):
     config.reference_sample_rate = rate
     # 0.3 is the model's own default and gave steadier Twi than sherpa's 0.7; a fixed seed makes a word sound
     # the same every time it is read.
+    from .twi_interface import translate
     phonetic = afritts_phonetic()
-    if PRONUNCIATIONS is not None:
-        phonetic.fixes = PRONUNCIATIONS.fixes()
-    ipa = phonetic.to_ipa(text)
+    fixes = PRONUNCIATIONS.fixes() if PRONUNCIATIONS is not None else {}
+    phonetic.fixes = fixes
+    # Kasa's own words (button, checked, heading...) in Twi; screen text stays as written.
+    ipa = phonetic.to_ipa(translate(text, fixes))
     config.extra = {"temperature": "0.3", "seed": "7", "max_frames": str(afritts_max_frames(ipa))}
     audio = tts.generate(ipa, config)
     # The model has no speed control of its own, so Kasa's rate is applied afterwards, keeping the pitch.
