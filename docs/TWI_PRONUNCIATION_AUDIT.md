@@ -1,0 +1,110 @@
+# Twi pronunciation audit: AfriSpeech Africa TTS Turbo voice
+
+26 December 2026. Kasa engineering, in answer to the owner's "Critical Engineering Report: Twi Pronunciation and
+Speech Quality" and the senior engineer's response ("Build a dedicated Kasa Asante Twi phonemizer", the Kasa Twi
+Phonetic Engine, KTPE).
+
+## What was tested
+
+- **Voice:** AfriSpeech Africa TTS Turbo, 40M, run offline with sherpa-onnx 1.13.8, the same engine Kasa ships.
+  Source: AfriSpeech's own export `runtime/africa-tts-40m-sherpa.zip` from `AfriSpeech/africa-tts-40m` on Hugging
+  Face (SHA-256 `45795ff9…a1d`). Twi voice prompt: `voices/twi.wav`.
+- **Pronunciation layer:** `africa-g2p` 0.4.2 (rule tables), reached through the `africa_tts_runtime` frontend in
+  `africa-tts-server` 0.3.2.
+- **Phrases:** the 17 phrases of the owner's validation set, plus four mixed English and Twi sentences.
+- **Checks at every stage:** text normalisation, the IPA produced, audio (level, clipping, silence, start), and
+  intelligibility. Intelligibility was measured by feeding the audio to Kasa's own Twi speech recogniser (Whisper
+  Small Akan, WAXAL, CC BY 4.0) and scoring the letters it heard, over 3 seeds per phrase.
+- **Speed:** measured both on a 2-core cloud machine and on the owner's computer (Intel Core i5-8365U, 4 cores).
+
+## Where the problem comes from
+
+| Stage | Finding | Verdict |
+| --- | --- | --- |
+| Audio playback | Level 0.17 to 0.33 of full scale, no clipping, no gaps over 0.1 s, 24 kHz as the model expects | Not the cause. The voice is quiet and needs the same loudness step as our other Twi voice. |
+| Text normalisation | ɛ and ɔ kept throughout; nothing is folded to e or o | Not the cause |
+| **Pronunciation (G2P)** | Twi rules are one sound per letter or letter pair, read letter by letter, with **no tone at all** | **Main cause** |
+| **Mixed English** | Without language switching, English goes through the Twi rules: "Microsoft" becomes `mit͡ʃɾosoft`, "Screen" `st͡ʃɾeen`, "document" `dot͡ʃument`. With AfriSpeech's switching, "document" is read as French (`dokymɑ̃`) | **Cause** for mixed text |
+| Voice model | Speaks the IPA it is given; trained Twi error rate is about 18% of letters (AfriSpeech's own figures) | Limits the best possible result |
+| Randomness | sherpa-onnx defaults to temperature 0.7; the model's config says 0.3 | Not a cause of errors (28% at both settings), but 0.3 makes the voice more consistent from run to run |
+
+### What the Twi rule table says about itself
+
+`africa_g2p/languages/twi.json` was built from Omniglot's Akan chart, "corrected… proposed by gemini-pro-latest,
+reviewed 2026-11-01; **not yet verified by a native speaker**". Its notes state that vowel sequences, doubled
+vowels and context-dependent spellings are read letter by letter, and its `tones` entry is empty.
+
+### Errors heard by the recogniser (temperature 0.3, 3 runs each)
+
+| Written | Heard | Pattern |
+| --- | --- | --- |
+| Mepa wo kyɛw | ne pɔwkyew / nipa kyɛw / nnipa kyɛw | the first "m" heard as "n" |
+| Me ho yɛ | ne ho yɛ (2 of 3) | the first "m" heard as "n" |
+| Maaha | mmeha (2 of 3) | doubled vowel |
+| Akwaaba, Maakye | akwaba, makye | long vowel shortened (the recogniser may also be writing it short) |
+| Bue | wei (2 of 3) | vowel pair |
+| To mu | toma | final vowel |
+| Wo ho te sɛn? | ɔhɔ te sɛ | the first "w" lost |
+| Kasa, Tie, Kenkan, Bra ha, San yɛ, Gyae | correct or nearly | |
+
+A lead-in pause before the phrase did not help (33% errors). Marking doubled vowels with the IPA length mark made
+no measurable difference, but the recogniser cannot judge vowel length reliably. That is why native listening is
+required, as the senior engineer says.
+
+## Answers to the senior engineer's eight questions
+
+1. **Exact phonemizer and version:** `africa-g2p` 0.4.2 (Apache-2.0), rule table `twi.json` as quoted above,
+   called through the `africa_tts_runtime` frontend in `africa-tts-server` 0.3.2. English and French loanwords go
+   through espeak-ng lexicons.
+2. **The model's phoneme inventory:** IPA, through a SentencePiece tokenizer of 4,000 tokens. It includes ɛ ɔ, the
+   affricates t͡ɕ d͡ʑ, labialisation (kʷ, d͡ʑʷ), the length mark ː, 22 nasalised-vowel tokens and 7 tone-letter
+   tokens (˥ ˧ ˩ and contours). The input is IPA, not spelling, and `capitalize_first_letter` is false.
+3. **Was it trained with tone?** **Not for Twi.** The tone-letter tokens come from the 393 languages whose rule
+   tables include tones. Twi's table has none, so every Twi training transcript was toneless. The model may be able
+   to carry tone over from other tonal languages, but that is unproven: it is an experiment, not a fix.
+4. **Can it pronounce corrected sequences without retraining?** Yes, if the corrections use symbols from its
+   inventory, which it already applies across 113 training languages. Kasa can therefore change *which* sounds are
+   asked for: vowel quality, nasal assimilation, length, consonant clusters. Natural Twi tone, and sounds that
+   Twi-trained audio never covered, may need fine-tuning on native recordings.
+5. **Can the phonemizer be replaced independently?** Yes. The model takes IPA, so Kasa can produce that IPA
+   itself (KTPE) and keep the voice unchanged. Caution: the voice learnt Twi from `africa-g2p`'s conventions, so
+   KTPE should start from those conventions and change them only where native listening proves it better. Each
+   change gets a regression test.
+6. **Resources we may legally use:**
+   - `africa-g2p`: Apache-2.0. We may use and modify it, including its Twi table as a starting point.
+   - The model weights: free commercial licence ATCL-2026-D11CD3D3 under CC-BY-4.0, with credit to AfriSpeech.
+   - sherpa-onnx: Apache-2.0.
+   - Kasa's Twi recogniser: WAXAL, CC BY 4.0.
+   - **Not usable:** the `africa-tts-server` package, including the `africa_tts_runtime` frontend used for these
+     tests. Its licence is proprietary ("All rights reserved… no permission… except under a written agreement").
+     Kasa must not ship it, so KTPE is our own code.
+   - Each university, Bureau of Ghana Languages or dictionary resource will be checked for licence and dialect
+     before use.
+7. **How corrections improve the rules, not only words:** every correction is stored with the letter pattern
+   around it. When several corrections share a pattern (for example "aa" between consonants, or "m" at the start of
+   a phrase), the pattern becomes a KTPE rule. The rule is checked against all earlier test words, so new words gain
+   from it. The dictionary keeps only true exceptions. Every correction also becomes a regression test, and unseen
+   words are tested separately to show whether the rules generalise.
+8. **Performance:** the pronunciation step takes about **0.9 ms per sentence** on the cloud machine, so it is
+   negligible and is also cached. Synthesis dominates. On the owner's computer, with 2 threads and warmed up:
+
+   | Phrase | Time to make | Playing time |
+   | --- | --- | --- |
+   | "Akwaaba." | 0.96 s | 0.69 s |
+   | "Mepa wo kyɛw, bue krataa no." | 1.81 s | 1.86 s |
+   | A long sentence | 3.69 s | 3.89 s |
+
+   4 threads were slower. Audio arrives only when a phrase is finished, not in pieces. So the voice keeps up with
+   continuous reading if the next sentence is made while the current one plays, but it is **too slow for typing
+   echo**. Typing feedback stays on the user's usual voice.
+
+## Plan
+
+| Batch | Work |
+| --- | --- |
+| 1 | KTPE core in Kasa: longest-match Twi graphemes (ky gy hy ny kw gw tw dw nw hw), vowel pairs and doubled vowels, nasal assimilation, syllables, and English words routed to the English voice. Starts from `africa-g2p`'s Apache-licensed conventions. The regression suite is the 17 phrases, the mixed sentences and unseen words. |
+| 2 | An accessible pronunciation tool for native speakers: listen to a word or sentence, mark it right or wrong, record the right pronunciation, try a respelling, compare the two, and submit. A structured pronunciation database with verification status, so unverified entries never overwrite approved ones. Tone experiments using the model's tone tokens, judged by ear. |
+| 3 | The voice in Kasa as an optional download, with the next sentence made while the current one plays. The current Twi voice stays as the fallback until native speakers approve the benchmark. |
+
+The release rule from the owner's report stands: the voice is not offered as production-ready until greetings,
+everyday words and mixed sentences pass native-speaker review.
