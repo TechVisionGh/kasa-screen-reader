@@ -137,6 +137,16 @@ only then is the message read.
   container holding only two copies of the story message. Fix: a group of rows that holds only copies of the
   current message is skipped, and the search goes on further out.
 
+### Fourteenth round (watched live, 07:45 to 07:49, on 0.56.74)
+
+Working: later stages of Read more now open and are read straight after the first (4,963 and 5,901 letters, at
+07:46:20 and 07:46:30). When the owner pressed a key, Kasa left focus where he went. Still failing: at 07:46:22 and
+07:48:53 the safety net logged "no list of messages found around focus". It filtered on the kind of element in focus,
+which can be WhatsApp's box around a message rather than the message itself, and it climbed only 10 levels.
+
+Fix (0.56.75): it filters on the element kinds recorded for real messages as they are read, climbs up to 20 levels,
+and logs what it found (levels, focusable elements, messages) whenever it cannot move.
+
 ### Changes
 
 | Change | File | Version |
