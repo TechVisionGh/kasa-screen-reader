@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -25,7 +26,12 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 PING_EVERY_S = 2.0
 PING_LIMIT_S = 4.0
-DEADLINE_SLACK_S = 12.0  # a slow search is not a hang: pings are answered while it runs (owner's test, 12:16)
+DEADLINE_SLACK_S = 12.0  # kept as a last resort; the worker check below acts first
+#: The search worker is judged separately from the process (senior review, concern C): when one search has kept the
+#: worker busy this long AND a newer request is waiting behind it, the helper is replaced. Measured on the owner's
+#: computer, 26 December: WhatsApp kept single searches waiting 5 to 6 s, then answered; 8 s is past that.
+WORKER_STUCK_S = 8.0
+OUTBOX_SIZE = 64
 MAX_RESTARTS = 3
 RESTART_WINDOW_S = 600.0
 
@@ -58,6 +64,12 @@ class UiaHelperClient:
         self.round_trips_ms: List[float] = []
         self._stop = threading.Event()
         self._monitor: Optional[threading.Thread] = None
+        # Everything to the helper goes through this queue and one writer thread (concern D): a helper that stops
+        # reading its pipe can block only that thread, never the caller (the keyboard, focus or speech threads).
+        self._outboxes: Dict[int, "queue.Queue"] = {}
+        self.worker_busy_ms = 0
+        self.worker_busy_id = None
+        self.queued = 0
 
     # ------------------------------------------------------------------ process
     @staticmethod
@@ -87,6 +99,13 @@ class UiaHelperClient:
             self._last_pong = self._started_at = self._clock()
             proc = self._proc
         threading.Thread(target=self._read, args=(proc,), name="kasa-uia-helper-read", daemon=True).start()
+        outbox: "queue.Queue" = queue.Queue(maxsize=OUTBOX_SIZE)
+        self._outboxes = {id(proc): outbox}  # a new helper gets a new queue; the old one is dropped with it
+        if getattr(proc, "stdin", None) is not None and not getattr(proc, "direct_writes", False):
+            threading.Thread(target=self._send_loop, args=(proc, outbox), name="kasa-uia-helper-write",
+                             daemon=True).start()
+        else:
+            self._outboxes = {}
         if self._monitor is None:
             self._monitor = threading.Thread(target=self._watch, name="kasa-uia-helper-watch", daemon=True)
             self._monitor.start()
@@ -164,8 +183,36 @@ class UiaHelperClient:
         self._write(proc, {"id": 0, "op": "cancel", "target": rid})
 
     def _write(self, proc, message: dict) -> bool:
+        """Queue a message for the writer thread: never blocks. False when the helper is gone or not reading (its
+        queue is full), so the caller does not wait for it."""
         if proc is None:
             return False
+        outbox = self._outboxes.get(id(proc))
+        if outbox is None:
+            return self.write_now(proc, message)  # a process made by a test's spawn without start()
+        try:
+            outbox.put_nowait(json.dumps(message, ensure_ascii=False) + "\n")
+            return True
+        except queue.Full:
+            return False
+
+    def _send_loop(self, proc, outbox) -> None:
+        """The one thread that writes to this helper's pipe. If the helper stops reading, only this thread waits."""
+        while not self._stop.is_set():
+            try:
+                line = outbox.get(timeout=1.0)
+            except queue.Empty:
+                if proc.poll() is not None or self._proc is not proc:
+                    return
+                continue
+            try:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+            except Exception:
+                return
+
+    def write_now(self, proc, message: dict) -> bool:
+        """Tests: write straight away (as the writer thread would)."""
         try:
             proc.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
             proc.stdin.flush()
@@ -198,6 +245,9 @@ class UiaHelperClient:
         if answer.get("pong"):
             sent = self._ping_sent.pop(rid, None)
             self._last_pong = now
+            self.worker_busy_ms = int(answer.get("busy_ms") or 0)
+            self.worker_busy_id = answer.get("busy_id")
+            self.queued = int(answer.get("queued") or 0)
             if sent is not None:
                 self.round_trips_ms.append((now - sent) * 1000)
                 del self.round_trips_ms[:-200]
@@ -237,6 +287,12 @@ class UiaHelperClient:
                 self._deliver(entry[2], {"ok": True, "moved": False, "reason": "too slow"})
         if now - self._last_pong > PING_LIMIT_S and self.ready.is_set():
             self._restart(f"no answer for {PING_LIMIT_S:.0f} s")
+            return
+        if (self.worker_busy_ms > WORKER_STUCK_S * 1000 and self.worker_busy_id is not None
+                and any(rid > self.worker_busy_id for rid in list(self._pending))):
+            # The process answers, but its search worker has been stuck on one request while newer ones wait.
+            self.worker_busy_ms = 0
+            self._restart(f"its search worker was stuck {WORKER_STUCK_S:.0f} s with newer requests waiting")
             return
         if not self.ready.is_set() and now - getattr(self, "_started_at", now) > 20.0:
             self._restart("it did not get ready in 20 s")

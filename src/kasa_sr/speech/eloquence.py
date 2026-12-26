@@ -475,7 +475,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             elif line.startswith("O "):
                 import time as _time
                 from .backends import audio_onset
-                audio_onset(_time.monotonic())  # the phrase's first sound reached the sound card
+                audio_onset(_time.perf_counter())  # the phrase's first sound reached the sound card
             elif line == "D" or line.startswith("D ") and not line.startswith("DICT"):
                 self._speaking = False
                 self._note_end(line)

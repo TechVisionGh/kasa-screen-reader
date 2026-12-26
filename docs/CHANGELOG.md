@@ -941,3 +941,7 @@ Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements no
 ## 0.56.86 (26 December 2026)
 
 Windows plus M works again with Kasa running. After opening Read more, Kasa sometimes put focus back on the WhatsApp message, and that brought WhatsApp back up straight after you minimised it.
+
+## 0.56.87 (26 December 2026)
+
+New: Kasa plus Control plus Alt plus R continues reading from where Say all stopped. Notification summaries now say where messages came from. WhatsApp's arrow help moves only if nothing changed meanwhile.

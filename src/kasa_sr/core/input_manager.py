@@ -114,6 +114,8 @@ class InputManager:
             GestureBinding("Kasa+Shift+T", "time_and_battery", "Say the time, date and battery level"),
             GestureBinding("Kasa+Up", "say_focus", "Re-read the focused control"),
             GestureBinding("Kasa+Down", "say_all", "Say all: read on from here until a key is pressed"),
+            GestureBinding("Kasa+Ctrl+Alt+R", "continue_reading",
+                           "Continue reading from where Say all was stopped (your caret is not moved)"),
             GestureBinding("Kasa+L", "read_line", "Read the current line (twice: spell it)"),
             GestureBinding("Kasa+,", "read_word", "Read the current word (twice: spell it)"),
             GestureBinding("Kasa+.", "read_char", "Read the current letter (twice: phonetic, as in alpha)"),

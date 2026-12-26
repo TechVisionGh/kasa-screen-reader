@@ -39,6 +39,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("notifications_wait_for_typing", "Notifications wait while I type, then are read whole"),
         ("notifications_summarize", "Several notifications while I type: one short summary"),
         ("notifications_history_only", "Never read notifications aloud, only keep them (Kasa plus Shift plus N)"),
+        ("notification_summary_private", "Notification summaries do not read the message"),
         ("keep_reading_while_typing", "Typing does not stop Say all"),
         ("vdj_headphone_setup_confirmed", "VirtualDJ: I tested separate headphone and master outputs"),
         ("vdj_two_deck_mode", "VirtualDJ: two-deck Enter and Shift Space workflow"),

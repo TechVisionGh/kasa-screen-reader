@@ -230,6 +230,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _register_runtime_handlers(self) -> None:
         im = self.sr.input_manager
         im.register_handler("classic_typing_echo", self._classic_typing_echo)
+        im.register_handler("continue_reading", self._continue_reading)
         im.register_handler("navigator_command_feedback", self._toggle_navigator_command_feedback)
         im.register_handler("toggle_single_letter_navigation", self._toggle_single_letter_navigation)
         im.register_handler("quit", self._quit)
@@ -3001,7 +3002,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif changed in ("echo_characters", "echo_words"):
                 setattr(self.echo, changed, getattr(st, changed))  # takes effect at once
             elif changed in ("notifications_wait_for_typing", "typing_pause_ms", "notifications_summarize",
-                             "keep_reading_while_typing"):
+                             "keep_reading_while_typing", "notification_summary_private"):
                 self._apply_typing_pause()
             elif changed == "report_table_coordinates":
                 from ..core import models
@@ -3483,10 +3484,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if wait and urgent and engine.typing_or_active() and text.strip().endswith(("typing", "typing.",
                                                                                      "recording", "recording.")):
             return
+        chat = getattr(self, "chat", None)
         engine.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp chat announcements",
-                     defer_if_busy=not urgent, hold_while_typing=wait)
+                     defer_if_busy=not urgent, hold_while_typing=wait, notice_source="whatsapp",
+                     conversation=(getattr(chat, "title", "") or "") if chat is not None else "")
 
     def _chat_changed(self, old: str, new: str) -> None:
+        self._wa_chat_generation = getattr(self, "_wa_chat_generation", 0) + 1  # conversation identity
         dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
@@ -4325,6 +4329,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if isinstance(action, tuple) and action[0] == "command_feedback":
             _, feedback, action = action
         self._last_key_time = time.monotonic()
+        # High-resolution time of the key (QueryPerformanceCounter): monotonic() on Windows ticks only every
+        # 15.6 ms, too coarse to measure Kasa's own key handling (senior review, concern F).
+        self._last_key_perf = time.perf_counter()
         self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
         if action == "nav:27" or gesture in ("browse:escape", "escape", "drag:cancel"):
             self._drag_source = None
@@ -4416,7 +4423,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                           getattr(self, "_browse_epoch", 0), self._key_event_sequence)
             elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
                 from .winevents import foreground_window
-                action = ("edit_context", action, foreground_window(), self._last_key_time)
+                action = ("edit_context", action, foreground_window(), self._last_key_time,
+                          getattr(self, "_last_key_perf", time.perf_counter()))
             if gesture == "kasa+f12":
                 from ..core.status import clock_press_is_repeat
                 previous = getattr(self, "_profile_clock_at", None)
@@ -4539,7 +4547,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._caret_requests.append((node.runtime_id, res.caret_unit, vk, ctrl, shift, key_context))
                 self._wake.set()
         if res.speak and key_context is not None:
-            self.sr.speech.note_key_latency(time.monotonic() - key_context[1], key_at=key_context[1])
+            key_perf = key_context[2] if len(key_context) > 2 and key_context[2] is not None else None
+            if key_perf is not None:
+                self.sr.speech.note_key_latency(time.perf_counter() - key_perf, key_at=key_perf)
+            else:
+                self.sr.speech.note_key_latency(time.monotonic() - key_context[1])
         if res.speak and res.secret:
             self.sr.speech.speak(res.speak, priority=SpeechPriority.KEYBOARD_NAV, secret=True, key_feedback=True)
         elif res.speak:
@@ -4554,6 +4566,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         engine = self.sr.speech
         engine.typing_quiet_s = pause / 1000.0 if wait else 0.0
         engine.summarize_at = 2 if getattr(st, "notifications_summarize", False) else 3
+        engine.summary_includes_message = not getattr(st, "notification_summary_private", False)
         engine.typing_over_reading = "keep" if getattr(st, "keep_reading_while_typing", False) else "stop"
 
     def _edit_selection_request(self) -> str:
@@ -4662,7 +4675,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if context is None:
             return True
         from .winevents import foreground_window
-        hwnd, received = context
+        hwnd, received = context[0], context[1]  # (window, key time[, high-resolution key time])
         return hwnd == foreground_window() and received >= getattr(self, "_last_key_time", 0.0)
 
     def _read_editing_key(self, reader, node, request) -> None:
@@ -4769,60 +4782,132 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("whatsapp: arrow left you on the same message; moving on")
             if self._wa_move_in_helper(up, token):
                 return
-            # UI Automation must be used from Kasa's own UI Automation thread: called from here it failed with
-            # "an event was unable to invoke any of the subscribers" and the arrows stayed dead (owner, 26 Dec).
+            # Off Windows only (tests): UI Automation must be used from Kasa's own UI Automation thread.
             self._request("wa_back", up)
         threading.Thread(target=run, name="kasa-wa-arrow", daemon=True).start()
 
+    HELPER_REST_S = 600.0
+
     def _uia_helper(self):
-        """The UI Automation helper process, started on first use (uia_helper.py). None if it cannot run."""
+        """The UI Automation helper process, started on first use (uia_helper.py). None if it cannot run. After it
+        was turned off (three restarts in ten minutes), it is tried again ten minutes later."""
         if sys.platform != "win32" or getattr(self.sr.settings, "uia_helper", True) is False:
             return None
         client = getattr(self, "_uia_helper_client", None)
         if client is None:
             from .uia_helper_client import UiaHelperClient
             client = self._uia_helper_client = UiaHelperClient(log=self.log)
-        return None if client.disabled else client
+        if client.disabled:
+            off_since = getattr(self, "_uia_helper_off_since", None)
+            if off_since is None:
+                self._uia_helper_off_since = time.monotonic()
+            elif time.monotonic() - off_since > self.HELPER_REST_S:
+                self._uia_helper_off_since = None
+                self._wa_degraded_said = False
+                client.disabled = False
+                client._restarts.clear()
+                self.log("uia helper: trying again after its rest")
+                return client
+            return None
+        return client
+
+    def _wa_degraded(self) -> bool:
+        """The helper is off: Kasa does NOT search WhatsApp itself, because one call into a slow WhatsApp cannot be
+        stopped from here and froze Kasa for up to 14 seconds (senior review, concern A). Say so once; arrows still
+        go to WhatsApp as usual."""
+        if not getattr(self, "_wa_degraded_said", False):
+            self._wa_degraded_said = True
+            self.say("Kasa's help for stuck arrows in WhatsApp is resting for a few minutes. Your keys still work.",
+                     SpeechPriority.DIRECT_REQUEST)
+        self.log("whatsapp: not moved: the helper is resting, and Kasa does not search WhatsApp itself")
+        return True
 
     def _wa_move_in_helper(self, up: bool, token=None) -> bool:
-        """The WhatsApp safety net, run in the helper process so a slow WhatsApp can never freeze Kasa (senior
-        engineering decision 1, 26 December). True when the request was sent; the answer arrives later. False:
-        do it in Kasa itself, with the time limit."""
+        """The WhatsApp safety net, in two steps run by the helper process so a slow WhatsApp never freezes Kasa
+        (senior engineering decisions, 26 December):
+
+        1. "wa_find": the helper finds the message ``steps`` away and only remembers it.
+        2. Kasa checks that nothing changed: no other key since (navigation generation), the same window still in
+           front and not minimised, the same conversation, the request still within its deadline. Only then
+           "wa_focus": the helper moves focus, after checking focus and window again right before it does.
+
+        Repeated arrows while a search runs are added up (Down five times moves five messages, concern E).
+        True when handled (sent, or the helper is resting); False only off Windows, where Kasa searches itself."""
         client = self._uia_helper()
         if client is None:
-            return False
+            return self._wa_degraded() if sys.platform == "win32" else False
+        from .winevents import foreground_window
         last = getattr(self, "_loop_state", {}).get("last_node")
         probe = " ".join(((last.name if last is not None else "") or "").split())[:60]
-        payload = {"up": bool(up), "last_key": getattr(self, "_wa_last_row_key", "") or "", "probe": probe,
+        direction = -1 if up else 1
+        pending = getattr(self, "_wa_pending_steps", (0, 0))
+        steps = pending[1] + 1 if pending[0] == direction and getattr(self, "_wa_helper_request", None) else 1
+        self._wa_pending_steps = (direction, steps)
+        payload = {"up": bool(up), "steps": steps, "last_key": getattr(self, "_wa_last_row_key", "") or "",
+                   "probe": probe,
                    "kinds": sorted(int(k) for k in getattr(self, "_wa_row_kinds", set()) if isinstance(k, int))}
         sent_at = time.monotonic()
+        keys_at_send = self._last_any_key()
+        hwnd = foreground_window()
+        chat_generation = getattr(self, "_wa_chat_generation", 0)
+        deadline = sent_at + 2.5
         previous = getattr(self, "_wa_helper_request", None)
         if previous is not None:
             client.cancel(previous)
 
-        def answered(answer: dict) -> None:
-            took = int((time.monotonic() - sent_at) * 1000)
+        def still_valid() -> str:
             if token is not None and getattr(self, "_wa_arrow_token", None) is not token:
-                self.log(f"whatsapp: helper answer dropped (a newer key came), {took} ms")
-                return
-            if not answer.get("ok"):
-                if answer.get("error") == "helper restarted" or client.disabled is False:
-                    # The helper was stuck in WhatsApp and has been replaced. Searching in Kasa now would put Kasa
-                    # into the same stuck call (owner's log, 26 December, 12:09): the next arrow uses the new helper.
-                    self.log(f"whatsapp: helper could not search ({answer.get('error')}); waiting for the next key")
-                    return
-                self.log(f"whatsapp: helper could not search ({answer.get('error')}); Kasa searches itself")
-                self._request("wa_back", up)
-                return
-            where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
+                return "a newer key came"
+            if self._last_any_key() > keys_at_send:
+                return "you pressed another key"
+            if time.monotonic() > deadline:
+                return "too late"
+            if not self._window_still_in_front(hwnd):
+                return "the window changed or was minimised"
+            if getattr(self, "_wa_chat_generation", 0) != chat_generation:
+                return "the conversation changed"
+            if self.mode != "app":
+                return "Kasa left app mode"
+            return ""
+
+        def focused(answer: dict) -> None:
+            took = int((time.monotonic() - sent_at) * 1000)
+            self._wa_pending_steps = (0, 0)
+            self._wa_helper_request = None
             if answer.get("moved"):
-                self.log(f"whatsapp: helper moved to the next message ({where}search {answer.get('ms')} ms, "
-                         f"round trip {took} ms)")
+                self.log(f"whatsapp: helper moved {answer_steps[0]} message(s) ({took} ms in all)")
             else:
+                self.log(f"whatsapp: helper did not move: {answer.get('reason') or answer.get('error')} ({took} ms)")
+
+        answer_steps = [0]
+
+        def found(answer: dict) -> None:
+            took = int((time.monotonic() - sent_at) * 1000)
+            if not answer.get("ok"):
+                self._wa_pending_steps = (0, 0)
+                self.log(f"whatsapp: helper could not search ({answer.get('error')}); waiting for the next key")
+                return
+            if not answer.get("found"):
+                if answer.get("reason") != "superseded":
+                    self._wa_pending_steps = (0, 0)
+                where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
                 self.log(f"whatsapp: helper did not move: {answer.get('reason')} ({where}search "
                          f"{answer.get('ms')} ms, round trip {took} ms)")
-        self._wa_helper_request = client.request("wa_move", payload, answered, deadline_s=2.5)
-        return self._wa_helper_request is not None
+                return
+            why = still_valid()
+            if why:
+                self._wa_pending_steps = (0, 0)
+                self.log(f"whatsapp: found the message but did not move: {why} ({took} ms)")
+                return
+            answer_steps[0] = answer.get("steps_done", 1)
+            client.request("wa_focus", {"target_key": answer.get("target_key"),
+                                        "expect_key": answer.get("start_key", ""), "hwnd": int(hwnd or 0)},
+                           focused, deadline_s=1.0)
+        self._wa_helper_request = client.request("wa_find", payload, found, deadline_s=2.5)
+        if self._wa_helper_request is None:
+            self._wa_pending_steps = (0, 0)
+            return self._wa_degraded()
+        return True
 
     #: The longest the WhatsApp arrow safety net may search. It runs on Kasa's UI Automation thread, so while it
     #: searches nothing else is read: it must never hold speech up for long.
@@ -5148,13 +5233,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 action = None
             key_context = None
             if isinstance(action, tuple) and action[0] == "edit_context":
-                _, action, hwnd, received = action
+                _, action, hwnd, received, *rest = action
+                received_perf = rest[0] if rest else None
                 from .winevents import foreground_window
                 if hwnd != foreground_window() or not self._keyboard_focus_is_current():
                     continue
                 if action.startswith("char:") and received < getattr(self, "_last_nav_key", 0.0):
                     continue  # never echo old typing after moving to another control
-                key_context = (hwnd, received)
+                key_context = (hwnd, received, received_perf)
             if self.sr.settings.debug_log and (gesture or (action and not str(action).startswith("char:"))):
                 # A queued action can be a tuple containing typed text or a user-defined label: those are logged
                 # only by shape. Navigation keys (nav:13 is Enter, nav:32 Space) and Kasa's own gestures say
@@ -8237,7 +8323,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=True,
                                  pitch_delta=self.sr.settings.notification_pitch,
                                  hold_while_typing=bool(getattr(self.sr.settings, "notifications_wait_for_typing",
-                                                                True)))
+                                                                True)),
+                                 notice_source="notification")
 
     BUFFER_CACHE_SECONDS = 1800
     BUFFER_CACHE_SIZE = 8
@@ -8912,6 +8999,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     except Exception:
                         el = None
                     self.say(column_words(reader.list_view_columns(el), req[1]), SpeechPriority.DIRECT_REQUEST)
+                elif op == "continue_document":
+                    self._continue_document(reader, req[1], req[2])
                 elif op == "say_all_document":
                     text = reader.text_from_caret()
                     threading.Thread(target=self._say_all_pieces, args=(req[1], text), name="kasa-say-all",
@@ -12204,7 +12293,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             unasked = created - getattr(self, "_last_key_time", 0.0) > 0.6
             self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert,
                                  hold_while_typing=unasked and not alert and bool(getattr(
-                                     getattr(self.sr, "settings", None), "notifications_wait_for_typing", True)))
+                                     getattr(self.sr, "settings", None), "notifications_wait_for_typing", True)),
+                                 notice_source="live" if unasked else "")
 
     @staticmethod
     def _from_foreground_program(pid: int) -> bool:
@@ -12436,12 +12526,42 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "_say_all_run", 0) == run:
             self._say_all_browse(run)
 
+    def _reading_sessions(self):
+        from ..core.reading_session import ReadingSessions
+        sessions = self.__dict__.get("_reading_sessions_store")
+        if sessions is None:
+            sessions = self._reading_sessions_store = ReadingSessions()
+        return sessions
+
+    def _reading_stop_reason(self) -> str:
+        if time.monotonic() - getattr(self, "_last_char_time", 0.0) < 1.5:
+            return "typing"
+        return "key"
+
+    def _say_all_session_end(self, tracker) -> None:
+        """Say all stopped: keep where (senior review, decision 1). Read to the end: nothing to continue."""
+        self.sr.speech.reading_session_active = False
+        if tracker is None:
+            return
+        session = tracker.stopped(self._reading_stop_reason())
+        if session is not None:
+            self._reading_sessions().save(session)
+            self.log(f"reading: Say all stopped at piece {session.index + 1} ({session.mode}, {session.reason}); "
+                     "Continue Reading resumes there")
+
     def _say_all_browse(self, run: int) -> None:
         """Read on item by item, moving the browse cursor with the voice; any key stops at the item being read."""
+        from ..core.reading_session import Tracker
         self._say_all_browse_live = run
+        b = self.buffer
+        node = self._focus_node()
+        tracker = Tracker((node.app_name if node else "") or "", str(getattr(b, "doc_key", "") or id(b)), "browse")
+        self._reading_tracker = tracker
+        self.sr.speech.reading_session_active = True
         try:
             self._say_all_browse_items(run)
         finally:
+            self._say_all_session_end(tracker)
             if getattr(self, "_say_all_browse_live", None) == run:
                 self._say_all_browse_live = None
 
@@ -12455,13 +12575,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if item is None:
                 return
             text = item.speech()
+            tracker = getattr(self, "_reading_tracker", None)
             if text:
+                if tracker is not None:
+                    tracker.reading(b.index, text)
                 rec = self.sr.speech.speak(text, priority=SpeechPriority.CONTINUOUS_READING)
                 if not self._wait_spoken(run, text, rec, valid=valid):
                     return
+                if tracker is not None:
+                    tracker.heard(b.index)
             if not valid() or getattr(self, "_say_all_run", 0) != run:
                 return
             if b.index >= len(b.items) - 1:
+                if tracker is not None:
+                    tracker.done()
                 if self.mode == "browse":
                     self._request("refresh_more")  # a web feed may load more
                 return
@@ -12469,18 +12596,77 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._char_pos = -1
             self._request("scroll", b.current)
 
-    def _say_all_pieces(self, run: int, text: Optional[str]) -> None:
+    def _say_all_pieces(self, run: int, text: Optional[str], document: str = "", resumed: bool = False) -> None:
+        from ..core.reading_session import Tracker
         from ..reading.reading_tools import sentences
         pieces = sentences(text or "")
         if not pieces:
             self.say("blank", SpeechPriority.DIRECT_REQUEST)
             return
-        for piece in pieces:
-            if getattr(self, "_say_all_run", 0) != run:
-                return
-            rec = self.sr.speech.speak(piece, priority=SpeechPriority.CONTINUOUS_READING)
-            if not self._wait_spoken(run, piece, rec):
-                return
+        node = self._focus_node()
+        tracker = Tracker((node.app_name if node else "") or "", document or self._document_identity(node), "document")
+        self.sr.speech.reading_session_active = True
+        try:
+            for i, piece in enumerate(pieces):
+                if getattr(self, "_say_all_run", 0) != run:
+                    return
+                tracker.reading(i, piece, pieces[i - 1] if i else "")
+                rec = self.sr.speech.speak(piece, priority=SpeechPriority.CONTINUOUS_READING)
+                if not self._wait_spoken(run, piece, rec):
+                    return
+                tracker.heard(i)
+            tracker.done()
+        finally:
+            self._say_all_session_end(tracker)
+
+    def _document_identity(self, node) -> str:
+        from .winevents import foreground_window
+        return f"{getattr(node, 'runtime_id', '')}@{foreground_window() if sys.platform == 'win32' else 0}"
+
+    def _continue_reading(self) -> str:
+        """Kasa+Ctrl+Alt+R: go on reading from where Say all was stopped, never moving your caret. Separate from Say
+        all, which starts where you are (senior review, decision 1)."""
+        from ..core.reading_session import UNAVAILABLE, resolve
+        sessions = self._reading_sessions()
+        node = self._focus_node()
+        app = (node.app_name if node else "") or ""
+        run = getattr(self, "_say_all_run", 0)
+        if self.mode in ("browse", "ocr") and self.buffer is not None and self.buffer.items:
+            b = self.buffer
+            session = sessions.latest(app, str(getattr(b, "doc_key", "") or id(b)))
+            if session is None:
+                return "Nothing to continue here. Say all is Kasa plus Down Arrow."
+            at = resolve(session, [item.speech() for item in b.items])
+            if at is None:
+                sessions.forget(session)
+                return UNAVAILABLE
+            b.index = at
+            self._char_pos = -1
+            self._request("scroll", b.current)
+            threading.Thread(target=self._say_all_browse, args=(run,), name="kasa-continue-reading",
+                             daemon=True).start()
+            return ""
+        if node is not None and node.role in _TEXT_ROLES:
+            session = sessions.latest(app, self._document_identity(node))
+            if session is None:
+                return "Nothing to continue here. Say all is Kasa plus Down Arrow."
+            self._request("continue_document", run, session)
+            return ""
+        return "Nothing to continue here."
+
+    def _continue_document(self, reader, run: int, session) -> None:
+        """On the UI Automation thread: the document as it is now, the saved place found in it, then read on."""
+        from ..core.reading_session import UNAVAILABLE, resolve
+        from ..reading.reading_tools import sentences
+        text = reader.document_text()
+        pieces = sentences(text or "")
+        at = resolve(session, pieces, span=len(pieces)) if pieces else None
+        if at is None:
+            self._reading_sessions().forget(session)
+            self.say(UNAVAILABLE, SpeechPriority.DIRECT_REQUEST)
+            return
+        threading.Thread(target=self._say_all_pieces, args=(run, " ".join(pieces[at:]), session.document, True),
+                         name="kasa-continue-reading", daemon=True).start()
 
     def _elements_request(self) -> str:
         if self.mode not in ("browse", "focus") or self.buffer is None or not self.buffer.items:

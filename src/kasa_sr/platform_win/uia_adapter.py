@@ -1071,6 +1071,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"say all text: {exc}"
             return None
 
+    def document_text(self, max_chars: int = 200000) -> Optional[str]:
+        """The whole text of the focused document or edit, without moving the caret (Continue Reading)."""
+        try:
+            from comtypes.gen.UIAutomationClient import IUIAutomationTextPattern  # type: ignore
+            el = getattr(self, "last_focus_el", None) or self.focused_element()
+            if el is None or el.CurrentIsPassword:
+                return None
+            pat = el.GetCurrentPattern(self.TEXT_PATTERN_ID)
+            if not pat:
+                return None
+            return pat.QueryInterface(IUIAutomationTextPattern).DocumentRange.GetText(max_chars)
+        except Exception as exc:
+            self.last_error = f"document text: {exc}"
+            return None
+
     def message_row_of(self, el: Any, max_steps: int = 8) -> Any:
         """The WhatsApp message row that contains ``el`` (a Read more button), or None."""
         from ..apps.chat_rows import is_marked_row

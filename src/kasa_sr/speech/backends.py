@@ -267,8 +267,9 @@ def default_backend_factories() -> List[Callable[[], SpeechBackend]]:
 TRACE = None  # set by Kasa to its log when debug logging is on: how long each phrase really took
 
 
-#: Called with time.monotonic() when a phrase's sound really starts playing (set by the speech engine), so Kasa
-#: measures key to sound, not only key to request (senior engineering decision, acceptance criteria).
+#: Called with time.perf_counter() when a phrase's FIRST AUDIO BUFFER is handed to the sound card (Eloquence:
+#: waveOutWrite of its first buffer; natural voices: their first play). What you hear starts later by the sound
+#: card's own buffering (on WinMM typically tens of milliseconds), which Kasa cannot see.
 AUDIO_ONSET = None
 
 

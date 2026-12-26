@@ -72,7 +72,7 @@ class NotificationScheduler(unittest.TestCase):
             e.speak(text, P.DIRECT_REQUEST, hold_while_typing=True)
         self.assertTrue(wait_for(lambda: e.current_utterance is not None))
         said = e.current_utterance.original_text
-        self.assertTrue(said.startswith("Three notifications while you typed. The newest: Esi: call me."), said)
+        self.assertTrue(said.startswith("Three new notifications. Latest: Esi: call me."), said)
         self.assertIn("Kasa plus Shift plus N", said)
 
     def test_summarize_setting_starts_at_two(self):
@@ -82,7 +82,7 @@ class NotificationScheduler(unittest.TestCase):
         e.speak("Ama: hi", P.DIRECT_REQUEST, hold_while_typing=True)
         e.speak("Kofi: hello", P.DIRECT_REQUEST, hold_while_typing=True)
         self.assertTrue(wait_for(lambda: e.current_utterance is not None))
-        self.assertTrue(e.current_utterance.original_text.startswith("Two notifications"))
+        self.assertTrue(e.current_utterance.original_text.startswith("Two new notifications"))
 
     def test_old_notice_is_left_to_the_history(self):
         e = engine()
@@ -104,7 +104,7 @@ class KeyToSound(unittest.TestCase):
             e.note_key_latency(0.005, key_at=key)
             backends.audio_onset(key + delay)
         self.assertTrue(wait_for(lambda: lines))
-        self.assertIn("key to sound median 30 ms", lines[0])
+        self.assertIn("key to first audio median 30 ms", lines[0])
         self.assertIn("99th", lines[0])
         self.assertIn("(3 measured)", lines[0])
 
@@ -131,3 +131,65 @@ class WaitWhileUsingTheComputer(unittest.TestCase):
         e = engine(quiet=0.3)
         chat = e.speak("Ama: are you there", P.KEYBOARD_NAV, hold_while_typing=True)
         self.assertIs(e.current_utterance, chat)
+
+
+class SummariesSayWhere(unittest.TestCase):
+    """0.56.87, senior review decision 2: summaries name the source when Kasa knows it, never guess a sender."""
+
+    def summary(self, notices, private=False):
+        e = engine()
+        e.summary_includes_message = not private
+        recs = []
+        for text, source, chat in notices:
+            r = e.speak(text, P.DIRECT_REQUEST, hold_while_typing=False)
+            r.notice_source, r.conversation = source, chat
+            recs.append(r)
+        return e.notice_summary(recs)
+
+    def test_one_chat(self):
+        s = self.summary([("Ama: hi", "whatsapp", "Kasa Testing")] * 3)
+        self.assertTrue(s.startswith("Three new messages in Kasa Testing. Latest: Ama: hi."), s)
+
+    def test_several_chats(self):
+        s = self.summary([("a", "whatsapp", "Ama"), ("b", "whatsapp", "Kofi"), ("c", "whatsapp", "Ama"),
+                          ("d", "whatsapp", "Esi"), ("e", "whatsapp", "Kofi")])
+        self.assertTrue(s.startswith("Five new messages from three conversations."), s)
+
+    def test_mixed_sources(self):
+        s = self.summary([("a", "whatsapp", "Ama"), ("b", "whatsapp", "Ama"), ("Battery low", "notification", "")])
+        self.assertTrue(s.startswith("Two WhatsApp messages and one other notification."), s)
+
+    def test_private_summary_has_no_message_words(self):
+        s = self.summary([("Ama: my PIN is 1234", "whatsapp", "Ama")] * 2, private=True)
+        self.assertNotIn("1234", s)
+
+
+class NoticeRules(unittest.TestCase):
+    def test_cut_off_twice_is_not_restarted_again(self):
+        e = engine()
+        notice = e.speak("Kofi: meeting moved", P.DIRECT_REQUEST, hold_while_typing=True)
+        e.stop_for_typing()  # first cut: held again, said whole later
+        self.assertIn(notice, e._typing_held)
+        e._typing_held.clear()
+        e._start_record(notice)
+        e.stop_for_typing()  # second cut: left to the history
+        self.assertEqual(notice.status, S.HELD_FOR_REVIEW)
+        self.assertNotIn(notice, e._typing_held)
+
+    def test_say_all_is_not_interrupted(self):
+        e = engine()
+        e.stop_for_typing()
+        notice = e.speak("Ama: hi", P.DIRECT_REQUEST, hold_while_typing=True)
+        e.reading_session_active = True
+        time.sleep(0.5)
+        self.assertIn(notice, e._typing_held)
+        e.reading_session_active = False
+        self.assertTrue(wait_for(lambda: e.current_utterance is notice, timeout=3))
+
+    def test_stop_speech_silences_waiting_notices(self):
+        e = engine()
+        e.stop_for_typing()
+        notice = e.speak("Urgent: server down", P.URGENT_ALERT, hold_while_typing=True)
+        e.stop(clear_pending=True)
+        self.assertEqual(notice.status, S.HELD_FOR_REVIEW)
+        self.assertEqual(e._typing_held, [])

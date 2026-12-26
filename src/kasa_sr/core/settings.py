@@ -124,6 +124,7 @@ class UserSettings:
     notifications_summarize: bool = False  # two or more waiting notifications: one short summary (else from three)
     notifications_history_only: bool = False  # notifications are never spoken, only kept (Kasa+Shift+N)
     keep_reading_while_typing: bool = False  # typing does not stop Say all; letters are not echoed over it
+    notification_summary_private: bool = False  # summaries of waiting notifications never read the message words
     interrupt_on_navigation: bool = True  # arrows, Tab, Enter and the like stop speech at once (like NVDA)
     whatsapp_hide_numbers: bool = True  # "Maybe Ama +233 ..." is read "Ama" (Kasa+Shift+U)
     # Before Send, Pay or Confirm on a money screen: hear the amount in words and the number in groups.
