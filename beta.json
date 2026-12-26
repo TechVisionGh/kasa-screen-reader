@@ -1,10 +1,10 @@
 {
-  "version": "0.56.81",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.81/KasaSetup-0.56.81-x64.exe",
-  "sha256": "5afc59a4f5494cbb8086eeda5f591508feec86ce29cba95302d38f6231043224",
-  "notes": "The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, \u0254ha, apem. Phone numbers are read digit by digit. Check them in Kasa menu, Twi pronunciation review.",
+  "version": "0.56.82",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.82/KasaSetup-0.56.82-x64.exe",
+  "sha256": "610b5ed9dc377774eee650dbb202ff84ad227722d38dd379571e13d3d439ca9a",
+  "notes": "Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.81/KasaSetup-0.56.81-x86.exe",
-    "sha256": "8d70f8d99a56daea3385a1313adc5ce1b7ac261eb0f429155a67b02bc52bb624"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.82/KasaSetup-0.56.82-x86.exe",
+    "sha256": "34794eda2eba662c50b0b8d9c935f007a7dd8dfec4e22ef9f05aab3c993e9d32"
   }
 }
