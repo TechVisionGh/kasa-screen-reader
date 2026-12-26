@@ -106,6 +106,26 @@ class ArrowsAddUp(unittest.TestCase):
         self.assertEqual(client.sent[-1][2]["steps"], 1)
 
 
+class VerifiedBoundary(unittest.TestCase):
+    """0.56.88 (Batch 2 fix 2): "End of messages" only when the helper confirms nothing is beyond."""
+
+    def test_edge_said_only_when_verified(self):
+        for reason, said in (("edge", ["End of messages."]), ("time limit", []), ("no list", [])):
+            client = FakeClient()
+            rt = runtime(client)
+            WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
+            client.callbacks[1]({"ok": True, "found": False, "reason": reason})
+            self.assertEqual(rt.said, said, reason)
+
+    def test_message_beyond_means_moving_not_an_edge(self):
+        client = FakeClient()
+        rt = runtime(client)
+        WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
+        client.callbacks[1]({"ok": True, "found": True, "target_key": "42.9", "start_key": "42.1"})
+        self.assertEqual(rt.said, [])
+        self.assertEqual(client.sent[-1][1], "wa_focus")
+
+
 class Degraded(unittest.TestCase):
     def test_resting_helper_means_no_search_and_one_announcement(self):
         rt = runtime(None)

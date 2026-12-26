@@ -945,3 +945,7 @@ Windows plus M works again with Kasa running. After opening Read more, Kasa some
 ## 0.56.87 (26 December 2026)
 
 New: Kasa plus Control plus Alt plus R continues reading from where Say all stopped. Notification summaries now say where messages came from. WhatsApp's arrow help moves only if nothing changed meanwhile.
+
+## 0.56.88 (26 December 2026)
+
+WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.
