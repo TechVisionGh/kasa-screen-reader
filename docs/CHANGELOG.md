@@ -925,3 +925,7 @@ The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, ɔha, apem.
 ## 0.56.82 (26 December 2026)
 
 Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.
+
+## 0.56.83 (26 December 2026)
+
+WhatsApp searches now run in a separate helper, so a slow chat can never freeze Kasa. Typing never cuts an urgent alert. Notifications wait 0.8 seconds after you stop typing, and several become one short summary.

@@ -75,6 +75,7 @@ $common = @(
     "--hidden-import", "kasa_sr.speech.text_cleanup",
     "--hidden-import", "kasa_sr.speech.emoji_speech",
     "--hidden-import", "kasa_sr.speech.twi_phonetic",
+    "--hidden-import", "kasa_sr.platform_win.uia_helper",
     "--hidden-import", "difflib",
     "--hidden-import", "unicodedata",
     "--collect-submodules", "comtypes.gen",

@@ -1,0 +1,251 @@
+"""Kasa's UI Automation helper: a separate process for searches that can be slow (senior engineering decision 1,
+26 December).
+
+Why: on 26 December the WhatsApp arrow safety net froze Kasa's focus tracking 31 times, for 5 to 10 seconds, while
+it searched a long chat's accessibility tree. Even with a time limit, one slow call into WhatsApp can block the
+thread that makes it. Here, that call happens in another process: if WhatsApp stops answering, only the helper
+waits, and Kasa goes on reading keys, speaking, stopping speech and switching programs. If the helper itself
+stops answering, Kasa ends it and starts a new one (at most three times in ten minutes).
+
+Protocol: one JSON object per line on stdin and stdout, UTF-8.
+
+    → {"id": 7, "op": "ping"}                       ← {"id": 7, "ok": true, "pong": true}
+    → {"id": 8, "op": "wa_move", "up": true, "last_key": "42.1234.4.17", "probe": "first 60 letters",
+       "kinds": [50025], "deadline_ms": 2500}
+    ← {"id": 8, "ok": true, "moved": true, "row": 28, "of": 135, "ms": 412, "levels": 6}
+    → {"id": 9, "op": "cancel", "target": 8}
+
+Only serializable data crosses: never a COM object. Message text is used to find the message and is never written
+anywhere. The helper uses its own UI Automation object in a multithreaded apartment, and sets UI Automation's own
+transaction time limit, so even a single call into a frozen program gives up.
+
+Started as ``KasaConsole.exe --uia-helper`` (or ``python -m kasa_sr.platform_win.uia_helper`` from source).
+"""
+from __future__ import annotations
+
+import json
+import queue
+import sys
+import threading
+import time
+from typing import Callable, Iterable, List, Optional
+
+WINDOW = 50032
+#: UI Automation property ids
+RUNTIME_ID, CONTROL_TYPE, NAME, CLASS_NAME, KEYBOARD_FOCUSABLE = 30000, 30003, 30005, 30012, 30009
+TREE_DESCENDANTS = 4
+
+
+def _text(value) -> str:
+    return " ".join((value or "").split())
+
+
+def _key(rid) -> str:
+    try:
+        return ".".join(str(x) for x in rid) if rid else ""
+    except TypeError:
+        return ""
+
+
+# --------------------------------------------------------------------------------------------- the search
+def wa_move(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
+            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool]) -> dict:
+    """Move focus to the WhatsApp message above or below the one focus is stuck on. The same rules as Kasa's
+    in-process search (runtime._wa_back_to_messages), with UI Automation objects that live only here."""
+    started = time.monotonic()
+    kinds = set(kinds or ())
+    seen = {"levels": 0, "focusable": 0, "rows": 0}
+    probe = _text(probe)[:60]
+    condition = uia.CreatePropertyCondition(KEYBOARD_FOCUSABLE, True)
+    cache = uia.CreateCacheRequest()
+    for pid in (RUNTIME_ID, CONTROL_TYPE, NAME, CLASS_NAME):
+        cache.AddProperty(pid)
+    walker = uia.ControlViewWalker
+
+    def ms() -> int:
+        return int((time.monotonic() - started) * 1000)
+
+    def cached(el, pid, default=None):
+        try:
+            value = el.GetCachedPropertyValue(pid)
+            return default if value is None else value
+        except Exception:
+            return default
+
+    try:
+        start = uia.GetFocusedElement()
+        start_key = _key(start.GetRuntimeId())
+    except Exception:
+        return {"moved": False, "reason": "no focus", "ms": ms()}
+    edge = None
+    cur = start
+    for _ in range(20):
+        if cur is None or cancelled():
+            return {"moved": False, "reason": "cancelled", "ms": ms(), "levels": seen["levels"]}
+        if time.monotonic() > deadline:
+            return {"moved": False, "reason": "time limit", "ms": ms(), "levels": seen["levels"]}
+        try:
+            if cur.CurrentControlType == WINDOW:
+                break  # the whole window: never searched
+            found = cur.FindAllBuildCache(TREE_DESCENDANTS, condition, cache)
+            count = min(found.Length, 800)
+        except Exception:
+            break
+        seen["levels"] += 1
+        seen["focusable"] = max(seen["focusable"], count)
+        rows = []
+        for i in range(count):
+            try:
+                item = found.GetElement(i)
+            except Exception:
+                continue
+            if kinds and cached(item, CONTROL_TYPE) not in kinds:
+                continue
+            if is_message_row(cached(item, CLASS_NAME, "") or "", "region", cached(item, NAME, "") or ""):
+                rows.append(item)
+        seen["rows"] = max(seen["rows"], len(rows))
+        if len(rows) >= 2:
+            keys = [_key(cached(r, RUNTIME_ID)) for r in rows]
+            names = [_text(cached(r, NAME, "")) for r in rows]
+            here = keys.index(last_key) if last_key and last_key in keys else None
+            if here is None and len(probe) >= 20:
+                here = next((i for i, n in enumerate(names) if n.startswith(probe)), None)
+            if here is not None:
+                step = -1 if up else 1
+                at = here + step
+                while 0 <= at < len(rows) and (not names[at] or (len(probe) >= 20 and names[at].startswith(probe))):
+                    at += step  # copies of this message left by Read more, and nameless rows
+                if 0 <= at < len(rows):
+                    # Stale check: if focus moved since this search began (the user pressed another key, or
+                    # WhatsApp moved it), do nothing rather than pull the user back.
+                    try:
+                        if _key(uia.GetFocusedElement().GetRuntimeId()) != start_key:
+                            return {"moved": False, "reason": "focus moved", "ms": ms(), "levels": seen["levels"]}
+                    except Exception:
+                        pass
+                    if cancelled():
+                        return {"moved": False, "reason": "cancelled", "ms": ms(), "levels": seen["levels"]}
+                    try:
+                        rows[at].SetFocus()
+                    except Exception:
+                        return {"moved": False, "reason": "focus refused", "ms": ms(), "levels": seen["levels"]}
+                    return {"moved": True, "row": at + 1, "of": len(rows), "ms": ms(), "levels": seen["levels"]}
+                edge = (here + 1, len(rows))
+        if found.Length > 1500:
+            break
+        try:
+            cur = walker.GetParentElement(cur)
+        except Exception:
+            break
+    if edge:
+        return {"moved": False, "reason": "edge", "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"]}
+    return {"moved": False, "reason": "no list", "ms": ms(), **seen}
+
+
+# --------------------------------------------------------------------------------------------- the server
+class Server:
+    """Reads requests, runs them one at a time on one worker thread, keeps only the newest search (older ones are
+    stale the moment a newer key arrives), and answers pings at once even while a search runs."""
+
+    def __init__(self, uia, out=None, is_message_row=None) -> None:
+        self.uia = uia
+        self.out = out or sys.stdout
+        self._write_lock = threading.Lock()
+        self._jobs: "queue.Queue" = queue.Queue(maxsize=8)
+        self._cancelled: set = set()
+        self._newest = 0
+        if is_message_row is None:
+            from ..apps.chat_rows import is_message_row
+        self.is_message_row = is_message_row
+
+    def send(self, message: dict) -> None:
+        line = json.dumps(message, ensure_ascii=False)
+        with self._write_lock:
+            self.out.write(line + "\n")
+            self.out.flush()
+
+    def handle(self, request: dict) -> None:
+        op, rid = request.get("op"), request.get("id")
+        if op == "ping":
+            self.send({"id": rid, "ok": True, "pong": True})
+        elif op == "cancel":
+            self._cancelled.add(request.get("target"))
+        elif op == "wa_move":
+            self._newest = max(self._newest, int(rid or 0))
+            try:
+                self._jobs.put_nowait(request)
+            except queue.Full:
+                self.send({"id": rid, "ok": False, "error": "busy"})
+        elif op == "quit":
+            self._jobs.put(None)
+        else:
+            self.send({"id": rid, "ok": False, "error": f"unknown op {op}"})
+
+    def work_one(self, request: dict) -> None:
+        rid = request.get("id")
+        if rid in self._cancelled or int(rid or 0) < self._newest:
+            self.send({"id": rid, "ok": True, "moved": False, "reason": "superseded", "ms": 0})
+            return
+        deadline = time.monotonic() + min(5.0, max(0.2, request.get("deadline_ms", 2500) / 1000))
+        try:
+            result = wa_move(self.uia, bool(request.get("up")), request.get("last_key") or "",
+                             request.get("probe") or "", request.get("kinds") or (), deadline,
+                             lambda: rid in self._cancelled or int(rid or 0) < self._newest, self.is_message_row)
+            self.send({"id": rid, "ok": True, **result})
+        except Exception as exc:  # never die on one bad search
+            self.send({"id": rid, "ok": False, "error": type(exc).__name__})
+        finally:
+            self._cancelled.discard(rid)
+
+    def worker(self) -> None:
+        while True:
+            request = self._jobs.get()
+            if request is None:
+                return
+            self.work_one(request)
+
+    def serve(self, lines: Iterable[str]) -> None:
+        thread = threading.Thread(target=self.worker, name="kasa-uia-helper-worker", daemon=True)
+        thread.start()
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+            except ValueError:
+                continue
+            self.handle(request)
+            if request.get("op") == "quit":
+                break
+        self._jobs.put(None)
+        thread.join(2.0)
+
+
+def make_uia():  # pragma: no cover - Windows only
+    import comtypes
+    import comtypes.client
+    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    comtypes.client.GetModule("UIAutomationCore.dll")
+    from comtypes.gen import UIAutomationClient as UIA  # type: ignore
+    try:
+        uia = comtypes.client.CreateObject(UIA.CUIAutomation8, interface=UIA.IUIAutomation2)
+        # UI Automation's own limits: a single call into a program that has stopped answering gives up.
+        uia.TransactionTimeout = 2000
+        uia.ConnectionTimeout = 2000
+    except Exception:
+        uia = comtypes.client.CreateObject(UIA.CUIAutomation, interface=UIA.IUIAutomation)
+    return uia
+
+
+def main() -> int:  # pragma: no cover - Windows only
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    server = Server(make_uia())
+    server.send({"id": 0, "ok": True, "ready": True})
+    server.serve(sys.stdin)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -205,6 +205,9 @@ class NaturalSpeaker:
                     with self._lock:
                         if generation == self._generation:
                             self._output(sample_rate).play(pcm)
+                            if piece is pieces[0]:
+                                from .backends import audio_onset
+                                audio_onset(time.monotonic())
             except Exception as exc:  # a voice problem must never stop Kasa
                 from .backends import _trace
                 _trace(f"natural voice: could not speak ({type(exc).__name__}: {exc})")

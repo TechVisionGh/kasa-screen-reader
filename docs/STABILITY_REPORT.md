@@ -285,3 +285,102 @@ numbers that the directive asks for: key-to-voice median and slowest, and how of
 
 The time on each "whatsapp: moved / not moved" line (target under 800 ms), the count of "focus tracking
 restarted" lines (target none), and the typing report lines.
+
+## Senior engineering decisions, Batch 1: immediate responsiveness (0.56.83, beta)
+
+These follow the senior engineer's four decisions of 26 December. The three parts share no thread with each other
+or with the synthesizer.
+
+### 1. Helper process for slow accessibility searches
+
+- `platform_win/uia_helper.py` is the helper; it starts as `KasaConsole.exe --uia-helper`. It has its own UI
+  Automation object, in a multithreaded apartment, with UI Automation's transaction and connection time limits
+  set to 2 seconds.
+- It runs the WhatsApp message search, the one search proven slow (5 to 10 seconds, 31 freezes). It returns only
+  serializable data and moves focus itself, so no COM object ever crosses between processes.
+- `platform_win/uia_helper_client.py` is Kasa's side. It never waits: a request is one short write to a pipe.
+  - **Request ids** on every message, and a **deadline** on every search (2.5 s).
+  - **Stale results rejected** three ways:
+    - the helper cancels a search when a newer one arrives (a bounded queue of 8, newest wins);
+    - the helper does nothing if focus moved while it searched;
+    - Kasa drops an answer if another key came in the meantime.
+  - **Heartbeat** every 2 s. The helper is ended if it gives no answer for 4 s, if a search runs 3 s past its
+    deadline, or if it does not get ready within 20 s.
+  - **At most 3 restarts in 10 minutes**, then the helper stays off and Kasa uses its own search (cached, with a
+    0.8 s limit).
+  - **Measured overhead:** a real second process answering JSON pings took a median 0.07 ms, a 95th percentile of
+    0.12 ms and a 99th of 0.22 ms over 200 pings, with a 36 ms start (Linux test machine). The client logs the
+    same figures on the owner's computer every 5 minutes.
+- Only this search moves. Keyboard handling and cheap queries stay where they are, as the engineer specified.
+
+### 2. Typing over speech
+
+- An **urgent alert is never cut by typing**. Only the newest typed letter waits behind it; older letters are
+  dropped, so speech never runs seconds behind your typing.
+- **Continuous reading (Say all)** stops when you type, as before; browse-mode Say all leaves the cursor on the
+  item it was reading. It is not resumed by itself.
+- New setting, Keyboard: **"Typing does not stop Say all"**. Reading goes on, and letters are not said over it.
+- Stale navigation speech is dropped on each key, as before. A cancel is sent only when something is sounding
+  (0.56.78). Modifier keys alone are not typing.
+- The existing settings remain: stop speech when you type, stop speech when you press a navigation key, speak typed
+  characters, speak typed words. The keyboard profiles are unchanged.
+
+### 3. Adaptive notification scheduling
+
+- The default pause is **800 ms** (setting `typing_pause_ms`, 250 to 5000). Settings saved with 0.56.78's 1500 ms
+  move to 800 ms; a value you chose yourself is kept.
+- A held notice is released only when all of these are true:
+  - you have stopped typing for the pause;
+  - **nothing you asked for has spoken in the last 300 ms**;
+  - no navigation speech is waiting.
+- It then plays after what is sounding, never cutting it off. If you type again first, it waits again.
+- **Three or more notices** become one summary: "Three notifications while you typed. The newest: … Kasa plus
+  Shift plus N for all of them." With the new setting **"Several notifications while I type: one short summary"**,
+  two or more are summarized.
+- A notice held for more than 2 minutes is not read out; it stays in the notification history.
+- New setting: **"Never read notifications aloud, only keep them"**. Notification history, Kasa+Shift+N, is the
+  review command.
+- Policies: immediately (the "wait" setting off), when idle (the default), summarize, and history only. Sender-only
+  and sender-and-message need a reliable sender in each Windows notification, which still has to be checked on the
+  owner's computer.
+
+### 4. Real sound start, with percentiles
+
+- The Eloquence helper now reports when a phrase's first sound reaches the sound card (`O` line). The natural voices
+  report their first `play`.
+- The typing report now gives **key to request** and **key to sound**, each as median, 95th and 99th percentile.
+
+### Tests
+
+- `test_uia_helper_0_56_83.py` (14 tests): the search on a fake WhatsApp tree (moving, rebuilt messages, the edge,
+  the window never searched, cancel, the time limit, no pull-back when focus moved), the server's lines, and the
+  client's heartbeat, deadline, restart limit and statistics. It also covers a real second process, and a frozen
+  helper that must not hold up 50 rapid requests (under 50 ms in total).
+- `test_speech_batch1_0_56_83.py` (8 tests): an alert kept with only the newest letter waiting, Say all stopped or
+  kept, the 800 ms default, waiting for your own speech, the summary of three, summarizing from two, a stale notice,
+  and key to sound percentiles.
+- `test_eci_host_compiles.py`: on the Windows CI runner the Eloquence helper's C# is compiled, so a mistake there
+  cannot reach beta.
+- Three existing tests changed for the new rule that typing never cuts an urgent alert.
+- Full suite: 1670 passed.
+
+### Mandatory stress tests: status
+
+| Test | Status |
+| --- | --- |
+| Stop speech while the helper is unresponsive | Automated: requests never wait; stop does not touch the helper |
+| Terminate the helper and verify recovery | Automated: heartbeat restart, callbacks failed, loop guard |
+| Simulate an accessibility provider timeout | Automated (time limit, cancel); real timeout through UIA's TransactionTimeout |
+| Switch applications while a slow search runs | Automated: answer dropped when focus moved or a newer key came |
+| Type rapidly while Kasa reads a long document | Automated at engine level; needs the owner on beta |
+| Type while WhatsApp receives several messages | Automated (summary); needs the owner on beta |
+| Navigate rapidly and expand long messages | Needs the owner on beta (WhatsApp is only on his computer) |
+| Profiles, fast and slow rates, low-end computers, 24 to 72 hours | Needs the owner on beta |
+
+### Remaining limitations
+
+- The helper runs only on Windows builds that include KasaConsole.exe (all installers do). From source it runs
+  under Python.
+- Only the WhatsApp search moved. Other slow searches move once their logs prove them slow.
+- Key-to-sound is measured for Eloquence in buffered mode (Kasa's default) and for the natural voices. For Windows
+  voices it is not yet measured.

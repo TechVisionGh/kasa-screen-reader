@@ -77,9 +77,12 @@ class TestSpeechQueuePressure(unittest.TestCase):
         e = self.engine()
         stale = e.speak("Old navigation", P.KEYBOARD_NAV)
         alert = e.speak("Queued important alert", P.URGENT_ALERT, after=True)
+        current = e.current_utterance
         e.stop_for_typing(resume_pending=True)
         self.assertEqual(stale.status, S.INTERRUPTED)
-        self.assertIs(e.current_utterance, alert)
+        # 0.56.83 (senior engineering decision 2): typing never cuts an urgent alert; the queued one follows it.
+        self.assertIs(e.current_utterance, current)
+        self.assertIn(alert, e.deferred_queue)
 
     def test_restart_marks_pending_canceled(self):
         e = self.engine()

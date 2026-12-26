@@ -1,0 +1,251 @@
+"""Kasa's side of the UI Automation helper (uia_helper.py): starts it once, sends requests without waiting,
+delivers answers to callbacks, checks the helper is alive, and restarts it when it is not.
+
+Nothing here ever blocks the caller: a request is one short write to a pipe. Answers arrive on a reader thread.
+
+Safeguards (senior engineering decision 1):
+* one helper, kept running; a request id on every message; a deadline on every search
+* stale answers dropped: a newer search cancels the older one, and the caller checks its own token too
+* a heartbeat every 2 seconds; no answer for 4 seconds, or a search 3 seconds past its deadline, ends the helper
+* at most 3 restarts in 10 minutes, then the helper stays off and Kasa uses its own bounded search
+* round-trip time of pings is measured, so the cost of the extra process is known (``stats``)
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+PING_EVERY_S = 2.0
+PING_LIMIT_S = 4.0
+DEADLINE_SLACK_S = 3.0
+MAX_RESTARTS = 3
+RESTART_WINDOW_S = 600.0
+
+
+def helper_command(executable: str = sys.executable, frozen: bool = bool(getattr(sys, "frozen", False))) -> List[str]:
+    """How to start the helper: the console build beside Kasa when frozen, else this Python."""
+    if frozen:
+        here = Path(executable).parent
+        console = here / "KasaConsole.exe"
+        return [str(console if console.exists() else Path(executable)), "--uia-helper"]
+    return [executable, "-m", "kasa_sr.platform_win.uia_helper"]
+
+
+class UiaHelperClient:
+    def __init__(self, log: Callable[[str], None] = lambda message: None,
+                 spawn: Optional[Callable[[], "subprocess.Popen"]] = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.log = log
+        self._spawn = spawn or self._default_spawn
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._proc = None
+        self._ids = itertools.count(1)
+        self._pending: Dict[int, Tuple[float, float, Callable[[dict], None]]] = {}  # id -> (sent, deadline, cb)
+        self._restarts: List[float] = []
+        self.disabled = False
+        self.ready = threading.Event()
+        self._last_pong = 0.0
+        self._ping_sent: Dict[int, float] = {}
+        self.round_trips_ms: List[float] = []
+        self._stop = threading.Event()
+        self._monitor: Optional[threading.Thread] = None
+
+    # ------------------------------------------------------------------ process
+    @staticmethod
+    def _default_spawn():  # pragma: no cover - Windows only
+        flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "utf-8"
+        return subprocess.Popen(helper_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, creationflags=flags, env=env, bufsize=1,
+                                encoding="utf-8", text=True)
+
+    def start(self) -> bool:
+        with self._lock:
+            if self.disabled:
+                return False
+            if self._proc is not None and self._proc.poll() is None:
+                return True
+            try:
+                self._proc = self._spawn()
+            except Exception as exc:
+                self.log(f"uia helper: could not start ({type(exc).__name__}); Kasa searches by itself")
+                self.disabled = True
+                return False
+            self.ready.clear()
+            self._last_pong = self._started_at = self._clock()
+            proc = self._proc
+        threading.Thread(target=self._read, args=(proc,), name="kasa-uia-helper-read", daemon=True).start()
+        if self._monitor is None:
+            self._monitor = threading.Thread(target=self._watch, name="kasa-uia-helper-watch", daemon=True)
+            self._monitor.start()
+        return True
+
+    def close(self) -> None:
+        self._stop.set()
+        with self._lock:
+            proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                proc.stdin.write('{"op": "quit"}\n')
+                proc.stdin.flush()
+            except Exception:
+                pass
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def _restart(self, why: str) -> None:
+        now = self._clock()
+        with self._lock:
+            proc, self._proc = self._proc, None
+            failed = list(self._pending.values())
+            self._pending.clear()
+            self._restarts = [t for t in self._restarts if now - t < RESTART_WINDOW_S] + [now]
+            give_up = len(self._restarts) > MAX_RESTARTS
+            if give_up:
+                self.disabled = True
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        for _, _, callback in failed:
+            self._deliver(callback, {"ok": False, "error": "helper restarted"})
+        if give_up:
+            self.log(f"uia helper: {why}; restarted {MAX_RESTARTS} times in 10 minutes, so it stays off and Kasa "
+                     "searches by itself (with its time limit)")
+            return
+        self.log(f"uia helper: {why}; starting a new one")
+        self.start()
+
+    # ------------------------------------------------------------------ messages
+    def request(self, op: str, payload: dict, callback: Callable[[dict], None], deadline_s: float = 2.5) -> Optional[int]:
+        """Send without waiting. ``callback`` gets the answer (or {"ok": False, ...}) on a helper thread.
+        None when the helper is off: the caller then does the work itself."""
+        if self.disabled or not self.start():
+            return None
+        rid = next(self._ids)
+        message = {"id": rid, "op": op, "deadline_ms": int(deadline_s * 1000), **payload}
+        now = self._clock()
+        with self._lock:
+            proc = self._proc
+            # A newer search makes the older ones stale: they are answered "superseded" by the helper.
+            self._pending[rid] = (now, now + deadline_s, callback)
+        if not self._write(proc, message):
+            with self._lock:
+                self._pending.pop(rid, None)
+            self._restart("could not send a request")
+            return None
+        return rid
+
+    def cancel(self, rid: Optional[int]) -> None:
+        if rid is None:
+            return
+        with self._lock:
+            proc = self._proc
+        self._write(proc, {"id": 0, "op": "cancel", "target": rid})
+
+    def _write(self, proc, message: dict) -> bool:
+        if proc is None:
+            return False
+        try:
+            proc.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+            return True
+        except Exception:
+            return False
+
+    def _read(self, proc) -> None:
+        try:
+            for line in proc.stdout:
+                try:
+                    answer = json.loads(line)
+                except ValueError:
+                    continue
+                self._on_answer(answer)
+        except Exception:
+            pass
+
+    def _on_answer(self, answer: dict) -> None:
+        rid = answer.get("id")
+        now = self._clock()
+        if answer.get("ready"):
+            self.ready.set()
+            self._last_pong = now
+            return
+        if answer.get("pong"):
+            sent = self._ping_sent.pop(rid, None)
+            self._last_pong = now
+            if sent is not None:
+                self.round_trips_ms.append((now - sent) * 1000)
+                del self.round_trips_ms[:-200]
+            return
+        with self._lock:
+            entry = self._pending.pop(rid, None)
+        if entry is not None:
+            self._deliver(entry[2], answer)
+
+    @staticmethod
+    def _deliver(callback, answer: dict) -> None:
+        try:
+            callback(answer)
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ heartbeat
+    def check(self) -> None:
+        """One heartbeat step (the watch thread calls it every 2 s; tests call it directly)."""
+        now = self._clock()
+        with self._lock:
+            proc = self._proc
+            overdue = [rid for rid, (_, deadline, _) in self._pending.items() if now > deadline + DEADLINE_SLACK_S]
+        if proc is None:
+            return
+        if proc.poll() is not None:
+            self._restart("the helper closed")
+            return
+        if overdue:
+            self._restart(f"a search ran {DEADLINE_SLACK_S:.0f} s past its time limit")
+            return
+        if now - self._last_pong > PING_LIMIT_S and self.ready.is_set():
+            self._restart(f"no answer for {PING_LIMIT_S:.0f} s")
+            return
+        if not self.ready.is_set() and now - getattr(self, "_started_at", now) > 20.0:
+            self._restart("it did not get ready in 20 s")
+            return
+        rid = next(self._ids)
+        self._pings = getattr(self, "_pings", 0) + 1
+        if self._pings % 150 == 0:  # every 5 minutes: what the extra process costs
+            self.log(self.stats())
+        self._ping_sent[rid] = now
+        if len(self._ping_sent) > 20:
+            for old in sorted(self._ping_sent)[:-20]:
+                self._ping_sent.pop(old, None)
+        self._write(proc, {"id": rid, "op": "ping"})
+
+    def _watch(self) -> None:
+        while not self._stop.wait(PING_EVERY_S):
+            if self.disabled:
+                return
+            try:
+                self.check()
+            except Exception:
+                pass
+
+    def stats(self) -> str:
+        trips = sorted(self.round_trips_ms)
+        if not trips:
+            return "uia helper: no round trips yet"
+        pick = lambda q: trips[min(len(trips) - 1, int(q * len(trips)))]
+        return (f"uia helper round trip: median {pick(0.5):.1f} ms, 95th {pick(0.95):.1f} ms, "
+                f"99th {pick(0.99):.1f} ms over {len(trips)} pings; restarts {len(self._restarts)}")
