@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.74": "WhatsApp: a very long message is read as soon as its first Read more opens, and each further part is read straight after it. When an arrow key leaves you on a message that Read more opened, Kasa now finds the next message instead of stopping.",
     "0.56.73": "WhatsApp: very long messages that open in stages, where Read more appears again after the first one, are now opened to the end, so the whole message is read the first time.",
     "0.56.72": "WhatsApp: when an arrow key leaves you on the same message, Kasa can now find the next message even in chats where WhatsApp leaves messages unlabelled. Before, it could not find the list of messages there and did nothing.",
     "0.56.71": "WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you back to the message you just left.",

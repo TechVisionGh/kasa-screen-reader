@@ -4606,6 +4606,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if not cur:
                         break
                     rows = live_rows(cur)
+                    node_now = getattr(self, "_loop_state", {}).get("last_node")
+                    same_text = " ".join((getattr(node_now, "name", "") or "").split())[:60]
+
+                    def other(r) -> bool:
+                        try:
+                            text = " ".join((r.CurrentName or "").split())
+                        except Exception:
+                            return False
+                        return bool(text) and not (len(same_text) >= 20 and text.startswith(same_text))
+                    if len(rows) >= 2 and not any(other(r) for r in rows):
+                        rows = []  # only copies of this message (Read more): look further out (owner, 07:31)
                     if len(rows) >= 2:
                         keys = [key_of(r) for r in rows]
                         here = None
@@ -13044,17 +13055,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if hold is not None:
                 hold["done"].set()  # read it now, opened or not
 
+    def _read_more_stages(self, reader, row, full: str, guard, keys_at_start: float) -> None:
+        """The second and later stages of Read more, each read right after what came before it."""
+        from ..apps.chat_rows import hide_sender_number, rest_after_expand
+        from .uia_adapter import UIAReader as _Reader
+        if not isinstance(reader, _Reader):
+            return
+        opened = reader.__dict__.setdefault("_opened_messages", {})
+        for _ in range(4):
+            if (guard is not None and not guard()) or getattr(self, "_last_key_time", 0.0) > keys_at_start:
+                return  # you moved on
+            try:
+                opened.pop(reader.runtime_key(row), None)  # it grew: its next Read more may be pressed
+                row.CurrentName
+            except Exception:
+                return  # WhatsApp rebuilt it: the next visit opens the rest
+            more = reader.expand_read_more(row, press=True, guard=guard)
+            if not isinstance(more, str) or len(more) <= len(full) + 20:
+                return
+            extra = hide_sender_number(rest_after_expand(full, more))
+            if self.sr.settings.debug_log:
+                self.log(f"whatsapp: read more stage opened, chars={len(more)}")
+            if extra:
+                self.sr.speech.speak(extra, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+            full = more
+
     def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
         reader.last_read_more = ""
         keys_at_start = getattr(self, "_last_key_time", 0.0)
         if guard is not None and not guard():
             return
-        from .uia_adapter import UIAReader as _Reader
-        if isinstance(reader, _Reader):
-            full = reader.expand_fully(row, press=press, guard=guard)  # every stage of Read more
-        else:
-            full = reader.expand_read_more(row, press=press, guard=guard)
+        # The first stage of Read more only: the message is read as soon as it opens, and any further stage
+        # (WhatsApp opens very long messages in stages) is read straight after it (below). Opening every stage
+        # first took about 8 seconds, longer than Kasa waits, and the start was read alone (owner, 26 Dec).
+        full = reader.expand_read_more(row, press=press, guard=guard)
         if guard is not None and not guard():
             return
         if not full and self.sr.settings.debug_log:
@@ -13087,6 +13122,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     hold["done"].set()  # start reading now; putting focus back can follow
                     text = ""
             # Otherwise the start is already being read: the rest follows it (below), never thrown away.
+        if press and full:
+            self._read_more_stages(reader, row, full, guard, keys_at_start)
         if press and not focus_row:
             if getattr(self, "_last_key_time", 0.0) > keys_at_start:
                 # You pressed a key while Read more was opening: you have moved on. Putting focus back pulled you

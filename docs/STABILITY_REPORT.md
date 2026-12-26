@@ -128,6 +128,15 @@ first, so about a third of that message was never read. This is the original "Re
 Fix (0.56.73): `expand_fully` keeps pressing Read more, up to 4 more times, while the message keeps growing, and
 only then is the message read.
 
+### Thirteenth round (watched live, 07:26 to 07:31, on 0.56.73)
+
+- Opening every stage of Read more before reading took about 8 s (07:26:55 to 07:27:03), longer than the 3.5 s
+  hold, so the start was read alone. Fix: the message is read as soon as the first stage opens, and each later stage
+  is read right after it, as deferred speech.
+- The safety net logged "not moved: row 1 of 2 is the last that way" again and again. It stopped at a small
+  container holding only two copies of the story message. Fix: a group of rows that holds only copies of the
+  current message is skipped, and the search goes on further out.
+
 ### Changes
 
 | Change | File | Version |
