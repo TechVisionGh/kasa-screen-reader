@@ -88,6 +88,16 @@ list, and reading a dead copy raised the error, which stopped the whole move.
 Fix (0.56.69): each row, each parent step and each starting point is read on its own. A dead copy is skipped, and
 the move goes on with the live rows.
 
+### Ninth round (watched live, 01:22, on 0.56.69)
+
+No more errors, but the safety net never fired. At 01:22:36, Up on the story message produced focus events for
+copies of **the same message**: a row, its box, then the row again, all 871 letters. The safety net counted any focus
+event as "moved", so it stayed quiet while the owner was stuck on that one message.
+
+Fix (0.56.70): the arrow counts as moved only if focus reached a **different** message, judged by identity or by
+text. When Kasa moves you, it steps past copies of the same message to the next real one, and it does nothing at
+the first or last message.
+
 ### Changes
 
 | Change | File | Version |
