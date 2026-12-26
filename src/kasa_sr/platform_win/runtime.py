@@ -4542,6 +4542,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
                     or self.mode != "app" or not same_message()):
                 return  # you reached another message, another key came, or you left WhatsApp
+            self.log("whatsapp: arrow left you on the same message; moving on")
             # UI Automation must be used from Kasa's own UI Automation thread: called from here it failed with
             # "an event was unable to invoke any of the subscribers" and the arrows stayed dead (owner, 26 Dec).
             self._request("wa_back", up)
@@ -4611,6 +4612,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                     except Exception:
                                         pass
                         if here is None:
+                            self.log(f"whatsapp: not moved: this message not found among {len(rows)} rows")
                             return False  # not sure where you are: never move you somewhere else
                         # Step past copies of the same message (Read more leaves them) to the next real one.
                         node = getattr(self, "_loop_state", {}).get("last_node")
@@ -4626,6 +4628,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                 break
                             at += step
                         if not 0 <= at < len(rows):
+                            self.log(f"whatsapp: not moved: row {here + 1} of {len(rows)} is the last that way")
                             return False  # already the first or last message: nothing to move to
                         target = rows[at]
                         target.SetFocus()
@@ -4635,6 +4638,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         cur = walker.GetParentElement(cur)
                     except Exception:
                         break  # a dead element: try the next starting point
+            self.log("whatsapp: not moved: no list of messages found around focus")
         except Exception:
             self.log("whatsapp: back to messages failed:\n" + traceback.format_exc())
         return False
@@ -13031,6 +13035,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
         reader.last_read_more = ""
+        keys_at_start = getattr(self, "_last_key_time", 0.0)
         if guard is not None and not guard():
             return
         full = reader.expand_read_more(row, press=press, guard=guard)
@@ -13067,10 +13072,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = ""
             # Otherwise the start is already being read: the rest follows it (below), never thrown away.
         if press and not focus_row:
-            try:
-                reader.refocus_message(row, short_label)
-            except Exception:
-                pass
+            if getattr(self, "_last_key_time", 0.0) > keys_at_start:
+                # You pressed a key while Read more was opening: you have moved on. Putting focus back pulled you
+                # back to the message you had just left (owner, 26 December, 06:40:50).
+                self._wa_refocus_quiet = None
+                self.log("whatsapp: focus not put back after Read more: you pressed a key")
+            else:
+                try:
+                    reader.refocus_message(row, short_label)
+                except Exception:
+                    pass
         if not text:
             return
         if text:

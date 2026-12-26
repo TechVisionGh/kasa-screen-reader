@@ -877,3 +877,7 @@ WhatsApp: when an arrow key does not move you after Read more, Kasa now moves yo
 ## 0.56.70 (26 December 2026)
 
 WhatsApp: when Up or Down leaves you on the same message, because WhatsApp bounces between copies of a message that Read more opened, Kasa moves you on to the next real message.
+
+## 0.56.71 (26 December 2026)
+
+WhatsApp: if you move on while Read more is opening, Kasa no longer pulls you back to the message you just left.
