@@ -1,10 +1,10 @@
 {
-  "version": "0.56.65",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.65/KasaSetup-0.56.65-x64.exe",
-  "sha256": "fff0c52a37ad83d85b74ce84a7b6617d780aa66196a8aa3a241f0a22368fbd12",
-  "notes": "WhatsApp: after Read more opens, Kasa no longer thinks you switched to a web page. That cut off the message, turned on browse mode and made the arrows jump around the chat. A window that WhatsApp's web engine brings to the front now counts as WhatsApp.",
+  "version": "0.56.66",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.66/KasaSetup-0.56.66-x64.exe",
+  "sha256": "b597e8a54762321df3ed43991d21dc04d484a3a06acfb48f3e561f8cbbbe8d4d",
+  "notes": "WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.65/KasaSetup-0.56.65-x86.exe",
-    "sha256": "8b52e5cac19308e50d20463fa33fa04eb0c0b42fc879bd580021ed4691df4231"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.66/KasaSetup-0.56.66-x86.exe",
+    "sha256": "d0978506cdda6a147f78641a308fe27d495272d6873a7ef493b6a89a3b06f7db"
   }
 }
