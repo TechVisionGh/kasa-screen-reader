@@ -1,10 +1,10 @@
 {
-  "version": "0.56.76",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.76/KasaSetup-0.56.76-x64.exe",
-  "sha256": "e2f958e00d0ad5fcc0e223d929f9aa882a3525968d7f763e290ff4d02f856bf2",
-  "notes": "WhatsApp: when the arrow keys get stuck on a long message, Kasa keeps searching further out until it finds the next message in the direction you pressed, instead of stopping at the first small group of messages it finds.",
+  "version": "0.56.77",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.77/KasaSetup-0.56.77-x64.exe",
+  "sha256": "ad297b8e089da0bbce05e7450ec4115f3dc8629a104a8f67110e972fc76cde03",
+  "notes": "New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunciation engine and say English words in English, such as Microsoft Word. Download them from Kasa settings, Speech, Download natural voices. Each phrase takes about a second to start, so they suit reading more than typing.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.76/KasaSetup-0.56.76-x86.exe",
-    "sha256": "5f6f041446c190f561a2596275dae7385410abeb838bee93f9cb02bd21cb4814"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.77/KasaSetup-0.56.77-x86.exe",
+    "sha256": "ae5ec80e329c4f4f0e772aa183d6bb65912b534c5a8e4368bcd9256e1ea05904"
   }
 }
