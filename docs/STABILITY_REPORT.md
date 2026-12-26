@@ -79,6 +79,15 @@ to invoke any of the subscribers"), because it called UI Automation from its own
 Fix (0.56.68): the safety net hands the move to Kasa's UI Automation thread (`wa_back` request). After Read more,
 reading now starts before focus is put back, which saves about 0.9 s.
 
+### Eighth round (watched live, 01:00, on 0.56.68)
+
+The safety net now ran on the UI Automation thread and still failed with COM error -2147220991. The failure was in
+reading the class name of one row in the list. After Read more, WhatsApp leaves dead copies of the message in the
+list, and reading a dead copy raised the error, which stopped the whole move.
+
+Fix (0.56.69): each row, each parent step and each starting point is read on its own. A dead copy is skipped, and
+the move goes on with the live rows.
+
 ### Changes
 
 | Change | File | Version |
