@@ -1,10 +1,10 @@
 {
-  "version": "0.56.88",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.88/KasaSetup-0.56.88-x64.exe",
-  "sha256": "826a82253dea6965a615b3da16726d5e09ed843802213371369f28fab5fe15e5",
-  "notes": "WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.",
+  "version": "0.56.89",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.89/KasaSetup-0.56.89-x64.exe",
+  "sha256": "3e143c5799fab0737bec8fe311d6f5b44b6a7cb4954fff0725fdc03dcf630134",
+  "notes": "Kasa now measures how quickly it speaks when you move with the arrow keys and how quickly speech stops, so these can be checked against their targets. Nothing changes in how it sounds.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.88/KasaSetup-0.56.88-x86.exe",
-    "sha256": "50b47eec5ef9781038876bc5210353592d04a823031419913f1b426e5e50fcd3"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.89/KasaSetup-0.56.89-x86.exe",
+    "sha256": "d250060abe636598ae24b26751223a1b10e888b37d1ae534f8f39adba3f71014"
   }
 }
