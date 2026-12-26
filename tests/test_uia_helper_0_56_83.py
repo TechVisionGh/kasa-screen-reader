@@ -309,7 +309,16 @@ class NeverBlocks(unittest.TestCase):
         self.assertTrue(got and all(not a["ok"] for a in got))
 
 
-@unittest.skipUnless(sys.platform == "win32", "needs Windows UI Automation")
+def _has_comtypes() -> bool:
+    try:
+        import comtypes  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(sys.platform == "win32" and _has_comtypes(), "needs Windows UI Automation and comtypes (the "
+                     "built program is checked by build_windows.ps1 with KasaConsole.exe --uia-helper)")
 class RealHelperOnWindows(unittest.TestCase):
     """0.56.84: the real helper must start, make its UI Automation and answer. In 0.56.83 it closed at once on
     every start (COM set up twice) and no test noticed, because none started it for real."""
