@@ -908,4 +908,4 @@ New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunci
 
 ## 0.56.78 (26 December 2026)
 
-Typing is steadier: a notification that arrives while you type now waits, and is read whole when you pause, instead of starting between letters and being cut off. And new in the Kasa menu: Twi pronunciation review. Listen to the Africa-TTS voice, say if each phrase is right, and type or record how it should sound. Only what you approve changes the voice.
+Typing is steadier: a notification that comes while you type now waits and is read whole when you pause. New in the Kasa menu: Twi pronunciation review. Hear each phrase, say if it is right, and type or record the fix.
