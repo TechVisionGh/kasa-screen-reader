@@ -1,10 +1,10 @@
 {
-  "version": "0.56.85",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.85/KasaSetup-0.56.85-x64.exe",
-  "sha256": "17243dfcf44a72f6e06d3047d20295519d16f27c543d76c8f6802a256b0f206a",
-  "notes": "Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements now wait until you stop typing or using the computer. When an arrow sticks in WhatsApp, Kasa now finds the message beside it quickly.",
+  "version": "0.56.86",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.86/KasaSetup-0.56.86-x64.exe",
+  "sha256": "6f0a025cb98acc93f05e2854aab3b94d62950669a7e0a4d3c0838457d83cab55",
+  "notes": "Windows plus M works again with Kasa running. After opening Read more, Kasa sometimes put focus back on the WhatsApp message, and that brought WhatsApp back up straight after you minimised it.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.85/KasaSetup-0.56.85-x86.exe",
-    "sha256": "c378fa0d9329eaca178eb6193efe28b4a4e4c4dc9e9275607a3e9c3f9098b032"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.86/KasaSetup-0.56.86-x86.exe",
+    "sha256": "7e4017d9ded67ea2cbd922bf5e5b9a9cf89bd2f71e102ef3efd987a979953b1a"
   }
 }
