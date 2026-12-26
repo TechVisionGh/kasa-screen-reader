@@ -147,8 +147,9 @@ class Server:
     """Reads requests, runs them one at a time on one worker thread, keeps only the newest search (older ones are
     stale the moment a newer key arrives), and answers pings at once even while a search runs."""
 
-    def __init__(self, uia, out=None, is_message_row=None) -> None:
+    def __init__(self, uia, out=None, is_message_row=None, uia_factory=None) -> None:
         self.uia = uia
+        self._uia_factory = uia_factory  # UI Automation is made on the worker thread that uses it
         self.out = out or sys.stdout
         self._write_lock = threading.Lock()
         self._jobs: "queue.Queue" = queue.Queue(maxsize=8)
@@ -198,6 +199,15 @@ class Server:
             self._cancelled.discard(rid)
 
     def worker(self) -> None:
+        if self._uia_factory is not None:
+            try:
+                self.uia = self._uia_factory()
+            except Exception as exc:
+                import traceback
+                sys.stderr.write(time.strftime("%Y-%m-%dT%H:%M:%S ") + traceback.format_exc() + "\n")
+                self.send({"id": 0, "ok": False, "error": f"no UI Automation: {type(exc).__name__}"})
+                return
+            self.send({"id": 0, "ok": True, "ready": True})
         while True:
             request = self._jobs.get()
             if request is None:
@@ -223,27 +233,54 @@ class Server:
 
 
 def make_uia():  # pragma: no cover - Windows only
+    """A UI Automation object for the calling thread. Called on the worker thread itself, which joins the
+    multithreaded apartment: the 0.56.83 helper called CoInitializeEx on its main thread, which comtypes had already
+    set up as single-threaded, so it raised and the helper closed at once, three times, then stayed off (owner's
+    log, 26 December, 11:37). Kasa's own reader has always caught that error; so does this now."""
     import comtypes
     import comtypes.client
-    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        pass  # this thread is already initialised
     comtypes.client.GetModule("UIAutomationCore.dll")
     from comtypes.gen import UIAutomationClient as UIA  # type: ignore
     try:
-        uia = comtypes.client.CreateObject(UIA.CUIAutomation8, interface=UIA.IUIAutomation2)
-        # UI Automation's own limits: a single call into a program that has stopped answering gives up.
-        uia.TransactionTimeout = 2000
-        uia.ConnectionTimeout = 2000
+        uia = comtypes.client.CreateObject(UIA.CUIAutomation8, interface=UIA.IUIAutomation)
     except Exception:
         uia = comtypes.client.CreateObject(UIA.CUIAutomation, interface=UIA.IUIAutomation)
+    try:
+        uia2 = uia.QueryInterface(UIA.IUIAutomation2)
+        # UI Automation's own limits: a single call into a program that has stopped answering gives up.
+        uia2.ConnectionTimeout = 1500
+        uia2.TransactionTimeout = 2000
+    except Exception:
+        pass
     return uia
 
 
+def _error_file():  # pragma: no cover - Windows only
+    import os
+    base = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "KasaScreenReader")
+    os.makedirs(base, exist_ok=True)
+    return open(os.path.join(base, "uia_helper_errors.txt"), "a", encoding="utf-8", buffering=1)
+
+
 def main() -> int:  # pragma: no cover - Windows only
-    sys.stdin.reconfigure(encoding="utf-8")
-    sys.stdout.reconfigure(encoding="utf-8")
-    server = Server(make_uia())
-    server.send({"id": 0, "ok": True, "ready": True})
-    server.serve(sys.stdin)
+    # COM in this process is multithreaded: set before comtypes is first imported, so no thread here is a
+    # single-threaded apartment that would need a message pump.
+    sys.coinit_flags = 0
+    import traceback
+    errors = _error_file()
+    sys.stderr = errors
+    try:
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
+        server = Server(None, uia_factory=make_uia)
+        server.serve(sys.stdin)
+    except Exception:
+        errors.write(time.strftime("%Y-%m-%dT%H:%M:%S ") + traceback.format_exc() + "\n")
+        return 1
     return 0
 
 
