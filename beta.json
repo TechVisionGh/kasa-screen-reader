@@ -1,10 +1,10 @@
 {
-  "version": "0.56.66",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.66/KasaSetup-0.56.66-x64.exe",
-  "sha256": "b597e8a54762321df3ed43991d21dc04d484a3a06acfb48f3e561f8cbbbe8d4d",
-  "notes": "WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.",
+  "version": "0.56.67",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.67/KasaSetup-0.56.67-x64.exe",
+  "sha256": "4b809d9608fd0f843c9c78b61d916d55998ba94fdc79f67ede82e51110b72e1c",
+  "notes": "WhatsApp: the arrow keys keep working after Read more. Kasa puts focus back on the rebuilt message, and if Up or Down ever fails to move focus on a message, Kasa moves you to the next message itself, never to a different part of the chat.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.66/KasaSetup-0.56.66-x86.exe",
-    "sha256": "d0978506cdda6a147f78641a308fe27d495272d6873a7ef493b6a89a3b06f7db"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.67/KasaSetup-0.56.67-x86.exe",
+    "sha256": "f29bc96a404852e6e23dfebe5d366fa8b49cf81fdc71c86106150bf2c228a280"
   }
 }
