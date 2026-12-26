@@ -1197,17 +1197,29 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             for _ in range(12):
                 if not cur:
                     break
-                found = cur.FindAll(4, condition)
+                from ..apps.chat_rows import is_message_row
+                try:
+                    found = cur.FindAll(4, condition)
+                    count = min(found.Length, 600)
+                except Exception:
+                    count, found = 0, None
                 rows = []
-                for i in range(min(found.Length, 600)):
-                    item = found.GetElement(i)
-                    if "focusable-list-item" in (item.CurrentClassName or "").split():
-                        rows.append(item)
+                for i in range(count):
+                    try:
+                        item = found.GetElement(i)
+                        # Kasa's message rule: many messages carry no class names (owner, 26 December).
+                        if is_message_row(item.CurrentClassName or "", "region", item.CurrentName or ""):
+                            rows.append(item)
+                    except Exception:
+                        continue  # a dead copy left by Read more
                 if len(rows) >= 2:
                     for item in rows:
-                        if " ".join((item.CurrentName or "").split()).startswith(probe):
-                            item.SetFocus()
-                            return True
+                        try:
+                            if " ".join((item.CurrentName or "").split()).startswith(probe):
+                                item.SetFocus()
+                                return True
+                        except Exception:
+                            continue
                     break
                 cur = walker.GetParentElement(cur)
         except Exception as exc:

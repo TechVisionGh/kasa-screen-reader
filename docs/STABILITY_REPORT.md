@@ -109,6 +109,16 @@ Fix (0.56.71): Kasa never puts focus back after Read more if a key was pressed s
 time the safety net decides not to move you, it now logs why: message not found, already at the first or last
 message, or no list of messages found.
 
+### Eleventh round (watched live, 07:00, on 0.56.71)
+
+The new reason logging showed: "not moved: no list of messages found around focus". The safety net and the
+re-focus both looked only for rows marked `focusable-list-item`, but in this chat many messages have no class names
+at all (the 4,069-letter message, and the rows at 07:00:43 to 49). Kasa's own message rule (`is_message_row`)
+already handles those rows.
+
+Fix (0.56.72): both now find messages by `is_message_row` among the focusable elements that have the same control
+type as the message you are on. Each element is read on its own, so a dead copy is skipped.
+
 ### Changes
 
 | Change | File | Version |
