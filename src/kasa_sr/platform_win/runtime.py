@@ -4822,7 +4822,18 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log("whatsapp: not moved: the helper is resting, and Kasa does not search WhatsApp itself")
         return True
 
-    def _wa_move_in_helper(self, up: bool, token=None) -> bool:
+    def _wa_verify_edge(self, up: bool, prev) -> bool:
+        """Focus left a message for the chat around it after Up or Down. Ask the helper for the message beyond
+        the one you were on: if there is one, go there; if the helper confirms there is none, say "End of
+        messages" or "Top of loaded messages"; if it cannot tell, say nothing (no false boundary). True when the
+        helper took it; False (old behaviour) only where there is no helper (tests, other systems)."""
+        if sys.platform != "win32" or self._uia_helper() is None:
+            return False
+        self._wa_last_row_key = getattr(prev, "runtime_id", "") or getattr(self, "_wa_last_row_key", "")
+        words = "Top of loaded messages." if up else "End of messages."
+        return self._wa_move_in_helper(up, None, edge_words=words, probe_text=getattr(prev, "name", "") or "")
+
+    def _wa_move_in_helper(self, up: bool, token=None, edge_words: str = "", probe_text: str = "") -> bool:
         """The WhatsApp safety net, in two steps run by the helper process so a slow WhatsApp never freezes Kasa
         (senior engineering decisions, 26 December):
 
@@ -4838,7 +4849,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return self._wa_degraded() if sys.platform == "win32" else False
         from .winevents import foreground_window
         last = getattr(self, "_loop_state", {}).get("last_node")
-        probe = " ".join(((last.name if last is not None else "") or "").split())[:60]
+        probe = " ".join((probe_text or (last.name if last is not None else "") or "").split())[:60]
         direction = -1 if up else 1
         pending = getattr(self, "_wa_pending_steps", (0, 0))
         steps = pending[1] + 1 if pending[0] == direction and getattr(self, "_wa_helper_request", None) else 1
@@ -4890,6 +4901,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not answer.get("found"):
                 if answer.get("reason") != "superseded":
                     self._wa_pending_steps = (0, 0)
+                if edge_words and answer.get("reason") == "edge" and not still_valid():
+                    self.say(edge_words, SpeechPriority.KEYBOARD_NAV)  # verified: nothing beyond that way
+                elif edge_words:
+                    self.log(f"whatsapp: boundary not verified ({answer.get('reason')}): nothing said")
                 where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
                 self.log(f"whatsapp: helper did not move: {answer.get('reason')} ({where}search "
                          f"{answer.get('ms')} ms, round trip {took} ms)")
@@ -13619,9 +13634,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if not isinstance(reader, _Reader):
             return
         opened = reader.__dict__.setdefault("_opened_messages", {})
+        chat_at_start = getattr(self, "_wa_chat_generation", 0)
         for _ in range(4):
-            if (guard is not None and not guard()) or self._last_any_key() > keys_at_start:
-                return  # you moved on
+            if ((guard is not None and not guard()) or self._last_any_key() > keys_at_start
+                    or getattr(self, "_wa_chat_generation", 0) != chat_at_start):
+                return  # you moved on, or to another conversation
             try:
                 opened.pop(reader.runtime_key(row), None)  # it grew: its next Read more may be pressed
                 row.CurrentName
@@ -13639,26 +13656,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
         from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
+        from ..apps.chat_rows import has_read_more
+        from ..apps.wa_expansion import FAILED_WORDS, ExpansionController
         reader.last_read_more = ""
         keys_at_start = self._last_any_key()
+        chat_at_start = getattr(self, "_wa_chat_generation", 0)
         from .winevents import foreground_window as _fg
         window_at_start = _fg() if sys.platform == "win32" else 0
         if guard is not None and not guard():
             return
+        controller = self.__dict__.get("_wa_expansions")
+        if controller is None:
+            controller = self._wa_expansions = ExpansionController()
+        try:
+            key = reader.runtime_key(row) or " ".join((short_label or "").split())[:60]
+        except Exception:
+            key = " ".join((short_label or "").split())[:60]
+        if press and not controller.begin(key, short_label):
+            self.log(f"whatsapp: Read more not pressed again: this message is {controller.state(key)}")
+            return  # never a second press for the same pending request (senior review, Batch 2)
         # The first stage of Read more only: the message is read as soon as it opens, and any further stage
         # (WhatsApp opens very long messages in stages) is read straight after it (below). Opening every stage
         # first took about 8 seconds, longer than Kasa waits, and the start was read alone (owner, 26 Dec).
+        if press:
+            controller.waiting(key)
         full = reader.expand_read_more(row, press=press, guard=guard)
         if guard is not None and not guard():
             return
         if not full and self.sr.settings.debug_log:
-            from ..apps.chat_rows import has_read_more
             self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
                      f"label chars={len(short_label or '')}, label says read more={has_read_more(short_label)}")
         if not full:
-            if focus_row:
+            if press and has_read_more(short_label):
+                # Truly collapsed, and it did not open: say so, never let it pass for the whole message.
+                controller.result(key, short_label, None, True)
+                self.say(FAILED_WORDS + (" Press Enter on Read more to try again." if focus_row else ""),
+                         SpeechPriority.DIRECT_REQUEST if focus_row else SpeechPriority.KEYBOARD_NAV)
+            elif focus_row:
                 self.say("The message did not open. Press Enter on Read more again.", SpeechPriority.DIRECT_REQUEST)
             return
+        if press:
+            outcome = controller.result(key, short_label, full, has_read_more(full))
+            if self.sr.settings.debug_log:
+                self.log(f"whatsapp: expansion {outcome}, chars {len(short_label or '')} to {len(full)}")
         if focus_row:  # you pressed Read more yourself: hear the whole message, and keep your place on it
             text = without_read_more(tidy_row_for_speech(full))
             self._repeat.allow(text, reader.runtime_key(row))  # the focus move below must not read it twice
@@ -13685,12 +13725,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if press and full:
             self._read_more_stages(reader, row, full, guard, keys_at_start)
         if press and not focus_row:
-            if self._last_any_key() > keys_at_start or not self._window_still_in_front(window_at_start):
+            if (self._last_any_key() > keys_at_start or not self._window_still_in_front(window_at_start)
+                    or getattr(self, "_wa_chat_generation", 0) != chat_at_start):
                 # You pressed a key while Read more was opening: you have moved on. Putting focus back pulled you
                 # back to the message you had just left (owner, 26 December, 06:40:50), and after Windows+M it
-                # brought WhatsApp back up (owner, 26 December, 12:47).
+                # brought WhatsApp back up (owner, 26 December, 12:47). Another conversation: never reopen the old one.
                 self._wa_refocus_quiet = None
-                self.log("whatsapp: focus not put back after Read more: you pressed a key or left the window")
+                self.log("whatsapp: focus not put back after Read more: you pressed a key, left the window or "
+                         "changed conversation")
             else:
                 try:
                     reader.refocus_message(row, short_label)
@@ -14003,6 +14045,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     # WhatsApp moves focus from a message into the box around that same message half a second
                     # later. It is not the end of the chat: saying "Top of loaded messages" there was a false
                     # edge in the middle of a chat (owner, 25 December). Stay quiet: the message was just read.
+                    return
+                if came_from_row and vk in (0x26, 0x28) and self._wa_verify_edge(vk == 0x26, prev):
+                    # Focus slipped off the message onto the chat itself. That is not proof of an edge (a failed
+                    # query, a rebuilt or virtualised row looks the same): the helper checks; Kasa says the edge
+                    # only if it is verified, and moves you on if a message is there (senior review, Batch 2 fix 2).
                     return
                 if came_from_row and vk == 0x28:
                     text = "End of messages."

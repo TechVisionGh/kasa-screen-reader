@@ -553,3 +553,58 @@ and queue length are logged every 5 minutes, and every search logs its own time.
   all profiles.
 - `test_speech_batch1_0_56_83.py`: summaries by source, private summaries, cut off twice, Say all protected, stop
   silences waiting notices.
+
+## Batch 2: WhatsApp accuracy (0.56.88, beta, before the owner's WhatsApp test)
+
+### Fix 1: complete Read more expansion
+
+- `apps/wa_expansion.py` is the Message Expansion Controller. Each message, keyed by its runtime id or the start
+  of its text, has one of these states: unknown, collapsed, requested, waiting, expanded, failed or gone.
+- **Expanded needs proof:** longer text that no longer offers Read more. Longer text that still offers Read more
+  is a stage of a very long message, and the next stage may be opened.
+- **No duplicate expansion:** while a request is pending, Read more is not pressed again. A request WhatsApp never
+  answers counts as failed after 8 s.
+- **Failure is said:** "Message is partially displayed. Unable to expand." This is said only for messages that
+  really offer Read more. When the user pressed Read more themselves, Kasa adds "Press Enter on Read more to try
+  again."
+- Already in place since 0.56.62 to 0.56.76:
+  - full text is read from the text provider without pressing when WhatsApp exposes it;
+  - stages are opened and read in order;
+  - the rest is read after the start without repeating it.
+
+### Fix 2: accurate message boundaries
+
+- **Root cause.** "End of messages" and "Top of loaded messages" were said whenever focus slipped from a message
+  onto the chat list after Up or Down. That is not proof of an edge: a rebuilt, virtualised or failed row looks
+  the same.
+- **Fix.** The helper now verifies first. If a message lies beyond, Kasa moves you to it (with the two-step
+  authorization). Only if the helper confirms there is none is the edge said. If it cannot tell (a time limit, no
+  list), nothing is said and the log records "boundary not verified".
+- Kasa never says "End of message" for a single message in WhatsApp. A message is reported complete only when the
+  controller has proof.
+
+### Fix 3: reading position after rebuild
+
+- In place: the rebuilt message is found by its text (`refocus_message`), and the rest is read from where the
+  start ended.
+- New guards: no refocus and no further Read more stage once the conversation has changed (a chat generation
+  counter), a key was pressed (Windows shortcuts included), or the window was left or minimised.
+
+### Tests
+
+- `test_wa_batch2_0_56_88.py`:
+  - expanded needs proof;
+  - a press with no new text fails;
+  - a stage is not complete;
+  - no duplicate press while pending, and pending expires;
+  - gone;
+  - the wiring: the controller, the failure words, the conversation guard, the verified boundary.
+- `test_wa_two_phase_0_56_87.py`: the edge is said only when verified (not on a time limit or "no list"), and a
+  message beyond means a move, not an edge.
+
+### Still needs the owner's WhatsApp
+
+- The full regression list: the message types, rapid navigation, switching conversations, Windows+M and Alt+Tab
+  during expansion, the helper killed during expansion, and group chats.
+- A reading position within a long message that was interrupted part-way is not yet resumable with Continue
+  Reading; that command works in browse mode and documents.

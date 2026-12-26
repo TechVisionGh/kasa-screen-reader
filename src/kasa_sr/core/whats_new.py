@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.88": "WhatsApp: Kasa says End of messages only when it has checked there is nothing more, and moves you on if there is. If a long message cannot be opened, Kasa says it is only partly shown.",
     "0.56.87": "New: Kasa plus Control plus Alt plus R continues reading from where Say all stopped. Notification summaries now say where messages came from. WhatsApp's arrow help moves only if nothing changed meanwhile.",
     "0.56.86": "Windows plus M works again with Kasa running. After opening Read more, Kasa sometimes put focus back on the WhatsApp message, and that brought WhatsApp back up straight after you minimised it.",
     "0.56.85": "Like NVDA and JAWS, WhatsApp messages, someone typing and other announcements now wait until you stop typing or using the computer. When an arrow sticks in WhatsApp, Kasa now finds the message beside it quickly.",
