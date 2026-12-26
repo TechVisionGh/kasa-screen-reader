@@ -861,3 +861,7 @@ WhatsApp: after Read more opens, Kasa no longer thinks you switched to a web pag
 ## 0.56.66 (25 December 2026)
 
 WhatsApp: once a long message is being read whole, WhatsApp rebuilding it no longer starts the short version over it, and its rest is never read a second time.
+
+## 0.56.67 (26 December 2026)
+
+WhatsApp: the arrow keys keep working after Read more. Kasa puts focus back on the rebuilt message, and if Up or Down ever fails to move focus on a message, Kasa moves you to the next message itself, never to a different part of the chat.

@@ -56,6 +56,19 @@ opened and was read as one piece (3,823 to 3,862 letters). Two smaller problems 
 Fix (0.56.66): until you press a key, which is at most 3 seconds after Kasa puts focus back, no WhatsApp message
 focus is read and no Read more check starts.
 
+### Sixth round (owner's test of 0.56.66: "after Read more the arrow keys stopped working")
+
+The log (00:16:20 and 00:16:32) shows that after each Read more pressed by Kasa, 4 and then 8 Up arrows changed nothing
+before focus jumped to another message. The 0.56.64 re-focus did nothing because Windows still reported focus on the
+old copy of the message, so Kasa believed focus was still on it.
+
+Fix (0.56.67):
+- The re-focus never trusts the reported focus. It waits 0.2 s for WhatsApp to rebuild the message, then focuses the
+  rebuilt message, which it finds by its text.
+- Safety net: if Up or Down on a WhatsApp message has not moved focus after 0.5 s, Kasa moves it to the message
+  above or below. It finds where you are by the message's identity or its text. If it cannot tell, it does nothing
+  rather than jump.
+
 ### Changes
 
 | Change | File | Version |
