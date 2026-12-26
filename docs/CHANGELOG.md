@@ -909,3 +909,7 @@ New, a preview: six Africa-TTS voices that read Twi with Kasa's own Twi pronunci
 ## 0.56.78 (26 December 2026)
 
 Typing is steadier: a notification that comes while you type now waits and is read whole when you pause. New in the Kasa menu: Twi pronunciation review. Hear each phrase, say if it is right, and type or record the fix.
+
+## 0.56.79 (26 December 2026)
+
+The Africa voices now really speak after you choose them. Before, Kasa stopped halfway and kept reading in English with Linda. Choosing Africa-TTS in settings now uses the downloaded Africa voices too.

@@ -197,7 +197,12 @@ def part_for(voice_name: str) -> str:
 
 
 def voices_installed() -> List[Voice]:
-    return [v for v in VOICES if installed(MODEL_PART[v.model])]
+    """Downloaded voices, Twi first: Kasa is made for Ghana, so once a Twi voice is downloaded, "Default" and the
+    top of the voice list are Twi, not Linda (owner, 26 December: the Africa-TTS voices were downloaded and
+    chosen, but Default still meant Linda and everything was read in English)."""
+    have = [v for v in VOICES if installed(MODEL_PART[v.model])]
+    rank = {"afritts": 0, "nanotwi": 1}
+    return sorted(have, key=lambda v: rank.get(v.model, 2))
 
 
 def find_voice(name_or_hint: str) -> Optional[Voice]:

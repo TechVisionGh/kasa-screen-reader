@@ -232,7 +232,8 @@ class NaturalVoiceBackend(SpeechBackend):
     def build_seconds_per_char(self) -> float:
         """How long this voice may take to build each letter before playing (used for the stuck check).
         Kokoro voices take about a second for a short phrase on a laptop; the Piper voice is quick."""
-        return 0.15 if self._speaker.voice.model == "kokoro" else 0.03
+        # The Africa-TTS voices take about as long to build a phrase as to say it, plus a second.
+        return {"kokoro": 0.15, "afritts": 0.25}.get(self._speaker.voice.model, 0.03)
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
         self._speaker.speak(text, rate)

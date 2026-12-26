@@ -121,3 +121,22 @@ class VoicePack(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchingToTheVoice(unittest.TestCase):
+    def test_twi_voices_come_first_once_downloaded(self):
+        from unittest.mock import patch
+        have = {"reading", "africa_voice"}
+        with patch.object(nv, "installed", side_effect=lambda part: part in have):
+            names = [v.model for v in nv.voices_installed()]
+        self.assertEqual(names[0], "afritts")
+        self.assertEqual(names[-1], "piper")
+
+    def test_switch_log_line_does_not_crash_on_the_recovery_list(self):
+        from collections import deque
+        events = deque(["a", "b", "c"], maxlen=50)
+        self.assertEqual("; ".join(list(events)[-2:]), "b; c")
+        import inspect
+        from kasa_sr.platform_win import runtime
+        source = inspect.getsource(runtime)
+        self.assertNotIn("recovery_events[-", source)  # a deque cannot be sliced (0.56.78 crash)
