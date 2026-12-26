@@ -140,7 +140,7 @@ public static class KasaEciHost {
     // written before Eloquence reached that mark (not when Eloquence merely synthesized it). Marks are cleared before
     // any reset, so a stop never reports unheard sentences as heard.
     static long buffersWritten = 0, buffersDone = 0;
-    static List<long[]> heardMarks = new List<long[]>();
+    static System.Collections.Generic.List<long[]> heardMarks = new System.Collections.Generic.List<long[]>();
     static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
     static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
         for (int i = pending.Count - 1; i >= 0; i--) {
