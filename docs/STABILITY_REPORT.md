@@ -98,6 +98,17 @@ Fix (0.56.70): the arrow counts as moved only if focus reached a **different** m
 text. When Kasa moves you, it steps past copies of the same message to the next real one, and it does nothing at
 the first or last message.
 
+### Tenth round (watched live, 06:40, on 0.56.70)
+
+At 06:40:50 the owner pressed Up and reached the next message correctly (875 letters). Then the re-focus after Read
+more, which ran 0.2 s or more after the expansion, put focus back on the message he had just left (its 801-letter
+copy), and four later Up presses did nothing. The safety net decided not to move and logged nothing, so the reason
+could not be seen.
+
+Fix (0.56.71): Kasa never puts focus back after Read more if a key was pressed since the expansion started. Each
+time the safety net decides not to move you, it now logs why: message not found, already at the first or last
+message, or no list of messages found.
+
 ### Changes
 
 | Change | File | Version |
