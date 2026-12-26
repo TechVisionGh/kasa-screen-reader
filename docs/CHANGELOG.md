@@ -893,3 +893,7 @@ WhatsApp: very long messages that open in stages, where Read more appears again 
 ## 0.56.74 (26 December 2026)
 
 WhatsApp: a very long message is read as soon as its first Read more opens, and each further part is read straight after it. When an arrow key leaves you on a message that Read more opened, Kasa now finds the next message instead of stopping.
+
+## 0.56.75 (26 December 2026)
+
+WhatsApp: when the arrow keys get stuck on a long message, Kasa now searches the whole chat for the next message. Before, it searched only around the long message and found nothing.

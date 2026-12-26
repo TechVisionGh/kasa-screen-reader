@@ -4564,15 +4564,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 except Exception:
                     last, last_key = None, None
             from ..apps.chat_rows import is_message_row
-            kind = None
-            for el in (getattr(reader, "last_focus_el", None), last):
-                try:
-                    kind = el.CurrentControlType
-                    break
-                except Exception:
-                    continue
-            if kind is not None:
-                condition = uia.CreateAndCondition(condition, uia.CreatePropertyCondition(30003, kind))
+            # The kinds of element WhatsApp's messages have been (recorded as they are read), so buttons and
+            # boxes are never taken for messages. Filtering on the kind of the element in focus missed the list
+            # when focus was on WhatsApp's box around a message (owner, 26 December, 07:48).
+            kinds = set(getattr(self, "_wa_row_kinds", set()))
+            seen = {"levels": 0, "focusable": 0, "rows": 0}
 
             def live_rows(top):
                 """The message rows under ``top``, by Kasa's own message rule: many WhatsApp messages carry no
@@ -4581,17 +4577,22 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 error -2147220991 and stopped the whole move, so a dead copy is skipped."""
                 try:
                     found = top.FindAll(4, condition)
-                    count = min(found.Length, 600)
+                    count = min(found.Length, 800)
                 except Exception:
                     return []
+                seen["levels"] += 1
+                seen["focusable"] = max(seen["focusable"], count)
                 rows = []
                 for i in range(count):
                     try:
                         item = found.GetElement(i)
+                        if kinds and item.CurrentControlType not in kinds:
+                            continue
                         if is_message_row(item.CurrentClassName or "", "region", item.CurrentName or ""):
                             rows.append(item)
                     except Exception:
                         continue
+                seen["rows"] = max(seen["rows"], len(rows))
                 return rows
 
             def key_of(el):
@@ -4602,7 +4603,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
             for start in (last, getattr(reader, "last_focus_el", None)):
                 cur = start
-                for _ in range(10):
+                for _ in range(20):
                     if not cur:
                         break
                     rows = live_rows(cur)
@@ -4661,7 +4662,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                         cur = walker.GetParentElement(cur)
                     except Exception:
                         break  # a dead element: try the next starting point
-            self.log("whatsapp: not moved: no list of messages found around focus")
+            self.log(f"whatsapp: not moved: no list of messages found around focus (levels {seen['levels']}, "
+                     f"focusable up to {seen['focusable']}, messages up to {seen['rows']}, kinds {len(kinds)})")
         except Exception:
             self.log("whatsapp: back to messages failed:\n" + traceback.format_exc())
         return False
@@ -13532,6 +13534,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self.log("access speak: %.90r" % text)  # temporary: verify datasheet reading wording
             if wa and row:
                 self._wa_last_row_el = getattr(self.sr_reader(), "last_focus_el", None)
+                try:
+                    self.__dict__.setdefault("_wa_row_kinds", set()).add(self._wa_last_row_el.CurrentControlType)
+                except Exception:
+                    pass
             if getattr(self, "_first_announce", False):
                 self._first_announce = False
                 self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
