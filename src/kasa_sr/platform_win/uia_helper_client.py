@@ -64,6 +64,8 @@ class UiaHelperClient:
         flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
+        # Its errors go to uia_helper_errors.txt in Kasa's settings folder (the helper writes them itself), so a
+        # helper that closes is never a mystery again.
         return subprocess.Popen(helper_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, creationflags=flags, env=env, bufsize=1,
                                 encoding="utf-8", text=True)
@@ -105,6 +107,11 @@ class UiaHelperClient:
                 pass
 
     def _restart(self, why: str) -> None:
+        with self._lock:
+            proc = self._proc
+        code = proc.poll() if proc is not None else None
+        if code is not None:
+            why += f" (exit code {code}; details in uia_helper_errors.txt)"
         now = self._clock()
         with self._lock:
             proc, self._proc = self._proc, None
@@ -182,6 +189,10 @@ class UiaHelperClient:
         if answer.get("ready"):
             self.ready.set()
             self._last_pong = now
+            self.log("uia helper: ready")
+            return
+        if rid == 0 and not answer.get("ok"):
+            self.log(f"uia helper: could not start its UI Automation ({answer.get('error')})")
             return
         if answer.get("pong"):
             sent = self._ping_sent.pop(rid, None)

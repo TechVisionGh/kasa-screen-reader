@@ -307,3 +307,33 @@ class NeverBlocks(unittest.TestCase):
         client.check()
         self.assertTrue(procs[0].killed)
         self.assertTrue(got and all(not a["ok"] for a in got))
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs Windows UI Automation")
+class RealHelperOnWindows(unittest.TestCase):
+    """0.56.84: the real helper must start, make its UI Automation and answer. In 0.56.83 it closed at once on
+    every start (COM set up twice) and no test noticed, because none started it for real."""
+
+    def test_helper_starts_and_answers(self):
+        import os
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+        proc = subprocess.Popen([sys.executable, "-m", "kasa_sr.platform_win.uia_helper"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, bufsize=1, env=env, encoding="utf-8")
+        try:
+            first = json.loads(proc.stdout.readline())
+            self.assertTrue(first.get("ready"), first)
+            proc.stdin.write(json.dumps({"id": 5, "op": "ping"}) + "\n")
+            proc.stdin.flush()
+            self.assertTrue(json.loads(proc.stdout.readline())["pong"])
+            proc.stdin.write(json.dumps({"id": 6, "op": "wa_move", "up": False, "deadline_ms": 1500}) + "\n")
+            proc.stdin.flush()
+            answer = json.loads(proc.stdout.readline())
+            self.assertEqual(answer["id"], 6)
+            self.assertTrue(answer["ok"], answer)  # no WhatsApp here: "not moved", but a real search ran
+        finally:
+            try:
+                proc.stdin.write('{"op": "quit"}\n')
+                proc.stdin.flush()
+            except OSError:
+                pass
+            proc.wait(10)

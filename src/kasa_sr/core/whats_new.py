@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.84": "The WhatsApp search helper now really starts. In 0.56.83 it closed at once, so WhatsApp could still freeze Kasa. If Kasa ever has to search by itself and it is slow, it stops searching for ten minutes instead of freezing.",
     "0.56.83": "WhatsApp searches now run in a separate helper, so a slow chat can never freeze Kasa. Typing never cuts an urgent alert. Notifications wait 0.8 seconds after you stop typing, and several become one short summary.",
     "0.56.82": "Kasa no longer freezes for five to ten seconds in long WhatsApp chats when an arrow key does not move. That search now takes under a second. Speech also survives a sound card that is busy for a moment.",
     "0.56.81": "The Africa voices now say numbers in Twi: baako, mmienu, aduonu num, ɔha, apem. Phone numbers are read digit by digit. Check them in Kasa menu, Twi pronunciation review.",

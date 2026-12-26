@@ -384,3 +384,29 @@ or with the synthesizer.
 - Only the WhatsApp search moved. Other slow searches move once their logs prove them slow.
 - Key-to-sound is measured for Eloquence in buffered mode (Kasa's default) and for the natural voices. For Windows
   voices it is not yet measured.
+
+### 0.56.84: the helper did not start (owner's test, 26 December, 11:37 to 11:40)
+
+- **What the log showed.** The helper started, then closed at once, three times. After the third, the client did as
+  designed: it turned the helper off ("restarted 3 times in 10 minutes, so it stays off"). Kasa then fell back to
+  its own search, and froze 3 more times: one call into WhatsApp took 14.4 seconds, despite the 0.8 s limit.
+- **Root cause.** The helper called `CoInitializeEx(MULTITHREADED)` on a thread that comtypes had already set up as
+  single-threaded. That raises an error, and the helper exited before it was ready. Kasa's own reader has always
+  caught that error; the helper did not. It also made its UI Automation object on the main thread and used it from
+  the worker thread, which would have needed a message pump.
+- **Fixes:**
+  - COM in the helper is multithreaded from the start (`sys.coinit_flags = 0`).
+  - UI Automation is made on the worker thread that uses it, and the error is caught.
+  - The helper says it is ready only after its UI Automation exists.
+  - Every helper error is written to `uia_helper_errors.txt` in Kasa's settings folder, and an exit is logged with
+    its exit code.
+  - **A new Windows CI test starts the real helper**, waits for ready, pings it, and runs a real search. This is the
+    test that was missing.
+  - Kasa's own fallback search rests for 10 minutes after any search longer than 1.5 s: a stuck arrow is better
+    than a frozen Kasa.
+- **What the same test showed already working on 0.56.83:**
+  - typing: key to sound a median of 16 to 31 ms, with a 99th percentile of 47 ms, over about 240 keys;
+  - key to request a median of 0 ms and a 95th percentile of 16 ms;
+  - no letter over 150 ms.
+
+  All are within the engineer's targets (typing feedback within 100 ms).

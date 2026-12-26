@@ -126,6 +126,9 @@ Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReade
 $env:PYTHONPATH = "src"
 & "dist\KasaScreenReader\KasaConsole.exe" --protection-self-test
 if ($LASTEXITCODE -ne 0) { throw "Native release modules failed the frozen self-test." }
+# The UI Automation helper process must start in the built program and say it is ready (0.56.83 closed at once).
+$helperOut = '{"id": 1, "op": "ping"}', '{"op": "quit"}' | & "dist\KasaScreenReader\KasaConsole.exe" --uia-helper
+if (-not ($helperOut -match '"ready": true')) { throw "The UI Automation helper did not start: $helperOut" }
 
 # Both C# programs target the .NET Framework 4.8 built into Windows 10 and 11: no runtime is bundled
 # (the self-contained .NET 8 builds added about 160 MB).

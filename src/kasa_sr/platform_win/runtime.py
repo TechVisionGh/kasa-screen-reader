@@ -4818,7 +4818,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _wa_back_to_messages(self, reader, up: bool) -> bool:
         """Focus slipped from a message onto WhatsApp's conversation itself: Up and Down did nothing there and
         Kasa said "blank" until the chat was closed and opened again (owner, 25 December). Put focus back on the
-        message next to the one you were on."""
+        message next to the one you were on. Normally done by the helper process; this is Kasa's own fallback.
+        One call into WhatsApp cannot be stopped from here (a single search took 13 and 14 seconds on 26 December),
+        so after one slow search the fallback rests for 10 minutes: a stuck arrow is better than a frozen Kasa."""
+        if time.monotonic() < getattr(self, "_wa_back_resting_until", 0.0):
+            self.log("whatsapp: not moved: Kasa's own search is resting after a slow one")
+            return False
+        began = time.monotonic()
+        try:
+            return self._wa_back_search(reader, up)
+        finally:
+            if time.monotonic() - began > 1.5:
+                self._wa_back_resting_until = time.monotonic() + 600
+                self.log(f"whatsapp: Kasa's own search took {time.monotonic() - began:.1f} s; it rests 10 minutes")
+
+    def _wa_back_search(self, reader, up: bool) -> bool:
         try:
             uia = reader._uia
             walker = uia.ControlViewWalker
