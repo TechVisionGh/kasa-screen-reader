@@ -74,6 +74,7 @@ $common = @(
     "--hidden-import", "kasa_sr.speech.assistant_actions",
     "--hidden-import", "kasa_sr.speech.text_cleanup",
     "--hidden-import", "kasa_sr.speech.emoji_speech",
+    "--hidden-import", "kasa_sr.speech.twi_phonetic",
     "--hidden-import", "difflib",
     "--hidden-import", "unicodedata",
     "--collect-submodules", "comtypes.gen",
@@ -90,6 +91,7 @@ $common = @(
     "--add-data", "build\protected-src\kasa_sr\_build_info.json;kasa_sr",
     "--add-data", "src\kasa_sr\speech\dictionaries;kasa_sr\speech\dictionaries",
     "--add-data", "src\kasa_sr\speech\emoji_names.json;kasa_sr\speech",
+    "--add-data", "src\kasa_sr\speech\english_ipa.tsv.gz;kasa_sr\speech",
     "--add-data", "src\kasa_sr\apps\reaper_bridge.lua;kasa_sr\apps"
 )
 # DLLs the vision pack's native modules load from the program folder. PyInstaller only adds them when a bundled

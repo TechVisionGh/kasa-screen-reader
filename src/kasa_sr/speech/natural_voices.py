@@ -55,6 +55,30 @@ NANOTWI = PackFile("Twi voice",
                    "22a82a9846d3a63c8b7da94b233fc83cc320fa9f9113e53a8f9abaecb3e5f24d", 121_017_533, "archive")
 NANOTWI_DIR = "nano-twi"
 
+# Africa-TTS Turbo (40M) by AfriSpeech: AfriSpeech's own sherpa-onnx export, downloaded unchanged from their
+# Hugging Face repository at a fixed revision; licensed to Tech Vision GH (ATCL-2026-D11CD3D3, CC BY 4.0: credit
+# AfriSpeech, https://www.afrispeech.org). It clones the voice of a short recording, so one model gives several
+# speakers. Kasa's own pronunciation engine (twi_phonetic.py, KTPE) turns the text into the symbols it reads;
+# English words come from the CMU dictionary shipped with Kasa (english_ipa.tsv.gz). Slower than nano-twi
+# (about as long to build as it takes to hear), so Kasa says the first clause on its own.
+AFRITTS = PackFile("Africa-TTS voices",
+                   "https://huggingface.co/AfriSpeech/africa-tts-40m/resolve/0a8fe39d316b5cd5d0205aeada0e7a7174447156/"
+                   "runtime/africa-tts-40m-sherpa.zip",
+                   "45795ff983dc3fb750504e15220de98aa7c12838277ae4502c32fa5701fdea1d", 111_443_459, "archive")
+AFRITTS_DIR = "sherpa-onnx"  # the folder inside AfriSpeech's zip
+#: The speakers offered, as (recording in the pack's voices folder, what Kasa calls the voice). Chosen from the
+#: pack's 95 recordings by how well Kasa's Twi recogniser understood each one reading the owner's 17 Twi
+#: phrases (26 December 2026: 22 to 29 letters in 100 wrong). Fante, Ga, Nzema, Ahanta and English speakers
+#: were left out: with them the model often talks on past the words or says something else.
+AFRITTS_SPEAKERS = (
+    ("twi", "Africa Twi, Asante speaker, female"),
+    ("gur", "Africa Twi, Frafra speaker, male"),
+    ("ewe", "Africa Twi, Ewe speaker, male"),
+    ("hau", "Africa Twi, Hausa speaker, female"),
+    ("kri", "Africa Twi, Krio speaker, male"),
+    ("ada", "Africa Twi, Dangme speaker, male"),
+)
+
 # Listening: Moonshine tiny (MIT, Useful Sensors) recognizes English speech on this computer in well under a
 # second, and Silero VAD (MIT) finds where speech starts and stops.
 _ASR = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
@@ -77,21 +101,23 @@ PARTS: Dict[str, tuple] = {"reading": ENGINE + (PIPER,), "more": ENGINE + (LIBRI
                            "assistant": ENGINE + (KOKORO,),
                            "listening": ENGINE + (MOONSHINE, VAD),
                            "twi": ENGINE + (VAD, AKAN),
-                           "twi_voice": ENGINE + (NANOTWI,)}
+                           "twi_voice": ENGINE + (NANOTWI,),
+                           "africa_voice": ENGINE + (AFRITTS,)}
 PIPER_DIR = "vits-piper-en_US-ljspeech-medium"
 #: Every Piper model: (folder, model file) by Kasa's model name.
 PIPER_MODELS = {"piper": (PIPER_DIR, "en_US-ljspeech-medium.onnx"),
                 "libritts": ("vits-piper-en_US-libritts_r-medium", "en_US-libritts_r-medium.onnx"),
                 "cori": ("vits-piper-en_GB-cori-medium", "en_GB-cori-medium.onnx")}
 #: Which download a model comes in.
-MODEL_PART = {"piper": "reading", "libritts": "more", "cori": "more", "kokoro": "assistant", "nanotwi": "twi_voice"}
+MODEL_PART = {"piper": "reading", "libritts": "more", "cori": "more", "kokoro": "assistant", "nanotwi": "twi_voice",
+              "afritts": "africa_voice"}
 KOKORO_DIR = "kokoro-int8-en-v0_19"
 
 
 @dataclass(frozen=True)
 class Voice:
     name: str       # what Kasa shows and says
-    model: str      # "piper", "libritts", "cori" or "kokoro"
+    model: str      # "piper", "libritts", "cori", "kokoro", "nanotwi" or "afritts"
     speaker: int
 
 
@@ -117,6 +143,8 @@ VOICES = (
     Voice("Natural Michael, US male", "kokoro", 6),
     Voice("Natural George, British male", "kokoro", 9),
     Voice("Natural Lewis, British male", "kokoro", 10),
+    # Africa-TTS (last, as it is slow): clearer Twi and proper English words, but each phrase takes about a second to start.
+    *(Voice(name, "afritts", index) for index, (_, name) in enumerate(AFRITTS_SPEAKERS)),
 )
 DEFAULT_READING = VOICES[0].name
 DEFAULT_ASSISTANT = "Natural Bella, US female"
@@ -155,7 +183,8 @@ def install(part: str, progress: Callable[[str], None] = lambda message: None,
         raise RuntimeError(reason)
     label = {"reading": "the natural reading voice", "more": "more natural voices",
              "assistant": "the natural assistant voices", "listening": "speech recognition",
-             "twi": "Twi speech recognition", "twi_voice": "the Twi voice"}[part]
+             "twi": "Twi speech recognition", "twi_voice": "the Twi voice",
+             "africa_voice": "the Africa-TTS voices"}[part]
     install_files(pack_dir(), PARTS[part], progress, canceled, downloader, label)
     progress({"listening": "Speech recognition is ready.", "twi": "Twi speech recognition is ready."}.get(
         part, "The natural voice is ready."))
@@ -225,6 +254,15 @@ def engine(model: str):
                     tokens=str(d / "tokens.txt"), data_dir=str(d / "espeak-ng-data"),
                     noise_scale=0.667, length_scale=1.0),  # the model's own "good defaults": a steadier voice
                 num_threads=engine_threads())
+        elif model == "afritts":
+            d = root / AFRITTS_DIR
+            config = sherpa_onnx.OfflineTtsModelConfig(
+                pocket=sherpa_onnx.OfflineTtsPocketModelConfig(
+                    lm_flow=str(d / "lm_flow.int8.onnx"), lm_main=str(d / "lm_main.int8.onnx"),
+                    encoder=str(d / "encoder.onnx"), decoder=str(d / "decoder.int8.onnx"),
+                    text_conditioner=str(d / "text_conditioner.onnx"), vocab_json=str(d / "vocab.json"),
+                    token_scores_json=str(d / "token_scores.json")),
+                num_threads=2)  # measured on an i5-8365U: 4 threads were slower than 2 for this model
         else:
             d = root / KOKORO_DIR
             config = sherpa_onnx.OfflineTtsModelConfig(
@@ -235,6 +273,107 @@ def engine(model: str):
         tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=config, max_num_sentences=1))
         _engines[model] = tts
         return tts
+
+
+_references: Dict[int, tuple] = {}
+_phonetic = None
+
+
+def afritts_reference(speaker: int):
+    """The recording an Africa-TTS speaker is cloned from: (samples as floats, sample rate), kept once loaded."""
+    with _engine_lock:
+        hit = _references.get(speaker)
+        if hit is None:
+            import array
+            import wave
+            file = pack_dir() / AFRITTS_DIR / "voices" / f"{AFRITTS_SPEAKERS[speaker][0]}.wav"
+            with wave.open(str(file), "rb") as source:
+                rate, raw = source.getframerate(), source.readframes(source.getnframes())
+                channels = source.getnchannels()
+            pcm = array.array("h", raw)
+            if sys.byteorder != "little":
+                pcm.byteswap()
+            samples = [x / 32768.0 for x in pcm[::channels]]
+            hit = _references[speaker] = (samples, rate)
+        return hit
+
+
+def afritts_phonetic():
+    """Kasa's Twi phonetic engine for the downloaded Africa-TTS voice (vocab and English words from the pack)."""
+    global _phonetic
+    with _engine_lock:
+        if _phonetic is None:
+            from .twi_phonetic import for_voice_folder
+            _phonetic = for_voice_folder(pack_dir() / AFRITTS_DIR, english=Path(__file__).with_name(
+                "english_ipa.tsv.gz"))
+        return _phonetic
+
+
+def afritts_max_frames(ipa: str) -> int:
+    """A ceiling on how long a phrase may run. Some speakers' recordings make the model carry on talking after a
+    short word ("Kasa" became three seconds of babble with the Fante speaker); speech runs about 15 symbols a
+    second, so this allows a little over twice that, plus a second, and never cuts real speech."""
+    letters = sum(1 for ch in ipa if ch.isalpha())
+    return max(20, int(12.5 * (letters / 7 + 1.2)))
+
+
+def afritts_generate(voice: "Voice", text: str, speed: float):
+    """One phrase with an Africa-TTS speaker: KTPE symbols in, louder samples out (the voice is quiet)."""
+    import sherpa_onnx  # noqa: F401 - already on the path once the engine is loaded
+    tts = engine("afritts")
+    samples, rate = afritts_reference(voice.speaker)
+    config = sherpa_onnx.GenerationConfig()
+    config.reference_audio = samples
+    config.reference_sample_rate = rate
+    # 0.3 is the model's own default and gave steadier Twi than sherpa's 0.7; a fixed seed makes a word sound
+    # the same every time it is read.
+    ipa = afritts_phonetic().to_ipa(text)
+    config.extra = {"temperature": "0.3", "seed": "7", "max_frames": str(afritts_max_frames(ipa))}
+    audio = tts.generate(ipa, config)
+    # The model has no speed control of its own, so Kasa's rate is applied afterwards, keeping the pitch.
+    return louder(stretch(list(audio.samples), audio.sample_rate, speed)), audio.sample_rate
+
+
+def stretch(samples, rate: int, speed: float):
+    """Faster or slower speech at the same pitch (WSOLA: 40 ms pieces, each laid where it best continues the
+    last one). Pure Python, about 50 ms per second of speech, so it needs no extra libraries."""
+    if abs(speed - 1.0) < 0.04 or len(samples) < rate // 10:
+        return samples
+    import math
+    size = int(rate * 0.04)
+    half = size // 2
+    out_hop = half
+    in_hop = out_hop * speed
+    tolerance = int(rate * 0.008)
+    window = [0.5 - 0.5 * math.cos(2 * math.pi * i / size) for i in range(size)]
+    out = [0.0] * (int(len(samples) / speed) + size * 2)
+    previous = 0  # where the last piece was taken from
+    position = 0.0
+    write = 0
+    n = len(samples)
+    while True:
+        target = int(position)
+        if target + size + tolerance >= n:
+            break
+        best = target
+        if write:
+            natural = previous + half  # what would follow the last piece seamlessly
+            best_score = -1e30
+            for offset in range(-tolerance, tolerance + 1, max(1, rate // 1000)):
+                start = target + offset
+                if start < 0:
+                    continue
+                score = 0.0
+                for i in range(0, half, 4):
+                    score += samples[start + i] * samples[natural + i]
+                if score > best_score:
+                    best_score, best = score, start
+        for i in range(size):
+            out[write + i] += samples[best + i] * window[i]
+        previous = best
+        write += out_hop
+        position += in_hop
+    return out[:write + half]
 
 
 def sentences(text: str, limit: int = 220) -> List[str]:

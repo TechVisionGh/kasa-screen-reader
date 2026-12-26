@@ -58,7 +58,7 @@ class NaturalSpeaker:
 
     # ------------------------------------------------------------------ public
     def speak(self, text: str, rate: int = 0, *, after: bool = False) -> int:
-        if self.voice.model == "nanotwi" and TWI_WORDS is not None:
+        if self.voice.model in ("nanotwi", "afritts") and TWI_WORDS is not None:
             # The Twi voice's own dictionary (twi_words.py): your words, and those learned from Gemini.
             if TWI_LEARNER is not None:
                 try:
@@ -139,6 +139,8 @@ class NaturalSpeaker:
 
     @staticmethod
     def _generate(voice: nv.Voice, text: str, speed: float):
+        if voice.model == "afritts":
+            return nv.afritts_generate(voice, text, speed)
         audio = nv.engine(voice.model).generate(text, sid=voice.speaker, speed=speed)
         if voice.model == "nanotwi":
             return nv.louder(list(audio.samples)), audio.sample_rate
@@ -190,7 +192,7 @@ class NaturalSpeaker:
                 self._making = generation
             try:
                 pieces = nv.sentences(text)
-                if voice.model == "kokoro":
+                if voice.model in ("kokoro", "afritts"):
                     pieces = nv.first_clause_apart(pieces)
                 for piece in pieces:
                     if generation != self._generation:

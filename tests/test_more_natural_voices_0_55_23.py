@@ -10,7 +10,7 @@ class MoreVoices(unittest.TestCase):
         for name in ("Natural Grace, US female, fast", "Natural David, US male, fast",
                      "Natural Cori, British female, fast"):
             self.assertIn(name, names)
-        quick = [v for v in nv.VOICES if v.model != "kokoro"]
+        quick = [v for v in nv.VOICES if v.model not in ("kokoro", "afritts")]
         self.assertEqual(len(quick), 9)  # eight English voices and the Twi voice
         self.assertTrue(all(v.name.endswith(", fast") for v in quick))
         # quick voices come before the slow Kokoro ones, so they are found first
@@ -38,7 +38,7 @@ class MoreVoices(unittest.TestCase):
     def test_every_model_has_files_and_a_part(self):
         for voice in nv.VOICES:
             self.assertIn(voice.model, nv.MODEL_PART)
-            if voice.model not in ("kokoro", "nanotwi"):
+            if voice.model not in ("kokoro", "nanotwi", "afritts"):
                 self.assertIn(voice.model, nv.PIPER_MODELS)
         self.assertEqual(len({v.speaker for v in nv.VOICES if v.model == "libritts"}), 6)
 
