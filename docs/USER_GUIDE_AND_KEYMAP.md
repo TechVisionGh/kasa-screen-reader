@@ -1408,9 +1408,11 @@ built, About Kasa says so.
 
 Kasa settings, Speech, has the same Eloquence controls as NVDA's IBMTTS driver:
 
+- **Language and accent**: choose English (United States) - American English, English (United Kingdom) - British English, or another listed Eloquence dialect; availability depends on the installed ECI voice. Apply or OK restarts Eloquence with the selected language. If it cannot start, Kasa restores the previous language or uses fallback speech.
 - **Sample rate**: 22 kHz (clearest, the new default), 11 kHz (Eloquence's classic sound) or 8 kHz (telephone sound).
   Changing it restarts the voice for a moment.
 - **Head size, inflection, roughness, breathiness**: 0 to 100. -1 keeps the chosen voice's own value. Lower
   roughness and breathiness usually make Eloquence clearer; more inflection makes it less flat.
 
 Your values stay when you change between Reed, Shelley and the other Eloquence voices.
+

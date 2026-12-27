@@ -2875,11 +2875,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not draft.get("voice") or draft.get("voice") not in [v.name for v in _NV if v.model == "afritts"]:
                 draft["voice"] = next(v.name for v in _NV if v.model == "afritts")
             self.log("settings: Africa-TTS chosen; using the downloaded Africa voices")
-        if driver != settings.speech_driver:
+        # Language is an ECI dialect, not the voice name or a pronunciation preset.
+        # Save it before constructing the synthesizer so the new helper loads
+        # the right language and dictionary on its own speech worker.
+        from ..speech.eloquence import DIALECTS
+        previous_language = getattr(settings, "eloquence_language", 65536)
+        language = draft.get("elo_language")
+        language_changed = isinstance(language, int) and language in DIALECTS and language != previous_language
+        if language_changed:
+            settings.eloquence_language = language
+        if driver != settings.speech_driver or (driver == "eloquence" and language_changed):
             started = self.sr.switch_driver(driver)
             self.log(f"settings: synthesizer {driver} requested, {started} started"
                      + (f" ({'; '.join(list(self.sr.speech.recovery_events)[-2:])})" if started != driver else ""))
-            if started != driver:
+            if started != driver and driver == "eloquence" and language_changed:
+                settings.eloquence_language = previous_language
+                restored = self.sr.switch_driver("eloquence")
+                result = ("That Eloquence language could not start. The previous language was restored."
+                          if restored == "eloquence" else
+                          "That Eloquence language could not start. Using fallback speech.")
+            elif started != driver:
                 result = {
                     "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
                                   "running on this computer, with Enable API listener ticked. Kasa kept your usual "
@@ -15415,7 +15430,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     def _eloquence_choices(self, settings) -> dict:
         hz = int(getattr(settings, "eloquence_sample_rate", 22050) or 22050)
         at = self.ELO_RATE_IDS.index(hz) if hz in self.ELO_RATE_IDS else 0
-        return {"elo_rate_labels": list(self.ELO_RATE_LABELS), "elo_rate_ids": list(self.ELO_RATE_IDS),
+        from ..speech.eloquence import DIALECTS
+        languages = dict(DIALECTS)
+        selected = getattr(settings, "eloquence_language", 65536)
+        return {"elo_language_labels": list(languages.values()), "elo_language_ids": list(languages),
+                "elo_language": languages.get(selected, languages[65536]),
+                "elo_rate_labels": list(self.ELO_RATE_LABELS), "elo_rate_ids": list(self.ELO_RATE_IDS),
                 "elo_rate": self.ELO_RATE_LABELS[at],
                 **{f"elo_{k}": int(getattr(settings, f"eloquence_{k}", -1))
                    for k in ("head_size", "inflection", "roughness", "breathiness")}}

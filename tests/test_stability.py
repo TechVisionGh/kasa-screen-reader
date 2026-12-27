@@ -281,6 +281,14 @@ class TestNoSilentStart(unittest.TestCase):
         """The race: the helper answers B and D before speak() returns. Kasa must not stay 'speaking'."""
         from kasa_sr.speech import eloquence
         b = eloquence.EloquenceBackend.__new__(eloquence.EloquenceBackend)
+        import threading
+        from unittest.mock import Mock
+        b._request_lock = threading.Lock()
+        b._request_id = 0
+        b._request_sink = None
+        b._error = None
+        b._proc = Mock()
+        b._proc.poll.return_value = None
         b._speaking = False
         b._last = {"R": None, "P": None, "V": None}
         b._base_pitch = 65
@@ -289,8 +297,9 @@ class TestNoSilentStart(unittest.TestCase):
 
         def send(op, arg=""):
             if op == "S":  # the helper speaks a short word and finishes at once
-                b._speaking = True   # "B"
-                b._speaking = False  # "D"
+                number = arg.split("\t", 1)[0]
+                b._read_event(b._proc, f"E {number} B")
+                b._read_event(b._proc, f"E {number} D mark 1")
         b._send = send
         b.speak("OK", 0, 0)
         self.assertFalse(b.is_speaking())
@@ -323,3 +332,4 @@ class TestArrowKeysStopSpeech(unittest.TestCase):
         rt.sr.settings.interrupt_on_navigation = False
         rt._on_key_event(None, "nav:38")
         self.assertTrue(rt._urgent.empty())
+

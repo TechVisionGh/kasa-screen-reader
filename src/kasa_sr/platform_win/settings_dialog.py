@@ -99,6 +99,7 @@ foreach ($cat in $d.categories) {
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
         $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
+        $eloLanguage = Add-Combo $flow 'Eloquence &language and accent' $d.elo_language_labels $d.elo_language
         $eloRate = Add-Combo $flow 'Eloquence sample r&ate (sound quality)' $d.elo_rate_labels $d.elo_rate
         $eloHead = Add-Number $flow 'Eloquence &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
         $eloInfl = Add-Number $flow 'Eloquence in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
@@ -215,6 +216,7 @@ function Save-Changes {
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
                volume = [int] $volume.Value; boost = [int] $boost.Value; switches = $switches;
+               elo_language = $(if ($eloLanguage.SelectedIndex -ge 0) { [int] $d.elo_language_ids[$eloLanguage.SelectedIndex] } else { 0 });
                elo_rate = $(if ($eloRate.SelectedIndex -ge 0) { [int] $d.elo_rate_ids[$eloRate.SelectedIndex] } else { 0 });
                elo_head_size = [int] $eloHead.Value; elo_inflection = [int] $eloInfl.Value;
                elo_roughness = [int] $eloRough.Value; elo_breathiness = [int] $eloBreath.Value;
@@ -354,3 +356,4 @@ def open_settings(data: dict):
             yield json.loads(line)
     if proc.wait() != 0:
         raise OSError("Windows settings dialog failed")
+

@@ -56,6 +56,10 @@ class TestSettingsMenu(unittest.TestCase):
             "drivers": [{"id": "eloquence", "label": "Eloquence", "voices": ["Reed"], "selected": "Reed"},
                         {"id": "windows", "label": "Windows voices", "voices": ["David"], "selected": "David"}],
             "synth": "Eloquence", "rate": 100, "volume": 75, "boost": 250,
+            "elo_language_labels": ["American English", "British English"], "elo_language_ids": [65536, 65537],
+            "elo_language": "American English",
+            "elo_rate_labels": ["22 kHz", "11 kHz"], "elo_rate_ids": [22050, 11025], "elo_rate": "22 kHz",
+            "elo_head_size": -1, "elo_inflection": -1, "elo_roughness": -1, "elo_breathiness": -1,
             "layouts": ["Caps Lock and Insert", "Insert"], "layout": "Caps Lock and Insert",
             "categories": [{"name": "General", "items": []},
                            {"name": "Speech", "items": [{"label": "Speak emoji", "checked": True,
@@ -73,6 +77,8 @@ class TestSettingsMenu(unittest.TestCase):
         # Build the same native controls as the app without opening a modal window in CI.
         script = _SCRIPT.replace("[void] $f.ShowDialog()", """
             if ($f.AcceptButton -ne $ok -or $f.CancelButton -ne $cancel) { throw 'Missing dialog defaults' }
+            $eloLanguage.SelectedIndex = 1
+            $eloRate.SelectedIndex = 1
             $synth.SelectedIndex = 1
             if ($voice.SelectedItem -ne 'David') { throw 'Voice choices did not follow synthesizer' }
             $rate.Value = 120
@@ -85,6 +91,7 @@ class TestSettingsMenu(unittest.TestCase):
             if ($kasaKey.SelectedIndex -ne 0) { throw 'Desktop layout did not bring Insert' }
             Save-Changes
             $rate.Value = 150
+            $eloLanguage.SelectedIndex = 0
             $f.Dispose()
         """)
         from kasa_sr.platform_win.settings_dialog import powershell_file_command, script_file
@@ -95,6 +102,8 @@ class TestSettingsMenu(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
             "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "boost": 250,
+            "elo_language": 65537, "elo_rate": 11025, "elo_head_size": -1, "elo_inflection": -1,
+            "elo_roughness": -1, "elo_breathiness": -1,
             "switches": {"speak_emoji": False}, "punctuation": "most", "line_length": 100, "category": "Speech",
             "profile": "navigator", "profile_layout": "desktop", "modifier": "insert",
             "duck_mode": None, "split_mode": None,  # no ducking choices in this data: nothing changes (0.55.32)
@@ -107,3 +116,4 @@ class TestSettingsMenu(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

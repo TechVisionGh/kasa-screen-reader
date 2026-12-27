@@ -41,6 +41,11 @@ class SpeechBackend:
     # Drivers that track submitted work synchronously may report completion
     # immediately, even for a very short utterance.
     immediate_completion_status = False
+    scoped_audio_events = False
+
+    def set_event_sink(self, sink) -> None:
+        """Capture this sink when submitting audio; never look it up in an old callback."""
+        self._event_sink = sink
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
         raise NotImplementedError
@@ -339,15 +344,26 @@ class BackendWorker:
         on_idle: Optional[Callable[["BackendWorker", int], None]] = None,
         hang_timeout_s: float = 2.0,
         poll_s: float = 0.04,
+        on_event: Optional[Callable] = None,
     ) -> None:
         self.factory = factory
         self.on_idle = on_idle
+        self.on_event = on_event
+        self._events = queue.SimpleQueue()
+        self._dispatch_id = 0
+        self._chunks = []
+        self._chunk_index = 0
+        self._onset_seen = False
+        self._progress_deadline = float("inf")
+        self._progress_parts = []
+        self._progress_index = -1
         # The longest a phrase may count as "speaking": 3 s plus 1/8 s a letter (slower than any voice reads).
         self.max_extra_s = 3.0
         self.max_s_per_char = 0.125
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s
         self._q: "queue.Queue[tuple]" = queue.Queue()
+        self._wake = threading.Event()
         self._submit_lock = threading.Lock()
         self._generation = 0
         self._active_generation = 0
@@ -371,6 +387,7 @@ class BackendWorker:
         if not self._ready.wait(timeout=5.0):
             self.start_error = "Speech backend did not finish starting."
             self._stop.set()
+            self._wake.set()
 
     # ---------------------------------------------------------------- public API
     def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False,
@@ -383,6 +400,7 @@ class BackendWorker:
                 self._drain_pending()
             queued_at = time.perf_counter() if TRACE is not None else None
             self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at, progress))
+            self._wake.set()
 
     def cancel(self) -> None:
         with self._submit_lock:
@@ -390,12 +408,14 @@ class BackendWorker:
                 return
             self._generation += 1
             self._drain_pending()
-            self._q.put(("cancel", time.perf_counter() if TRACE is not None else None))
+            self._q.put(("cancel", time.perf_counter() if TRACE is not None else None, self._generation))
+            self._wake.set()
 
     def _submit(self, cmd: tuple) -> None:
         with self._submit_lock:
             if not self._stop.is_set():
                 self._q.put(cmd)
+                self._wake.set()
 
     def pause(self) -> None:
         self._submit(("pause",))
@@ -408,6 +428,45 @@ class BackendWorker:
 
     def set_volume(self, volume: int) -> None:
         self._submit(("volume", int(volume)))
+
+    def is_current_event(self, generation: int) -> bool:
+        with self._submit_lock:
+            return not self._stop.is_set() and generation == self._generation
+
+    def _bind_events(self, generation: int) -> None:
+        self._dispatch_id += 1
+        dispatch = self._dispatch_id
+        bind = getattr(self.backend, "set_event_sink", None)
+        if callable(bind):
+            def emit(kind, value=None):
+                self._events.put((generation, dispatch, kind, value))
+                self._wake.set()
+            bind(emit)
+        self._onset_seen = False
+
+    def _drain_events(self) -> None:
+        while True:
+            try:
+                generation, dispatch, kind, value = self._events.get_nowait()
+            except queue.Empty:
+                return
+            if dispatch != self._dispatch_id or not self.is_current_event(generation):
+                continue
+            if kind == "onset":
+                self._onset_seen = True
+            elif kind == "progress" and self._progress_parts:
+                if not isinstance(value, int) or not self._progress_index < value < len(self._progress_parts):
+                    continue
+                self._progress_index = value
+                if value + 1 < len(self._progress_parts):
+                    self._progress_deadline = time.monotonic() + self._max_segment_seconds(
+                        self._progress_parts[value + 1], self._chunk_params[0])
+                else:
+                    self._progress_deadline = time.monotonic() + self.max_extra_s
+            elif kind == "failure":
+                self.start_error = "Speech driver reported audio failure"
+            if self.on_event:
+                self.on_event(self, generation, kind, value)
 
     def is_current_idle(self, generation: int) -> bool:
         # Called under the engine lock, the same lock used to submit announcements.
@@ -430,6 +489,7 @@ class BackendWorker:
             self._stop.set()
             self._generation += 1
             self._q.put(("close",))
+            self._wake.set()
 
     # ------------------------------------------------------------------- worker
     def _drain_pending(self) -> None:
@@ -471,8 +531,13 @@ class BackendWorker:
             return
         self._ready.set()
         while not self._stop.is_set():
+            # Audio callbacks and commands wake the owner directly. Only active,
+            # unpaused playback needs periodic device-status checks.
+            if self._q.empty() and self._events.empty():
+                self._wake.wait(self.poll_s if self._speaking and not self._paused else None)
+            self._wake.clear()
             try:
-                cmd = self._q.get(timeout=self.poll_s)
+                cmd = self._q.get_nowait()
             except queue.Empty:
                 cmd = None
             if self._stop.is_set():
@@ -489,6 +554,9 @@ class BackendWorker:
                     self._busy_since = None
                 if cmd[0] == "close":
                     break
+            self._drain_events()
+            if self.start_error:
+                break
             if self._speaking and not self._paused and self._q.empty():
                 # Do not query a slow driver for status while newer speech/control commands already wait.
                 # This call is also driver code (e.g. SAPI COM). A hung status query must
@@ -503,7 +571,16 @@ class BackendWorker:
                     self._busy_since = None
                 if self._stop.is_set():
                     break
-                if still and time.monotonic() > getattr(self, "_speak_deadline", float("inf")):
+                self._drain_events()
+                if self.start_error:
+                    break
+                missing_audio = (getattr(self.backend, "scoped_audio_events", False) is True
+                                 and getattr(self.backend, "reports_first_audio", False) is True
+                                 and not self._onset_seen)
+                if not self.is_current_event(self._active_generation):
+                    continue
+                deadline = min(getattr(self, "_speak_deadline", float("inf")), self._progress_deadline)
+                if (still or missing_audio) and time.monotonic() > deadline:
                     self.timed_out_generation = self._active_generation
                     # Merely marking idle leaves some engines speaking forever. Cancel on the owning
                     # worker; a blocked cancel is visible to the same watchdog as a blocked speak.
@@ -515,9 +592,19 @@ class BackendWorker:
                         break
                     finally:
                         self._busy_since = None
-                    still = False
-                    _trace(f"speech: {self.backend_name} still said speaking after "
-                           f"{time.monotonic() - self._speak_started:.1f}s, moving on")
+                    tracked = bool(self._chunks or self._progress_parts)
+                    self._chunks = []
+                    self._speaking = False
+                    if getattr(self.backend, "scoped_audio_events", False) is True or tracked:
+                        self.start_error = "Speech playback timed out"
+                    if self.on_idle:
+                        try:
+                            self.on_idle(self, self._active_generation)
+                        except Exception:
+                            pass
+                    if self.start_error:
+                        break
+                    continue
                 if still and not self._seen_speaking:
                     self._seen_speaking = True
                     submitted_at = getattr(self, "_speech_submitted_at", None)
@@ -526,7 +613,24 @@ class BackendWorker:
                         _trace(f"speech timing: driver reported speaking after {elapsed:.0f} ms")
                 # Async engines may report "not speaking" for a moment before audio starts.
                 started_long_ago = time.monotonic() - self._speak_started > self.start_grace_s
-                if not still and self._q.empty() and (self._seen_speaking or started_long_ago):
+                if not still and not missing_audio and self._q.empty() and (self._seen_speaking or started_long_ago):
+                    if self._chunks and self.is_current_event(self._active_generation):
+                        if self.on_event:
+                            self.on_event(self, self._active_generation, "progress", self._chunk_index)
+                        if self._chunk_index + 1 < len(self._chunks):
+                            if not self.is_current_event(self._active_generation):
+                                continue
+                            self._chunk_index += 1
+                            self._busy_since = time.monotonic()
+                            try:
+                                self._speak_segment(self._chunks[self._chunk_index], *self._chunk_params)
+                            except Exception as exc:
+                                self.start_error = f"segment failed: {type(exc).__name__}"
+                                break
+                            finally:
+                                self._busy_since = None
+                            continue
+                    self._chunks = []
                     self._speaking = False
                     self._idle_since = time.monotonic()
                     took = time.monotonic() - self._speak_started
@@ -563,29 +667,24 @@ class BackendWorker:
             # Counted from the last phrase too: speech that was cut off never reached "idle", so every phrase after
             # it was logged as "first phrase after 500 s quiet".
             self._idle_since = time.monotonic()
-            self._last_len = len(cmd[1] or "")
-            dispatch_at = time.perf_counter() if self._speech_submitted_at is not None else None
-            if len(cmd) > 4 and cmd[4] and hasattr(b, "speak_after"):
-                b.speak_after(cmd[1], cmd[2], cmd[3])  # after what is playing, never cutting it off
-            elif len(cmd) > 7 and cmd[7] and hasattr(b, "speak_progress"):
-                b.speak_progress(cmd[1], cmd[2], cmd[3])  # reports each sentence as it is heard
-            else:
-                b.speak(cmd[1], cmd[2], cmd[3])
-            self._speaking = True
-            self._seen_speaking = False
-            # No phrase can take longer than this, even at the slowest rate: past it, the engine's "still
-            # speaking" is wrong and Kasa moves on, so queued speech is never held up for ever.
-            slow_rate_factor = max(1.0, 3 ** (-cmd[2] / 10.0))
-            # Voices that build the audio first (natural voices) get the time they need to build it too.
-            build_s = getattr(b, "build_seconds_per_char", 0.0)
-            build_s = float(build_s) if isinstance(build_s, (int, float)) else 0.0
-            self._speak_deadline = (time.monotonic() + self.max_extra_s
-                                    + len(cmd[1] or "") * (self.max_s_per_char * slow_rate_factor + build_s))
-            self._speak_started = time.monotonic()
-            if dispatch_at is not None:
-                elapsed = (dispatch_at - self._speech_submitted_at) * 1000
-                _trace(f"speech timing: driver dispatch after {elapsed:.0f} ms")
+            self._chunks = []
+            self._progress_parts = []
+            self._progress_deadline = float("inf")
+            self._progress_index = -1
+            self._chunk_index = 0
+            if len(cmd) > 7 and cmd[7] and not hasattr(b, "speak_progress") and not cmd[4]:
+                from ..reading.reading_tools import sentences
+                self._chunks = sentences(cmd[1])
+            if len(cmd) > 7 and cmd[7] and hasattr(b, "speak_progress") and not cmd[4]:
+                from ..reading.reading_tools import sentences
+                self._progress_parts = sentences(cmd[1])
+            self._chunk_params = (cmd[2], cmd[3])
+            text = self._chunks[0] if self._chunks else cmd[1]
+            self._speak_segment(text, cmd[2], cmd[3], after=cmd[4],
+                                progress=bool(len(cmd) > 7 and cmd[7] and not self._chunks))
         elif name == "cancel":
+            self._chunks = []
+            self._bind_events(cmd[2])
             b.cancel()
             if len(cmd) > 1 and cmd[1] is not None:
                 elapsed = (time.perf_counter() - cmd[1]) * 1000
@@ -607,6 +706,7 @@ class BackendWorker:
                 if self._speaking and paused_at is not None:
                     elapsed = max(0.0, time.monotonic() - paused_at)
                     self._speak_deadline += elapsed
+                    self._progress_deadline += elapsed
                     self._speak_started += elapsed
                 self._pause_started = None
                 self._paused = False
@@ -614,3 +714,29 @@ class BackendWorker:
             self.selected_voice = b.select_voice(cmd[1])
         elif name == "volume":
             b.set_volume(cmd[1])
+
+
+
+    def _max_segment_seconds(self, text, rate):
+        slow_rate_factor = max(1.0, 3 ** (-rate / 10.0))
+        build_s = getattr(self.backend, "build_seconds_per_char", 0.0)
+        build_s = float(build_s) if isinstance(build_s, (int, float)) else 0.0
+        return self.max_extra_s + len(text or "") * (self.max_s_per_char * slow_rate_factor + build_s)
+
+    def _speak_segment(self, text, rate, pitch, *, after=False, progress=False) -> None:
+        b = self.backend
+        self._bind_events(self._active_generation)
+        self._last_len = len(text or "")
+        dispatch_at = time.perf_counter() if self._speech_submitted_at is not None else None
+        if after and hasattr(b, "speak_after"):
+            b.speak_after(text, rate, pitch)
+        elif progress and hasattr(b, "speak_progress"):
+            b.speak_progress(text, rate, pitch)
+        else:
+            b.speak(text, rate, pitch)
+        self._speaking = True
+        self._seen_speaking = False
+        self._speak_started = time.monotonic()
+        self._speak_deadline = self._speak_started + self._max_segment_seconds(text, rate)
+        if dispatch_at is not None:
+            _trace(f"speech timing: driver dispatch after {(dispatch_at - self._speech_submitted_at) * 1000:.0f} ms")

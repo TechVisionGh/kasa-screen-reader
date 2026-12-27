@@ -416,6 +416,10 @@ def _session_timeout(payload: str) -> float:
     try:
         request = json.loads(payload)
         prompt = request.get("prompt", "")
+        if request.get("emulate"):
+            # Test/emulation launches System.Speech and builds a large grammar
+            # on shared CI hardware; this is not the live microphone deadline.
+            return 60.0
         short = bool(request.get("commands") or request.get("confirm") or request.get("activate"))
     except (ValueError, AttributeError):
         prompt, short = "", False
@@ -448,3 +452,4 @@ def _listen_cancellable(args, payload, flags, canceled, wake) -> str | None:
             if process.poll() is None:
                 process.kill()
                 process.wait()
+

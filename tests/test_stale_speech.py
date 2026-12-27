@@ -116,13 +116,16 @@ class TestBackendPauseRecovery(unittest.TestCase):
 
         worker = BackendWorker.__new__(BackendWorker)
         worker.backend = Mock()
+        worker._dispatch_id = 0
+        worker._active_generation = 0
         worker._paused = False
         worker._speaking = True
         worker.max_extra_s = 3
         worker.max_s_per_char = 0.125
         worker._execute(("pause",))
-        worker._execute(("speak", "Focused control", 0, 0, False))
-        self.assertEqual(worker.backend.method_calls, [call.pause(), call.resume(), call.speak("Focused control", 0, 0)])
+        worker._execute(("speak", "Focused control", 0, 0, False, 1, None, False))
+        self.assertEqual([c for c in worker.backend.method_calls if c[0] != "set_event_sink"],
+                         [call.pause(), call.resume(), call.speak("Focused control", 0, 0)])
         self.assertFalse(worker._paused)
 
     def test_cancel_clears_backend_pause_even_without_explicit_resume(self):
@@ -131,10 +134,13 @@ class TestBackendPauseRecovery(unittest.TestCase):
 
         worker = BackendWorker.__new__(BackendWorker)
         worker.backend = Mock()
+        worker._dispatch_id = 0
+        worker._active_generation = 0
         worker._paused = True
         worker._speaking = True
-        worker._execute(("cancel",))
-        self.assertEqual(worker.backend.method_calls, [call.cancel(), call.resume()])
+        worker._execute(("cancel", None, 1))
+        self.assertEqual([c for c in worker.backend.method_calls if c[0] != "set_event_sink"],
+                         [call.cancel(), call.resume()])
         self.assertFalse(worker._paused)
         self.assertFalse(worker._speaking)
 
@@ -178,3 +184,4 @@ class TestSpeechViewer(unittest.TestCase):
             lines = path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 1)
             self.assertTrue(lines[0].endswith(" Current alert"))
+
