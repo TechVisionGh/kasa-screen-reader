@@ -1021,3 +1021,7 @@ Kasa avoids unnecessary speech resets and skips abandoned speech after you move 
 ## 0.57.6 (27 December 2026)
 
 Kasa announces charger and network changes, improves WhatsApp sender names and chat activity, and listens more reliably to voice commands. Kasa Academy has clearer lesson controls; Object presentation offers four progress bar update modes.
+
+## 0.57.7 (27 December 2026)
+
+WhatsApp arrow navigation stays quiet when no message can be reached, including at the start or end of a chat. Kasa still recovers navigation when another message is available, without repeating a slow WhatsApp warning.
