@@ -19,6 +19,13 @@ class TestWhatsAppCalls(unittest.TestCase):
         for aid in ("voice-message", "call-history", "video-call-settings", "voice-call123"):
             self.assertEqual(call_control_label("", aid), "")
 
+    def test_call_metadata_disagreement_and_state_changes(self):
+        self.assertEqual(call_control_label("Call button", "StartGroupAudioCall"), "Group voice call")
+        self.assertEqual(call_control_label("", "VoiceCallButton", "Group voice call"), "Group voice call")
+        self.assertEqual(call_control_label("", "VideoCallButton", "Voice call"), "Call")
+        self.assertEqual(call_control_label("", "VoiceCallButton", "End call"), "End call")
+        self.assertEqual(call_control_label("", "VideoCallButton", legacy_name="Answer call"), "Answer call")
+
     def test_missed(self):
         self.assertEqual(call_words("Missed voice call", ["10:42 AM"]), ("Missed voice call, at 10:42 AM", True))
 
