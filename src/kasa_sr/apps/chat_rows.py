@@ -39,11 +39,11 @@ def strip_ui_tail(text: str) -> str:
 
 OUTGOING_LABEL = re.compile(r"^(?:you\s*[:,]|(?:message )?sent by you\b)", re.IGNORECASE)
 SENT_ROW_LABEL = re.compile(
-    r"^you\s+(?P<body>.+\s+\d{1,2}:[0-5]\d(?:\s*[AP]M)?)\s+(?:sent|delivered|read|pending)$",
+    r"^you\s+(?P<body>.+\s+\d{1,2}:[0-5]\d(?:\s*[AP]M)?)\s+(?P<status>sent|delivered|read|pending|failed)$",
     re.IGNORECASE | re.DOTALL,
 )
 MESSAGE_TIME = re.compile(r"\b[0-2]?\d:[0-5]\d\b")
-STATUS_WORDS = {"read", "delivered", "sent", "pending", "msg-dblcheck", "msg-check", "msg-time"}
+STATUS_WORDS = {"read", "delivered", "sent", "pending", "msg-dblcheck", "msg-check", "msg-time", "msg-error"}
 
 ACTIVITY_STATUS = re.compile(
     r"^(?:(?P<sender>[^\r\n]+?)\s+(?:(?:is|are)\s+)?)?"
@@ -307,7 +307,21 @@ def row_message(key: str, label: str, classes: str = "", parent_classes: Iterabl
     if msg is None:
         return None
     from dataclasses import replace
-    return replace(msg, reactions=reactions_of(controls, texts))
+    status = ""
+    if not msg.incoming:
+        raw = USAGE_HINT.sub("", label or "").strip(" ,.;")
+        match = SENT_ROW_LABEL.fullmatch(raw) or re.search(
+            r"\b\d{1,2}:[0-5]\d(?:\s*[AP]M)?[ ,]+(?P<status>sent|delivered|read|pending|failed)$",
+            raw, re.IGNORECASE)
+        if match:
+            status = match["status"].casefold()
+        icon_status = {"msg-time": "pending", "msg-check": "sent", "msg-dblcheck": "delivered",
+                       "msg-error": "failed"}
+        for item in controls:
+            marker = icon_status.get((item or "").strip().casefold())
+            if marker:
+                status = marker
+    return replace(msg, reactions=reactions_of(controls, texts), delivery_status=status)
 
 
 def _row_message(key: str, label: str, classes: str, parent_classes: Iterable[str],
@@ -326,6 +340,9 @@ def _row_message(key: str, label: str, classes: str, parent_classes: Iterable[st
     if sent_label and direction is not True:
         direction = False
         value = "You: " + sent_label["body"]
+    elif direction is False or OUTGOING_LABEL.match(value):
+        value = re.sub(r"(\b\d{1,2}:[0-5]\d(?:\s*[AP]M)?)[ ,]+(?:sent|delivered|read|pending|failed)$",
+                       r"\1", value, flags=re.IGNORECASE)
     call = call_words(value, texts, controls)
     if call is not None:  # calls show in the chat as a row with no message text: say what happened
         words, call_in = call
@@ -360,8 +377,8 @@ HIDE_SENDER_NUMBERS = True
 # WhatsApp also puts no-break spaces and direction marks inside the number, which a plain space does not match.
 _ODD_SPACE = re.compile("[\u00a0\u2007\u2009\u202f]")
 _MARKS = "[\u200e\u200f\u202a-\u202e\u2066-\u2069]*"
-_PHONE = _MARKS + r"\+\d{1,3}(?:[ -]?\d){6,14}" + _MARKS
-_NAME = r"[^\r\n+:\d\s~,][^\r\n+:\s~,]*(?:[ \t][^\r\n+:\s~,]+){0,4}?"
+_PHONE = _MARKS + r"\+\d(?:[ \-()\u200e\u200f\u202a-\u202e\u2066-\u2069]*\d){6,14}(?!\d|:\d)" + _MARKS
+_NAME = r"[^\r\n+:\d\s~,][^\r\n+:\s~,]*(?:[ \t][^\r\n+:\s~,]+){0,9}?"
 _START = r"(?:^|(?<=, ))"  # the start of the label, or of a part after the group or chat name
 _SENDER_NUMBER = re.compile(
     _START + r"(?P<lead>maybe[ \t]+|~[ \t]*)(?P<name>" + _NAME + r")[ \t,]*" + _PHONE + r"(?P<sep>[ \t,:]*)",
@@ -374,6 +391,26 @@ _QUOTED_SENDER = re.compile(
     r"(?P<lead>\b(?:quoted message from|replying to|reply to)[ \t]+)(?:maybe[ \t]+|~[ \t]*)?"
     r"(?:(?P<name>" + _NAME + r")[ \t,]*)?" + _PHONE + r"(?:[ \t,]*(?:maybe[ \t]+|~[ \t]*)(?P<after>" + _NAME + r"))?",
     re.IGNORECASE)
+
+
+# Unmarked sender metadata is recognised when a parenthesised phone
+# number is followed by an explicit sender boundary.
+_PAREN_SENDER = re.compile(
+    _START + r"(?P<name>" + _NAME + r")[ \t]+\(" + _PHONE + r"\)[ \t]*(?P<sep>:|$)",
+    re.IGNORECASE)
+_SENDER_ONLY = re.compile(r"^(?:maybe[ \t]+|~[ \t]*)?(?P<name>" + _NAME
+                          + r")[ \t,]+\(?" + _PHONE + r"\)?$", re.IGNORECASE)
+
+
+def clean_sender_identity(name: str, hide: Optional[bool] = None) -> str:
+    """A provider's sender-name field, not a message body."""
+    if not (HIDE_SENDER_NUMBERS if hide is None else hide) or not name:
+        return name
+    text = _ODD_SPACE.sub(" ", name).translate(DIRECTION_MARKS).strip()
+    match = _SENDER_ONLY.fullmatch(text)
+    if match:
+        return match["name"].strip()
+    return hide_sender_number(name, hide=hide)
 
 
 def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
@@ -391,6 +428,7 @@ def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
         return f"{m['name'].strip()}: " if rest_follows else m["name"].strip()
 
     out = _SENDER_NUMBER.sub(name_first, plain)
+    out = _PAREN_SENDER.sub(lambda m: m["name"].strip() + (":" if m["sep"] else ""), out)
     out = _NUMBER_THEN_NAME.sub("", out)
 
     def quoted(m: "re.Match[str]") -> str:

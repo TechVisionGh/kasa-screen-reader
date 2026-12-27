@@ -3534,19 +3534,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.chat.invalidate()  # what is on screen now counts as read: no burst of old messages
         return f"{label} {'on' if value else 'off'}."
 
-    def _chat_speak(self, text: str, urgent: bool) -> None:
+    def _chat_speak(self, text: str, urgent: bool) -> bool:
         """New messages and "Ama is typing" in the open WhatsApp chat. They cut into your own typing (owner, 26
         December): now they wait until you stop typing or using the computer, as NVDA and JAWS do. "Is typing"
-        while you type is dropped (it is old news by the time you stop), unless it came with a message."""
+        while you type is deferred by the monitor and retried only if the next snapshot still reports it."""
         engine = self.sr.speech
         wait = bool(getattr(self.sr.settings, "notifications_wait_for_typing", True))
-        if wait and urgent and engine.typing_or_active() and text.strip().endswith(("typing", "typing.",
-                                                                                     "recording", "recording.")):
-            return
+        if wait and urgent and engine.typing_or_active():
+            return False
         chat = getattr(self, "chat", None)
         engine.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name="WhatsApp chat announcements",
                      defer_if_busy=not urgent, hold_while_typing=wait, notice_source="whatsapp",
                      conversation=(getattr(chat, "title", "") or "") if chat is not None else "")
+        return True
 
     def _chat_changed(self, old: str, new: str) -> None:
         self._wa_chat_generation = getattr(self, "_wa_chat_generation", 0) + 1  # conversation identity
