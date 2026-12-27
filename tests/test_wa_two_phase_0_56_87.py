@@ -107,16 +107,24 @@ class ArrowsAddUp(unittest.TestCase):
 
 
 class VerifiedBoundary(unittest.TestCase):
-    """0.56.88 (Batch 2 fix 2): "End of messages" only when the helper confirms nothing is beyond."""
+    """Failed ordinary arrows are silent, regardless of direction or timeout; real moves still recover."""
 
-    def test_edge_said_only_when_verified(self):
-        slow = ["Not moved yet, WhatsApp is slow. Press again."]  # 0.56.94: told, never an edge
-        for reason, said in (("edge", ["End of messages."]), ("time limit", slow), ("no list", [])):
-            client = FakeClient()
-            rt = runtime(client)
-            WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
-            client.callbacks[1]({"ok": True, "found": False, "reason": reason})
-            self.assertEqual(rt.said, said, reason)
+    def test_no_move_is_silent_at_both_edges_and_on_timeout(self):
+        for up in (True, False):
+            for reason in ("edge", "time limit", "too slow", "unreadable", "too far", "no list"):
+                with self.subTest(up=up, reason=reason):
+                    client = FakeClient()
+                    rt = runtime(client)
+                    WindowsRuntime._wa_move_in_helper(rt, up, None,
+                        edge_words="Top of loaded messages." if up else "End of messages.")
+                    client.callbacks[1]({"ok": True, "found": False, "reason": reason})
+                    self.assertEqual(rt.said, [])
+                    self.assertEqual(len(client.sent), 1)
+                    self.assertIsNone(rt._wa_helper_request)
+                    self.assertEqual(rt._wa_pending_steps, (0, 0))
+                    self.assertTrue(any(reason in line for line in rt.logs))
+                    self.assertTrue(move(rt, up))
+                    self.assertEqual(client.sent[-1][1], "wa_find")
 
     def test_message_beyond_means_moving_not_an_edge(self):
         client = FakeClient()
@@ -128,7 +136,7 @@ class VerifiedBoundary(unittest.TestCase):
 
 
 class Degraded(unittest.TestCase):
-    def test_resting_helper_means_no_search_and_one_announcement(self):
+    def test_resting_helper_means_no_search_or_announcement(self):
         rt = runtime(None)
         import sys
         real = sys.platform
@@ -138,7 +146,7 @@ class Degraded(unittest.TestCase):
             self.assertTrue(move(rt))
         finally:
             sys.platform = real
-        self.assertEqual(len(rt.said), 1)
+        self.assertEqual(rt.said, [])
         self.assertTrue(all("does not search WhatsApp itself" in line for line in rt.logs))
 
 
