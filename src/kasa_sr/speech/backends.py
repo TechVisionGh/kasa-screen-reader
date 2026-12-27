@@ -363,6 +363,7 @@ class BackendWorker:
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s
         self._q: "queue.Queue[tuple]" = queue.Queue()
+        self._wake = threading.Event()
         self._submit_lock = threading.Lock()
         self._generation = 0
         self._active_generation = 0
@@ -386,6 +387,7 @@ class BackendWorker:
         if not self._ready.wait(timeout=5.0):
             self.start_error = "Speech backend did not finish starting."
             self._stop.set()
+            self._wake.set()
 
     # ---------------------------------------------------------------- public API
     def speak(self, text: str, rate: int = 0, pitch: int = 0, interrupt: bool = True, after: bool = False,
@@ -398,6 +400,7 @@ class BackendWorker:
                 self._drain_pending()
             queued_at = time.perf_counter() if TRACE is not None else None
             self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at, progress))
+            self._wake.set()
 
     def cancel(self) -> None:
         with self._submit_lock:
@@ -406,11 +409,13 @@ class BackendWorker:
             self._generation += 1
             self._drain_pending()
             self._q.put(("cancel", time.perf_counter() if TRACE is not None else None, self._generation))
+            self._wake.set()
 
     def _submit(self, cmd: tuple) -> None:
         with self._submit_lock:
             if not self._stop.is_set():
                 self._q.put(cmd)
+                self._wake.set()
 
     def pause(self) -> None:
         self._submit(("pause",))
@@ -433,7 +438,10 @@ class BackendWorker:
         dispatch = self._dispatch_id
         bind = getattr(self.backend, "set_event_sink", None)
         if callable(bind):
-            bind(lambda kind, value=None: self._events.put((generation, dispatch, kind, value)))
+            def emit(kind, value=None):
+                self._events.put((generation, dispatch, kind, value))
+                self._wake.set()
+            bind(emit)
         self._onset_seen = False
 
     def _drain_events(self) -> None:
@@ -481,6 +489,7 @@ class BackendWorker:
             self._stop.set()
             self._generation += 1
             self._q.put(("close",))
+            self._wake.set()
 
     # ------------------------------------------------------------------- worker
     def _drain_pending(self) -> None:
@@ -522,8 +531,13 @@ class BackendWorker:
             return
         self._ready.set()
         while not self._stop.is_set():
+            # Audio callbacks and commands wake the owner directly. Only active,
+            # unpaused playback needs periodic device-status checks.
+            if self._q.empty() and self._events.empty():
+                self._wake.wait(self.poll_s if self._speaking and not self._paused else None)
+            self._wake.clear()
             try:
-                cmd = self._q.get(timeout=self.poll_s)
+                cmd = self._q.get_nowait()
             except queue.Empty:
                 cmd = None
             if self._stop.is_set():

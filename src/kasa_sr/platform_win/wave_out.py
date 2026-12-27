@@ -12,6 +12,16 @@ import threading
 import time
 from typing import List, Tuple
 
+# A sleeping audio endpoint can mute the first few samples after a long quiet
+# interval. Pad just that transition, never every navigation key or sentence.
+IDLE_LEAD_IN_S = 0.08
+IDLE_THRESHOLD_S = 20.0
+
+
+def idle_lead_in_bytes(rate: int, quiet_seconds: float) -> bytes:
+    return bytes(round(rate * IDLE_LEAD_IN_S) * 2) if quiet_seconds >= IDLE_THRESHOLD_S else b""
+
+
 WAVE_MAPPER = 0xFFFFFFFF  # the device index that means "the system's current default output"
 
 # The output device chosen in settings, by its winmm name ("" = system default). open_output() reads this so
@@ -89,6 +99,10 @@ class SilentOut:
             start = max(time.monotonic(), self._until)
             self._until = start + len(pcm) / 2 / self.rate
 
+    def queued_ahead_seconds(self) -> float:
+        with self._lock:
+            return self._paused_left if self._paused_left is not None else max(0.0, self._until - time.monotonic())
+
     def busy(self) -> bool:
         with self._lock:
             if self._paused_left is not None:
@@ -165,6 +179,7 @@ class WaveOut:  # pragma: no cover - Windows only
             raise OSError(f"Windows could not open the audio output ({result}).")
         self._queued: List[tuple] = []  # (header, buffer): both must stay alive until played
         self._lock = threading.Lock()
+        self._estimated_end = time.monotonic()
 
     def _collect(self) -> None:
         keep = []
@@ -181,6 +196,9 @@ class WaveOut:  # pragma: no cover - Windows only
         ctypes = self._ctypes
         with self._lock:
             self._collect()
+            now = time.monotonic()
+            if not self._queued:
+                pcm = idle_lead_in_bytes(self.rate, now - self._estimated_end) + pcm
             buf = ctypes.create_string_buffer(pcm, len(pcm))
             hdr = self._Hdr(ctypes.cast(buf, ctypes.c_void_p), len(pcm), 0, None, 0, 0)
             if self._winmm.waveOutPrepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
@@ -188,7 +206,14 @@ class WaveOut:  # pragma: no cover - Windows only
             if self._winmm.waveOutWrite(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
                 raise RuntimeError("Audio buffer submission failed")
+            self._estimated_end = max(now, self._estimated_end) + len(pcm) / (2 * self.rate)
             self._queued.append((hdr, buf))
+
+    def queued_ahead_seconds(self) -> float:
+        """Queued future audio, excluding the currently playing (possibly long) buffer."""
+        with self._lock:
+            self._collect()
+            return sum(hdr.dwBufferLength for hdr, _ in self._queued[1:]) / (2 * self.rate)
 
     def busy(self) -> bool:
         with self._lock:
@@ -202,9 +227,13 @@ class WaveOut:  # pragma: no cover - Windows only
     def resume(self) -> None:
         with self._lock:
             self._winmm.waveOutRestart(self._handle)
+            if self._queued:
+                self._estimated_end = time.monotonic() + sum(hdr.dwBufferLength for hdr, _ in self._queued) / (2 * self.rate)
 
     def stop(self) -> None:
         with self._lock:
+            if self._queued:
+                self._estimated_end = time.monotonic()
             self._winmm.waveOutReset(self._handle)  # marks every queued buffer done at once
             self._collect()
 
@@ -218,3 +247,4 @@ def open_output(rate: int):
     if sys.platform == "win32":
         return WaveOut(rate, resolve_output_index(_preferred_device_name))
     return SilentOut(rate)
+

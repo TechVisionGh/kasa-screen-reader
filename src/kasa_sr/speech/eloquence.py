@@ -143,6 +143,7 @@ public static class KasaEciHost {
     // Underrun (Batch 3A): the card has played everything while Eloquence is still producing the phrase: a break
     // you hear in the middle. Reported once per dry spell as "UR".
     static bool dry = false;
+    static DateTime lastAudioActivity = DateTime.UtcNow;
     static System.Collections.Generic.List<long[]> heardMarks = new System.Collections.Generic.List<long[]>();
     static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
     static System.Collections.Generic.Dictionary<int, int> sentenceMarks = new System.Collections.Generic.Dictionary<int, int>();
@@ -156,6 +157,7 @@ public static class KasaEciHost {
         }
     }
     static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
+        bool wasPlaying = pending.Count > 0;
         for (int i = pending.Count - 1; i >= 0; i--) {
             WaveHdr wh = (WaveHdr)Marshal.PtrToStructure(pending[i][0], typeof(WaveHdr));
             if ((wh.dwFlags & 1) != 0) {  // WHDR_DONE
@@ -164,6 +166,7 @@ public static class KasaEciHost {
                 buffersDone++;
             }
         }
+        if (wasPlaying && pending.Count == 0) lastAudioActivity = DateTime.UtcNow;
         for (int i = 0; i < heardMarks.Count; ) {
             if (heardMarks[i][1] <= buffersDone) { heardNow.Enqueue((int)heardMarks[i][0]); heardMarks.RemoveAt(i); }
             else i++;
@@ -192,19 +195,24 @@ public static class KasaEciHost {
     static int onsetMs;
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
-        int bytes = nSamples * 2;
-        IntPtr data = Marshal.AllocHGlobal(bytes);
-        short[] t = lut;
-        if (t != null) {
-            if (boosted.Length < nSamples) boosted = new short[nSamples];
-            for (int i = 0; i < nSamples; i++) boosted[i] = t[eciBuf[i] + 32768];
-            Marshal.Copy(boosted, 0, data, nSamples);
-        } else Marshal.Copy(eciBuf, 0, data, nSamples);
-        IntPtr hdr = Marshal.AllocHGlobal(hdrSize);
-        WaveHdr wh = new WaveHdr(); wh.lpData = data; wh.dwBufferLength = (uint)bytes;
-        Marshal.StructureToPtr(wh, hdr, false);
         lock (waveLock) {
             Reclaim();
+            // 80 ms of silence only after 20 seconds with no audio. Preserve
+            // the first letters while the endpoint wakes; no continuous keepalive.
+            int lead = pending.Count == 0 && (DateTime.UtcNow - lastAudioActivity).TotalSeconds >= 20 ? 882 * 2 : 0;
+            int bytes = nSamples * 2 + lead;
+            IntPtr data = Marshal.AllocHGlobal(bytes);
+            IntPtr samples = IntPtr.Add(data, lead);
+            if (lead > 0) Marshal.Copy(new byte[lead], 0, data, lead);
+            short[] t = lut;
+            if (t != null) {
+                if (boosted.Length < nSamples) boosted = new short[nSamples];
+                for (int i = 0; i < nSamples; i++) boosted[i] = t[eciBuf[i] + 32768];
+                Marshal.Copy(boosted, 0, samples, nSamples);
+            } else Marshal.Copy(eciBuf, 0, samples, nSamples);
+            IntPtr hdr = Marshal.AllocHGlobal(hdrSize);
+            WaveHdr wh = new WaveHdr(); wh.lpData = data; wh.dwBufferLength = (uint)bytes;
+            Marshal.StructureToPtr(wh, hdr, false);
             if (waveOutPrepareHeader(waveOut, hdr, hdrSize) != 0) {
                 audioFailed = true; Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
             }
@@ -617,6 +625,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                         sink("cancel", time.perf_counter() - self._cancel_at)
                     self._cancel_at = None
                 self._note_end(event)
+                if sink and event != "D stop":
+                    sink("done")
 
     def _send_request(self, op: str, text: str = "") -> None:
         import time

@@ -27,11 +27,12 @@ class EciHostCompiles(unittest.TestCase):
 
 class EciHostReportsSoundStart(unittest.TestCase):
     def test_onset_line_is_sent_and_read(self):
-        self.assertIn('Say("O " + onsetMs)', HOST_SCRIPT)
+        self.assertIn('Say("E " + request + " O " + onsetMs)', HOST_SCRIPT)
         import inspect
         from kasa_sr.speech import eloquence
-        self.assertIn('line.startswith("O ")', inspect.getsource(eloquence))
+        self.assertIn('event.startswith("O ")', inspect.getsource(eloquence))
 
 
 if __name__ == "__main__":
     unittest.main()
+

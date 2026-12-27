@@ -53,6 +53,7 @@ class NaturalSpeaker:
         self._cache_bytes = 0
         self._last_slow_note = 0.0
         self._lock = threading.Lock()
+        self._capacity_wake = threading.Event()
         self._thread = threading.Thread(target=self._run, name="kasa-natural-voice", daemon=True)
         self._thread.start()
 
@@ -78,6 +79,7 @@ class NaturalSpeaker:
             generation = self._generation
             self._pending += 1
             self._jobs.put((generation, text, rate, self.voice, event_sink))
+            self._capacity_wake.set()
         return generation
 
     def stop(self) -> None:
@@ -86,6 +88,7 @@ class NaturalSpeaker:
             self._drain()
             for out in self._outputs.values():
                 out.stop()
+            self._capacity_wake.set()
 
     def pause(self) -> None:
         """Shift: hold the voice where it is. Sentences still being made wait behind it."""
@@ -97,6 +100,7 @@ class NaturalSpeaker:
     def resume(self) -> None:
         with self._lock:
             self._resume_outputs()
+            self._capacity_wake.set()
 
     def _resume_outputs(self) -> None:  # called with the lock held
         if self._paused:
@@ -158,6 +162,8 @@ class NaturalSpeaker:
 
     CACHE_MAX_LETTERS = 80
     CACHE_MAX_BYTES = 24 * 1024 * 1024
+    CACHE_MAX_ENTRIES = 512
+    MAX_AUDIO_AHEAD_S = 4.0
 
     def _build(self, voice: nv.Voice, piece: str, rate: int):
         """16 bit audio for one sentence: from the cache when this exact phrase was built before."""
@@ -176,13 +182,26 @@ class NaturalSpeaker:
             audio = len(pcm) / 2 / max(1, sample_rate)
             _trace(f"natural voice: {voice.name} took {took:.1f}s to build {len(piece)} letters "
                    f"({audio:.1f}s of speech)")
-        if len(piece) <= self.CACHE_MAX_LETTERS:
+        if pcm and len(piece) <= self.CACHE_MAX_LETTERS and len(pcm) <= self.CACHE_MAX_BYTES:
             self._cache[key] = (pcm, sample_rate)
             self._cache_bytes += len(pcm)
-            while self._cache_bytes > self.CACHE_MAX_BYTES and self._cache:
+            while (self._cache_bytes > self.CACHE_MAX_BYTES or len(self._cache) > self.CACHE_MAX_ENTRIES) and self._cache:
                 _, (old, _) = self._cache.popitem(last=False)
                 self._cache_bytes -= len(old)
         return pcm, sample_rate
+
+    def _wait_for_capacity(self, generation: int) -> bool:
+        """Keep a small playback runway, not an entire document's PCM in memory."""
+        while True:
+            with self._lock:
+                if generation != self._generation:
+                    return False
+                ahead = sum(getattr(out, "queued_ahead_seconds", lambda: 0.0)()
+                            for out in self._outputs.values())
+                if not self._paused and ahead < self.MAX_AUDIO_AHEAD_S:
+                    return True
+                self._capacity_wake.clear()
+            self._capacity_wake.wait(0.05)
 
     def _run(self) -> None:
         while True:
@@ -197,7 +216,7 @@ class NaturalSpeaker:
                 if voice.model in ("kokoro", "afritts"):
                     pieces = nv.first_clause_apart(pieces)
                 for index, piece in enumerate(pieces):
-                    if generation != self._generation:
+                    if not self._wait_for_capacity(generation):
                         break
                     pcm, sample_rate = self._build(voice, piece, rate)
                     if not pcm:

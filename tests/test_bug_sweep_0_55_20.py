@@ -175,13 +175,20 @@ class EloquenceStopNeverFails(unittest.TestCase):
             def poll(self):
                 return 1
 
+        import threading
         backend = EloquenceBackend.__new__(EloquenceBackend)
+        backend._request_lock = threading.Lock()
+        backend._request_id = 0
+        backend._request_sink = None
+        backend._error = None
         backend._proc = DeadProc()
         backend._speaking = True
         backend.cancel()
         backend.pause()
         backend.resume()
-        self.assertFalse(backend.is_speaking())
+        self.assertFalse(backend._speaking)
+        with self.assertRaises(RuntimeError):
+            backend.is_speaking()  # a dead helper is a recovery condition, not successful playback
 
     def test_broken_pipe_is_quiet(self):
         from kasa_sr.speech.eloquence import EloquenceBackend
@@ -199,7 +206,12 @@ class EloquenceStopNeverFails(unittest.TestCase):
             def poll(self):
                 return None
 
+        import threading
         backend = EloquenceBackend.__new__(EloquenceBackend)
+        backend._request_lock = threading.Lock()
+        backend._request_id = 0
+        backend._request_sink = None
+        backend._error = None
         backend._proc = LiveProc()
         backend._speaking = True
         backend.cancel()
@@ -208,3 +220,4 @@ class EloquenceStopNeverFails(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
