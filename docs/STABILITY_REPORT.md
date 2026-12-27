@@ -811,3 +811,16 @@ names stand) and the rest came out empty: steps 2 and 3 were never read.
 **Fix.** The button names (only "Context menu / Message options for message from …" and a "React" right after the
 time) are removed before anything else, in what is spoken, in recognising Read more and in lining up the parts. A
 message ending with the real word "react" keeps it. Regression tests use the exact shape from the log.
+
+## Live test 2 on the owner's computer (27 December, 08:16) and fix (0.56.97)
+
+**Test.** In the same group, about 20 fast Down presses, then 20 fast Up presses. **Result: failed.** WhatsApp's own
+arrows did not move between messages, and Kasa said nothing for the whole burst.
+
+**Cause.** The safety net found the next message every time, but its focus move was always refused as "window
+changed": Kasa sends the app's window (WhatsApp's web engine window counted as WhatsApp's), while the helper
+compared it with the raw foreground window, which is the web engine's. The two never matched. In all of the
+owner's logs the helper never moved once ("helper moved" appears 0 times; "window changed" 14 times).
+
+**Fix.** The helper names the window in front exactly as Kasa does. A test guards it. The rule itself stays: if you
+really switch windows or minimise, Kasa never moves focus.

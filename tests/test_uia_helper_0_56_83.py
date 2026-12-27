@@ -538,3 +538,14 @@ class RealHelperOnWindows(unittest.TestCase):
             except OSError:
                 pass
             proc.wait(10)
+
+
+class HelperNamesTheWindowLikeKasa(unittest.TestCase):
+    """Live test, 27 December 08:16: the helper compared the raw foreground window with the app window Kasa sent,
+    so every move answered "window changed". It must name the window as Kasa does."""
+
+    def test_uses_kasas_window_mapping(self):
+        from unittest import mock
+        from kasa_sr.platform_win import uia_helper, winevents
+        with mock.patch.object(winevents, "foreground_window", return_value=4242):
+            self.assertEqual(uia_helper.foreground_hwnd(), 4242)
