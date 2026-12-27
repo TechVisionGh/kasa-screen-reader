@@ -13663,7 +13663,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 hold["rest"] = rest
                 hold["done"].set()
                 from ..apps.wa_reading import fingerprint as _fp
-                self._wa_read_from_cache = (_fp(node.name or ""), time.monotonic())
+                self._wa_read_from_cache = (_fp(node.name or ""), time.monotonic(), cached)
                 self.log("whatsapp: long message read from what Kasa already opened")
 
         def run() -> None:
@@ -13871,9 +13871,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if extra:
                 self.sr.speech.speak(extra, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
             full = more
+            self._wa_remember_full(getattr(self, "_wa_stage_label", "") or full, full)
 
     def _expand_and_read_now(self, reader, row, short_label: str, press: bool, focus_row: bool, guard, hold) -> None:
-        from ..apps.chat_rows import rest_after_expand, tidy_row_for_speech, without_read_more
+        from ..apps.chat_rows import hide_sender_number, rest_after_expand, tidy_row_for_speech, without_read_more
         from ..apps.chat_rows import has_read_more
         from ..apps.wa_expansion import FAILED_WORDS, ExpansionController
         reader.last_read_more = ""
@@ -13952,6 +13953,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     text = ""
             # Otherwise the start is already being read: the rest follows it (below), never thrown away.
         if press and full:
+            self._wa_stage_label = short_label  # later stages are remembered under the message as first seen
             self._read_more_stages(reader, row, full, guard, keys_at_start)
         if press and not focus_row:
             if (self._last_any_key() > keys_at_start or not self._window_still_in_front(window_at_start)
@@ -13973,7 +13975,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from_cache = getattr(self, "_wa_read_from_cache", None)
         if (text and not focus_row and from_cache and from_cache[0] == _fp(short_label)
                 and time.monotonic() - from_cache[1] < 20):
-            text = ""  # already read whole from what Kasa opened before: never twice
+            # Already read from what Kasa opened before: only what this press opened beyond it, never twice.
+            text = hide_sender_number(rest_after_expand(from_cache[2], full)) if len(full) > len(from_cache[2]) + 20 \
+                else ""
         if not text:
             return
         if text:

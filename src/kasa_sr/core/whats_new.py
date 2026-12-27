@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.93": "WhatsApp: when a very long message opens in several Read more steps, Kasa now reads only the new part instead of starting again. Pictures and emoji no longer make Kasa say object replacement character.",
     "0.56.92": "WhatsApp Read more works again. Since 0.56.90 Kasa sometimes threw away the opened text as if it belonged to another message, so only the start was read.",
     "0.56.91": "Kasa now notices when a voice goes silent while it should be speaking, restarts only that voice and says the phrase again. If it has to use another voice it tells you once. Speech breaks are now measured and their causes logged.",
     "0.56.90": "WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.",

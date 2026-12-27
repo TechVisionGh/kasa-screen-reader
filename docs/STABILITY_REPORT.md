@@ -728,3 +728,15 @@ cut label and the opened label *start*, but WhatsApp's label starts differently 
 expansion looked like another message and only the start was read. The check now compares words: the text is
 called stale only when fewer than 4 in 10 of the cut message's words are in the opened text (and never with fewer
 than 5 words to judge). A test with a differently starting opened label guards it.
+
+## Read more in stages, and object characters (0.56.93, test build first)
+
+- **Restart at the second Read more.** For very long messages WhatsApp opens the text in stages. Kasa found where
+  the part already heard ended by its exact letters; when the stage showed the start differently, or pictures and
+  emoji appeared as object characters in one and not the other, nothing matched and the whole message was read
+  again (owner, 27 December, 02:10). The heard part is now found by its last words (12, 9, 6 or 4), at the place
+  it should end, and only the rest is read. Messages Kasa opened before are remembered with every stage, and a
+  press after reading from memory reads only what goes beyond it.
+- **"Object replacement character".** U+FFFC stands for a picture or emoji WhatsApp draws itself; it is now never
+  spoken.
+- Released to the owner as a test build before it goes to main, at his request.

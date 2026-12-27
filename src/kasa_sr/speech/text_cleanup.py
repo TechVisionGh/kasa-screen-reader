@@ -12,7 +12,9 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_INVISIBLE = re.compile("[­​‌‍‎‏⁠﻿‪-‮⁦-⁩]")
+# U+FFFC (object replacement) holds the place of a picture or emoji WhatsApp draws itself: it was read out as
+# "object replacement character" (owner, 27 December). It carries no words, so it is never spoken.
+_INVISIBLE = re.compile("[\ufffc­​‌‍‎‏⁠﻿‪-‮⁦-⁩]")
 _SPACES = re.compile("[  -   　]")
 _TYPO = {
     "‘": "'", "’": "'", "‚": "'", "‛": "'", "“": '"', "”": '"', "„": '"',
