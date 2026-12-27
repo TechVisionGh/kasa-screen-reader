@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.56.98": "WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.",
     "0.56.97": "WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.",
     "0.56.96": "WhatsApp: a very long message opened in several Read more steps is now read to its end, and Kasa no longer reads Context menu for message from, or React, after the time.",
     "0.56.95": "WhatsApp: the review keys now read inside a message by letter, word, line and paragraph, and say Top of message or End of message only at its real edge. Messages whose lines WhatsApp runs together are matched and continued correctly.",

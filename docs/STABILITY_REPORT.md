@@ -824,3 +824,9 @@ owner's logs the helper never moved once ("helper moved" appears 0 times; "windo
 
 **Fix.** The helper names the window in front exactly as Kasa does. A test guards it. The rule itself stays: if you
 really switch windows or minimise, Kasa never moves focus.
+
+## Held Enter on a message (0.56.98)
+
+The owner's log (27 December, 13:36) shows Enter on a message held down: Windows repeated it about 30 times a
+second and Kasa opened the message's menu for Reply 40 times in one second before the reply finally opened. The
+same WhatsApp message command (reply, menu, copy) within 0.7 s is now taken as the key repeating and swallowed.
