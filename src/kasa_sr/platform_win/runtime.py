@@ -4432,6 +4432,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 from .winevents import foreground_window
                 action = ("vdj_load_context", foreground_window(), self._key_event_sequence)
             elif gesture and gesture.startswith("wa:"):
+                if gesture in ("wa:reply", "wa:menu", "wa:copy"):
+                    # Holding Enter repeats it about 30 times a second: each one opened the message's menu again
+                    # (owner's log, 27 December 13:36: 40 presses in one second). The same command within 0.7 s is
+                    # the key repeating, not a new press: it is swallowed.
+                    now = time.monotonic()
+                    last = getattr(self, "_wa_last_command", ("", 0.0))
+                    self._wa_last_command = (gesture, now)
+                    if last[0] == gesture and now - last[1] < 0.7:
+                        return
                 from .winevents import foreground_window
                 action = ("wa_context", foreground_window(), self._focus_node(), self._last_key_time)
             elif gesture and gesture.startswith("browse:"):

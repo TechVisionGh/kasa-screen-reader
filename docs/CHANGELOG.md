@@ -985,3 +985,7 @@ WhatsApp: a very long message opened in several Read more steps is now read to i
 ## 0.56.97 (27 December 2026)
 
 WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.
+
+## 0.56.98 (27 December 2026)
+
+WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.
