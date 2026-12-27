@@ -115,7 +115,7 @@ class TestWakeAndLatency(unittest.TestCase):
         self.assertFalse(rt.sr.settings.assistant_wake_phrase)
 
     def test_command_timeout_is_shorter_than_wake_or_dictation(self):
-        self.assertEqual(od._session_timeout(json.dumps({"commands": ["type something"]})), 15)
+        self.assertEqual(od._session_timeout(json.dumps({"commands": ["type something"]})), 20)
         self.assertEqual(od._session_timeout(json.dumps({"confirm": True})), 15)
         self.assertEqual(od._session_timeout(json.dumps({"wake": True})), 35)
         self.assertEqual(od._session_timeout("{}"), 35)
