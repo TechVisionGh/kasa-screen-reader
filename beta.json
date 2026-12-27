@@ -1,10 +1,10 @@
 {
-  "version": "0.57.0",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.0/KasaSetup-0.57.0-x64.exe",
-  "sha256": "78c17db60b5d886e8879c7e3f3cbd9ba7b5c1f19debc6bf1c8de2609d8286c8b",
-  "notes": "WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.",
+  "version": "0.57.1",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.1/KasaSetup-0.57.1-x64.exe",
+  "sha256": "2f6c6fc1dfcb1fa0b0600c72c5f036386993eb683213c3e01e93774a9db59477",
+  "notes": "WhatsApp: Kasa plus Control plus Alt plus R now goes on in the whole long message from the sentence you last heard, also when you press it while the message is being read.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.0/KasaSetup-0.57.0-x86.exe",
-    "sha256": "742ad1edf40649a8f4b8ae55ce35e7bb53ffba494756e54db64fd38ffd010456"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.1/KasaSetup-0.57.1-x86.exe",
+    "sha256": "802adfdadb3d447c3ae21fe28423dd079b6e7e5fe77b17c0e4c92c85962684d0"
   }
 }
