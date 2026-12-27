@@ -62,30 +62,40 @@ def _find(seq: List[str], words: List[str], start: int = 0) -> int:
 
 
 def verify_expansion(before: str, after: str) -> str:
-    """Is ``after`` this message, opened? Ordered anchors, not word overlap (third senior review): runs of five
-    words from the start, the middle and the end of the cut message must appear in the opened text, in that
-    order. "same": two or more anchors in order. "other": none found. "unsure": one, or too little to judge.
-    Word overlap alone never decides; an unsure answer keeps the text, since throwing a real expansion away
-    loses the message (owner, 27 December)."""
-    cut = content_words(before)
-    cut = cut[:-1] if len(cut) > 6 else cut  # the last word may be cut in the middle
-    opened = content_words(after)
-    if len(cut) < 8 or not opened:
+    """Is ``after`` this message, opened? Ordered anchors, not word overlap (third senior review): three stretches
+    of 24 letters from the start, the middle and the end of the cut message must appear in the opened text, in that
+    order. Letters only, so line breaks WhatsApp leaves out of one of the two ("word" + "word" run together),
+    punctuation and emoji never decide. "same": two or more anchors in order. "other": none anywhere. "unsure":
+    one, or too little to judge. An unsure answer keeps the text: throwing a real expansion away loses the message
+    (owner, 27 December)."""
+    cut = "".join(content_words(before))
+    cut = cut[:-6] if len(cut) > 60 else cut  # the last word may be cut in the middle
+    opened = "".join(content_words(after))
+    n = 24
+    if len(cut) < 2 * n or not opened:
         return "unsure"
-    n = 5
     mid = len(cut) // 2 - n // 2
     anchors = [cut[:n], cut[mid:mid + n], cut[-n:]]
     found, at = 0, 0
     for anchor in anchors:
-        i = _find(anchor, opened, at)
+        i = opened.find(anchor, at)
         if i >= 0:
             found += 1
             at = i + n
     if found >= 2:
         return "same"
-    if found == 0 and not any(_find(a, opened) >= 0 for a in anchors):
+    if not any(a in opened for a in anchors):
         return "other"
     return "unsure"
+
+
+def anchor_hits(before: str, after: str) -> int:
+    """How many of the three anchors are found (for the log: counts only, never text)."""
+    cut = "".join(content_words(before))
+    cut = cut[:-6] if len(cut) > 60 else cut
+    opened = "".join(content_words(after))
+    n, mid = 24, len(cut) // 2 - 12
+    return sum(1 for a in (cut[:n], cut[mid:mid + n], cut[-n:]) if a and a in opened)
 
 
 def _other_message(before: str, after: str) -> bool:

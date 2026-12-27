@@ -470,6 +470,26 @@ def rest_after_expand(short: str, full: str) -> str:
                 return ""
             rest = full[spans[at].start():].strip()
             return rest if len(rest) >= 3 else ""
+    # Words did not line up (WhatsApp ran two lines' words together in one of the texts): line up the letters.
+    letters = [(i, c) for i, c in enumerate(full.casefold()) if c.isalnum()]
+    squashed = "".join(c for _, c in letters)
+    heard_sq = "".join(ch for ch in head.casefold() if ch.isalnum())
+    if len(heard_sq) >= 30 and squashed:
+        anchor = heard_sq[-34:-4]  # the last letters may be a word cut in the middle
+        expected = len(heard_sq) - 4
+        places, i = [], squashed.find(anchor)
+        while i >= 0:
+            places.append(i)
+            i = squashed.find(anchor, i + 1)
+        if len(places) == 1 or (places and min(abs(p + len(anchor) - expected) for p in places) < 40):
+            end = min(places, key=lambda p: abs(p + len(anchor) - expected)) + len(anchor)
+            if end >= len(letters):
+                return ""
+            pos = letters[end][0]
+            while pos > 0 and not full[pos - 1].isspace():
+                pos -= 1  # start at the beginning of the word the cut fell in
+            rest = full[pos:].strip()
+            return rest if len(rest) >= 3 else ""
     return full
 
 

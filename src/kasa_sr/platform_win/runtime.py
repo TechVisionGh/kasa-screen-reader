@@ -3507,6 +3507,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             controller.cancel_all()  # nothing pending belongs to the new conversation
         self._wa_message_session = None  # Continue Reading never reads another chat's message
         self.__dict__.pop("_wa_full_texts", None)  # opened messages belong to their own conversation
+        self.__dict__.pop("_wa_buffers", None)
         dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
         if dropped:
             self.log(f"whatsapp: chat changed, {dropped} old announcement(s) dropped")
@@ -13646,8 +13647,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             return ""
         full, edited = entry if isinstance(entry, tuple) else (entry, False)
         if edited != self._wa_edited(label) or verify_expansion(label, full) != "same":
+            from ..apps.wa_expansion import anchor_hits
             cache.pop(key, None)
-            self.log("whatsapp: remembered text no longer matches the message (edited or rebuilt): opened again")
+            self.log(f"whatsapp: remembered text no longer matches the message (edited {edited}/"
+                     f"{self._wa_edited(label)}, anchors {anchor_hits(label, full)} of 3): opened again")
             return ""
         return full
 
@@ -15014,6 +15017,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(getattr(getattr(self, "sr", None), "security", None), "private_mode", False):
             self.say("Protected input.", SpeechPriority.KEYBOARD_NAV)
             return
+        if unit != "page" and self._wa_review(unit, step, edge, presses):
+            return
         target = None
         if self._active_profile() == "navigator":
             self._navigator_start(reader)
@@ -15064,6 +15069,68 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         elif presses == 2:
             text = spell(text)
         self.say(text.strip() or "blank", SpeechPriority.KEYBOARD_NAV)
+
+    def _wa_message_buffer(self, node):
+        """The logical reading buffer of the WhatsApp message you are on (third senior review): the full text
+        when Kasa opened it (and it still matches), else what WhatsApp shows. Kept per message, so your place
+        inside it stays while you read; rebuilt with the place kept when Read more brings more."""
+        from ..apps.chat_rows import has_read_more, tidy_row_for_speech, without_read_more
+        from ..apps.wa_buffer import MessageBuffer
+        from ..apps.wa_reading import fingerprint as _fp
+        label = node.name or ""
+        full = self._wa_full_cached(label)
+        text = full or without_read_more(tidy_row_for_speech(label))
+        text = text.replace("\ufffc", "").strip()
+        if not text:
+            return None
+        complete = bool(full) or not has_read_more(label)
+        buffers = self.__dict__.setdefault("_wa_buffers", {})
+        key = (getattr(self, "_wa_chat_generation", 0), _fp(label))
+        buf = buffers.get(key)
+        if buf is None:
+            buf = MessageBuffer(text, complete)
+        elif buf.text != text:
+            buf = buf.grown(text, complete)
+        buffers.pop(key, None)
+        buffers[key] = buf
+        while len(buffers) > 40:
+            buffers.pop(next(iter(buffers)))
+        return buf
+
+    def _wa_review(self, unit: str, step: int, edge: str, presses: int = 1) -> bool:
+        """Review keys on a WhatsApp message read inside it from Kasa's copy, without asking WhatsApp each step
+        and without moving focus. False when you are not on a message (the usual review is used)."""
+        try:
+            node = self._focus_node()
+        except Exception:
+            return False
+        if node is None or "whatsapp" not in (getattr(node, "app_name", "") or "").casefold() \
+                or not self._is_wa_message(node, True):
+            return False
+        buf = self._wa_message_buffer(node)
+        if buf is None:
+            return False
+        from ..reading.reading_tools import phonetic, spell
+        if edge in ("start", "end", "top", "bottom"):
+            text, moved = buf.edge(edge in ("end", "bottom")), True
+            unit = "char"
+        elif step:
+            text, moved = buf.move(unit, step)
+        else:
+            text, moved = buf.current(unit), True
+        if not moved:
+            self.say(text, SpeechPriority.KEYBOARD_NAV)
+            return True
+        if unit == "char":
+            ch = text[:1]
+            text = (f"{ord(ch)} decimal, {ord(ch):X} hexadecimal" if ch and presses >= 3 else
+                    phonetic(ch) if presses == 2 else speakable_char(ch) if ch else "blank")
+        elif presses >= 3:
+            text = ", ".join(phonetic(c) for c in text[:120] if not c.isspace())
+        elif presses == 2:
+            text = spell(text)
+        self.say(text.strip() or "blank", SpeechPriority.KEYBOARD_NAV)
+        return True
 
     def _reader_info(self, what: str) -> str:
         b = self.buffer

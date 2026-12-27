@@ -781,3 +781,18 @@ before changing anything.
 
 **Not yet done:** the logical message buffer (character, word, line and paragraph navigation inside a message),
 loopback audio measurements, and reproducing each of the owner's failed acceptance tests on the latest build.
+
+## Logical message buffer and letter-level matching (0.56.95, test build, not on main)
+
+- **Logical message buffer** (`apps/wa_buffer.py`). The review keys on a WhatsApp message read inside it by
+  letter, word, line and paragraph from Kasa's copy (the verified full text when Kasa opened it, else what WhatsApp
+  shows), without asking WhatsApp for each step and without moving focus. The place is kept per message, and kept
+  when Read more brings more. Lines are the message's own lines; with no line breaks a line is a sentence (screen
+  wrapping is not known). "Top of message" and "End of message" are said only when you try to go past them, and a
+  message still behind Read more says so instead of claiming its end.
+- **Letter-level anchors.** The owner's log showed every remembered message failing its check. The most likely
+  cause is that WhatsApp runs the words of two lines together in one of the two texts, so word runs never line up.
+  Anchors (start, middle, end) are now 24 letters long and compared on letters only. The heard part of a staged
+  message is lined up the same way when its words do not line up, instead of reading the whole message again.
+  The log now gives how many anchors matched (counts only).
+- **Tested on the owner's computer** (see the next section).

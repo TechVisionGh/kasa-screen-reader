@@ -973,3 +973,7 @@ WhatsApp: when a very long message opens in several Read more steps, Kasa now re
 ## 0.56.94 (27 December 2026)
 
 WhatsApp: Kasa checks an opened message more carefully, stays quiet only for its own Read more and not for your keys, and no longer reads remembered text after a message was edited. If WhatsApp is too slow to move, Kasa tells you.
+
+## 0.56.95 (27 December 2026)
+
+WhatsApp: the review keys now read inside a message by letter, word, line and paragraph, and say Top of message or End of message only at its real edge. Messages whose lines WhatsApp runs together are matched and continued correctly.

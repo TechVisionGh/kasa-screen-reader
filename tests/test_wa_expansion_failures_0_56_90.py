@@ -30,9 +30,12 @@ class Failures(unittest.TestCase):
         self.assertEqual(self.c.result("k", BEFORE, None, True), wx.FAILED)
 
     def test_stale_content_is_not_an_expansion(self):
-        self.c.begin("k", BEFORE)
-        other = "Kofi: Something completely different that is much longer than the message was before."
-        self.assertEqual(self.c.result("k", BEFORE, other, False), wx.GONE)
+        before = ("Ama: The meeting moved to Friday and everyone must bring the reports, the budget and the "
+                  "seating plan for the guests… Read more 10:42")
+        self.c.begin("k", before)
+        other = ("Kofi: Something completely different about the football match on Saturday evening at the "
+                 "stadium with all our friends and family members, and then dinner at the new place in town afterwards. 11:05")
+        self.assertEqual(self.c.result("k", before, other, False), wx.GONE)
         self.assertFalse(self.c.is_complete("k"))
 
     def test_expanded_visually_but_not_in_uia(self):
