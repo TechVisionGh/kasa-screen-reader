@@ -957,3 +957,7 @@ Kasa now measures how quickly it speaks when you move with the arrow keys and ho
 ## 0.56.90 (26 December 2026)
 
 WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.
+
+## 0.56.91 (27 December 2026)
+
+Kasa now notices when a voice goes silent while it should be speaking, restarts only that voice and says the phrase again. If it has to use another voice it tells you once. Speech breaks are now measured and their causes logged.

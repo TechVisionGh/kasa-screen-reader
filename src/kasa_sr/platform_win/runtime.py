@@ -16271,6 +16271,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if msg:
                     self.log(msg)
                     health.note_repair("speech_engine")
+                notice = getattr(speech, "fallback_notice", None)
+                if notice:
+                    speech.fallback_notice = None
+                    self.say(notice, SpeechPriority.DIRECT_REQUEST)  # once per stand-in voice (Batch 3C)
                 worker = speech.worker
                 if getattr(speech, "_recovery_token", None) is not None:
                     if getattr(speech, "_explicit_change", False):
@@ -16399,6 +16403,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr.speech.on_spoken = self._on_spoken  # braille and remote help follow what Kasa says
         sr.speech.on_typing_report = self.log  # counts and timings only, never what was typed
         sr.speech.on_navigation_report = self.log
+        sr.speech.on_continuity_report = self.log  # counts and timings only (Batch 3A)
         self._apply_typing_pause()
         if not secure:
             self._start_audio_mix()

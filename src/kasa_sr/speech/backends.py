@@ -287,6 +287,19 @@ def cancel_done(seconds: float) -> None:
             pass
 
 
+#: Called when the sound card ran out of audio in the middle of a phrase (Eloquence "UR").
+UNDERRUN = None
+
+
+def underrun() -> None:
+    hook = UNDERRUN
+    if hook is not None:
+        try:
+            hook()
+        except Exception:
+            pass
+
+
 #: Called with n when sentence n of a phrase spoken with progress has been HEARD (Eloquence's played-buffer check).
 SPEECH_PROGRESS = None
 
