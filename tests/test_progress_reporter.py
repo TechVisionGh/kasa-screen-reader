@@ -32,13 +32,14 @@ class ProgressReporterTests(unittest.TestCase):
 
     def test_done_said_once_at_hundred(self):
         self.r.update("b", "90%", beep=False, speak=True)
-        self.assertEqual(self.r.update("b", "100%", beep=False, speak=True), [("say", "Done")])
+        self.assertEqual(self.r.update("b", "100%", beep=False, speak=True), [("say", "100 percent. Done.")])
         self.assertEqual(self.r.update("b", "100%", beep=False, speak=True), [])
 
-    def test_beep_only_says_done_at_hundred(self):
+    def test_beep_only_plays_completion_tone_at_hundred(self):
         self.r.update("b", "50%", beep=True, speak=False)
         self.c.t = 5.0
-        self.assertIn(("say", "Done"), self.r.update("b", "100%", beep=True, speak=False))
+        self.assertEqual(self.r.update("b", "100%", beep=True, speak=False), [("beep", 10)])
+        self.assertEqual(self.r.update("b", "100%", beep=True, speak=False), [])
 
     def test_both_modes_beep_and_speak(self):
         out = self.r.update("b", "30%", beep=True, speak=True)

@@ -62,7 +62,8 @@ class Courses(unittest.TestCase):
         self.assertGreaterEqual(len(a.COURSES), 8)
         ids = [u.id for _, u in a.all_units()]
         self.assertEqual(len(ids), len(set(ids)), "unit ids are unique")
-        self.assertEqual(len(a.COURSES[0].units), 20)  # the whole Getting started guide is in
+        self.assertEqual([u.id for u in a.COURSES[0].units[:20]], [f"start-{i:02d}" for i in range(1, 21)])
+        self.assertEqual(a.COURSES[0].units[20].id, "start-progress")
         for course in a.COURSES:
             for unit in course.units:
                 for q in unit.quiz:
@@ -144,7 +145,7 @@ class ProgressTests(unittest.TestCase):
         self.assertIn("Keyboard and typing", text)
         data = a.window_data(a.Progress(self.path))
         self.assertEqual(len(data["units"]), len(a.COURSES))
-        self.assertEqual(len(data["texts"][0]), 20)
+        self.assertEqual(len(data["texts"][0]), 21)
 
 
 class WindowScripts(unittest.TestCase):
