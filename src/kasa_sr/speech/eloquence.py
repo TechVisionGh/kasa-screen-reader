@@ -317,7 +317,7 @@ public static class KasaEciHost {
         // break up in small gaps while typing (owner, 25 December).
         // A named device that disappeared must use the default buffered route,
         // rather than silently bypassing Kasa's waveOut clarity and progress features.
-        bool mapper = devIndex < 0 && !string.IsNullOrEmpty(device);
+        bool mapper = device == "default" || (devIndex < 0 && !string.IsNullOrEmpty(device));
         if (devIndex >= 0 || mapper) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
@@ -327,6 +327,7 @@ public static class KasaEciHost {
                 woRes = waveOutOpen(out wo, mapper ? 0xFFFFFFFFu : (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
                 if (woRes != 0 && !mapper) {
                     woRes = waveOutOpen(out wo, 0xFFFFFFFFu, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                    if (woRes == 0) { devIndex = -1; mapper = true; }
                 }
                 if (woRes == 0) {
                     waveOut = wo;
