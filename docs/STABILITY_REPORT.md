@@ -796,3 +796,18 @@ loopback audio measurements, and reproducing each of the owner's failed acceptan
   message is lined up the same way when its words do not line up, instead of reading the whole message again.
   The log now gives how many anchors matched (counts only).
 - **Tested on the owner's computer** (see the next section).
+
+## Live test 1 on the owner's computer (27 December, 08:08) and fix (0.56.96)
+
+**Test.** A three-step Read more message (880, then 3,945, 7,017 and 8,623 letters) in a group, read without
+pressing anything. **Result: failed.** The first 3,883 letters were read whole in 143.7 s, then nothing more.
+
+**Cause, from the log and the speech viewer.** Newer WhatsApp adds the names of the buttons inside a message to its
+text after the time: "… Read more 08:01 Context menu for message from <sender> React". (1) Kasa read these words
+out. (2) With them at the end, "Read more" was no longer recognised as the end of the cut text, so when the next
+steps opened, the part already heard was lined up with the very end of the opened text (where the same button
+names stand) and the rest came out empty: steps 2 and 3 were never read.
+
+**Fix.** The button names (only "Context menu / Message options for message from …" and a "React" right after the
+time) are removed before anything else, in what is spoken, in recognising Read more and in lining up the parts. A
+message ending with the real word "react" keeps it. Regression tests use the exact shape from the log.

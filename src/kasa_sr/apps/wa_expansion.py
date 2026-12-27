@@ -40,7 +40,8 @@ def content_words(label: str) -> List[str]:
     """The message's own words, without what WhatsApp adds around them: the sender label at the start, the
     "Read more" control, the time and delivery ticks at the end. Only those exact patterns are taken off, so a
     word of the message itself is never dropped (third senior review)."""
-    text = (label or "").replace("\ufffc", " ")
+    from .chat_rows import strip_ui_tail
+    text = strip_ui_tail((label or "").replace("\ufffc", " "))
     text = _SENDER.sub("", text, count=1)
     text = _READ_MORE.sub(" ", text)
     text = text.rstrip()

@@ -35,3 +35,25 @@ class ObjectCharacter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ButtonNamesInTheText(unittest.TestCase):
+    """Owner, 27 December 08:08: newer WhatsApp puts its buttons' names after the time; the rest of a three-step
+    message was never read, and "Context menu for message from ..." was read out."""
+
+    CUT = ('Jopafada: Note THE SHRINE IN THE BACKYARD my story. He walked into the yard and said. "... Read more '
+           '08:01 Context menu for message from Jopafada React')
+
+    def test_read_more_still_recognised(self):
+        from kasa_sr.apps.chat_rows import has_read_more
+        self.assertTrue(has_read_more(self.CUT))
+
+    def test_button_names_never_spoken(self):
+        from kasa_sr.apps.chat_rows import tidy_row_for_speech
+        said = tidy_row_for_speech("Hello there my friend 08:01 Context menu for message from Ama React")
+        self.assertEqual(said, "Hello there my friend 08:01")
+        self.assertEqual(tidy_row_for_speech("Please react"), "Please react")  # a real word is kept
+
+    def test_next_stage_reads_on(self):
+        more = self.CUT.replace(' "... Read more', '" Then the night came and the shrine began to glow brightly.')
+        self.assertTrue(rest_after_expand(self.CUT, more).startswith("Then the night came"))
