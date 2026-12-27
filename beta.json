@@ -1,10 +1,10 @@
 {
-  "version": "0.56.97",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.97/KasaSetup-0.56.97-x64.exe",
-  "sha256": "1ce3ff6a1895f974727199dfdcb46e3b266dfc471ff1b813c1c5f7fac7b6986a",
-  "notes": "WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.",
+  "version": "0.56.98",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.98/KasaSetup-0.56.98-x64.exe",
+  "sha256": "1cfb76a6a8ee7ae1ee4466acb94f86af61d19674d96febac9f8382c02c1bbd29",
+  "notes": "WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.97/KasaSetup-0.56.97-x86.exe",
-    "sha256": "96262cae8003580b505d29cda2abf2d14b342cdd160ad17232bb5c74b09d5534"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.98/KasaSetup-0.56.98-x86.exe",
+    "sha256": "14b1ac2a4843979ca794555456e6a7ec04082d929ea27ce1cd52bc08e9074854"
   }
 }
