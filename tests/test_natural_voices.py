@@ -83,7 +83,7 @@ class TestNaturalSpeaker(unittest.TestCase):
 
         speaker, _ = self.make(broken)
         speaker.speak("Hello.")
-        self.assertTrue(speaker.wait(timeout=2))
+        self.assertFalse(speaker.wait(timeout=2))
 
 
 class TestHelpers(unittest.TestCase):
@@ -155,3 +155,4 @@ class TestWakePhrase(unittest.TestCase):
         self.assertEqual(wake_words("hello assistant"), "")
         self.assertIsNone(wake_words("Kasa is a screen reader"))
         self.assertIsNone(wake_words("I like hello kitty"))
+

@@ -2875,25 +2875,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not draft.get("voice") or draft.get("voice") not in [v.name for v in _NV if v.model == "afritts"]:
                 draft["voice"] = next(v.name for v in _NV if v.model == "afritts")
             self.log("settings: Africa-TTS chosen; using the downloaded Africa voices")
-        # Language is an ECI dialect, not the voice name or a pronunciation preset.
-        # Save it before constructing the synthesizer so the new helper loads
-        # the right language and dictionary on its own speech worker.
-        from ..speech.eloquence import DIALECTS
-        previous_language = getattr(settings, "eloquence_language", 65536)
-        language = draft.get("elo_language")
-        language_changed = isinstance(language, int) and language in DIALECTS and language != previous_language
-        if language_changed:
-            settings.eloquence_language = language
-        if driver != settings.speech_driver or (driver == "eloquence" and language_changed):
+        # Stage all Eloquence construction options together. Never mutate a live
+        # backend from the settings thread while its worker is speaking.
+        previous_eloquence = self._stage_eloquence_draft(draft)
+        if driver != settings.speech_driver or (driver == "eloquence" and previous_eloquence):
             started = self.sr.switch_driver(driver)
             self.log(f"settings: synthesizer {driver} requested, {started} started"
                      + (f" ({'; '.join(list(self.sr.speech.recovery_events)[-2:])})" if started != driver else ""))
-            if started != driver and driver == "eloquence" and language_changed:
-                settings.eloquence_language = previous_language
+            if started != driver and driver == "eloquence" and previous_eloquence:
+                for key, value in previous_eloquence.items():
+                    setattr(settings, key, value)
                 restored = self.sr.switch_driver("eloquence")
-                result = ("That Eloquence language could not start. The previous language was restored."
+                result = ("Those Eloquence settings could not start. The previous settings were restored."
                           if restored == "eloquence" else
-                          "That Eloquence language could not start. Using fallback speech.")
+                          "Those Eloquence settings could not start. Using fallback speech.")
             elif started != driver:
                 result = {
                     "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
@@ -2923,7 +2918,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         engine.adjust_volume(draft["volume"] - engine.volume)
         if "boost" in draft:
             self._apply_speech_boost(int(draft["boost"]))
-        self._apply_eloquence_draft(draft)
         if draft.get("category"):
             self._settings_category = draft["category"]  # the dialog opens there next time, as NVDA's does
         punctuation = draft.get("punctuation")
@@ -15440,32 +15434,35 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 **{f"elo_{k}": int(getattr(settings, f"eloquence_{k}", -1))
                    for k in ("head_size", "inflection", "roughness", "breathiness")}}
 
-    def _apply_eloquence_draft(self, draft: dict) -> None:
-        """Eloquence's sample rate and voice shape from the settings dialog, applied to the running voice at once
-        (owner, 27 December: Eloquence was unclear; NVDA's IBMTTS driver lets users shape it)."""
+    def _stage_eloquence_draft(self, draft: dict) -> dict:
+        """Save construction options; return old values for rollback on failure."""
+        from ..speech.eloquence import DIALECTS
         st = self.sr.settings
-        shape_changed = False
+        previous = {}
+
+        def stage(key, value, default):
+            old = getattr(st, key, default)
+            if value != old:
+                previous[key] = old
+                setattr(st, key, value)
+
         for key in ("head_size", "inflection", "roughness", "breathiness"):
             if f"elo_{key}" in draft:
-                value = max(-1, min(100, int(draft[f"elo_{key}"])))
-                if value != getattr(st, f"eloquence_{key}", -1):
-                    setattr(st, f"eloquence_{key}", value)
-                    shape_changed = True
-        hz = int(draft.get("elo_rate") or 0)
-        rate_changed = hz in self.ELO_RATE_IDS and hz != getattr(st, "eloquence_sample_rate", 22050)
-        if rate_changed:
-            st.eloquence_sample_rate = hz
-        backend = getattr(getattr(self.sr.speech, "worker", None), "backend", None)
-        if backend is None or getattr(backend, "name", "") != "eloquence":
-            return
-        from ..speech.drivers import eloquence_shape
+                try:
+                    value = max(-1, min(100, int(draft[f"elo_{key}"])))
+                except (TypeError, ValueError):
+                    continue
+                stage(f"eloquence_{key}", value, -1)
         try:
-            if shape_changed:
-                backend.set_shape(eloquence_shape(st))
-            if rate_changed:
-                backend.set_sample_rate(hz)
-        except Exception as exc:
-            self.log(f"eloquence voice settings not applied: {type(exc).__name__}")
+            hz = int(draft.get("elo_rate") or 0)
+        except (TypeError, ValueError):
+            hz = 0
+        if hz in self.ELO_RATE_IDS:
+            stage("eloquence_sample_rate", hz, 22050)
+        language = draft.get("elo_language")
+        if isinstance(language, int) and language in DIALECTS:
+            stage("eloquence_language", language, 65536)
+        return previous
 
     def _apply_speech_boost(self, percent: int) -> None:
         """Eloquence's loudness boost, saved and applied to the running voice at once."""
@@ -15473,12 +15470,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         percent = max(100, min(600, int(percent)))
         self.sr.settings.speech_boost = percent
         _elo.BOOST = percent
-        backend = getattr(getattr(self.sr.speech, "worker", None), "backend", None)
-        if callable(getattr(backend, "set_boost", None)):
-            try:
-                backend.set_boost(percent)
-            except Exception:
-                pass
+        worker = getattr(self.sr.speech, "worker", None)
+        if callable(getattr(worker, "set_boost", None)):
+            worker.set_boost(percent)
 
     def _apply_audio_mix_draft(self, draft: dict) -> str:
         from ..core.audio_mix import DUCK_MODES, DUCK_WORDS, SPLIT_MODES, SPLIT_WORDS

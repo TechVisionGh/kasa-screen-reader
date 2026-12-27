@@ -190,12 +190,12 @@ class SpeechEngine:
         """You are typing or using the computer: any key in the last pause (owner, 26 December: like NVDA and JAWS,
         a notification waits until you stop typing or using the PC, not the other way round)."""
         last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
-        return self.typing_quiet_s > 0 and time.monotonic() - last < self.typing_quiet_s
+        return self.typing_quiet_s > 0 and time.perf_counter() - last < self.typing_quiet_s
 
     def note_activity(self) -> None:
         """Any key you press (navigation, commands): notices keep waiting while you work."""
         with self._lock:
-            self._last_activity = time.monotonic()
+            self._last_activity = time.perf_counter()
             if self._typing_held:
                 self._schedule_release()
 
@@ -208,7 +208,7 @@ class SpeechEngine:
 
     def note_key_latency(self, seconds: float, key_at: Optional[float] = None) -> None:
         """How long a typed letter took from the keyboard to the synthesizer (for the typing report). ``key_at``
-        (time.monotonic() of the key) lets the sound's real start be measured too."""
+        (time.perf_counter() of the key) lets the sound's real start be measured too."""
         with self._lock:
             if len(self._typing_latencies) < 2000:
                 self._typing_latencies.append(max(0.0, seconds))
@@ -328,7 +328,7 @@ class SpeechEngine:
         pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
         if wait is None:
             last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
-            wait = max(0.05, pause - (time.monotonic() - last))
+            wait = max(0.05, pause - (time.perf_counter() - last))
         timer = threading.Timer(wait, self._release_held)
         timer.daemon = True
         self._release_timer = timer
@@ -341,7 +341,7 @@ class SpeechEngine:
         report = None
         with self._lock:
             self._release_timer = None
-            now = time.monotonic()
+            now = time.perf_counter()
             pause = self.typing_quiet_s if self.typing_quiet_s > 0 else self.REPORT_PAUSE_S
             last = max(self._last_typing, getattr(self, "_last_activity", 0.0) if self._typing_held else 0.0)
             if now - last < pause:
@@ -723,7 +723,9 @@ class SpeechEngine:
             cur = self.current_utterance
             waited = self.continuity.waiting_for_audio() or 0.0
             self.continuity.stalled()
-            asked_at = time.monotonic() - waited
+            # The request and last user interaction must use the same high-resolution clock.
+            # Windows Python 3.12 exposes different epochs for monotonic and perf_counter.
+            asked_at = cur.started if cur is not None else time.perf_counter()
             acted = max(getattr(self, "_last_activity", 0.0) or 0.0, getattr(self, "_last_typing", 0.0) or 0.0)
             if cur is not None and acted < asked_at and not cur.key_feedback and not cur.secret:
                 # Nothing was heard and you have not moved on since it was asked for: said again once the voice
@@ -872,7 +874,7 @@ class SpeechEngine:
         with self._lock:
             self._next_progress = progress
             if not hold_while_typing and priority >= SpeechPriority.DIRECT_REQUEST:
-                self._last_user_speech = time.monotonic()
+                self._last_user_speech = time.perf_counter()
             if hold_while_typing and not force and self._typing_recent():
                 if self.silenced(priority):
                     return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED,
@@ -1010,7 +1012,7 @@ class SpeechEngine:
         a cancellation for every letter made some voices click and lose the start of the next letter.
         """
         with self._lock:
-            self._last_typing = time.monotonic()
+            self._last_typing = time.perf_counter()
             self._count("keys")
             if self.typing_quiet_s > 0:
                 for rec in [r for r in self.deferred_queue if r.hold_while_typing]:
@@ -1119,10 +1121,11 @@ class SpeechEngine:
             if self.current_utterance is None and not self.paused:
                 return "Nothing is currently speaking."
             self.paused = not self.paused
+            (self.continuity.pause if self.paused else self.continuity.resume)()
             if self.worker is not None:
                 (self.worker.pause if self.paused else self.worker.resume)()
-                if not self.paused and self._unsent is not None:
-                    self._resume_unsent_locked()
+            if not self.paused and self._unsent is not None:
+                self._resume_unsent_locked()
             return "Speech paused." if self.paused else "Speech resumed."
 
     def repeat_last_spoken(self) -> Optional[UtteranceRecord]:

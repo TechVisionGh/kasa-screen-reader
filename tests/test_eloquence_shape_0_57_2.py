@@ -21,17 +21,19 @@ class Shape(unittest.TestCase):
         self.assertIn('op == "VP"', HOST_SCRIPT)
         self.assertIn("eciSetParam(h, 5, rate)", HOST_SCRIPT)
 
-    def test_dialog_changes_reach_the_running_voice(self):
-        calls = []
-        backend = types.SimpleNamespace(name="eloquence", set_shape=lambda s: calls.append(("shape", s)),
-                                        set_sample_rate=lambda hz: calls.append(("rate", hz)))
+    def test_dialog_stages_all_construction_options_for_one_restart(self):
         st = Settings()
-        rt = types.SimpleNamespace(sr=types.SimpleNamespace(settings=st, speech=types.SimpleNamespace(
-            worker=types.SimpleNamespace(backend=backend))), log=lambda *_: None,
-            ELO_RATE_IDS=WindowsRuntime.ELO_RATE_IDS)
-        WindowsRuntime._apply_eloquence_draft(rt, {"elo_head_size": 60, "elo_breathiness": 20, "elo_rate": 11025,
-                                                   "elo_inflection": -1, "elo_roughness": -1})
+        rt = types.SimpleNamespace(sr=types.SimpleNamespace(settings=st),
+                                   ELO_RATE_IDS=WindowsRuntime.ELO_RATE_IDS)
+        draft = {"elo_head_size": 60, "elo_breathiness": 20, "elo_rate": 11025,
+                 "elo_inflection": -1, "elo_roughness": -1, "elo_language": 65537}
+        previous = WindowsRuntime._stage_eloquence_draft(rt, draft)
         self.assertEqual(st.eloquence_head_size, 60)
-        self.assertEqual(calls[0][0], "shape")
-        self.assertEqual(calls[0][1]["head_size"], 60)
-        self.assertEqual(calls[1], ("rate", 11025))
+        self.assertEqual(st.eloquence_sample_rate, 11025)
+        self.assertEqual(st.eloquence_language, 65537)
+        self.assertEqual(previous, {"eloquence_head_size": -1, "eloquence_breathiness": -1,
+                                    "eloquence_sample_rate": 22050, "eloquence_language": 65536})
+        self.assertEqual(WindowsRuntime._stage_eloquence_draft(rt, draft), {})
+        for key, value in previous.items():
+            setattr(st, key, value)
+        self.assertEqual(st.eloquence_language, 65536)
