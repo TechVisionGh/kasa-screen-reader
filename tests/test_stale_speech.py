@@ -115,6 +115,10 @@ class TestBackendPauseRecovery(unittest.TestCase):
         from kasa_sr.speech.backends import BackendWorker
 
         worker = BackendWorker.__new__(BackendWorker)
+        from threading import Event, Lock
+        worker._submit_lock = Lock()
+        worker._stop = Event()
+        worker._discard_before_generation = 0
         worker.backend = Mock()
         worker._dispatch_id = 0
         worker._active_generation = 0

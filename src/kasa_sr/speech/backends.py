@@ -366,6 +366,7 @@ class BackendWorker:
         self._wake = threading.Event()
         self._submit_lock = threading.Lock()
         self._generation = 0
+        self._discard_before_generation = 0
         self._active_generation = 0
         self._busy_since: Optional[float] = None
         self._speaking = False
@@ -397,19 +398,23 @@ class BackendWorker:
                 return
             self._generation += 1
             if interrupt and not after:
+                self._discard_before_generation = self._generation
                 self._drain_pending()
             queued_at = time.perf_counter() if TRACE is not None else None
             self._q.put(("speak", text, rate, pitch, after, self._generation, queued_at, progress))
             self._wake.set()
 
-    def cancel(self) -> None:
+    def cancel(self) -> Optional[int]:
+        """Queue a stop and return its generation so callers can avoid a duplicate stop."""
         with self._submit_lock:
             if self._stop.is_set():
                 return
             self._generation += 1
+            self._discard_before_generation = self._generation
             self._drain_pending()
             self._q.put(("cancel", time.perf_counter() if TRACE is not None else None, self._generation))
             self._wake.set()
+            return self._generation
 
     def _submit(self, cmd: tuple) -> None:
         with self._submit_lock:
@@ -436,6 +441,10 @@ class BackendWorker:
         with self._submit_lock:
             return not self._stop.is_set() and generation == self._generation
 
+    def _may_dispatch(self, generation: int) -> bool:
+        with self._submit_lock:
+            return not self._stop.is_set() and generation >= self._discard_before_generation
+
     def _bind_events(self, generation: int) -> None:
         self._dispatch_id += 1
         dispatch = self._dispatch_id
@@ -448,7 +457,9 @@ class BackendWorker:
         self._onset_seen = False
 
     def _drain_events(self) -> None:
-        while True:
+        # Return to the command queue regularly even if a driver continuously
+        # posts progress or callbacks from retired generations.
+        for _ in range(128):
             try:
                 generation, dispatch, kind, value = self._events.get_nowait()
             except queue.Empty:
@@ -560,7 +571,7 @@ class BackendWorker:
             self._drain_events()
             if self.start_error:
                 break
-            if self._speaking and not self._paused and self._q.empty():
+            if self._speaking and not self._paused and self._q.empty() and self._events.empty():
                 # Do not query a slow driver for status while newer speech/control commands already wait.
                 # This call is also driver code (e.g. SAPI COM). A hung status query must
                 # be visible to the watchdog just like a hung speak() or cancel().
@@ -577,6 +588,8 @@ class BackendWorker:
                 self._drain_events()
                 if self.start_error:
                     break
+                if not self._events.empty() or not self._q.empty():
+                    continue
                 missing_audio = (getattr(self.backend, "scoped_audio_events", False) is True
                                  and getattr(self.backend, "reports_first_audio", False) is True
                                  and not self._onset_seen)
@@ -654,6 +667,10 @@ class BackendWorker:
         b = self.backend
         name = cmd[0]
         if name == "speak":
+            # A newer focus announcement or Ctrl may arrive after the thread
+            # dequeued this request but before it entered the driver.
+            if len(cmd) > 5 and not self._may_dispatch(cmd[5]):
+                return
             if len(cmd) > 5:
                 self._active_generation = cmd[5]
             self._speech_submitted_at = cmd[6] if len(cmd) > 6 else None
@@ -683,6 +700,9 @@ class BackendWorker:
                 self._progress_parts = sentences(cmd[1])
             self._chunk_params = (cmd[2], cmd[3])
             text = self._chunks[0] if self._chunks else cmd[1]
+            # Recheck after sentence splitting or resuming a paused driver.
+            if not self._may_dispatch(self._active_generation):
+                return
             self._speak_segment(text, cmd[2], cmd[3], after=cmd[4],
                                 progress=bool(len(cmd) > 7 and cmd[7] and not self._chunks))
         elif name == "cancel":
