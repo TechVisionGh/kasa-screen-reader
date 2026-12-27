@@ -90,6 +90,7 @@ means the screen reader key you chose. Their first shortcuts:
 | --- | --- |
 | Kasa+Down Arrow; Kasa+A | Read continuously from here until you press a key. |
 | Kasa+Ctrl+Alt+R | Continue reading from where Say all was stopped. Your caret is not moved; if the document changed too much, Kasa says "Previous reading position unavailable." In WhatsApp it goes on in the long message you were hearing, from the last sentence you heard. |
+| Review keys on a WhatsApp message (numpad 7 to 9, 4 to 6, 1 to 3; laptop: Kasa with the review arrows) | Read inside the message by line, word and letter, and Kasa+Ctrl review keys by paragraph, from Kasa's copy: focus does not move. "Top of message" and "End of message" are said only past the real edge; a message still behind Read more says so. A line is a line of the message, or a sentence when WhatsApp gives no line breaks. |
 | Kasa+Ctrl+Alt+H | Start Kasa's WhatsApp and accessibility helper again now (Kasa also retries it by itself after 5, 15, 30 and 60 seconds). |
 | Kasa+Space then J | Search Kasa's commands by name. |
 | Kasa+Space then H | Speech history. |

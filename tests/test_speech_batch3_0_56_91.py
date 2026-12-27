@@ -104,14 +104,16 @@ class Lifecycle3B(unittest.TestCase):
         voices = []
         factory = lambda: voices.append(Voice()) or voices[-1]
         e.attach_backends([factory])
+        old_workers = []
         for _ in range(3):
+            old_workers.append(e.worker)
             e.switch_backends([factory])
         self.addCleanup(lambda: e.worker and e.worker.close())
         self.assertTrue(wait_for(lambda: all(v.closed for v in voices[:-1])))
         self.assertFalse(voices[-1].closed)
-        alive = [t for t in threading.enumerate() if t.name == "kasa-speech" and t.is_alive()]
-        self.assertTrue(wait_for(lambda: len([t for t in threading.enumerate()
-                                              if t.name == "kasa-speech" and t.is_alive()]) == 1), alive)
+        # Only this engine's own workers are counted (other tests may leave theirs running).
+        self.assertTrue(wait_for(lambda: not any(w._thread.is_alive() for w in old_workers if w is not e.worker)))
+        self.assertTrue(e.worker._thread.is_alive())
 
     def test_typing_never_restarts_the_voice(self):
         e = SpeechEngine()
@@ -188,6 +190,15 @@ class Health3C(unittest.TestCase):
         self.assertIsNone(e.check_stall())  # paced: no loop
         self.assertEqual(e.continuity.stalls, 1)
 
+    def test_no_replay_after_you_moved_on(self):
+        e, made = self.make()
+        e.speak("test phrase", P.KEYBOARD_NAV)
+        e.continuity._asked_at -= 10
+        e.note_activity()  # a key after the phrase was asked for
+        self.assertIsNotNone(e.check_stall())
+        time.sleep(0.2)
+        self.assertEqual(made[-1].spoken, [])  # the new voice does not say the old phrase
+
     def test_voice_without_audio_reports_is_never_called_stalled(self):
         e, _ = self.make(reports=False)
         e.speak("test phrase", P.KEYBOARD_NAV)
@@ -228,3 +239,20 @@ class Health3C(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InterruptionClasses(unittest.TestCase):
+    def test_every_source_has_a_class_and_unknown_is_reported(self):
+        from kasa_sr.speech.continuity import interruption_class
+        self.assertEqual(interruption_class("typing (notice kept for later)"), "typing")
+        self.assertEqual(interruption_class("newer keyboard nav"), "navigation")
+        self.assertEqual(interruption_class("newer urgent alert"), "notification")
+        self.assertEqual(interruption_class("stop command"), "user cancellation")
+        self.assertEqual(interruption_class("timed out"), "synthesizer failure")
+        self.assertEqual(interruption_class("recovery (not replayed: you had moved on)"), "recovery")
+        self.assertEqual(interruption_class("replaced"), "unknown")
+        c = Continuity(clock=lambda: 0.0)
+        t = object()
+        c.phrase_started(t)
+        c.phrase_cut(t, "replaced")
+        self.assertIn("unknown 1", c.report())

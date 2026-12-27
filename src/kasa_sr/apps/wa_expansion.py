@@ -30,18 +30,76 @@ def _norm(text: str) -> str:
 
 
 _WORD = re.compile(r"\w+", re.UNICODE)
+_TIME = re.compile(r"\b[0-2]?\d:[0-5]\d(?:\s*[ap]\.?m\.?)?", re.IGNORECASE)
+_STATUS = re.compile(r"\b(?:read|delivered|sent|seen|pending|edited)\s*$", re.IGNORECASE)
+_SENDER = re.compile(r"^\s*(?:message from\s+)?[^:.!?\n]{1,40}:\s+", re.IGNORECASE)
+_READ_MORE = re.compile(r"(?:\u2026|\.\.\.)?\s*\bread more\b", re.IGNORECASE)
+
+
+def content_words(label: str) -> List[str]:
+    """The message's own words, without what WhatsApp adds around them: the sender label at the start, the
+    "Read more" control, the time and delivery ticks at the end. Only those exact patterns are taken off, so a
+    word of the message itself is never dropped (third senior review)."""
+    text = (label or "").replace("\ufffc", " ")
+    text = _SENDER.sub("", text, count=1)
+    text = _READ_MORE.sub(" ", text)
+    text = text.rstrip()
+    for _ in range(3):  # "10:42 PM Delivered" and the like, only at the very end
+        new = _STATUS.sub("", text).rstrip(" ,.")
+        new = re.sub(_TIME.pattern + r"\s*$", "", new, flags=re.IGNORECASE).rstrip(" ,.")
+        if new == text:
+            break
+        text = new
+    return [w.casefold() for w in _WORD.findall(text)]
+
+
+def _find(seq: List[str], words: List[str], start: int = 0) -> int:
+    k = len(seq)
+    for i in range(start, len(words) - k + 1):
+        if words[i:i + k] == seq:
+            return i
+    return -1
+
+
+def verify_expansion(before: str, after: str) -> str:
+    """Is ``after`` this message, opened? Ordered anchors, not word overlap (third senior review): three stretches
+    of 24 letters from the start, the middle and the end of the cut message must appear in the opened text, in that
+    order. Letters only, so line breaks WhatsApp leaves out of one of the two ("word" + "word" run together),
+    punctuation and emoji never decide. "same": two or more anchors in order. "other": none anywhere. "unsure":
+    one, or too little to judge. An unsure answer keeps the text: throwing a real expansion away loses the message
+    (owner, 27 December)."""
+    cut = "".join(content_words(before))
+    cut = cut[:-6] if len(cut) > 60 else cut  # the last word may be cut in the middle
+    opened = "".join(content_words(after))
+    n = 24
+    if len(cut) < 2 * n or not opened:
+        return "unsure"
+    mid = len(cut) // 2 - n // 2
+    anchors = [cut[:n], cut[mid:mid + n], cut[-n:]]
+    found, at = 0, 0
+    for anchor in anchors:
+        i = opened.find(anchor, at)
+        if i >= 0:
+            found += 1
+            at = i + n
+    if found >= 2:
+        return "same"
+    if not any(a in opened for a in anchors):
+        return "other"
+    return "unsure"
+
+
+def anchor_hits(before: str, after: str) -> int:
+    """How many of the three anchors are found (for the log: counts only, never text)."""
+    cut = "".join(content_words(before))
+    cut = cut[:-6] if len(cut) > 60 else cut
+    opened = "".join(content_words(after))
+    n, mid = 24, len(cut) // 2 - 12
+    return sum(1 for a in (cut[:n], cut[mid:mid + n], cut[-n:]) if a and a in opened)
 
 
 def _other_message(before: str, after: str) -> bool:
-    """True only when the opened text clearly belongs to another message: fewer than 4 in 10 of the cut message's
-    words are in it. In 0.56.90 this compared how the two labels start, but WhatsApp's label starts differently
-    once a message is opened, so real expansions were thrown away as "stale" (owner, 27 December, 01:25)."""
-    words = [w for w in _WORD.findall((before or "").casefold()) if w not in ("read", "more")]
-    words = words[:-2] if len(words) > 6 else words  # the cut word and the time
-    if len(words) < 5:
-        return False  # too little to judge: never call it stale
-    found = set(_WORD.findall((after or "").casefold()))
-    return sum(1 for w in words if w in found) / len(words) < 0.4
+    return verify_expansion(before, after) == "other"
 
 
 class ExpansionController:

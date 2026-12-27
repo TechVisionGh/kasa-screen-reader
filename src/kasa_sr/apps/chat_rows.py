@@ -427,10 +427,22 @@ def without_read_more(text: str) -> str:
     return " ".join(READ_MORE_TAIL.sub(" ", text or "").split()).strip(" ,;")
 
 
+_WORDS = re.compile(r"\w+", re.UNICODE)
+
+
+def _clean_for_match(text: str) -> str:
+    return (text or "").replace("\ufffc", " ")
+
+
 def rest_after_expand(short: str, full: str) -> str:
-    """What to say once the message has grown: the part not heard yet, or the whole message if it changed."""
-    short = without_read_more(tidy_row_for_speech(short))
-    full = without_read_more(tidy_row_for_speech(full))
+    """What to say once the message has grown: only the part not heard yet.
+
+    The part already heard is found by its last words, not by its exact letters: when WhatsApp opens a stage it
+    can show the start differently, and pictures and emoji appear as object characters in one and not the other.
+    Matching letters failed there and the whole message was read again from the start at the second Read more
+    (owner, 27 December, 02:10). The whole message is read only when the heard part cannot be found at all."""
+    short = without_read_more(tidy_row_for_speech(_clean_for_match(short)))
+    full = without_read_more(tidy_row_for_speech(_clean_for_match(full)))
     if not full or full == short:
         return ""
     head = re.sub(r"\s*[0-2]?\d:[0-5]\d(?:\s*[AP]M)?\s*$", "", short, flags=re.IGNORECASE).rstrip(" .…")
@@ -438,15 +450,46 @@ def rest_after_expand(short: str, full: str) -> str:
         rest = full[len(head):].lstrip(" .…,")
         if len(rest) >= 3:
             return rest
-    # The text inside a message does not start with the sender as its name does: find where the part already
-    # heard ends (its last words) and go on from there, so nothing is read twice.
-    tail = head[-60:].strip()
-    if len(tail) >= 20:
-        at = full.find(tail)
-        if at >= 0:
-            rest = full[at + len(tail):].lstrip(" .…,")
-            if len(rest) >= 3:
-                return rest
+    heard = [m.group(0).casefold() for m in _WORDS.finditer(head)]
+    spans = list(_WORDS.finditer(full))
+    words = [m.group(0).casefold() for m in spans]
+    if len(heard) >= 3 and words:
+        cut = heard[:-1]  # the last word may be cut in the middle ("brin…"): it is said whole with the rest
+        for k in (12, 9, 6, 4):
+            if len(cut) < k:
+                continue
+            tail = cut[-k:]
+            places = [i for i in range(len(words) - k + 1) if words[i:i + k] == tail]
+            if not places:
+                continue
+            expected = len(cut) - k
+            at = min(places, key=lambda i: abs(i - expected)) + k  # the one where the heard part should end
+            if at < len(words) and words[at] == heard[-1]:
+                at += 1  # the last word heard was whole: not said twice
+            if at >= len(words):
+                return ""
+            rest = full[spans[at].start():].strip()
+            return rest if len(rest) >= 3 else ""
+    # Words did not line up (WhatsApp ran two lines' words together in one of the texts): line up the letters.
+    letters = [(i, c) for i, c in enumerate(full.casefold()) if c.isalnum()]
+    squashed = "".join(c for _, c in letters)
+    heard_sq = "".join(ch for ch in head.casefold() if ch.isalnum())
+    if len(heard_sq) >= 30 and squashed:
+        anchor = heard_sq[-34:-4]  # the last letters may be a word cut in the middle
+        expected = len(heard_sq) - 4
+        places, i = [], squashed.find(anchor)
+        while i >= 0:
+            places.append(i)
+            i = squashed.find(anchor, i + 1)
+        if len(places) == 1 or (places and min(abs(p + len(anchor) - expected) for p in places) < 40):
+            end = min(places, key=lambda p: abs(p + len(anchor) - expected)) + len(anchor)
+            if end >= len(letters):
+                return ""
+            pos = letters[end][0]
+            while pos > 0 and not full[pos - 1].isspace():
+                pos -= 1  # start at the beginning of the word the cut fell in
+            rest = full[pos:].strip()
+            return rest if len(rest) >= 3 else ""
     return full
 
 

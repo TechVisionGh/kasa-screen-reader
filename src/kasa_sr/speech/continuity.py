@@ -36,6 +36,32 @@ class SpeechState(str, Enum):
     CRASHED = "crashed worker"
 
 
+#: The third senior review's nine classes of interruption.
+CLASSES = ("user cancellation", "typing", "navigation", "notification", "synthesizer failure",
+           "audio device failure", "buffer underrun", "recovery", "unknown")
+
+
+def interruption_class(source: str) -> str:
+    s = (source or "").casefold()
+    if s.startswith("typing"):
+        return "typing"
+    if s in ("stop", "stop command", "reading cancelled", "voice change", "speech restart", "speech reset"):
+        return "user cancellation"
+    if s in ("navigation key", "newer keyboard nav", "focus moved", "app left", "newer continuous reading"):
+        return "navigation"
+    if s in ("newer background", "newer urgent alert"):
+        return "notification"
+    if s in ("newer direct request",):
+        return "user cancellation"  # a command you gave (repeat, time, status) replaces what was said
+    if s in ("timed out", "no voice"):
+        return "synthesizer failure"
+    if s.startswith("device"):
+        return "audio device failure"
+    if s.startswith("recovery"):
+        return "recovery"
+    return "unknown"
+
+
 def _spread(values: List[float]) -> str:
     values = sorted(values)
     pick = lambda q: values[min(len(values) - 1, int(q * len(values)))] * 1000
@@ -131,7 +157,14 @@ class Continuity:
     def report(self) -> str:
         cut = ", ".join(f"{name} {n}" for name, n in self.cut.most_common()) or "none"
         dropped = ", ".join(f"{name} {n}" for name, n in self.dropped.most_common()) or "none"
-        line = (f"speech continuity: {self.started} phrases, {self.completed} finished; stopped early by: {cut}; "
+        classes = Counter()
+        for name, n in self.cut.items():
+            classes[interruption_class(name)] += n
+        if self.underrun_phrases:
+            classes["buffer underrun"] += self.underrun_phrases
+        by_class = ", ".join(f"{c} {classes[c]}" for c in CLASSES if classes[c]) or "none"
+        line = (f"speech continuity: {self.started} phrases, {self.completed} finished; interruptions by class: "
+                f"{by_class}; stopped early by: {cut}; "
                 f"dropped before heard: {dropped}; underruns {self.underruns} in {self.underrun_phrases} phrases; "
                 f"stalls {self.stalls}")
         if self.first_buffer:

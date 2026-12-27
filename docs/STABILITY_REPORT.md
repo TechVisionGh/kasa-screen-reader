@@ -728,3 +728,71 @@ cut label and the opened label *start*, but WhatsApp's label starts differently 
 expansion looked like another message and only the start was read. The check now compares words: the text is
 called stale only when fewer than 4 in 10 of the cut message's words are in the opened text (and never with fewer
 than 5 words to judge). A test with a differently starting opened label guards it.
+
+## Read more in stages, and object characters (0.56.93, test build first)
+
+- **Restart at the second Read more.** For very long messages WhatsApp opens the text in stages. Kasa found where
+  the part already heard ended by its exact letters; when the stage showed the start differently, or pictures and
+  emoji appeared as object characters in one and not the other, nothing matched and the whole message was read
+  again (owner, 27 December, 02:10). The heard part is now found by its last words (12, 9, 6 or 4), at the place
+  it should end, and only the rest is read. Messages Kasa opened before are remembered with every stage, and a
+  press after reading from memory reads only what goes beyond it.
+- **"Object replacement character".** U+FFFC stands for a picture or emoji WhatsApp draws itself; it is now never
+  spoken.
+- Released to the owner as a test build before it goes to main, at his request.
+
+## Third senior review, Batch 3.5 (0.56.94, test build, not on main)
+
+**Message verification.** The 40 % word-overlap check is replaced by ordered anchors (`verify_expansion`): the
+message's own words are separated from WhatsApp's metadata first (the sender label at the start, "Read more", the
+time and delivery or edited marks at the end, only those exact patterns), then runs of five words from the start,
+middle and end of the cut message must appear in the opened text in that order. Two anchors in order: the same
+message. None anywhere: another message (stale). One: unsure, kept, since discarding a real expansion loses the
+message. Overlap alone never decides.
+
+**Focus suppression.** The 20-second quiet window is replaced by an expansion transaction: id, message label,
+conversation generation, the window in front, the key count when it began and an 8-second deadline. A focus event
+is treated as Kasa's own echo only when all hold and the focused element is that message (also when rebuilt with a
+different label). Any key (Alt+Tab, Windows+M, Escape, Tab, arrows), another window or another conversation ends
+it at once. Mouse activity is not yet tracked as ending it.
+
+**Opened-message memory is revision-aware.** Remembered text is used only while the message as it shows now still
+matches it by ordered anchors and its edited mark is unchanged; otherwise it is dropped and the message opened again.
+It lives in session memory only and is cleared on a conversation change.
+
+**Replay after recovery.** A stalled phrase is said again only if no key was pressed since it was asked for, and
+never for typed letters or password stars. A stop you pressed always wins.
+
+**Interruption classes.** The continuity line now also groups interruptions into the nine classes (user
+cancellation, typing, navigation, notification, synthesizer failure, audio device failure, buffer underrun,
+recovery, unknown). "replaced" (a phrase that ended without its cause being recorded) counts as unknown, to be
+investigated.
+
+**Navigation never lost silently.** When a WhatsApp search expires or cannot read, Kasa says "Not moved yet,
+WhatsApp is slow. Press again." (at most every 10 s) instead of nothing; still never a boundary.
+
+**Helper queue health.** The helper report adds the most requests waiting at once, expired and cancelled requests,
+the oldest expired age and how long the worker has been busy.
+
+**Application switching.** Measured from the owner's logs (73 switches): median 108 ms, 95th 375 ms, worst 1,328 ms
+to the new focus being said, with the slow ones in other apps where the provider query itself was short. The log
+line now records the first focus read after the switch and how many passes it took, to find where the time goes
+before changing anything.
+
+**Not yet done:** the logical message buffer (character, word, line and paragraph navigation inside a message),
+loopback audio measurements, and reproducing each of the owner's failed acceptance tests on the latest build.
+
+## Logical message buffer and letter-level matching (0.56.95, test build, not on main)
+
+- **Logical message buffer** (`apps/wa_buffer.py`). The review keys on a WhatsApp message read inside it by
+  letter, word, line and paragraph from Kasa's copy (the verified full text when Kasa opened it, else what WhatsApp
+  shows), without asking WhatsApp for each step and without moving focus. The place is kept per message, and kept
+  when Read more brings more. Lines are the message's own lines; with no line breaks a line is a sentence (screen
+  wrapping is not known). "Top of message" and "End of message" are said only when you try to go past them, and a
+  message still behind Read more says so instead of claiming its end.
+- **Letter-level anchors.** The owner's log showed every remembered message failing its check. The most likely
+  cause is that WhatsApp runs the words of two lines together in one of the two texts, so word runs never line up.
+  Anchors (start, middle, end) are now 24 letters long and compared on letters only. The heard part of a staged
+  message is lined up the same way when its words do not line up, instead of reading the whole message again.
+  The log now gives how many anchors matched (counts only).
+- **Tested on the owner's computer** (see the next section).

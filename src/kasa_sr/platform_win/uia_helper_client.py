@@ -67,6 +67,11 @@ class UiaHelperClient:
         #: round trip minus the helper's own search time (second senior review, item 6).
         self.waits_ms: List[float] = []
         self.blocked_waits = 0  # requests that waited more than 250 ms behind a busy one
+        # Queue health (third senior review): a healthy pipe must not hide a blocked worker.
+        self.expired = 0       # answered "too slow" to you: past the deadline
+        self.cancelled = 0     # superseded by a newer press
+        self.max_queue = 0     # most requests waiting at once
+        self.max_pending_age_ms = 0.0
         self._stop = threading.Event()
         self._monitor: Optional[threading.Thread] = None
         # Everything to the helper goes through this queue and one writer thread (concern D): a helper that stops
@@ -173,6 +178,7 @@ class UiaHelperClient:
             proc = self._proc
             # A newer search makes the older ones stale: they are answered "superseded" by the helper.
             self._pending[rid] = (now, now + deadline_s, callback)
+            self.max_queue = max(self.max_queue, len(self._pending))
         if not self._write(proc, message):
             with self._lock:
                 self._pending.pop(rid, None)
@@ -181,6 +187,8 @@ class UiaHelperClient:
         return rid
 
     def cancel(self, rid: Optional[int]) -> None:
+        if rid is not None:
+            self.cancelled += 1
         if rid is None:
             return
         with self._lock:
@@ -307,6 +315,8 @@ class UiaHelperClient:
             with self._lock:
                 entry = self._pending.pop(rid, None)
             if entry is not None:
+                self.expired += 1
+                self.max_pending_age_ms = max(self.max_pending_age_ms, (now - entry[0]) * 1000)
                 self._deliver(entry[2], {"ok": True, "moved": False, "reason": "too slow"})
         if now - self._last_pong > PING_LIMIT_S and self.ready.is_set():
             self._restart(f"no answer for {PING_LIMIT_S:.0f} s")
@@ -351,4 +361,6 @@ class UiaHelperClient:
             at = lambda q: waits[min(len(waits) - 1, int(q * len(waits)))]
             text += (f"; requests waited median {at(0.5):.0f} ms, 99th {at(0.99):.0f} ms, max {waits[-1]:.0f} ms, "
                      f"{self.blocked_waits} behind a busy one")
+        text += (f"; queue: most waiting {self.max_queue}, expired {self.expired}, cancelled {self.cancelled}, "
+                 f"oldest expired {self.max_pending_age_ms:.0f} ms, worker busy now {self.worker_busy_ms or 0:.0f} ms")
         return text

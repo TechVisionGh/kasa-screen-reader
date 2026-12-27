@@ -965,3 +965,15 @@ Kasa now notices when a voice goes silent while it should be speaking, restarts 
 ## 0.56.92 (27 December 2026)
 
 WhatsApp Read more works again. Since 0.56.90 Kasa sometimes threw away the opened text as if it belonged to another message, so only the start was read.
+
+## 0.56.93 (27 December 2026)
+
+WhatsApp: when a very long message opens in several Read more steps, Kasa now reads only the new part instead of starting again. Pictures and emoji no longer make Kasa say object replacement character.
+
+## 0.56.94 (27 December 2026)
+
+WhatsApp: Kasa checks an opened message more carefully, stays quiet only for its own Read more and not for your keys, and no longer reads remembered text after a message was edited. If WhatsApp is too slow to move, Kasa tells you.
+
+## 0.56.95 (27 December 2026)
+
+WhatsApp: the review keys now read inside a message by letter, word, line and paragraph, and say Top of message or End of message only at its real edge. Messages whose lines WhatsApp runs together are matched and continued correctly.
