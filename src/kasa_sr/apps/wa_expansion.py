@@ -11,6 +11,8 @@ States, per message (by its key: runtime id, or the start of its text when Whats
 "expanded" needs proof: the text grew and no longer ends with Read more. Pure logic, tested everywhere."""
 from __future__ import annotations
 
+import re
+
 import time
 from typing import Dict, List, Optional, Tuple
 
@@ -25,6 +27,21 @@ ATTEMPT_WINDOW_S = 120.0
 
 def _norm(text: str) -> str:
     return " ".join((text or "").split())
+
+
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+
+def _other_message(before: str, after: str) -> bool:
+    """True only when the opened text clearly belongs to another message: fewer than 4 in 10 of the cut message's
+    words are in it. In 0.56.90 this compared how the two labels start, but WhatsApp's label starts differently
+    once a message is opened, so real expansions were thrown away as "stale" (owner, 27 December, 01:25)."""
+    words = [w for w in _WORD.findall((before or "").casefold()) if w not in ("read", "more")]
+    words = words[:-2] if len(words) > 6 else words  # the cut word and the time
+    if len(words) < 5:
+        return False  # too little to judge: never call it stale
+    found = set(_WORD.findall((after or "").casefold()))
+    return sum(1 for w in words if w in found) / len(words) < 0.4
 
 
 class ExpansionController:
@@ -85,8 +102,7 @@ class ExpansionController:
     def result(self, key: str, before: str, after: Optional[str], still_has_read_more: bool) -> str:
         """What the expansion achieved. Expanded only with proof: longer text that no longer offers Read more."""
         grew = after is not None and len(_norm(after)) > len(_norm(before)) + 10
-        start = _norm(before).replace("\u2026", " ").split(" read more")[0][:40].strip()
-        if grew and start and not _norm(after).startswith(start[:30]):
+        if grew and _other_message(before, after):
             # Text from somewhere else (WhatsApp rebuilt the list, another message took its place): stale.
             self._set(key, GONE)
             return GONE
