@@ -991,8 +991,7 @@ class SpeechEngine:
     def stop(self, *, clear_pending: bool = False) -> None:
         # Signal cancellation before waiting for the speech lock.
         worker = self.worker
-        if worker is not None:
-            worker.cancel()
+        stop_generation = worker.cancel() if worker is not None else None
         with self._lock:
             if clear_pending:
                 self._discard_deferred(self.deferred_queue, "stop command")
@@ -1001,7 +1000,13 @@ class SpeechEngine:
                 for rec in self._typing_held:
                     rec.status = UtteranceStatus.HELD_FOR_REVIEW
                 self._typing_held = []
-            self._stop_current("stop command" if clear_pending else "stop")
+            # If no new speech or replacement driver has appeared, the first
+            # cancellation is sufficient. Avoid resetting audio twice.
+            already_cancelled = (worker is not None and worker is self.worker
+                                 and isinstance(stop_generation, int)
+                                 and worker.is_current_event(stop_generation))
+            self._stop_current("stop command" if clear_pending else "stop",
+                               cancel_worker=not already_cancelled)
 
     def stop_for_typing(self, *, resume_pending: bool = False) -> bool:
         """Cancel existing audio and old navigation/reading queued before typing.
@@ -1061,7 +1066,7 @@ class SpeechEngine:
                 self._on_backend_idle()
             return True
 
-    def _stop_current(self, source: str = "stop") -> None:
+    def _stop_current(self, source: str = "stop", *, cancel_worker: bool = True) -> None:
         """Stop audio and update the active record while holding the speech lock."""
         if self.current_utterance is not None:
             self._cut(self.current_utterance, source)
@@ -1070,7 +1075,7 @@ class SpeechEngine:
         self._completion_changed.notify_all()
         self.paused = False
         self._unsent = None
-        if self.worker is not None:
+        if cancel_worker and self.worker is not None:
             self.worker.cancel()
 
     def drop_stale(self, priority: "SpeechPriority", *, keep_key_feedback: bool = False) -> int:
@@ -1105,12 +1110,14 @@ class SpeechEngine:
             # reappear after the user has already moved on. Keep alerts and newer focus speech.
             stale = [rec for rec in self.deferred_queue
                      if rec.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)
-                     and rec.started < cutoff]
+                     and rec.started < cutoff and not rec.force]
             self._discard_deferred(stale, "navigation key")
             cur = self.current_utterance
-            if cur is not None and cur.started >= cutoff:
+            if cur is not None and (cur.started >= cutoff or cur.force):
                 return False
-            self._stop_current("navigation key")
+            # On an idle voice a navigation key needs no driver reset.
+            if cur is not None or self.paused or self._unsent is not None:
+                self._stop_current("navigation key")
             # Worker cancellation bypasses the idle callback. Retained alerts and
             # newer speech should start now, even if navigation hit a boundary.
             self._on_backend_idle()

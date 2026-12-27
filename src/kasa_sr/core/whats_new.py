@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.5": "Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable.",
     "0.57.4": "Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on. New Kasa releases are x64 only.",
     "0.57.3": "Speech is more reliable and responsive: Kasa tracks each utterance, recovers stalled voices and keeps long readings on track. In Kasa settings, Speech, choose the Eloquence language and accent, including American or British English.",
     "0.57.2": "Eloquence is clearer: it now plays at 22 kHz, and in Kasa settings, Speech, you can set its sample rate, head size, inflection, roughness and breathiness, as in NVDA. When an update or a voice download fails, Kasa now says why.",
