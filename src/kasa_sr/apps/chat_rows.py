@@ -19,16 +19,24 @@ USAGE_HINT = re.compile(r"\bfor more options\b.*$", re.IGNORECASE)
 # Ama" and "React" after the time. They were read out at the end of long messages, and kept "… Read more" from
 # being recognised at the end, so the part already heard was found at the very end of the opened text and the
 # rest of the message was never read (owner, 27 December, 08:08).
+# Buttons WhatsApp puts after a message's time (owner's logs, 27 December): React, View channel (a message
+# forwarded from a channel), Forward, Reply, Reactions. Only taken off right after the time, never from the words.
+_AFTER_TIME_BUTTONS = r"(?:react|reactions?|view channel|view in channel|forward(?:ed)?|reply|view (?:status|story))"
+
+
 def strip_ui_tail(text: str) -> str:
     text = text or ""
-    for _ in range(2):
+    for _ in range(4):
         new = re.sub(r"\s*\b(?:context menu|message options) for message from\b[^\n]{0,80}?(?:\s+react)?\s*$", "",
                      text, flags=re.IGNORECASE)
-        new = re.sub(r"(\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)\s+react\s*$", r"\1", new, flags=re.IGNORECASE)
+        new = re.sub(r"(\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)(?:[\s,]+" + _AFTER_TIME_BUTTONS + r")+\s*$", r"\1", new,
+                     flags=re.IGNORECASE)
         if new == text:
             break
         text = new
     return text
+
+
 OUTGOING_LABEL = re.compile(r"^(?:you\s*[:,]|(?:message )?sent by you\b)", re.IGNORECASE)
 SENT_ROW_LABEL = re.compile(
     r"^you\s+(?P<body>.+\s+\d{1,2}:[0-5]\d(?:\s*[AP]M)?)\s+(?:sent|delivered|read|pending)$",
