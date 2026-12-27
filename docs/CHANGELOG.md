@@ -1009,3 +1009,7 @@ Eloquence is clearer: it now plays at 22 kHz, and in Kasa settings, Speech, you 
 ## 0.57.3 (27 December 2026)
 
 Speech is more reliable and responsive: Kasa tracks each utterance, recovers stalled voices and keeps long readings on track. In Kasa settings, Speech, choose the Eloquence language and accent, including American or British English.
+
+## 0.57.4 (27 December 2026)
+
+Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on.

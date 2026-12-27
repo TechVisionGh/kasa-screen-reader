@@ -15,25 +15,45 @@ class TestAudioOutputRecovery(unittest.TestCase):
         self.assertIsNotNone(t)
         self.assertEqual(calls, [])  # not called until a real change is seen on the audio thread
 
-    def test_change_detection_logic(self):
-        # The rule the audio loop uses: first read sets the baseline (no recovery); a later different
-        # reading triggers recovery exactly once, and an unchanged reading does not.
-        def step(baseline, current):
-            if baseline is None:
-                return current, False
-            if current != baseline:
-                return current, True
-            return baseline, False
+    def test_change_detection_requires_confirmation_and_ignores_transient_failures(self):
+        tracker = audio_sessions.OutputChangeTracker()
+        self.assertFalse(tracker.update("none"))
+        self.assertFalse(tracker.update("speaker+headset"))
+        self.assertFalse(tracker.update("none"))
+        self.assertFalse(tracker.update("speaker+headset"))
+        self.assertFalse(tracker.update("speaker"))
+        self.assertTrue(tracker.update("speaker"))
+        self.assertFalse(tracker.update("speaker"))
+        self.assertFalse(tracker.update("speaker+headset"))
+        self.assertTrue(tracker.update("speaker+headset"))
 
-        base, fired = step(None, "A")
-        self.assertEqual((base, fired), ("A", False))  # baseline only
-        base, fired = step(base, "A")
-        self.assertFalse(fired)  # no change
-        base, fired = step(base, "B")
-        self.assertTrue(fired)  # device switched → recover
-        self.assertEqual(base, "B")
-        base, fired = step(base, "B")
-        self.assertFalse(fired)  # stays on new device, no repeat
+    def test_starting_without_audio_can_recover_when_device_appears(self):
+        tracker = audio_sessions.OutputChangeTracker()
+        self.assertFalse(tracker.update("none"))
+        self.assertFalse(tracker.update("none"))
+        self.assertFalse(tracker.update("speaker"))
+        self.assertTrue(tracker.update("speaker"))
+
+    def test_all_active_endpoints_affect_fingerprint_even_when_defaults_unchanged(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        speaker = SimpleNamespace(GetId=lambda: "speaker")
+        headset = SimpleNamespace(GetId=lambda: "headset")
+        endpoints = [speaker, headset]
+        provider = Mock()
+        provider.GetDefaultAudioEndpoint.return_value = speaker
+        provider.EnumAudioEndpoints.return_value = SimpleNamespace(
+            GetCount=lambda: len(endpoints), Item=lambda i: endpoints[i])
+        com = Mock()
+        com.CoCreateInstance.return_value = provider
+        with patch.multiple(audio_sessions, create=True, comtypes=com,
+                            CLSID_MMDeviceEnumerator=1, IMMDeviceEnumerator=2, CLSCTX_ALL=23,
+                            E_RENDER=0, DEVICE_STATE_ACTIVE=1, _take_string=lambda raw: raw):
+            initial = audio_sessions.default_render_fingerprint()
+            endpoints.reverse()
+            self.assertEqual(audio_sessions.default_render_fingerprint(), initial)
+            endpoints.remove(headset)
+            self.assertNotEqual(audio_sessions.default_render_fingerprint(), initial)
 
 
 if __name__ == "__main__":

@@ -18,8 +18,9 @@ IDLE_LEAD_IN_S = 0.08
 IDLE_THRESHOLD_S = 20.0
 
 
-def idle_lead_in_bytes(rate: int, quiet_seconds: float) -> bytes:
-    return bytes(round(rate * IDLE_LEAD_IN_S) * 2) if quiet_seconds >= IDLE_THRESHOLD_S else b""
+def idle_lead_in_bytes(rate: int, quiet_seconds: float, *, first_buffer: bool = False) -> bytes:
+    """Protect an endpoint's first buffer after opening or a long quiet interval."""
+    return bytes(round(rate * IDLE_LEAD_IN_S) * 2) if first_buffer or quiet_seconds >= IDLE_THRESHOLD_S else b""
 
 
 WAVE_MAPPER = 0xFFFFFFFF  # the device index that means "the system's current default output"
@@ -180,6 +181,7 @@ class WaveOut:  # pragma: no cover - Windows only
         self._queued: List[tuple] = []  # (header, buffer): both must stay alive until played
         self._lock = threading.Lock()
         self._estimated_end = time.monotonic()
+        self._has_written = False
 
     def _collect(self) -> None:
         keep = []
@@ -198,7 +200,7 @@ class WaveOut:  # pragma: no cover - Windows only
             self._collect()
             now = time.monotonic()
             if not self._queued:
-                pcm = idle_lead_in_bytes(self.rate, now - self._estimated_end) + pcm
+                pcm = idle_lead_in_bytes(self.rate, now - self._estimated_end, first_buffer=not self._has_written) + pcm
             buf = ctypes.create_string_buffer(pcm, len(pcm))
             hdr = self._Hdr(ctypes.cast(buf, ctypes.c_void_p), len(pcm), 0, None, 0, 0)
             if self._winmm.waveOutPrepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
@@ -208,6 +210,7 @@ class WaveOut:  # pragma: no cover - Windows only
                 raise RuntimeError("Audio buffer submission failed")
             self._estimated_end = max(now, self._estimated_end) + len(pcm) / (2 * self.rate)
             self._queued.append((hdr, buf))
+            self._has_written = True
 
     def queued_ahead_seconds(self) -> float:
         """Queued future audio, excluding the currently playing (possibly long) buffer."""
