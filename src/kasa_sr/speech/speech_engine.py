@@ -215,6 +215,21 @@ class SpeechEngine:
             if key_at is not None:
                 self._key_waiting_sound = key_at
 
+    def _on_backend_event(self, worker, generation, kind, value) -> None:
+        """Only the live worker's current request owns telemetry and progress."""
+        with self._lock:
+            if worker is not self.worker or not worker.is_current_event(generation):
+                return
+            if kind == "cancel":
+                self._on_cancel_done(value)
+            elif self.current_utterance is not None:
+                if kind == "onset" and not self.continuity.playing():
+                    self._on_audio_onset(value)
+                elif kind == "progress":
+                    self._on_speech_progress(value)
+                elif kind == "underrun":
+                    self._on_underrun()
+
     def _on_audio_onset(self, at: float) -> None:
         report = None
         with self._lock:
@@ -260,7 +275,9 @@ class SpeechEngine:
         with self._lock:
             cur = self.current_utterance
             if cur is not None and cur.progress:
-                cur.heard = max(cur.heard, index + 1)
+                from ..reading.reading_tools import sentences
+                if isinstance(index, int) and 0 <= index < len(sentences(cur.spoken_text)):
+                    cur.heard = max(cur.heard, index + 1)
 
     def note_nav_key(self, key_perf: float) -> None:
         """A navigation key's announcement is being requested now: key to request, and (when its first audio
@@ -454,7 +471,7 @@ class SpeechEngine:
         """Start a driver candidate; no speech-engine lock is required."""
         for index in (*range(start, len(factories)), *range(0, start)):
             try:
-                worker = BackendWorker(factories[index], on_idle=self._on_backend_idle)
+                worker = BackendWorker(factories[index], on_idle=self._on_backend_idle, on_event=self._on_backend_event)
             except Exception as exc:
                 self.recovery_events.append(f"Backend worker could not start: {type(exc).__name__}")
                 continue
@@ -754,7 +771,8 @@ class SpeechEngine:
             audio_device=self.active_audio_device,
             app_name=app_name,
         )
-        rec.progress = bool(getattr(self, "_next_progress", False))
+        rec.progress = bool(getattr(self, "_next_progress", False) or
+                            (priority == SpeechPriority.CONTINUOUS_READING and len(norm.spoken_text) > 400))
         self._next_progress = False
         self._next_id += 1
         if getattr(self, "_recording_secret", False):
@@ -1233,6 +1251,7 @@ class SpeechEngine:
                 elif not self.paused:
                     rec.spoken_text = self._normalize(rec.original_text, rec.app_name).spoken_text
                     rec.audio_device = self.active_audio_device
+                    self.continuity.phrase_started(rec)
                     self._emit(rec, pitch_delta)
             else:
                 self._unsent = None
@@ -1293,7 +1312,7 @@ class SpeechEngine:
             old, factories, index = self.worker, self._backend_factories, self._preferred_index
             factory = factories[index]
         try:
-            worker = BackendWorker(factory, on_idle=self._on_backend_idle)
+            worker = BackendWorker(factory, on_idle=self._on_backend_idle, on_event=self._on_backend_event)
         except Exception as exc:
             self.recovery_events.append(f"Preferred worker could not start: {type(exc).__name__}")
             return None
@@ -1380,3 +1399,4 @@ class SpeechEngine:
             items = list(self.deferred_queue)
             self.deferred_queue.clear()
             return items
+

@@ -145,6 +145,16 @@ public static class KasaEciHost {
     static bool dry = false;
     static System.Collections.Generic.List<long[]> heardMarks = new System.Collections.Generic.List<long[]>();
     static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
+    static System.Collections.Generic.Dictionary<int, int> sentenceMarks = new System.Collections.Generic.Dictionary<int, int>();
+    static int nextSentenceMark = 1000000;
+    static int SentenceMark(int index) {
+        lock (waveLock) {
+            if (nextSentenceMark == Int32.MaxValue) nextSentenceMark = 1000000;
+            int mark = nextSentenceMark++;
+            sentenceMarks[mark] = index;
+            return mark;
+        }
+    }
     static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
         for (int i = pending.Count - 1; i >= 0; i--) {
             WaveHdr wh = (WaveHdr)Marshal.PtrToStructure(pending[i][0], typeof(WaveHdr));
@@ -177,7 +187,7 @@ public static class KasaEciHost {
     }
     // When the first sound of a phrase reaches the sound card: reported as "O <ms>", so Kasa can measure from the
     // key you pressed to the sound you hear.
-    static volatile bool awaitingOnset = false, onsetReady = false;
+    static volatile bool awaitingOnset = false, onsetReady = false, audioFailed = false;
     static DateTime commandAt;
     static int onsetMs;
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
@@ -195,8 +205,12 @@ public static class KasaEciHost {
         Marshal.StructureToPtr(wh, hdr, false);
         lock (waveLock) {
             Reclaim();
-            if (waveOutPrepareHeader(waveOut, hdr, hdrSize) != 0 || waveOutWrite(waveOut, hdr, hdrSize) != 0) {
-                Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
+            if (waveOutPrepareHeader(waveOut, hdr, hdrSize) != 0) {
+                audioFailed = true; Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
+            }
+            if (waveOutWrite(waveOut, hdr, hdrSize) != 0) {
+                waveOutUnprepareHeader(waveOut, hdr, hdrSize);
+                audioFailed = true; Marshal.FreeHGlobal(data); Marshal.FreeHGlobal(hdr); return;
             }
             pending.Add(new IntPtr[] { hdr, data });
             buffersWritten++;
@@ -205,7 +219,11 @@ public static class KasaEciHost {
         if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)(DateTime.UtcNow - commandAt).TotalMilliseconds; onsetReady = true; }
     }
     static bool Draining() { lock (waveLock) { Reclaim(); return pending.Count > 0; } }
-    static void DropQueued() { lock (waveLock) { heardMarks.Clear(); if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim(); } }
+    static void DropQueued() { lock (waveLock) {
+        sentenceMarks.Clear(); heardMarks.Clear(); if (waveOut != IntPtr.Zero) waveOutReset(waveOut); Reclaim();
+        int ignored; while (heardNow.TryDequeue(out ignored)) {}
+        awaitingOnset = false; onsetReady = false; reachedIndex = 0; dry = false; audioFailed = false;
+    } }
     // The end of each phrase is marked with a numbered index; Eloquence calls back when playback reaches it.
     // NVDA's Eloquence driver relies on these markers too: eciSpeaking alone stayed "speaking" for 9 to 14 s.
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] public delegate int EciCallback(IntPtr h, int msg, int lParam, IntPtr data);
@@ -217,8 +235,14 @@ public static class KasaEciHost {
         if (msg == 0) Feed(lParam);          // eciWaveformBuffer: lParam samples are ready in eciBuf
         else if (msg == 2) {  // eciIndexReply
             if (lParam >= 1000000) {  // a sentence mark: heard once its audio has played
-                if (buffered) { lock (waveLock) { heardMarks.Add(new long[] { lParam - 1000000, buffersWritten }); } }
-                else heardNow.Enqueue(lParam - 1000000);  // Eloquence plays it itself: reached is heard
+                lock (waveLock) {
+                    int index;
+                    if (sentenceMarks.TryGetValue(lParam, out index)) {
+                        sentenceMarks.Remove(lParam);
+                        if (buffered) heardMarks.Add(new long[] { index, buffersWritten });
+                        else heardNow.Enqueue(index);  // Eloquence plays it itself: reached is heard
+                    }
+                }
             }
             else reachedIndex = lParam;
         }
@@ -280,6 +304,7 @@ public static class KasaEciHost {
         Say("READY " + eciGetVoiceParam(h, 0, 2));
         bool speaking = false;
         int phrase = 0;
+        long request = 0;
         DateTime started = DateTime.UtcNow;
         while (true) {
             string cmd;
@@ -289,38 +314,47 @@ public static class KasaEciHost {
                 string op = tab < 0 ? cmd : cmd.Substring(0, tab);
                 string arg = tab < 0 ? "" : cmd.Substring(tab + 1);
                 if (op == "Q") break;
-                if (op == "X") { eciStop(h); DropQueued(); if (speaking) { speaking = false; Say("D stop"); } }
+                long nextRequest = request;
+                if (op == "S" || op == "M" || op == "A" || op == "X") {
+                    int split = arg.IndexOf('\t');
+                    nextRequest = long.Parse(split < 0 ? arg : arg.Substring(0, split));
+                    arg = split < 0 ? "" : arg.Substring(split + 1);
+                }
+                if (op == "X") { eciStop(h); DropQueued(); request = nextRequest; speaking = false; Say("E " + request + " D stop"); }
                 else if (op == "S") {
-                    eciStop(h); DropQueued();
+                    eciStop(h); DropQueued(); request = nextRequest;
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
                     commandAt = DateTime.UtcNow; awaitingOnset = buffered;
                     eciSynthesize(h);
-                    speaking = true; started = DateTime.UtcNow; Say("B");
+                    speaking = true; started = DateTime.UtcNow; Say("E " + request + " B");
                 }
                 else if (op == "M") {  // like S, with a mark after each sentence (separated by \x1f): heard progress
-                    eciStop(h); DropQueued();
+                    eciStop(h); DropQueued(); request = nextRequest;
                     string[] parts = arg.Split((char)31);
                     for (int k = 0; k < parts.Length; k++) {
                         eciAddText(h, ansi.GetBytes(parts[k] + " \0"));
-                        if (marks) { try { eciInsertIndex(h, 1000000 + k); } catch (Exception) { } }
+                        if (marks) { try { eciInsertIndex(h, SentenceMark(k)); } catch (Exception) { } }
                     }
                     phrase = phrase % 100000 + 1;
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
                     commandAt = DateTime.UtcNow; awaitingOnset = buffered;
                     eciSynthesize(h);
-                    speaking = true; started = DateTime.UtcNow; Say("B");
+                    speaking = true; started = DateTime.UtcNow; Say("E " + request + " B");
                 }
                 else if (op == "A") {  // add after what is playing: no eciStop, so nothing is cut off
+                    request = nextRequest;
+                    lock (waveLock) { sentenceMarks.Clear(); heardMarks.Clear(); int ignored; while (heardNow.TryDequeue(out ignored)) {} }
+                    onsetReady = false; commandAt = DateTime.UtcNow; awaitingOnset = buffered;
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
                     eciSynthesize(h);
                     if (!speaking) started = DateTime.UtcNow;
-                    speaking = true; Say("B");
+                    speaking = true; Say("E " + request + " B");
                 }
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
@@ -343,21 +377,26 @@ public static class KasaEciHost {
                 }
             }
             Pump();
-            if (onsetReady) { onsetReady = false; Say("O " + onsetMs); }
+            if (audioFailed) {
+                eciStop(h); DropQueued(); speaking = false;
+                Say("E " + request + " F");
+                continue;
+            }
+            if (onsetReady) { onsetReady = false; Say("E " + request + " O " + onsetMs); }
             if (buffered) { lock (waveLock) { Reclaim(); } }
             int heardIndex;
-            while (heardNow.TryDequeue(out heardIndex)) Say("H " + heardIndex);
+            while (heardNow.TryDequeue(out heardIndex)) Say("E " + request + " H " + heardIndex);
             if (speaking) {
                 int still = eciSpeaking(h);  // also lets Eloquence deliver the index and waveform callbacks
                 bool synthDone = (marks && reachedIndex == phrase) || still == 0;
                 if (buffered && !synthDone && !awaitingOnset) {
                     bool ranDry = false;
                     lock (waveLock) { if (pending.Count == 0 && !dry) { dry = true; ranDry = true; } }
-                    if (ranDry) Say("UR");
+                    if (ranDry) Say("E " + request + " UR");
                 }
                 if (synthDone && !(buffered && Draining())) {  // in buffered mode, wait for the card to finish playing
                     speaking = false;
-                    Say("D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
+                    Say("E " + request + " D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
                 }
             }
         }
@@ -385,6 +424,7 @@ BOOST = 250
 
 class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI.DLL
     name = "eloquence"
+    scoped_audio_events = True
     reports_first_audio = False  # set from the helper's DEV line: only through Kasa's own sound stream
 
     def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None) -> None:
@@ -426,6 +466,9 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self.restarts = 0
         self._voice_index: Optional[int] = None
         self._volume: Optional[int] = None
+        self._request_lock = threading.Lock()
+        self._request_id = 0
+        self._request_sink = None
         self._spawn()
 
     def _spawn(self) -> None:
@@ -496,16 +539,18 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
 
     def _read_loop(self, proc) -> None:
         for raw in proc.stdout:
+            if proc is not self._proc:
+                return
             line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("E "):
+                self._read_event(proc, line)
+                continue
             if line.startswith("READY"):
                 try:
                     self._base_pitch = int(line.split()[1])
                 except (IndexError, ValueError):
                     pass
                 self._ready.set()
-            elif line == "UR":
-                from .backends import underrun
-                underrun()  # the card ran out of audio mid-phrase (a break you hear)
             elif line.startswith("DEV"):
                 # Eloquence reports its first audio buffer ("O") only when it plays through Kasa's sound stream.
                 self.reports_first_audio = "buffered=1" in line
@@ -519,26 +564,6 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     self._base_pitch = int(line.split()[1])
                 except (IndexError, ValueError):
                     pass
-            elif line == "B":
-                self._speaking = True
-            elif line.startswith("H "):
-                from .backends import speech_progress
-                try:
-                    speech_progress(int(line.split()[1]))  # this sentence has been heard
-                except ValueError:
-                    pass
-            elif line.startswith("O "):
-                import time as _time
-                from .backends import audio_onset
-                audio_onset(_time.perf_counter())  # the phrase's first sound reached the sound card
-            elif line == "D" or line.startswith("D ") and not line.startswith("DICT"):
-                self._speaking = False
-                if line == "D stop" and getattr(self, "_cancel_at", None) is not None:
-                    import time as _time
-                    from .backends import cancel_done
-                    cancel_done(_time.perf_counter() - self._cancel_at)  # the card is silent now
-                    self._cancel_at = None
-                self._note_end(line)
             elif line.startswith("DICT"):
                 self.dict_status = line
                 self._dict_reply.set()
@@ -547,10 +572,61 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                 self._ready.set()
         if proc is not self._proc:
             return
-        self._speaking = False
-        if not self._ready.is_set():
+        with self._request_lock:
+            if proc is not self._proc:
+                return
+            self._speaking = False
             self._error = self._error or "Eloquence helper exited"
+        if not self._ready.is_set():
             self._ready.set()
+
+    def _read_event(self, proc, line: str) -> None:
+        import time
+        try:
+            _, number, event = line.split(" ", 2)
+            request = int(number)
+        except ValueError:
+            return
+        with self._request_lock:
+            if proc is not self._proc or request != self._request_id:
+                return
+            sink = self._request_sink
+            if event == "B":
+                self._speaking = True
+            elif event.startswith("H "):
+                try:
+                    if sink:
+                        sink("progress", int(event.split()[1]))
+                except (IndexError, ValueError):
+                    pass
+            elif event.startswith("O "):
+                if sink:
+                    sink("onset", time.perf_counter())
+            elif event == "F":
+                self._speaking = False
+                self._error = "Eloquence audio output failed"
+                if sink:
+                    sink("failure")
+            elif event == "UR":
+                if sink:
+                    sink("underrun")
+            elif event == "D" or event.startswith("D "):
+                self._speaking = False
+                if event == "D stop" and getattr(self, "_cancel_at", None) is not None:
+                    if sink:
+                        sink("cancel", time.perf_counter() - self._cancel_at)
+                    self._cancel_at = None
+                self._note_end(event)
+
+    def _send_request(self, op: str, text: str = "") -> None:
+        import time
+        with self._request_lock:
+            self._request_id += 1
+            self._request_sink = getattr(self, "_event_sink", None)
+            self._cancel_at = time.perf_counter() if op == "X" and self._speaking else None
+            self._speaking = op != "X"
+            arg = str(self._request_id) + ("\t" + text if text else "")
+        self._send(op, arg)
 
     def _note_end(self, line: str) -> None:
         """For the log (debug only, first few phrases and any slow one): how Eloquence said a phrase ended."""
@@ -581,16 +657,14 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         # Mark "speaking" BEFORE sending: a short phrase can finish, and its "D" (done) reach the reader thread,
         # before this line would run after the send. Kasa then believed Eloquence spoke for ever, and everything
         # queued after it ("Kasa ready", where focus is) waited in silence until a key was pressed.
-        self._speaking = True
         try:
-            self._send("S", sanitize_for_eci(text))
+            self._send_request("S", sanitize_for_eci(text))
         except (OSError, RuntimeError):
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
             self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))  # keep the chosen pitch after a restart
-            self._speaking = True
-            self._send("S", sanitize_for_eci(text))
+            self._send_request("S", sanitize_for_eci(text))
 
     def speak_progress(self, text: str, rate: int, pitch: int) -> None:
         """Speak with a mark after each sentence; the helper answers "H <n>" as sentence n is heard."""
@@ -602,17 +676,19 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._ensure_alive()
         self._param("R", rate_to_eci_speed(rate))
         self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
-        self._speaking = True
         try:
-            self._send("M", "\x1f".join(parts))
+            self._send_request("M", "\x1f".join(parts))
         except (OSError, RuntimeError):
-            self.speak(text, rate, pitch)
+            self.restarts += 1
+            self._spawn()
+            self._param("R", rate_to_eci_speed(rate))
+            self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+            self._send_request("M", "\x1f".join(parts))
 
     def speak_after(self, text: str, rate: int, pitch: int) -> None:
         self._ensure_alive()
-        self._speaking = True
         try:
-            self._send("A", sanitize_for_eci(text))
+            self._send_request("A", sanitize_for_eci(text))
         except (OSError, RuntimeError):
             self.speak(text, rate, pitch)
 
@@ -626,11 +702,10 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             pass
 
     def cancel(self) -> None:
-        import time as _time
-        if self._speaking:
-            self._cancel_at = _time.perf_counter()  # for the stop time: answered by "D stop"
-        self._speaking = False
-        self._send_quietly("X")
+        try:
+            self._send_request("X")
+        except (OSError, RuntimeError, ValueError):
+            pass
 
     def pause(self) -> None:
         self._send_quietly("U", "1")
@@ -639,6 +714,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._send_quietly("U", "0")
 
     def is_speaking(self) -> bool:
+        if self._error or self._proc.poll() is not None:
+            raise RuntimeError("Eloquence helper failed")
         return self._speaking
 
     def set_volume(self, volume: int) -> None:
@@ -672,3 +749,4 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self._err_file.close()
         except Exception:
             pass
+

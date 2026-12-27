@@ -184,10 +184,10 @@ class WaveOut:  # pragma: no cover - Windows only
             buf = ctypes.create_string_buffer(pcm, len(pcm))
             hdr = self._Hdr(ctypes.cast(buf, ctypes.c_void_p), len(pcm), 0, None, 0, 0)
             if self._winmm.waveOutPrepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
-                return
+                raise RuntimeError("Audio buffer preparation failed")
             if self._winmm.waveOutWrite(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr)):
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), ctypes.sizeof(hdr))
-                return
+                raise RuntimeError("Audio buffer submission failed")
             self._queued.append((hdr, buf))
 
     def busy(self) -> bool:

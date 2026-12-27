@@ -57,7 +57,7 @@ class NaturalSpeaker:
         self._thread.start()
 
     # ------------------------------------------------------------------ public
-    def speak(self, text: str, rate: int = 0, *, after: bool = False) -> int:
+    def speak(self, text: str, rate: int = 0, *, after: bool = False, event_sink=None) -> int:
         if self.voice.model == "nanotwi" and TWI_WORDS is not None:
             # The Twi voice's own dictionary (twi_words.py): your words, and those learned from Gemini.
             if TWI_LEARNER is not None:
@@ -77,7 +77,7 @@ class NaturalSpeaker:
                 self._resume_outputs()  # new speech is never left silent by an earlier pause
             generation = self._generation
             self._pending += 1
-            self._jobs.put((generation, text, rate, self.voice))
+            self._jobs.put((generation, text, rate, self.voice, event_sink))
         return generation
 
     def stop(self) -> None:
@@ -189,28 +189,31 @@ class NaturalSpeaker:
             job = self._jobs.get()
             if job is None:
                 return
-            generation, text, rate, voice = job
+            generation, text, rate, voice, event_sink = job
             with self._lock:
                 self._making = generation
             try:
                 pieces = nv.sentences(text)
                 if voice.model in ("kokoro", "afritts"):
                     pieces = nv.first_clause_apart(pieces)
-                for piece in pieces:
+                for index, piece in enumerate(pieces):
                     if generation != self._generation:
                         break
                     pcm, sample_rate = self._build(voice, piece, rate)
+                    if not pcm:
+                        raise RuntimeError("Natural voice returned empty audio")
                     if generation != self._generation:
                         break  # stopped while this sentence was being made: never play it late
                     with self._lock:
                         if generation == self._generation:
                             self._output(sample_rate).play(pcm)
-                            if piece is pieces[0]:
-                                from .backends import audio_onset
-                                audio_onset(time.perf_counter())
+                            if index == 0 and event_sink is not None:
+                                event_sink("onset", time.perf_counter())
             except Exception as exc:  # a voice problem must never stop Kasa
                 from .backends import _trace
-                _trace(f"natural voice: could not speak ({type(exc).__name__}: {exc})")
+                _trace(f"natural voice: could not speak ({type(exc).__name__})")
+                if event_sink is not None:
+                    event_sink("failure")
             finally:
                 with self._lock:
                     self._pending = max(0, self._pending - 1)
@@ -220,6 +223,7 @@ class NaturalSpeaker:
 class NaturalVoiceBackend(SpeechBackend):
     """Kasa speech driver "natural"."""
 
+    scoped_audio_events = True
     reports_first_audio = True  # audio_onset when the first piece starts playing (Speech Health Monitor)
 
     name = "natural"
@@ -241,10 +245,10 @@ class NaturalVoiceBackend(SpeechBackend):
         return {"kokoro": 0.15, "afritts": 0.25}.get(self._speaker.voice.model, 0.03)
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
-        self._speaker.speak(text, rate)
+        self._speaker.speak(text, rate, event_sink=getattr(self, "_event_sink", None))
 
     def speak_after(self, text: str, rate: int, pitch: int) -> None:
-        self._speaker.speak(text, rate, after=True)
+        self._speaker.speak(text, rate, after=True, event_sink=getattr(self, "_event_sink", None))
 
     def cancel(self) -> None:
         self._speaker.stop()
@@ -328,3 +332,4 @@ def twi_speaker() -> Optional[NaturalSpeaker]:
             return None
         _twi = NaturalSpeaker(voice)
     return _twi
+
