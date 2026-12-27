@@ -995,7 +995,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     # wake phrase, create more echo, or keep reopening command recognition.
                     return
                 retry = True
-                prompt = ("I didn't catch that. Try a short command, like what time is it."
+                prompt = ("I didn't catch that. Try a short command after the tone."
                           if heard_info.get("unsure") else "I'm listening. Please speak after the tone.")
                 continue
             had_request = True

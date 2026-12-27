@@ -161,7 +161,8 @@ CHOOSE: Optional[Callable[[str, str], str]] = None
 
 
 def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, *, wait_for_speech: float = 8.0,
-                longest: float = 12.0, pause: float = 0.9, vad=None, commands: bool = False) -> str:
+                longest: float = 12.0, pause: float = 0.9, vad=None, commands: bool = False,
+                on_speech: Callable[[], None] | None = None) -> str:
     """Recognize one spoken request from an iterable of 16 kHz float sample chunks.
 
     Waits up to ``wait_for_speech`` seconds for speech to start, ends after a ``pause`` of silence, and never
@@ -200,7 +201,11 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
     while not vad.empty():
         speech.extend(vad.front.samples)
         vad.pop()
-    if not speech or canceled():
+    if canceled():
+        return ""
+    if (speech or heard_at is not None) and on_speech is not None:
+        on_speech()  # distinguish undecodable speech from ordinary silence
+    if not speech:
         return ""
     speech = speech[: int(longest * RATE)]
     if commands and LANGUAGE == "twi" and ready("en"):
@@ -214,7 +219,8 @@ def listen_from(chunks: Iterable, canceled: Callable[[], bool] = lambda: False, 
 
 
 def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = False,
-           on_ready: Callable[[], None] | None = None) -> str:
+           on_ready: Callable[[], None] | None = None,
+           on_speech: Callable[[], None] | None = None) -> str:
     """Listen on the default microphone for one request (or, with ``dictation``, a message with longer
     pauses allowed)."""
     from ..platform_win.wave_in import Microphone
@@ -232,8 +238,9 @@ def listen(canceled: Callable[[], bool] = lambda: False, *, dictation: bool = Fa
             mic.discard_buffered()
             on_ready()  # model, VAD and actual microphone are ready before the talk cue
         return listen_from(mic.chunks(canceled), canceled, pause=pause,
-                           wait_for_speech=10.0 if dictation else 6.0,
-                           longest=30.0 if dictation else 12.0, vad=vad, commands=not dictation)
+                           wait_for_speech=10.0 if dictation else 9.0,
+                           longest=30.0 if dictation else 12.0, vad=vad, commands=not dictation,
+                           on_speech=on_speech)
 
 
 _WAKE = re.compile(r"^\W*(?:(?:hey|hi|hello)\W+)?(?:kasa|casa|kassa|kaza|kasah|assistant)\b\W*(.*)$",
@@ -256,11 +263,12 @@ def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False
     nothing), or None if canceled. Only short stretches of speech are recognized, so it stays light."""
     recognizer()
     vad = vad if vad is not None else _vad(0.5)
+    gain = Gain()  # wake audio needs the same quiet-microphone assistance as commands
     pending: list = []
     for chunk in chunks:
         if canceled():
             return None
-        pending.extend(chunk)
+        pending.extend(gain(chunk))
         while len(pending) >= WINDOW:
             vad.accept_waveform(pending[:WINDOW])
             del pending[:WINDOW]
@@ -271,7 +279,7 @@ def wait_for_wake(chunks: Iterable, canceled: Callable[[], bool] = lambda: False
             vad.pop()
             if len(samples) > 8 * RATE:
                 continue  # a long stretch of talk is a conversation in the room, not someone calling Kasa
-            rest = wake_words(transcribe(samples))
+            rest = wake_words(transcribe(samples, "en"))  # wake phrase is English, even in Twi mode
             if rest is not None and not canceled():
                 return rest
     return None

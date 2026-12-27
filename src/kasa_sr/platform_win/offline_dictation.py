@@ -38,8 +38,8 @@ try {
     $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($engine)
     $stage = 'grammar'
     $shortTurn = $request.commands -or $request.confirm -or $request.activate
-    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds($(if ($shortTurn) { 6 } else { 8 }))
-    $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds($(if ($shortTurn) { 7 } else { 9 }))
+    $recognizer.InitialSilenceTimeout = [TimeSpan]::FromSeconds($(if ($request.commands) { 9 } elseif ($shortTurn) { 6 } else { 8 }))
+    $recognizer.BabbleTimeout = [TimeSpan]::FromSeconds($(if ($request.commands) { 10 } elseif ($shortTurn) { 7 } else { 9 }))
     $recognizer.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(900)
     if ($request.confirm -or $request.wake -or $request.activate -or $request.commands) {
         $phrases = if ($request.wake) { @('hello assistant', 'hello kasa', 'hey assistant', 'hey kasa', 'hi assistant', 'hi kasa') }
@@ -92,7 +92,7 @@ try {
         $best = 0.0
         $wakeDeadline = [DateTime]::UtcNow.AddSeconds(25)
         do {
-            $result = $recognizer.Recognize([TimeSpan]::FromSeconds($(if ($shortTurn) { 7 } elseif ($request.wake) { 9 } else { 25 })))
+            $result = $recognizer.Recognize([TimeSpan]::FromSeconds($(if ($request.commands) { 12 } elseif ($shortTurn) { 7 } elseif ($request.wake) { 9 } else { 25 })))
             if ($result -and $result.Confidence -gt $best) { $best = [double] $result.Confidence }
         } while ($request.wake -and [DateTime]::UtcNow -lt $wakeDeadline -and
                  (-not $result -or $result.Confidence -lt $threshold))
@@ -394,8 +394,15 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
         time.sleep(0.15)
     if stop():
         return ""
+    speech_detected = False
+
+    def on_speech():
+        nonlocal speech_detected
+        speech_detected = True
+
     try:
-        heard = natural_listen.listen(stop, dictation=not command, on_ready=listening_tone)
+        heard = natural_listen.listen(stop, dictation=not command, on_ready=listening_tone,
+                                     on_speech=on_speech)
     except OSError as exc:
         note_mic_failure(exc)
         return None  # Windows recognition listens instead (the prompt has already been said)
@@ -406,7 +413,8 @@ def _listen_natural(prompt: str, command: bool, canceled: Callable[[], bool] | N
         return ""
     reset_mic_failure()
     heard = " ".join(heard.split())
-    last.update(heard=bool(heard), words=len(heard.split()), conf=None, unsure=False)
+    last.update(heard=bool(heard), words=len(heard.split()), conf=None,
+                unsure=speech_detected and not heard)
     return heard
 
 
@@ -420,7 +428,9 @@ def _session_timeout(payload: str) -> float:
             # Test/emulation launches System.Speech and builds a large grammar
             # on shared CI hardware; this is not the live microphone deadline.
             return 60.0
-        short = bool(request.get("commands") or request.get("confirm") or request.get("activate"))
+        short = bool(request.get("confirm") or request.get("activate"))
+        if request.get("commands"):
+            return min(180.0, 20.0 + len(prompt or "") / 8.0)
     except (ValueError, AttributeError):
         prompt, short = "", False
     # Bound command and confirmation stalls without truncating long spoken prompts or dictation.
