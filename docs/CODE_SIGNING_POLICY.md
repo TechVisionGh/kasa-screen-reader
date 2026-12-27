@@ -18,7 +18,6 @@ the SHA-256 checksum instead (see [INSTALL.md](INSTALL.md)).
 ## What is signed
 
 - `KasaSetup-<version>-x64.exe`, the installer for 64-bit Windows 10 and 11
-- `KasaSetup-<version>-x86.exe`, the installer for 32-bit Windows 10
 
 Only files built from this repository are signed with the project's certificate. Third-party components are
 never signed as Kasa's own code. The optional downloads (voices, vision pack, media tools) come from their

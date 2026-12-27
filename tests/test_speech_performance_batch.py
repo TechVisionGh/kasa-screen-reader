@@ -59,7 +59,11 @@ class SpeechPerformance(unittest.TestCase):
         self.assertEqual(idle_lead_in_bytes(11025, 20), bytes(882 * 2))
         self.assertEqual(idle_lead_in_bytes(24000, 60), bytes(1920 * 2))
         self.assertIn("pending.Count == 0", HOST_SCRIPT)
-        self.assertIn("TotalSeconds >= 20 ? (int)Math.Round(outputSampleHz * 0.08) * 2 : 0", HOST_SCRIPT)
+        self.assertIn("!hasWrittenAudio || audioClock.Elapsed.TotalSeconds - lastAudioActivity >= 20", HOST_SCRIPT)
+        self.assertEqual(idle_lead_in_bytes(22050, 0, first_buffer=True), bytes(1764 * 2))
+        self.assertEqual(idle_lead_in_bytes(22050, 0, first_buffer=False), b"")
+        self.assertIn("hasWrittenAudio = true;", HOST_SCRIPT)
+        self.assertIn("Stopwatch.StartNew()", HOST_SCRIPT)
 
     def test_synthesis_waits_for_playback_capacity_and_stop_interrupts_wait(self):
         made = []

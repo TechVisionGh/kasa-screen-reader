@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import glob
 import os
+import re
+import unicodedata
 import struct
 import subprocess
 import threading
@@ -66,6 +68,19 @@ def pitch_to_eci_baseline(pitch: int, base: int = 65) -> int:
 def sanitize_for_eci(text: str) -> str:
     """ECI treats backquote as the start of an inline annotation; keep text plain and on one line."""
     return text.replace("`", "'").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+
+
+def prepare_for_eci(text: str, rate: int) -> str:
+    """Keep word boundaries clear at high speed without reducing the requested rate.
+
+    NFC preserves accents representable by the ECI code page. Only insert a
+    missing space at an existing comma/semicolon between letters; never change
+    numeric punctuation, URLs' dots, or an isolated typed symbol.
+    """
+    text = sanitize_for_eci(unicodedata.normalize("NFC", text))
+    if rate >= 6:
+        text = re.sub(r"(?<=[^\W\d_])([,;])(?=[^\W\d_])", r"\1 ", text)
+    return text
 
 
 HOST_SCRIPT = r'''
@@ -145,7 +160,9 @@ public static class KasaEciHost {
     // Underrun (Batch 3A): the card has played everything while Eloquence is still producing the phrase: a break
     // you hear in the middle. Reported once per dry spell as "UR".
     static bool dry = false;
-    static DateTime lastAudioActivity = DateTime.UtcNow;
+    static readonly System.Diagnostics.Stopwatch audioClock = System.Diagnostics.Stopwatch.StartNew();
+    static double lastAudioActivity = 0;
+    static bool hasWrittenAudio = false;
     static int outputSampleHz = 11025;
     static System.Collections.Generic.List<long[]> heardMarks = new System.Collections.Generic.List<long[]>();
     static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
@@ -169,7 +186,7 @@ public static class KasaEciHost {
                 buffersDone++;
             }
         }
-        if (wasPlaying && pending.Count == 0) lastAudioActivity = DateTime.UtcNow;
+        if (wasPlaying && pending.Count == 0) lastAudioActivity = audioClock.Elapsed.TotalSeconds;
         for (int i = 0; i < heardMarks.Count; ) {
             if (heardMarks[i][1] <= buffersDone) { heardNow.Enqueue((int)heardMarks[i][0]); heardMarks.RemoveAt(i); }
             else i++;
@@ -194,15 +211,15 @@ public static class KasaEciHost {
     // When the first sound of a phrase reaches the sound card: reported as "O <ms>", so Kasa can measure from the
     // key you pressed to the sound you hear.
     static volatile bool awaitingOnset = false, onsetReady = false, audioFailed = false;
-    static DateTime commandAt;
+    static double commandAt;
     static int onsetMs;
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
         lock (waveLock) {
             Reclaim();
-            // 80 ms of silence only after 20 seconds with no audio. Preserve
-            // the first letters while the endpoint wakes; no continuous keepalive.
-            int lead = pending.Count == 0 && (DateTime.UtcNow - lastAudioActivity).TotalSeconds >= 20 ? (int)Math.Round(outputSampleHz * 0.08) * 2 : 0;
+            // Protect both a newly opened endpoint and a long-silent endpoint with
+            // one 80 ms lead-in. Monotonic elapsed time survives clock changes.
+            int lead = pending.Count == 0 && (!hasWrittenAudio || audioClock.Elapsed.TotalSeconds - lastAudioActivity >= 20) ? (int)Math.Round(outputSampleHz * 0.08) * 2 : 0;
             int bytes = nSamples * 2 + lead;
             IntPtr data = Marshal.AllocHGlobal(bytes);
             IntPtr samples = IntPtr.Add(data, lead);
@@ -225,9 +242,10 @@ public static class KasaEciHost {
             }
             pending.Add(new IntPtr[] { hdr, data });
             buffersWritten++;
+            hasWrittenAudio = true;
             dry = false;
         }
-        if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)(DateTime.UtcNow - commandAt).TotalMilliseconds; onsetReady = true; }
+        if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)((audioClock.Elapsed.TotalSeconds - commandAt) * 1000); onsetReady = true; }
     }
     static bool Draining() { lock (waveLock) { Reclaim(); return pending.Count > 0; } }
     static void DropQueued() { lock (waveLock) {
@@ -297,7 +315,9 @@ public static class KasaEciHost {
         // "default": no card chosen. Kasa still keeps one sound stream open on the Windows default device, as NVDA
         // does, instead of Eloquence opening and closing the device for every letter you type, which made speech
         // break up in small gaps while typing (owner, 25 December).
-        bool mapper = devIndex < 0 && device == "default";
+        // A named device that disappeared must use the default buffered route,
+        // rather than silently bypassing Kasa's waveOut clarity and progress features.
+        bool mapper = device == "default" || (devIndex < 0 && !string.IsNullOrEmpty(device));
         if (devIndex >= 0 || mapper) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
@@ -305,6 +325,10 @@ public static class KasaEciHost {
                 fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = (uint)(sampleHz * 2); fmt.cbSize = 0;
                 IntPtr wo;
                 woRes = waveOutOpen(out wo, mapper ? 0xFFFFFFFFu : (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                if (woRes != 0 && !mapper) {
+                    woRes = waveOutOpen(out wo, 0xFFFFFFFFu, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+                    if (woRes == 0) { devIndex = -1; mapper = true; }
+                }
                 if (woRes == 0) {
                     waveOut = wo;
                     eciBuf = new short[4096];
@@ -345,7 +369,7 @@ public static class KasaEciHost {
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
-                    commandAt = DateTime.UtcNow; awaitingOnset = buffered;
+                    commandAt = audioClock.Elapsed.TotalSeconds; awaitingOnset = buffered;
                     eciSynthesize(h);
                     speaking = true; started = DateTime.UtcNow; Say("E " + request + " B");
                 }
@@ -358,14 +382,14 @@ public static class KasaEciHost {
                     }
                     phrase = phrase % 100000 + 1;
                     if (marks) { try { eciInsertIndex(h, phrase); } catch (Exception) { marks = false; } }
-                    commandAt = DateTime.UtcNow; awaitingOnset = buffered;
+                    commandAt = audioClock.Elapsed.TotalSeconds; awaitingOnset = buffered;
                     eciSynthesize(h);
                     speaking = true; started = DateTime.UtcNow; Say("E " + request + " B");
                 }
                 else if (op == "A") {  // add after what is playing: no eciStop, so nothing is cut off
                     request = nextRequest;
                     lock (waveLock) { sentenceMarks.Clear(); heardMarks.Clear(); int ignored; while (heardNow.TryDequeue(out ignored)) {} }
-                    onsetReady = false; commandAt = DateTime.UtcNow; awaitingOnset = buffered;
+                    onsetReady = false; commandAt = audioClock.Elapsed.TotalSeconds; awaitingOnset = buffered;
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
@@ -728,18 +752,18 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         # before this line would run after the send. Kasa then believed Eloquence spoke for ever, and everything
         # queued after it ("Kasa ready", where focus is) waited in silence until a key was pressed.
         try:
-            self._send_request("S", sanitize_for_eci(text))
+            self._send_request("S", prepare_for_eci(text, rate))
         except (OSError, RuntimeError):
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
             self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))  # keep the chosen pitch after a restart
-            self._send_request("S", sanitize_for_eci(text))
+            self._send_request("S", prepare_for_eci(text, rate))
 
     def speak_progress(self, text: str, rate: int, pitch: int) -> None:
         """Speak with a mark after each sentence; the helper answers "H <n>" as sentence n is heard."""
         from ..reading.reading_tools import sentences
-        parts = [sanitize_for_eci(p).replace("\x1f", " ") for p in sentences(text) if p.strip()]
+        parts = [prepare_for_eci(p, rate).replace("\x1f", " ") for p in sentences(text) if p.strip()]
         if len(parts) < 2:
             self.speak(text, rate, pitch)
             return
@@ -757,8 +781,13 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
 
     def speak_after(self, text: str, rate: int, pitch: int) -> None:
         self._ensure_alive()
+        # A new/recovered helper may be idle, with default voice parameters.
+        # Start normally so the saved high-speed rate and pitch are restored.
+        if not self.is_speaking():
+            self.speak(text, rate, pitch)
+            return
         try:
-            self._send_request("A", sanitize_for_eci(text))
+            self._send_request("A", prepare_for_eci(text, rate))
         except (OSError, RuntimeError):
             self.speak(text, rate, pitch)
 

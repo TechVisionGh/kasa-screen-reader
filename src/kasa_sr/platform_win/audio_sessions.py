@@ -139,29 +139,52 @@ def _take_string(raw) -> str:  # pragma: no cover - Windows only
 
 
 def default_render_fingerprint() -> str:  # pragma: no cover - Windows only
-    """The IDs of the current default output devices (console and communications), joined.
+    """Default roles and all active playback endpoint IDs, not only the defaults.
 
-    When this changes, the output device has switched under us (a call started, headphones connected, the
-    default was changed), which can leave the speech driver playing to a dead endpoint while it still reports
-    that it is speaking. Watching this is how Kasa notices and restarts the voice. Returns "none" if it cannot
-    be read, so first failure then recovery both register as a change.
+    Non-default headphones can be the selected speech device. Their removal or
+    return must trigger a rebind even when the Windows default is unchanged.
     """
     if comtypes is None:
         return "none"
-    enum = None
     try:
         enum = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, CLSCTX_ALL)
         ids = []
-        for role in (0, 2):  # eConsole and eCommunications; the call case moves the communications default
+        for role in (0, 1, 2):  # console, multimedia, communications
             try:
                 dev = enum.GetDefaultAudioEndpoint(E_RENDER, role)
                 ids.append(_take_string(dev.GetId()))
             except Exception:
                 ids.append("")
-        got = "|".join(ids)
-        return got if got.strip("|") else "none"
+        devices = enum.EnumAudioEndpoints(E_RENDER, DEVICE_STATE_ACTIVE)
+        active = []
+        for i in range(devices.GetCount()):
+            active.append(_take_string(devices.Item(i).GetId()))
+        return repr((tuple(ids), tuple(sorted(set(active))))) if any(ids) or active else "none"
     except Exception:
         return "none"
+
+
+class OutputChangeTracker:
+    """Confirm a changed endpoint inventory twice before asking for a rebind."""
+    def __init__(self):
+        self.baseline = None
+        self.candidate = None
+
+    def update(self, current: str) -> bool:
+        if self.baseline is None:
+            if current != "none" or self.candidate == "none":
+                self.baseline, self.candidate = current, None
+            else:
+                self.candidate = current
+            return False
+        if current == self.baseline:
+            self.candidate = None
+            return False
+        if current != self.candidate:
+            self.candidate = current
+            return False
+        self.baseline, self.candidate = current, None
+        return True
 
 
 class WinSession:  # pragma: no cover - Windows only
@@ -306,7 +329,7 @@ class AudioThread:  # pragma: no cover - Windows only
             pass
         kept: set = set()
         next_call_check = 0.0
-        output_id: Optional[str] = None  # None until the first read establishes the baseline
+        output_change = OutputChangeTracker()
         try:
             while not self._stop.wait(0.1):
                 now = time.monotonic()
@@ -331,10 +354,7 @@ class AudioThread:  # pragma: no cover - Windows only
                         # to by hand with Ctrl+Alt+K.
                         try:
                             current = default_render_fingerprint()
-                            if output_id is None:
-                                output_id = current
-                            elif current != output_id:
-                                output_id = current
+                            if output_change.update(current):
                                 self._log("audio: output device changed, restarting speech")
                                 try:
                                     self._on_output_changed()

@@ -157,3 +157,10 @@ class TestBetaChannel(unittest.TestCase):
 
     def test_no_beta_file_yet(self):
         self.assertEqual(self._check("0.55.101", None, True), "0.55.101")
+
+    def test_beta_is_available_even_if_stable_feed_is_unreachable(self):
+        self.assertEqual(self._check(None, "0.55.105", True), "0.55.105")
+
+    def test_both_unreachable_still_reports_an_error(self):
+        with self.assertRaises(OSError):
+            self._check(None, None, True)

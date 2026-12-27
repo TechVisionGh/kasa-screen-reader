@@ -1,15 +1,17 @@
 name: Promote beta to stable
 
-# Once a week, the release beta testers have had for at least a day becomes the update for everyone.
-# Run it by hand (Actions, Promote beta to stable, Run workflow) to promote sooner.
+# Manual only: the owner must confirm the exact beta version tested on Windows.
 on:
-  schedule:
-    - cron: '17 9 * * 1'   # Mondays 09:17 UTC (09:17 in Accra)
   workflow_dispatch:
     inputs:
-      force:
-        description: 'Promote even if the beta is less than a day old'
+      approved_version:
+        description: 'Exact beta version that passed owner acceptance testing (e.g. 0.57.4)'
+        type: string
+        required: true
+      tested_on_windows:
+        description: 'Confirm Windows speech, navigation, update and headset testing passed'
         type: boolean
+        required: true
         default: false
 
 permissions:
@@ -33,7 +35,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: src
-          FORCE: ${{ inputs.force || false }}
+          APPROVED_VERSION: ${{ inputs.approved_version }}
+          TESTED_ON_WINDOWS: ${{ inputs.tested_on_windows }}
         run: |
           set -euo pipefail
           test -f beta.json || { echo "No beta release yet."; exit 0; }
@@ -42,15 +45,19 @@ jobs:
           if ! python -c 'from kasa_sr.core.updater import is_newer; import sys; sys.exit(not is_newer(*sys.argv[1:]))' "$beta" "$stable"; then
             echo "Stable $stable is already up to date."; exit 0
           fi
-          age_days=$(( ( $(date +%s) - $(git log -1 --format=%ct -- beta.json) ) / 86400 ))
-          if [ "$FORCE" != "true" ] && [ "$age_days" -lt 1 ]; then
-            echo "Beta $beta is $age_days days old; it is promoted once testers have had it a day."; exit 0
+          if [ "$TESTED_ON_WINDOWS" != "true" ] || [ "$APPROVED_VERSION" != "$beta" ]; then
+            echo "Stable promotion blocked: approval must match the current tested beta."; exit 1
           fi
+          git fetch origin main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "Main changed after approval; rerun with current beta."; exit 1
+          fi
+          python -c 'import json; from kasa_sr.core.updater import parse_info, official_release; d=json.load(open("beta.json")); i=parse_info(d, "x64"); assert "x86" not in d and i and official_release(i), "Invalid x64-only beta feed"'
           cp beta.json version.json
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add version.json
-          git commit -m "Offer Kasa Screen Reader $beta to everyone (weekly stable)"
+          git commit -m "Offer Kasa Screen Reader $beta to everyone (owner-approved stable)"
           git push origin HEAD:main
           # The GitHub release becomes the "latest" download too, no longer a pre-release.
           gh release edit "v$beta" --prerelease=false --latest
