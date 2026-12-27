@@ -845,3 +845,14 @@ letters, then at 14:02:44 started the whole story again from the beginning and r
 
 Test 2 (fast arrows) passed: 180 presses, every move announced within 30 to 60 ms; 18 very fast repeats were
 coalesced. The memory of opened messages now works (read at once from memory at 14:02:44).
+
+## Live test 1 passed on 0.56.99 (27 December, 14:31 to 14:35), with one detail fixed in 0.57.0
+
+**Result: passed.** Chapter Fourteen, a channel-forwarded story in two Read more steps: Kasa read the first 3,802
+letters (139.6 s), then the next 2,391 letters right after (89.1 s) to "TO BE CONTINUED…", without starting over.
+**Detail:** the time ("14:19") was read between the two steps. A step that still ends in Read more now ends
+without its time; the time is said once, at the very end.
+
+**Helper "window changed".** Two of six helper moves at 14:35 were still refused as "window changed". A WhatsApp
+window other than its main one was briefly in front. The helper now accepts any window of the same app (by its
+host process) and still refuses when you are in another app or WhatsApp is minimised.

@@ -463,6 +463,17 @@ def rest_after_expand(short: str, full: str) -> str:
     can show the start differently, and pictures and emoji appear as object characters in one and not the other.
     Matching letters failed there and the whole message was read again from the start at the second Read more
     (owner, 27 December, 02:10). The whole message is read only when the heard part cannot be found at all."""
+    still_cut = has_read_more(full)  # more steps to come: its time is not the end of the message
+    rest = _rest_after_expand(short, full)
+    if still_cut and rest:
+        # The time stood after "Read more" in the middle of the message and was read before the next step went on
+        # (owner's live test, 27 December 14:34: "... none of them is going through." 14:19, then the story).
+        rest = re.sub(r",?\s*\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?(?:[\s,]+(?:read|delivered|sent|seen|edited|pending)\b)*"
+                      r"\s*$", "", rest, flags=re.IGNORECASE).rstrip()
+    return rest
+
+
+def _rest_after_expand(short: str, full: str) -> str:
     short = without_read_more(tidy_row_for_speech(_clean_for_match(short)))
     full = without_read_more(tidy_row_for_speech(_clean_for_match(full)))
     if not full or full == short:

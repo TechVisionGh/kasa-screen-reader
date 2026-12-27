@@ -993,3 +993,7 @@ WhatsApp: holding Enter on a message no longer opens its menu again and again; o
 ## 0.56.99 (27 December 2026)
 
 WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.
+
+## 0.57.0 (27 December 2026)
+
+WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.

@@ -248,6 +248,27 @@ def foreground_hwnd() -> int:  # pragma: no cover - Windows only
             return 0
 
 
+def same_app(a: int, b: int) -> bool:  # pragma: no cover - Windows only
+    """Two windows of the same app (WhatsApp's own pop-ups, hover cards and its web engine's windows), and the
+    app's main window not minimised. Live test, 27 December 14:35: a WhatsApp window that was not its main one
+    came to the front for a moment and the move was refused as "window changed"."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        from .winevents import host_process_id
+        u32 = ctypes.windll.user32
+        if u32.IsIconic(wintypes.HWND(b)):
+            return False
+        pids = []
+        for h in (a, b):
+            pid = wintypes.DWORD()
+            u32.GetWindowThreadProcessId(wintypes.HWND(h), ctypes.byref(pid))
+            pids.append(host_process_id(int(pid.value)))
+        return bool(pids[0]) and pids[0] == pids[1]
+    except Exception:
+        return False
+
+
 def apply_focus(uia, target, expect_key: str, hwnd: int = 0, foreground=foreground_hwnd) -> dict:
     """Move focus to a message found earlier, only if nothing has changed: focus is still where the search began
     and the same window is still in front. Checked right before SetFocus, as late as possible."""
@@ -256,7 +277,8 @@ def apply_focus(uia, target, expect_key: str, hwnd: int = 0, foreground=foregrou
             return {"moved": False, "reason": "focus moved"}  # never pull you back
     except Exception:
         pass
-    if hwnd and foreground() not in (0, hwnd):
+    front = foreground() if hwnd else 0
+    if hwnd and front not in (0, hwnd) and not same_app(front, hwnd):
         return {"moved": False, "reason": "window changed"}  # never restore a window you left or minimised
     try:
         target.SetFocus()

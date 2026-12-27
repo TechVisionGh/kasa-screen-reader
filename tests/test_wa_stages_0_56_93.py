@@ -83,3 +83,21 @@ class StoryRestartedLiveTest(unittest.TestCase):
         self.assertTrue(WindowsRuntime._wa_still_reading(r, rebuilt))
         r._last_any_key = lambda: 6.0  # you pressed a key: it is your move, read as usual
         self.assertFalse(WindowsRuntime._wa_still_reading(r, rebuilt))
+
+
+class NoTimeBetweenSteps(unittest.TestCase):
+    """Owner's live test, 27 December 14:34: the time was read between the first and second Read more steps."""
+
+    def test_middle_step_ends_without_the_time(self):
+        cut = ("Olagold: CHAPTER FOURTEEN Sarah sat on the couch and waited for the phone to ring again. She cal… "
+               "Read more 14:19 View channel")
+        step = ("Olagold: CHAPTER FOURTEEN Sarah sat on the couch and waited for the phone to ring again. She called "
+                "everyone. \"None of them is going through.\"… Read more 14:19 View channel")
+        rest = rest_after_expand(cut, step)
+        self.assertTrue(rest.endswith('going through."'), rest)
+
+    def test_last_step_keeps_the_time(self):
+        step = ("Olagold: CHAPTER FOURTEEN Sarah sat on the couch and waited for the phone to ring again. She called "
+                "everyone. \"None of them is going through.\"… Read more 14:19 View channel")
+        last = step.replace("… Read more", " The end of the chapter.")
+        self.assertTrue(rest_after_expand(step, last).endswith("14:19"))
