@@ -16,6 +16,7 @@ Background reading (another app in front) is off unless you turn it on.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 import traceback
@@ -24,7 +25,7 @@ from datetime import datetime
 from typing import Any, Callable, List, Optional, Tuple
 
 from . import chat_format as fmt
-from .chat_rows import (activity_from_text, direction_from_classes, header_title_and_activity, hide_sender_number,
+from .chat_rows import (activity_from_text, chat_list_activity, direction_from_classes, header_title_and_activity, hide_sender_number,
                         is_marked_row, old_message_time, recent_message_time, recent_outgoing_text, row_message)
 from .chat_tracker import Message, Tracker
 
@@ -69,11 +70,23 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
         return any(is_marked_row(x.cls) or direction_from_classes(x.cls) is not None or x.ctype == T_EDIT
                    for x in _walk(n))
 
-    header = children[0] if children and not has_rows(children[0]) else None
+    def explicit_header(n):
+        for x in _walk(n):
+            marker = (x.aid + " " + x.cls).casefold()
+            if any(token in marker for token in ("chat-header", "conversation-header", "chat_header")):
+                return True
+            if x.ctype == T_BUTTON and re.match(r"(?i)^(group info|contact info|profile details)[\s:,]+", x.name):
+                return True
+        return False
+
+    header = next((c for c in children if not has_rows(c) and explicit_header(c)), None)
+    if header is None and children and not has_rows(children[0]):
+        header = children[0]
     # A header with many parts is not the open chat's header but a list of chats (the pane found was wider than
     # the chat). Its "Kofi is typing…" belongs to another chat and is not announced (15 December, other groups).
-    header_is_list = header is not None and sum(1 for _ in _walk(header)) > 60
-    rest = children[1:] if header is not None else children
+    header_is_list = header is not None and not explicit_header(header) and (
+        sum(1 for _ in _walk(header)) > 60 or any(x.ctype == 50007 for x in _walk(header)))
+    rest = [child for child in children if child is not header]
     header_items: List[Tuple[str, str]] = []
     if header is not None:
         for n in _walk(header):
@@ -107,12 +120,15 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
         if candidate and (node.name or node.children):
             controls, texts = [], []
             for leaf in _walk(node):
-                if leaf is node or not leaf.name:
+                if leaf is node:
                     continue
                 if leaf.ctype == T_BUTTON:
                     controls.append(leaf.name)
                 elif leaf.ctype in (T_TEXT, T_IMAGE) and not leaf.children:
                     texts.append(leaf.name)
+                for marker in (leaf.aid, *leaf.cls.split()):
+                    if marker.casefold() in ("msg-time", "msg-check", "msg-dblcheck", "msg-error"):
+                        controls.append(marker)
             msg = row_message(_key(node), node.name, node.cls, list(reversed(parents[-3:])), controls, texts,
                               grid=node.ctype == T_DATAITEM)
             if msg is not None:
@@ -129,7 +145,22 @@ def parse_pane(pane: CachedNode) -> Tuple[str, Optional[Tuple[str, str]], List[T
 
     for child in rest:
         visit(child, [top.cls])
-    return title, activity or loose_activity, rows, has_composer
+    # New WhatsApp builds expose the transient status only in the chat list.
+    # Read only the row that matches the independently verified open chat.
+    preview_activity = None
+    if title and has_composer and not (activity or loose_activity):
+        matches = []
+        for child in rest:
+            if has_rows(child):
+                continue
+            for item in _walk(child):
+                if item.ctype == 50007 and not is_marked_row(item.cls):
+                    status = chat_list_activity(item.name, title)
+                    if status:
+                        matches.append(status)
+        if len(matches) == 1:
+            preview_activity = matches[0]
+    return title, activity or loose_activity or preview_activity, rows, has_composer
 
 
 def _walk(node: CachedNode):
@@ -441,13 +472,19 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def _process(self, title: str, activity, messages: List[Message], st, background: bool) -> None:
         now = time.monotonic()
         tracker = self.tracker
+        same_title = (title or "").casefold()
+        if getattr(self, "_composer_title", "") != same_title:
+            self._composer_title, self._composer_seen_at = same_title, float("-inf")
+        if not background and self.composer_focused():
+            self._composer_seen_at = now
+        recent_composer = not background and now - getattr(self, "_composer_seen_at", float("-inf")) <= 5.0
         tracker.update(
             ("whatsapp", self.pane_key), messages, now,
             media_announcement=fmt.media_announcement,
             text_announcement=lambda t: fmt.text_announcement(hide_sender_number(t)),
-            outgoing_announcement=fmt.outgoing_announcement if getattr(st, "chat_announce_outgoing", True) else None,
+            outgoing_announcement=fmt.confirmed_outgoing_announcement if getattr(st, "chat_announce_outgoing", True) else None,
             continuity=(title or "").casefold(), recent_incoming=recent_message_time, old_message=old_message_time,
-            recent_outgoing=recent_outgoing_text if (not background and self.composer_focused()) else None,
+            recent_outgoing=recent_outgoing_text if recent_composer else None,
         )
         stamp = datetime.now().strftime("%H:%M")
         seen = {(c, k) for c, k, _t, _s in self.inbox}
@@ -456,18 +493,22 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
                 self.inbox.append((title, key, text, stamp))
         for text in tracker.take_recorded():
             self.history.append(fmt.history_entry(title, text))
-        parts, urgent = [], False
+        parts = []
+        previous_activity = tracker.activity
         if tracker.new_activity(activity, now):
             option = "chat_announce_typing" if activity[0] == "typing" else "chat_announce_recording"
-            if getattr(st, option, True):
-                parts.append(fmt.activity_announcement(activity))
-                urgent = True
+            if getattr(st, option, True) and (background or is_whatsapp(self.foreground_app())):
+                text = ("WhatsApp. " if background else "") + fmt.activity_announcement(activity)
+                # A temporary typing-speech gate is not a successful announcement.
+                # Retry only while the next snapshot still reports this activity.
+                if self.speak(text, True) is False:
+                    tracker.activity = previous_activity
         if tracker.pending:
             parts.append(tracker.speech(summarize=False, summary=fmt.new_messages))
         parts.extend(self._reaction_changes(title, messages, st))
         if parts and (background or is_whatsapp(self.foreground_app())):
             text = ("WhatsApp. " if background else "") + " ".join(p for p in parts if p)
-            self.speak(text, urgent)
+            self.speak(text, False)
 
     def _reaction_changes(self, title: str, messages: List[Message], st) -> List[str]:
         """Reactions added, changed or removed on messages in the open chat (yours or anyone's)."""

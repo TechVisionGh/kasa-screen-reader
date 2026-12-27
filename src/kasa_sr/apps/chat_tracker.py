@@ -17,6 +17,7 @@ class Message:
     media_kind: str = ""
     # Reactions under the message ("❤️ 2"): not part of what makes two rows the same message.
     reactions: str = field(default="", compare=False)
+    delivery_status: str = field(default="", compare=False)
 
 
 class Tracker:
@@ -90,6 +91,8 @@ class Tracker:
         self.continuity = continuity or self.continuity
         if anchor < 0:
             self.streams.clear()
+            pending_texts = {row.text for row in self.previous_rows
+                             if row.key in self.awaiting and not row.incoming}
             self.awaiting.clear()
             if self.known:
                 self.pending.clear()
@@ -106,14 +109,25 @@ class Tracker:
                             self.record(text, incoming=tail)
                 # After an explicit send, WhatsApp can replace every
                 # accessible row and expose just the new outgoing tail.
-                if (not assistant and continuity and outgoing_announcement
-                        and recent_outgoing and recent_outgoing(messages[-1])
-                        and not any(row.text == messages[-1].text for row in self.previous_rows)):
-                    text = outgoing_announcement(messages[-1])
-                    if text:
-                        self.record(text)
+            if (not assistant and same_chat and outgoing_announcement and recent_outgoing
+                    and recent_outgoing(messages[-1])
+                    and (messages[-1].text in pending_texts
+                         or not any(row.text == messages[-1].text for row in self.previous_rows))):
+                text = outgoing_announcement(messages[-1])
+                if text:
+                    self.record(text)
+                elif not messages[-1].incoming:
+                    self.awaiting.add(messages[-1].key)
         else:
             waiting = self.awaiting.intersection(keys)
+            if not assistant and same_chat:
+                pending_rows = [row.text for row in self.previous_rows
+                                if row.key in self.awaiting and not row.incoming and row.text]
+                current_outgoing = [row.text for row in messages if not row.incoming]
+                for row in messages:
+                    if (not row.incoming and row.text and pending_rows.count(row.text) == 1
+                            and current_outgoing.count(row.text) == 1):
+                        waiting.add(row.key)
             self.awaiting.clear()
             for i, message in enumerate(messages):
                 if message.key not in waiting and (i <= anchor or message.key in old_keys):

@@ -19,12 +19,12 @@ PLURAL_SENDER = re.compile(r"\band\b|^\d+\s+(?:people|participants|members)\b", 
 
 def clean_sender(name):
     """Tidy a WhatsApp sender label, including group senders shown as '~ Name'."""
-    from .chat_rows import hide_sender_number
+    from .chat_rows import clean_sender_identity
     name = " ".join((name or "").split()).strip(" ,.:;–-")
-    name = hide_sender_number(name).strip(" :")
+    name = clean_sender_identity(name).strip(" :")
     if "~" in name:
         before, _sep, after = name.partition("~")
-        name = after.strip(" ,.:;–-") or before.strip(" ,.:;–-")
+        name = " ".join(part.strip(" ,.:;–-") for part in (before, after) if part.strip(" ,.:;–-"))
     return name
 
 
@@ -66,9 +66,14 @@ MEDIA_WORDS = re.compile(r"(?i)\b(photo|image|picture|video|sticker|gif|document
 def caption(message):
     """Words sent with a photo or video ("Kofi photo Happy birthday 10:21" -> "Happy birthday")."""
     text = without_time(message.text or "")
+    # Strip the full provider sender field from captions before using its
+    # display-only name; otherwise the phone number leaks as caption text.
+    raw_sender = (message.sender or "").strip()
     sender = clean_sender(message.sender)
-    if sender and text.lower().startswith(sender.lower()):
-        text = text[len(sender):]
+    for prefix in (raw_sender, sender):
+        if prefix and text.casefold().startswith(prefix.casefold()):
+            text = text[len(prefix):]
+            break
     text = re.sub(r"(?i)^you\s*[:,]?\s*", "", text.strip(" :,.-"))
     text = MEDIA_WORDS.sub(" ", text, count=1)
     text = " ".join(text.split()).strip(" :,.-")
@@ -109,7 +114,15 @@ UNSAVED_MARK = re.compile(r"(^|\s)~\s*")
 
 def text_announcement(text):
     # Group senders who are not contacts appear as "~ Name".
-    return without_time(UNSAVED_MARK.sub(r"\1", text or ""))
+    from .chat_rows import hide_sender_number
+    return without_time(UNSAVED_MARK.sub(r"\1", hide_sender_number(text or "")))
+
+
+def confirmed_outgoing_announcement(message):
+    """Speak successful sends only when WhatsApp exposes a delivery tick."""
+    if message.incoming or message.delivery_status not in ("sent", "delivered", "read"):
+        return ""
+    return outgoing_announcement(message)
 
 
 def outgoing_announcement(message):
