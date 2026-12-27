@@ -15,6 +15,20 @@ from .chat_tracker import Message
 from . import chat_voice as voice
 
 USAGE_HINT = re.compile(r"\bfor more options\b.*$", re.IGNORECASE)
+# The names of the buttons inside a message that newer WhatsApp adds to its text: "Context menu for message from
+# Ama" and "React" after the time. They were read out at the end of long messages, and kept "… Read more" from
+# being recognised at the end, so the part already heard was found at the very end of the opened text and the
+# rest of the message was never read (owner, 27 December, 08:08).
+def strip_ui_tail(text: str) -> str:
+    text = text or ""
+    for _ in range(2):
+        new = re.sub(r"\s*\b(?:context menu|message options) for message from\b[^\n]{0,80}?(?:\s+react)?\s*$", "",
+                     text, flags=re.IGNORECASE)
+        new = re.sub(r"(\b[0-2]?\d:[0-5]\d(?:\s*[AP]M)?)\s+react\s*$", r"\1", new, flags=re.IGNORECASE)
+        if new == text:
+            break
+        text = new
+    return text
 OUTGOING_LABEL = re.compile(r"^(?:you\s*[:,]|(?:message )?sent by you\b)", re.IGNORECASE)
 SENT_ROW_LABEL = re.compile(
     r"^you\s+(?P<body>.+\s+\d{1,2}:[0-5]\d(?:\s*[AP]M)?)\s+(?:sent|delivered|read|pending)$",
@@ -381,7 +395,7 @@ def hide_sender_number(text: str, hide: Optional[bool] = None) -> str:
 
 def tidy_row_for_speech(label: str) -> str:
     """What Kasa says when focus lands on a message row: no 'for more options press Enter' hint."""
-    text = " ".join(USAGE_HINT.sub("", label or "").split()).strip(" ,.;")
+    text = " ".join(USAGE_HINT.sub("", strip_ui_tail(label or "")).split()).strip(" ,.;")
     text = hide_sender_number(text)
     if not text:  # the label was only the hint (rows with a photo or sticker): keep the rest of it
         text = " ".join(re.sub(r"(?i)\bfor more options[^.,]*[.,]?", "", label or "").split()).strip(" ,.;")
@@ -418,13 +432,13 @@ def is_read_more_button(name: str) -> bool:
 
 def has_read_more(label: str, controls: Iterable[str] = ()) -> bool:
     """True when a message row is shortened (its label or one of its buttons says Read more)."""
-    if READ_MORE_TAIL.search(USAGE_HINT.sub("", label or "").strip(" ,.;")):
+    if READ_MORE_TAIL.search(USAGE_HINT.sub("", strip_ui_tail(label or "")).strip(" ,.;")):
         return True
     return any(is_read_more_button(c) for c in controls)
 
 
 def without_read_more(text: str) -> str:
-    return " ".join(READ_MORE_TAIL.sub(" ", text or "").split()).strip(" ,;")
+    return " ".join(READ_MORE_TAIL.sub(" ", strip_ui_tail(text or "")).split()).strip(" ,;")
 
 
 _WORDS = re.compile(r"\w+", re.UNICODE)

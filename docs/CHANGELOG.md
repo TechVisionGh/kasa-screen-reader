@@ -977,3 +977,7 @@ WhatsApp: Kasa checks an opened message more carefully, stays quiet only for its
 ## 0.56.95 (27 December 2026)
 
 WhatsApp: the review keys now read inside a message by letter, word, line and paragraph, and say Top of message or End of message only at its real edge. Messages whose lines WhatsApp runs together are matched and continued correctly.
+
+## 0.56.96 (27 December 2026)
+
+WhatsApp: a very long message opened in several Read more steps is now read to its end, and Kasa no longer reads Context menu for message from, or React, after the time.
