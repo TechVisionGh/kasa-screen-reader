@@ -1,10 +1,10 @@
 {
-  "version": "0.57.1",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.1/KasaSetup-0.57.1-x64.exe",
-  "sha256": "2f6c6fc1dfcb1fa0b0600c72c5f036386993eb683213c3e01e93774a9db59477",
-  "notes": "WhatsApp: Kasa plus Control plus Alt plus R now goes on in the whole long message from the sentence you last heard, also when you press it while the message is being read.",
+  "version": "0.57.3",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.3/KasaSetup-0.57.3-x64.exe",
+  "sha256": "787b7327de151e3f2172272f19b35c4b0080cae7e89746feb015d76a77745323",
+  "notes": "Speech is more reliable and responsive: Kasa tracks each utterance, recovers stalled voices and keeps long readings on track. In Kasa settings, Speech, choose the Eloquence language and accent, including American or British English.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.1/KasaSetup-0.57.1-x86.exe",
-    "sha256": "802adfdadb3d447c3ae21fe28423dd079b6e7e5fe77b17c0e4c92c85962684d0"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.3/KasaSetup-0.57.3-x86.exe",
+    "sha256": "4d696b73c736c2e09ad28f080ea5e24f55c7f9cf56d49945e75574040a168d4a"
   }
 }
