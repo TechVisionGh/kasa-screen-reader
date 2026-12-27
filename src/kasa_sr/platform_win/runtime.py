@@ -202,6 +202,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._progress = ProgressReporter()
         self._progress_lock = threading.Lock()
         self._battery = BatteryWatcher()
+        from ..core.status import NetworkWatcher
+        self._network_watcher = NetworkWatcher()
         self._buffer_page = ""       # page key of the browse buffer (app|title), for remembering your place
         self._buffer_focus_key = ""  # real focus on that page when you were last there
         from ..core.histories import ClipboardHistory, NotificationHistory
@@ -16567,11 +16569,41 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if reloaded:
             self.say(reloaded, SpeechPriority.DIRECT_REQUEST)
 
+    def _system_status_speak(self, news, source, enabled) -> None:
+        if not news or self._stop.is_set() or not enabled or getattr(self, "_other_reader", None) is not None:
+            return
+        # A rapid reconnect replaces an outdated queued alert, without
+        # interrupting unrelated navigation or other notifications.
+        lane = "kasa-system-" + source
+        self.sr.speech.drop_from(lane)
+        self.sr.speech.speak(news, priority=SpeechPriority.DIRECT_REQUEST, app_name=lane)
+
     def _watch_battery(self) -> None:
         from ..core.status import read_battery
         news = self._battery.update(read_battery())
-        if news:
-            self.say(news, SpeechPriority.DIRECT_REQUEST)
+        self._system_status_speak(news, "power", self.sr.settings.battery_alerts)
+
+    def _power_status_worker(self) -> None:
+        # Prime immediately; power changes must not wait for a busy watchdog.
+        while not self._stop.is_set():
+            self._watch_health().guard("battery", self._watch_battery)
+            if self._stop.wait(1.0):
+                break
+
+    def _network_status_worker(self) -> None:
+        from ..core.status import NetworkWatcher, read_network_snapshot
+        def check():
+            if not getattr(self.sr.settings, "network_alerts", True):
+                self._network_watcher = NetworkWatcher()
+                return
+            news = self._network_watcher.update(read_network_snapshot())
+            self._system_status_speak(news, "network", getattr(self.sr.settings, "network_alerts", True))
+        # Windows can take seconds to enumerate profiles. One bounded query
+        # at a time, entirely outside the input, focus and watchdog threads.
+        while not self._stop.is_set():
+            self._watch_health().guard("network_status", check)
+            if self._stop.wait(6.0):
+                break
 
     def _watch_places(self) -> None:
         self._remember_place()
@@ -16603,8 +16635,6 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             health.guard(name, check)
         ticks = getattr(self, "_watch_ticks", 0) + 1
         self._watch_ticks = ticks
-        if ticks % 10 == 0 and self.sr.settings.battery_alerts:
-            health.guard("battery", self._watch_battery)
         if ticks % 30 == 0:
             health.guard("position_store", self._watch_places)
             health.guard("bridge_maintenance", self._watch_vdj_install)
@@ -16718,11 +16748,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                    (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
                    (self._focus_watcher, "kasa-focus"), (self._focus_switch_watch, "kasa-focus-switch"),
                    (self._watchdog, "kasa-watchdog"),
+                   (self._power_status_worker, "kasa-power-status"),
+                   (self._network_status_worker, "kasa-network-watch"),
                    (self._listen_for_restart, "kasa-restart-listener"), (self._unlock_watch, "kasa-unlock"),
                    (self._other_reader_watch, "kasa-other-reader"),
                    (self._elevation_watch, "kasa-elevation")]
         if secure:  # no listening for the assistant and no restart signal from another program on a secure screen
-            workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener")]
+            workers = [w for w in workers if w[1] not in ("kasa-assistant-wake", "kasa-restart-listener",
+                                                          "kasa-power-status", "kasa-network-watch")]
         threads = [threading.Thread(target=f, name=n, daemon=True) for f, n in workers]
         for t in threads:
             if t.name == "kasa-focus":

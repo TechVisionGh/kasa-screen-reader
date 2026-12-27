@@ -127,8 +127,8 @@ def describe_networks(profiles: Optional[list[Network]]) -> str:
     return " ".join(words)
 
 
-def read_networks() -> Optional[list[Network]]:
-    """Query Windows' own NCSI status and active network profile names; no external probes."""
+def _query_networks(*, hotspot: bool = False):
+    """Read Windows' own connection profiles, optionally with local tethering status."""
     if sys.platform != "win32":
         return None
     import json
@@ -153,14 +153,93 @@ $result = @($profiles | ForEach-Object {
   @{name=[string]$_.Name; alias=[string]$_.InterfaceAlias; type=$adapters[[int]$_.InterfaceIndex];
     ipv4=[string]$_.IPv4Connectivity; ipv6=[string]$_.IPv6Connectivity}
 })
-ConvertTo-Json -InputObject $result -Compress
 """
+    if hotspot:
+        # Use the OS's actual tethering state, not an adapter name. Unsupported
+        # devices, no upstream profile or denied WinRT access leave it unknown.
+        script += r"""
+$state = $null
+try {
+  $ni = [Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]
+  $profile = $ni::GetInternetConnectionProfile()
+  if ($null -ne $profile) {
+    $tm = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager,Windows.Networking.NetworkOperators,ContentType=WindowsRuntime]
+    $manager = $tm::CreateFromConnectionProfile($profile)
+    $state = [string]$manager.TetheringOperationalState
+  }
+} catch {}
+ConvertTo-Json -InputObject @{profiles=$result; hotspot=$state} -Compress
+"""
+    else:
+        script += "ConvertTo-Json -InputObject $result -Compress\n"
     try:
         exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                            "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
         result = subprocess.run([exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
                                 capture_output=True, timeout=4, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                 check=True, encoding="utf-8", errors="replace")
-        return parse_network_profiles(json.loads(result.stdout))
+        return json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+
+
+def read_networks() -> Optional[list[Network]]:
+    """Manual status command: read active profiles without launching another probe."""
+    return parse_network_profiles(_query_networks())
+
+
+@dataclass(frozen=True)
+class NetworkSnapshot:
+    profiles: tuple[Network, ...]
+    hotspot: Optional[bool] = None
+
+
+def read_network_snapshot() -> Optional[NetworkSnapshot]:
+    raw = _query_networks(hotspot=True)
+    if not isinstance(raw, dict):
+        return None
+    profiles = parse_network_profiles(raw.get("profiles"))
+    if profiles is None:
+        return None
+    state = {"on": True, "off": False}.get(str(raw.get("hotspot", "")).casefold())
+    return NetworkSnapshot(tuple(profiles), state)
+
+
+class NetworkWatcher:
+    """Announce confirmed profile and internet changes; failed queries are not outages."""
+
+    def __init__(self):
+        self._profiles = None
+        self._internet = None
+        self._hotspot = None
+
+    @staticmethod
+    def _key(profile):
+        return profile.kind.casefold(), profile.name.casefold()
+
+    def update(self, snapshot: Optional[NetworkSnapshot]) -> Optional[str]:
+        if snapshot is None:
+            return None
+        current = {self._key(p): p for p in snapshot.profiles}
+        # Aggregate connectivity: disconnecting Wi-Fi while Ethernet still has
+        # internet must not be announced as total internet loss.
+        values = [p.internet for p in snapshot.profiles]
+        internet = True if True in values else None if None in values else False
+        words = []
+        if self._profiles is not None:
+            for key in sorted(self._profiles.keys() - current.keys()):
+                p = self._profiles[key]
+                words.append(f"{p.kind} disconnected from {p.name}.")
+            for key in sorted(current.keys() - self._profiles.keys()):
+                p = current[key]
+                words.append(f"{p.kind} connected to {p.name}.")
+            if internet is not None and self._internet is not None and internet != self._internet:
+                words.append("Internet connection restored." if internet else "Internet connection lost.")
+        if snapshot.hotspot is not None:
+            if self._hotspot is not None and snapshot.hotspot != self._hotspot:
+                words.append("Mobile hotspot on." if snapshot.hotspot else "Mobile hotspot off.")
+            self._hotspot = snapshot.hotspot
+        self._profiles = current
+        if internet is not None:
+            self._internet = internet
+        return " ".join(words) or None

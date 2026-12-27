@@ -64,6 +64,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("progress_speak", "Say progress bar percentages"),
         ("read_notifications", "Read notifications"),
         ("battery_alerts", "Say when the charger or battery changes"),
+        ("network_alerts", "Say when the network, internet or mobile hotspot changes"),
         ("classic_network_status", "Classic: include network and internet status in battery report"),
     ]),
     ("Document formatting", [
