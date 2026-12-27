@@ -981,3 +981,7 @@ WhatsApp: the review keys now read inside a message by letter, word, line and pa
 ## 0.56.96 (27 December 2026)
 
 WhatsApp: a very long message opened in several Read more steps is now read to its end, and Kasa no longer reads Context menu for message from, or React, after the time.
+
+## 0.56.97 (27 December 2026)
+
+WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.

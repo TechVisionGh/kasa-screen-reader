@@ -233,11 +233,19 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
 
 
 def foreground_hwnd() -> int:  # pragma: no cover - Windows only
+    """The window in front, the same way Kasa itself names it: WhatsApp's web engine window counts as WhatsApp's.
+    The raw GetForegroundWindow here never equalled the window Kasa sent (it maps the web engine window to the
+    app's), so every focus move answered "window changed" and the helper never moved once in the owner's logs
+    (live test, 27 December, 08:16)."""
     try:
-        import ctypes
-        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+        from .winevents import foreground_window
+        return int(foreground_window() or 0)
     except Exception:
-        return 0
+        try:
+            import ctypes
+            return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+        except Exception:
+            return 0
 
 
 def apply_focus(uia, target, expect_key: str, hwnd: int = 0, foreground=foreground_hwnd) -> dict:
