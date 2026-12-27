@@ -1,10 +1,10 @@
 {
-  "version": "0.56.99",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.99/KasaSetup-0.56.99-x64.exe",
-  "sha256": "148c8b8f056ab315beaadb877dc205af34c9c70d58da8244f59ad54ceab99e8f",
-  "notes": "WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.",
+  "version": "0.57.0",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.0/KasaSetup-0.57.0-x64.exe",
+  "sha256": "78c17db60b5d886e8879c7e3f3cbd9ba7b5c1f19debc6bf1c8de2609d8286c8b",
+  "notes": "WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.99/KasaSetup-0.56.99-x86.exe",
-    "sha256": "bd9f5818cf50d3f4971098fd315dab4611313c4a43d82b26f0af0d94c24c5c3c"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.0/KasaSetup-0.57.0-x86.exe",
+    "sha256": "742ad1edf40649a8f4b8ae55ce35e7bb53ffba494756e54db64fd38ffd010456"
   }
 }
