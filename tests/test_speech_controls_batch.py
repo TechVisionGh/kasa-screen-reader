@@ -51,3 +51,18 @@ class SpeechControls(unittest.TestCase):
         self.assertFalse(s.wait(generation=token))
         with self.assertRaises(RuntimeError):
             s.speak("New reply.")
+
+    def test_activity_uses_the_request_clock_not_monotonic_epoch(self):
+        from types import SimpleNamespace
+        from kasa_sr.speech import speech_engine as module
+        engine = module.SpeechEngine()
+        # Simulate Windows Python 3.12 when the clock origins differ. Only
+        # replace this module's clock object, not the process-wide time module.
+        clock = SimpleNamespace(perf_counter=lambda: 10000., monotonic=lambda: 42.)
+        with patch.object(module, "time", clock):
+            engine.note_activity()
+            self.assertEqual(engine._last_activity, 10000.)
+            self.assertTrue(engine.typing_or_active())
+            with patch.object(engine, "_schedule_release"):
+                engine.stop_for_typing()
+            self.assertEqual(engine._last_typing, 10000.)
