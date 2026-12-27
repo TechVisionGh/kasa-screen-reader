@@ -6962,7 +6962,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             verdict = "Well done." + (" This lesson is complete." if progress.finished(unit) else
                                       " Now press Alt plus R to practise it." if unit.parts() != ("quiz",) else "")
         else:
-            verdict = "Read the lesson again and try once more; you need two out of three."
+            import math
+            verdict = f"Read the lesson again and try once more; you need {math.ceil(PASS * total)} out of {total}."
         self.say(f"{said}You got {right} of {total}. {verdict}", SpeechPriority.DIRECT_REQUEST)
         self._academy_after_progress(course, unit)
 

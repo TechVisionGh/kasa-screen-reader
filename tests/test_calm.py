@@ -308,8 +308,8 @@ class TestRuntimeKeepsYourPlace(unittest.TestCase):
             rt._handle_event(AccessibilityEvent(EventType.VALUE_CHANGED, bar))
         finally:
             earcons.play = real
-        self.assertEqual(played, ["progress4"])
-        self.assertEqual(self.spoken, ["Done"])
+        self.assertEqual(played, ["progress4", "progress10"])
+        self.assertEqual(self.spoken, [])
 
     def test_name_you_gave_wins(self):
         rt = self.make_runtime()

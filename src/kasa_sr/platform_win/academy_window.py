@@ -21,7 +21,7 @@ $statePath = $env:KASA_ACADEMY_STATE
 function Send($s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
 $script:busy = $false; $script:seen = 0; $script:selSeen = 0
 $f = New-Object Windows.Forms.Form; $f.Text = $data.title; $f.StartPosition = 'CenterScreen'; $f.KeyPreview = $true
-$f.ClientSize = New-Object Drawing.Size(680, 600); $f.MinimumSize = New-Object Drawing.Size(480, 420)
+$f.ClientSize = New-Object Drawing.Size(680, 600); $f.AutoScaleMode = 'Dpi'; $f.MinimumSize = New-Object Drawing.Size(480, 420)
 $hint = New-Object Windows.Forms.Label; $hint.SetBounds(12, 6, 656, 34); $hint.Anchor = 13
 $hint.Text = 'Choose a course and a lesson. Tab to the text to read it, or press the Spacebar to listen. Alt R practises, Alt Q asks the questions, Alt N goes to the next lesson.'
 $lc = New-Object Windows.Forms.Label; $lc.SetBounds(12, 42, 656, 18); $lc.Text = '&Courses:'; $lc.Anchor = 13
@@ -43,7 +43,10 @@ $c.Add_SelectedIndexChanged({
 $u.Add_SelectedIndexChanged({
     if ($script:busy) { return }
     $i = $c.SelectedIndex; $j = $u.SelectedIndex; if ($i -lt 0 -or $j -lt 0) { return }
-    $r.Lines = [string[]]$data.texts[$i][$j]; $r.Select(0, 0); Send "UNIT $i $j"
+    $r.Lines = [string[]]$data.texts[$i][$j]; $r.Select(0, 0)
+    $prac.Enabled = [bool]$data.practice[$i][$j]
+    $quiz.Enabled = [bool]$data.quiz[$i][$j]
+    Send "UNIT $i $j"
 })
 $r.Add_Enter({ Send 'READ' })
 function Btn($text, $x, $word) {
@@ -85,6 +88,15 @@ $timer.Add_Tick({
     } catch { $script:busy = $false }
 })
 $f.Controls.AddRange(@($hint, $lc, $c, $lu, $u, $lt, $r, $play, $prac, $quiz, $next, $prog, $close))
+$tab = 0
+foreach ($control in @($c, $u, $r, $play, $prac, $quiz, $next, $prog, $close)) {
+    $control.TabIndex = $tab; $tab++
+}
+$play.AccessibleName = 'Play or pause lesson audio'
+$prac.AccessibleName = 'Practise this lesson'
+$quiz.AccessibleName = 'Answer lesson questions'
+$next.AccessibleName = 'Next lesson'
+$prog.AccessibleName = 'Report course progress'
 $f.Add_Shown({
     $timer.Start(); $f.Activate()
     $ci = [int]$data.start[0]; $ui = [int]$data.start[1]

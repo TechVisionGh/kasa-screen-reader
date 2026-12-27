@@ -218,6 +218,17 @@ _START = tuple(
          practice=_START_PRACTICE.get(i, _OLD["Kasa's reading keys"] if i == 3 else None),
          quiz=_START_QUIZ.get(i, ()))
     for i, (title, paragraphs) in enumerate(tutorial._TEACH)
+) + (
+    Unit("start-progress", "Progress bar announcements", (
+        "A progress bar reports how much of a download, installation or other task is complete. Open Kasa settings "
+        "with Kasa plus K, choose Object presentation, then Tab to Progress bar updates.",
+        "Choose No progress bar updates for silence, Beep progress bar updates for rising tones, "
+        "Speak progress bar updates for percentages, or Beep and speak progress bar updates for both. "
+        "Press OK or Apply to save your choice. The completion tone or spoken completion follows the selected mode.",
+    ), "Object presentation, Progress bar updates.",
+        quiz=(Q("Which mode gives percentages without tones?", "Speak progress bar updates",
+                "Beep progress bar updates", "No progress bar updates",
+                why="Speech mode announces progress without progress tones."),)),
 )
 
 # ------------------------------------------------------------------------------------------- Keyboard and typing
@@ -746,4 +757,6 @@ def window_data(progress: Progress) -> Dict:
         "courses": [f"{c.title}, {c.level}, {progress.course_done(c)} of {len(c.units)} done" for c in COURSES],
         "units": [[progress.label(i, u) for i, u in enumerate(c.units)] for c in COURSES],
         "texts": [[u.lines() for u in c.units] for c in COURSES],
+        "practice": [[bool(u.practice or u.drill) for u in c.units] for c in COURSES],
+        "quiz": [[bool(u.quiz) for u in c.units] for c in COURSES],
     }

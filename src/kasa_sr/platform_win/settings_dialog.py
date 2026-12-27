@@ -126,7 +126,17 @@ foreach ($cat in $d.categories) {
     if ($cat.name -eq 'Browse mode') {
         $lineLength = Add-Number $flow 'Maximum characters per &line (0: no limit)' $d.line_length 0 10000
     }
-    Add-Checks $flow $cat.items
+    if ($cat.name -eq 'Object presentation') {
+        # A single explicit choice; the two persisted booleans remain compatible with older settings.
+        $beep = [bool](($cat.items | Where-Object { $_.key -eq 'progress_beeps' }).checked)
+        $speak = [bool](($cat.items | Where-Object { $_.key -eq 'progress_speak' }).checked)
+        $progressModes = @('No progress bar updates', 'Beep progress bar updates', 'Speak progress bar updates', 'Beep and speak progress bar updates')
+        $mode = [int]$beep + 2 * [int]$speak
+        $progressMode = Add-Combo $flow 'Progress bar &updates' $progressModes $progressModes[$mode]
+        Add-Checks $flow @($cat.items | Where-Object { $_.key -notin @('progress_beeps', 'progress_speak') })
+    } else {
+        Add-Checks $flow $cat.items
+    }
     if ($cat.name -eq 'Advanced') {
         $vdj = New-Object Windows.Forms.Button
         $vdj.Text = 'VirtualDJ connection...'
@@ -212,6 +222,10 @@ $f.Add_KeyDown({
 function Save-Changes {
     $switches = @{}
     foreach ($key in $checks.Keys) { $switches[$key] = $checks[$key].Checked }
+    if ($null -ne $progressMode) {
+        $switches['progress_beeps'] = [bool]($progressMode.SelectedIndex -band 1)
+        $switches['progress_speak'] = [bool]($progressMode.SelectedIndex -band 2)
+    }
     $driver = $d.drivers[$synth.SelectedIndex]
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
