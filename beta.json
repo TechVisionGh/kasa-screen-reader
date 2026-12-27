@@ -1,6 +1,6 @@
 {
-  "version": "0.57.4",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.4/KasaSetup-0.57.4-x64.exe",
-  "sha256": "56c8969e2ac9cbd55dd60eeec341b2e8742467071536e8e43786863c46f2d8f7",
-  "notes": "Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on. New Kasa releases are x64 only."
+  "version": "0.57.5",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.5/KasaSetup-0.57.5-x64.exe",
+  "sha256": "5494bdc7c521c15f30943d9ee038e5bee2ce52a817137cd26489eb5b8ee568b2",
+  "notes": "Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable."
 }
