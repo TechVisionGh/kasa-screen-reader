@@ -249,32 +249,34 @@ class BatteryWatcher:
 
     def update(self, b) -> Optional[str]:
         """Feed the current battery state (core.status.Battery); returns words to say, or None."""
-        if b is None or not getattr(b, "has_battery", True) or b.percent is None:
+        if b is None or not getattr(b, "has_battery", True):
             return None
-        percent, on_power = int(b.percent), b.on_power
-        if not self._started:  # the first reading is only the starting point
+        percent, on_power = b.percent, b.on_power
+        if not self._started:
             self._started = True
             self._on_power = on_power
-            self._warned = {lvl for lvl in self.low_levels if percent <= lvl}
-            self._full_said = bool(on_power and percent >= 100)
+            self._warned = {lvl for lvl in self.low_levels if percent is not None and percent <= lvl}
+            self._full_said = bool(on_power and percent is not None and percent >= 100)
             return None
-        msg = None
-        if on_power is not None and on_power != self._on_power:
+        messages = []
+        if on_power is not None:
+            if self._on_power is not None and on_power != self._on_power:
+                label = "Charger connected" if on_power else "Charger removed"
+                messages.append(label + (f", battery {percent} percent." if percent is not None else "."))
+                if on_power:
+                    self._warned.clear()
+                else:
+                    self._full_said = False
             self._on_power = on_power
-            if on_power:
-                self._warned.clear()
-                msg = f"Charger connected, battery {percent} percent."
-            else:
-                self._full_said = False
-                msg = f"Charger removed, battery {percent} percent."
-        if on_power:
+        # A missing charge percentage or unknown power state is not a change.
+        if percent is not None and on_power is True:
             if percent >= 100 and not self._full_said:
                 self._full_said = True
-                msg = "Battery 100 percent, unplug the charger."
-        else:
+                messages.append("Battery 100 percent, unplug the charger.")
+        elif percent is not None and on_power is False:
             due = [lvl for lvl in self.low_levels if percent <= lvl and lvl not in self._warned]
             if due:
-                self._warned.update(lvl for lvl in self.low_levels if percent <= lvl)
-                msg = (f"Battery low, {percent} percent. Connect the charger." if percent > 5
-                       else f"Battery very low, {percent} percent. Connect the charger now.")
-        return msg
+                self._warned.update(due)
+                messages.append(f"Battery low, {percent} percent. Connect the charger." if percent > 5
+                                else f"Battery very low, {percent} percent. Connect the charger now.")
+        return " ".join(messages) or None
