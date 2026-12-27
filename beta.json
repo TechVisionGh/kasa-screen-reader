@@ -1,10 +1,10 @@
 {
-  "version": "0.56.96",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.96/KasaSetup-0.56.96-x64.exe",
-  "sha256": "06e3de2340bd88583a8f387506316a4c229341eb713e2bea27ab8c6b00b165f7",
-  "notes": "WhatsApp: a very long message opened in several Read more steps is now read to its end, and Kasa no longer reads Context menu for message from, or React, after the time.",
+  "version": "0.56.97",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.97/KasaSetup-0.56.97-x64.exe",
+  "sha256": "1ce3ff6a1895f974727199dfdcb46e3b266dfc471ff1b813c1c5f7fac7b6986a",
+  "notes": "WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.96/KasaSetup-0.56.96-x86.exe",
-    "sha256": "89d60d345fde5cefa0e46db3bcca5ffa007ac415a7032b71d441b378f2b3bd65"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.97/KasaSetup-0.56.97-x86.exe",
+    "sha256": "96262cae8003580b505d29cda2abf2d14b342cdd160ad17232bb5c74b09d5534"
   }
 }
