@@ -1,10 +1,10 @@
 {
-  "version": "0.56.90",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.90/KasaSetup-0.56.90-x64.exe",
-  "sha256": "f707aeb09fde8fd2f3da9757852092bd7944d57b5d1027993ddcdeb6bb4ffd8b",
-  "notes": "WhatsApp: a long message is no longer read twice after Read more, the time is said once at the end, and a message opened before is read at once. Kasa plus Control plus Alt plus R continues a long message, and Kasa plus Control plus Alt plus H restarts the helper.",
+  "version": "0.56.92",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.92/KasaSetup-0.56.92-x64.exe",
+  "sha256": "4727d823f882087aaaeb1639a3823b2cc7590c57e5dd6c2cb6aa1d0af499439a",
+  "notes": "WhatsApp Read more works again. Since 0.56.90 Kasa sometimes threw away the opened text as if it belonged to another message, so only the start was read.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.90/KasaSetup-0.56.90-x86.exe",
-    "sha256": "5d0a27731c857f8c547f273cb05ddb0c02b10cdb7270bb2e323cda616dd771e6"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.92/KasaSetup-0.56.92-x86.exe",
+    "sha256": "55af0245bf4842730dab30f19d741594356d2f447ad9e6df5bebc9d748b037a7"
   }
 }
