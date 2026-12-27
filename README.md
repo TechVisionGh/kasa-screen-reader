@@ -5,8 +5,9 @@ low-vision people at home and at work. *Kasa* means "speak" in Twi.
 
 ## Download
 **[Download the latest Kasa installer](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)**:
-`KasaSetup-<version>-x64.exe` for 64-bit Windows 10 and 11, or `KasaSetup-<version>-x86.exe` for 32-bit
-Windows 10. The same files, guides and earlier versions are on the
+`KasaSetup-<version>-x64.exe` for x64 Windows 10 and 11. New 32-bit Kasa releases and automatic updates are
+discontinued. On an x64 Windows computer with an older 32-bit Kasa installation, install the x64 edition over it.
+The same files, guides and earlier versions are on the
 [Kasa Screen Reader page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader).
 
 Step by step, including checking the download and the SmartScreen warning: **[docs/INSTALL.md](docs/INSTALL.md)**.

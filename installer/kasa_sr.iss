@@ -7,6 +7,9 @@
 #ifndef MyArch
   #define MyArch "x64"
 #endif
+#if MyArch != "x64"
+  #error "Only the x64 Kasa application installer is supported."
+#endif
 
 [Setup]
 AppId={{8D6B4A2E-1B3C-4E7B-9E2A-4F6D1A2C3B4D}
@@ -23,16 +26,8 @@ OutputBaseFilename=KasaSetup-{#MyAppVersion}-{#MyArch}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-#if MyArch == "ARM64"
-ArchitecturesAllowed=arm64
-ArchitecturesInstallIn64BitMode=arm64
-#elif MyArch == "x86"
-; The 32-bit Kasa, for 32-bit Windows 10. It also installs on 64-bit Windows, where the x64 Kasa is better.
-ArchitecturesAllowed=x86compatible
-#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-#endif
 CloseApplications=yes
 UninstallDisplayIcon={app}\KasaScreenReader.exe
 ; Updates install over the old version: same AppId and folder, no questions asked again, old files removed.

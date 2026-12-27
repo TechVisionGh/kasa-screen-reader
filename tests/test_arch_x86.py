@@ -1,4 +1,4 @@
-"""The 32-bit (x86) Kasa: right system folders, right update, no 64-bit packs."""
+"""Legacy architecture safety and the supported x64 distribution."""
 import unittest
 from unittest import mock
 
@@ -32,11 +32,13 @@ class Updates(unittest.TestCase):
         self.assertTrue(info.url.endswith("-x64.exe"))
         self.assertTrue(updater.official_release(info))
 
-    def test_32_bit_kasa_takes_only_the_x86_installer(self):
-        info = updater.parse_info(FEED, "x86")
-        self.assertTrue(info.url.endswith("-x86.exe"))
-        self.assertEqual(info.sha256, X86)
-        self.assertTrue(updater.official_release(info))
+    def test_legacy_32_bit_installer_is_rejected_even_if_old_feed_has_it(self):
+        self.assertIsNone(updater.parse_info(FEED, "x86"))
+        self.assertFalse(updater.official_release(updater.UpdateInfo(
+            FEED["version"], FEED["x86"]["url"], X86)))
+
+    def test_no_unsupported_architecture_update(self):
+        self.assertIsNone(updater.parse_info(FEED, "ARM64"))
 
     def test_32_bit_kasa_gets_no_update_without_an_x86_installer(self):
         feed = {k: v for k, v in FEED.items() if k != "x86"}

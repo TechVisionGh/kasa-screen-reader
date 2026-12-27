@@ -4,7 +4,7 @@ Kasa is free and open source (MIT licence). Everything below can be done with th
 
 ## What you need
 
-- Windows 10 or Windows 11. 64-bit Windows uses the x64 installer; 32-bit Windows 10 uses the x86 installer.
+- x64 Windows 10 or Windows 11. The separate 32-bit Kasa installer is discontinued.
   To check: press Windows+Pause, or open Settings, System, About, and read "System type".
 - About 60 MB of free space. Voices and other extras are downloaded later, only if you choose them.
 - No administrator rights. Kasa installs for your own Windows account.
@@ -16,8 +16,8 @@ Kasa is free and open source (MIT licence). Everything below can be done with th
 Get the newest installer from the [releases page](https://github.com/TechVisionGh/kasa-screen-reader/releases/latest)
 or the [Kasa page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-screen-reader):
 
-- `KasaSetup-<version>-x64.exe` for 64-bit Windows (most computers)
-- `KasaSetup-<version>-x86.exe` for 32-bit Windows 10
+- `KasaSetup-<version>-x64.exe` for x64 Windows.
+- If you installed a legacy 32-bit Kasa on x64 Windows, back up your settings first and install the x64 edition manually; the 32-bit updater deliberately does not download the x64 installer. A 32-bit Windows PC cannot run the new installer.
 
 ## Check the download is genuine
 

@@ -2,9 +2,5 @@
   "version": "0.56.44",
   "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x64.exe",
   "sha256": "54c528750693c761541902802d788dd90dfd0be10e447ed944e55de90a0ee345",
-  "notes": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow.",
-  "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.44/KasaSetup-0.56.44-x86.exe",
-    "sha256": "70dd4358addc1ace5a8f9ae1778f87fce26e10decb686cdcddbeece00403a72e"
-  }
+  "notes": "Microsoft Access datasheets: catches the last duplicate reading. Access sometimes sends a cell's second signal more than a second late, which slipped past the duplicate filter; the filter now waits a little longer, so a cell reads exactly once even when Access is slow."
 }

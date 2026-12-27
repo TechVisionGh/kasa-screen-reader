@@ -1,7 +1,6 @@
 <#
 .SYNOPSIS
-    Builds Kasa Screen Reader for Windows (x64, x86 or ARM64): tests, two executables, optional installer.
-    x86 is the 32-bit Kasa for 32-bit Windows 10; build it with a 32-bit Python 3.12.
+    Builds the supported x64 edition of Kasa Screen Reader for 64-bit Windows: tests, executables and installer.
 .DESCRIPTION
     Requires Windows 10/11 and Python 3.10+ on PATH. Installs build dependencies into a local .venv.
     Produces:
@@ -10,7 +9,7 @@
       dist\KasaSetup-<version>.exe           (if Inno Setup 6 is installed)
 #>
 param(
-    [ValidateSet("x64", "x86", "ARM64")]
+    [ValidateSet("x64")]
     [string]$Arch = "x64",
     [string]$Version = "",
     [switch]$SkipInstaller,
@@ -31,8 +30,9 @@ $Version = $SourceVersion
 $PyVersion = (& $Python -c "import sys; print('%d.%d' % sys.version_info[:2])")
 if ($PyVersion -ne "3.12") { throw "Build Kasa with Python 3.12 (found $PyVersion): the vision pack is made for it." }
 $PyBits = (& $Python -c "import struct; print(8 * struct.calcsize('P'))")
-$WantBits = if ($Arch -eq "x86") { "32" } else { "64" }
-if ($PyBits -ne $WantBits) { throw "The $Arch build needs a $WantBits-bit Python 3.12 (found $PyBits-bit)." }
+if ($PyBits -ne "64") { throw "The x64 build needs 64-bit Python 3.12 (found $PyBits-bit)." }
+$PyMachine = (& $Python -c "import platform; print(platform.machine().upper())")
+if ($PyMachine -notin @("AMD64", "X86_64")) { throw "Kasa requires x64 Python (found $PyMachine)." }
 Write-Host "Building Kasa Screen Reader v$Version ($Arch) in $(Get-Location)"
 
 if (-not (Test-Path ".venv\Scripts\python.exe")) {
@@ -40,6 +40,8 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     if ($LASTEXITCODE -ne 0) { throw "Could not create virtual environment with $Python." }
 }
 $py = ".\.venv\Scripts\python.exe"
+$VenvArch = (& $py -c "import platform,struct; print(str(8*struct.calcsize('P')) + ':' + platform.machine().upper())")
+if ($LASTEXITCODE -ne 0 -or $VenvArch -notin @("64:AMD64","64:X86_64")) { throw "Existing .venv is not x64 Python. Remove .venv and rebuild." }
 & $py -m pip install --upgrade pip --quiet
 # OpenCV, NumPy, ONNX Runtime, tokenizers and the handwriting model are NOT bundled any more (about 245 MB).
 # Kasa downloads them as the vision pack the first time someone uses the camera or reads handwriting.
@@ -100,11 +102,9 @@ $common = @(
 # ONNX Runtime needs the C++ runtime. Checked against the pinned wheels' import tables.
 $pyHome = (& $py -c "import sys; print(sys.base_prefix)")
 $runtimeDlls = @(Join-Path $pyHome "python3.dll")
-# The 32-bit C++ runtime lives in SysWOW64 on the 64-bit build machine, and has no vcruntime140_1.dll (that file
-# only exists for 64-bit code).
-$sysFolder = if ($Arch -eq "x86") { "SysWOW64" } else { "System32" }
-$cppDlls = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll")
-if ($Arch -ne "x86") { $cppDlls += "vcruntime140_1.dll" }
+# The x64 application uses the 64-bit C++ runtime.
+$sysFolder = "System32"
+$cppDlls = @("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 foreach ($dll in $cppDlls) {
     $runtimeDlls += Join-Path $env:SystemRoot "$sysFolder\$dll"
 }
@@ -138,7 +138,7 @@ if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force
 
-# The bridge always stays 64-bit, also in the 32-bit Kasa: it runs inside VirtualDJ, which is 64-bit only.
+# The bridge is 64-bit because VirtualDJ is 64-bit only.
 # Kasa Bridge for VirtualDJ: a small C++ plugin VirtualDJ loads from Plugins64\AutoStart, so Kasa can read every
 # edition of VirtualDJ (Network Control needs a Pro licence). Built with the Visual C++ compiler and tested by
 # loading it as VirtualDJ does.
@@ -188,8 +188,8 @@ Write-Host "Built $ExePath (SHA256: $Hash)"
 # Smoke test the frozen build
 & "dist\KasaScreenReader\KasaConsole.exe" --diag
 if ($LASTEXITCODE -ne 0) { throw "Frozen build failed its --diag smoke test." }
-# The vision pack and natural voices are 64-bit downloads: the 32-bit Kasa says so instead of offering them.
-if ($env:GITHUB_ACTIONS -eq "true" -and $Arch -ne "x86") {
+# Verify the x64 vision and natural voice downloads in CI.
+if ($env:GITHUB_ACTIONS -eq "true") {
     # Download the vision pack the way a user would, then read handwriting with it in the frozen program.
     & "dist\KasaScreenReader\KasaConsole.exe" --install-vision-pack
     if ($LASTEXITCODE -ne 0) { throw "The frozen build could not install the vision pack." }

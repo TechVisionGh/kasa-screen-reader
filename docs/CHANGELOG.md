@@ -1012,4 +1012,4 @@ Speech is more reliable and responsive: Kasa tracks each utterance, recovers sta
 
 ## 0.57.4 (27 December 2026)
 
-Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on.
+Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on. New Kasa releases are x64 only.

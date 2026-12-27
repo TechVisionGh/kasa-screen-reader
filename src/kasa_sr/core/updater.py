@@ -20,7 +20,7 @@ from typing import Optional, Tuple
 
 REPO = "TechVisionGh/kasa-screen-reader"
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/version.json"
-# Every release goes here first; version.json (everyone) gets the stable ones (weekly, or marked stable).
+# Every release goes here first; version.json is changed only by an approved stable promotion.
 BETA_URL = f"https://raw.githubusercontent.com/{REPO}/main/beta.json"
 
 
@@ -41,14 +41,11 @@ def is_newer(candidate: str, current: str) -> bool:
 
 
 def parse_info(data: dict, arch: str = "x64") -> Optional[UpdateInfo]:
-    """The update for this kind of Kasa. The 32-bit (x86) installer is listed under "x86"; a 32-bit Kasa never
-    takes the 64-bit one (it would not run on 32-bit Windows), and gets no update when none is listed."""
+    """Only supported x64 Kasa installations receive the x64 public installer."""
+    if arch != "x64":
+        return None
     try:
-        if arch == "x86":
-            entry = data.get("x86") or {}
-            version, url, sha = str(data["version"]), str(entry["url"]), str(entry["sha256"]).lower()
-        else:
-            version, url, sha = str(data["version"]), str(data["url"]), str(data["sha256"]).lower()
+        version, url, sha = str(data["version"]), str(data["url"]), str(data["sha256"]).lower()
     except (KeyError, TypeError):
         return None
     if not url.startswith("https://") or not re.fullmatch(r"[0-9a-f]{64}", sha):
@@ -61,7 +58,7 @@ def official_release(info: UpdateInfo) -> bool:
     if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", info.version):
         return False
     base = f"https://github.com/{REPO}/releases/download/v{info.version}/KasaSetup-{info.version}"
-    return info.url in (base + "-x64.exe", base + "-ARM64.exe", base + "-x86.exe")
+    return info.url == base + "-x64.exe"
 
 
 def api_url(base_url: str) -> str:
@@ -99,12 +96,15 @@ def _fetch(base_url: str, current: str, timeout: float) -> Optional[UpdateInfo]:
 def check(current: str, timeout: float = 6.0, beta: bool = False) -> Optional[UpdateInfo]:
     """The newer version, or None if Kasa is up to date (or the check could not be made). With ``beta``, the
     newest of the test and stable versions."""
-    found = [_fetch(VERSION_URL, current, timeout)]
-    if beta:
+    found = []
+    errors = []
+    for url in ([BETA_URL, VERSION_URL] if beta else [VERSION_URL]):
         try:
-            found.append(_fetch(BETA_URL, current, timeout))
-        except Exception:
-            pass  # no beta published yet: stable is still offered
+            found.append(_fetch(url, current, timeout))
+        except Exception as exc:
+            errors.append(exc)
+    if not found and errors:
+        raise errors[0]  # preserve an actionable error if both channels are unavailable
     best = None
     for info in found:
         if info and is_newer(info.version, current) and (best is None or is_newer(info.version, best.version)):
