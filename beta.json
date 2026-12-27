@@ -1,10 +1,10 @@
 {
-  "version": "0.56.98",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.98/KasaSetup-0.56.98-x64.exe",
-  "sha256": "1cfb76a6a8ee7ae1ee4466acb94f86af61d19674d96febac9f8382c02c1bbd29",
-  "notes": "WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.",
+  "version": "0.56.99",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.99/KasaSetup-0.56.99-x64.exe",
+  "sha256": "148c8b8f056ab315beaadb877dc205af34c9c70d58da8244f59ad54ceab99e8f",
+  "notes": "WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.98/KasaSetup-0.56.98-x86.exe",
-    "sha256": "14b1ac2a4843979ca794555456e6a7ec04082d929ea27ce1cd52bc08e9074854"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.99/KasaSetup-0.56.99-x86.exe",
+    "sha256": "bd9f5818cf50d3f4971098fd315dab4611313c4a43d82b26f0af0d94c24c5c3c"
   }
 }
