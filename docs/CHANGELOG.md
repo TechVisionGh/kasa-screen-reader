@@ -997,3 +997,7 @@ WhatsApp: a long story no longer starts again from the beginning while Kasa is r
 ## 0.57.0 (27 December 2026)
 
 WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.
+
+## 0.57.1 (27 December 2026)
+
+WhatsApp: Kasa plus Control plus Alt plus R now goes on in the whole long message from the sentence you last heard, also when you press it while the message is being read.

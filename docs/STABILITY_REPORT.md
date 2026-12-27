@@ -856,3 +856,15 @@ without its time; the time is said once, at the very end.
 **Helper "window changed".** Two of six helper moves at 14:35 were still refused as "window changed". A WhatsApp
 window other than its main one was briefly in front. The helper now accepts any window of the same app (by its
 host process) and still refuses when you are in another app or WhatsApp is minimised.
+
+## Live test 3, Continue Reading (27 December, 14:57) and fix (0.57.1)
+
+**Result: failed in two ways.** (1) Kasa+Ctrl+Alt+R pressed while the story was being read said "Nothing to
+continue here": the key itself stopped the reading a moment before Kasa recorded that it had been stopped. (2)
+After that, Continue Reading went on from the right sentence, but only in the text WhatsApp shows up to its first
+Read more, so it ended there; pressed again, it repeated the same part.
+**Fix.** A press while the message is being read counts as stopping it there. Continue Reading now goes on in the
+whole message: the text Kasa opened (if it still matches) or the text Kasa was reading. Tests reproduce both.
+**Also seen:** the helper moved focus for the first time in the owner's logs ("helper moved 1 message(s), 62 ms"),
+confirming the 0.56.97 fix. The review keys were not pressed in this run, so the message buffer is still to be
+tested live.

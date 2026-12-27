@@ -13841,8 +13841,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         from ..apps.wa_reading import AMBIGUOUS, UNAVAILABLE, find_message, map_position
         from ..reading.reading_tools import sentences
         session = getattr(self, "_wa_message_session", None)
-        if session is None or not session.reason:
+        if session is None:
             return "Nothing to continue here."
+        # Pressed while the message is still being read: this very key stopped it, a moment before the reading
+        # noticed (owner's live test, 27 December 14:57: "Nothing to continue here." in the middle of a story).
+        session.reason = session.reason or "interrupted"
         chat = getattr(self, "chat", None)
         candidates, labels = [], []
         if node is not None and node.name:
@@ -13858,7 +13861,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             matching = [c for c in candidates if c.fingerprint == session.identity.fingerprint]
             self._wa_message_session = None
             return AMBIGUOUS if len(matching) > 1 else UNAVAILABLE
-        pieces = [p for p in sentences(labels[at]) if p.strip()]
+        # Continue in the whole message, not in what WhatsApp shows of it: the text Kasa opened (still matching),
+        # or the text Kasa was reading. The cut label went on only to its first Read more and then repeated the
+        # same part at every press (live test, 14:57).
+        best = self._wa_full_cached(labels[at]) or labels[at]
+        if len(" ".join(session.sentences)) > len(best):
+            best = " ".join(session.sentences)
+        pieces = [p for p in sentences(best) if p.strip()]
         start = map_position(session, pieces)
         if start is None:
             self._wa_message_session = None
