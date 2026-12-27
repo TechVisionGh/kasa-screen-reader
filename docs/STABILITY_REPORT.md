@@ -719,3 +719,12 @@ once per stand-in voice. Kasa+Ctrl+K (emergency restart) starts every schedule a
 **Still needs the owner's computer:** the acceptance measurements (typing, navigation and cancel at the 95th,
 keyboard processing, the 24 and 72 hour runs), audible onset by loopback, and device changes (USB and Bluetooth
 reconnects, sleep and resume) on real hardware.
+
+## Regression fixed: Read more text thrown away as stale (0.56.92, beta)
+
+The owner reported that Read more stopped working after 0.56.90. His log showed "expansion gone, chars 400 to
+531 ... stale: not read" for a real expansion. The stale check added in 0.56.90 (Batch 2, item 4) compared how the
+cut label and the opened label *start*, but WhatsApp's label starts differently once a message is opened, so a real
+expansion looked like another message and only the start was read. The check now compares words: the text is
+called stale only when fewer than 4 in 10 of the cut message's words are in the opened text (and never with fewer
+than 5 words to judge). A test with a differently starting opened label guards it.

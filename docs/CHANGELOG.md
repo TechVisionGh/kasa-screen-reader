@@ -961,3 +961,7 @@ WhatsApp: a long message is no longer read twice after Read more, the time is sa
 ## 0.56.91 (27 December 2026)
 
 Kasa now notices when a voice goes silent while it should be speaking, restarts only that voice and says the phrase again. If it has to use another voice it tells you once. Speech breaks are now measured and their causes logged.
+
+## 0.56.92 (27 December 2026)
+
+WhatsApp Read more works again. Since 0.56.90 Kasa sometimes threw away the opened text as if it belonged to another message, so only the start was read.

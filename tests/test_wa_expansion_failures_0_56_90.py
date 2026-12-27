@@ -77,3 +77,15 @@ class Failures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LabelStartsDifferentlyWhenOpened(unittest.TestCase):
+    """Owner, 27 December 01:25: a real expansion was thrown away as stale."""
+
+    def test_opened_label_with_another_start_is_still_this_message(self):
+        c = wx.ExpansionController(clock=Clock())
+        before = "Message from Ama. The meeting moved to Friday and everyone must bring… Read more 10:42"
+        after = ("Ama: The meeting moved to Friday and everyone must bring the reports, the budget and the plan "
+                 "for next year. 10:42 Delivered")
+        c.begin("k", before)
+        self.assertEqual(c.result("k", before, after, False), wx.EXPANDED)
