@@ -4918,20 +4918,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _wa_degraded(self) -> bool:
         """The helper is off: Kasa does NOT search WhatsApp itself, because one call into a slow WhatsApp cannot be
-        stopped from here and froze Kasa for up to 14 seconds (senior review, concern A). Say so once; arrows still
-        go to WhatsApp as usual."""
-        if not getattr(self, "_wa_degraded_said", False):
-            self._wa_degraded_said = True
-            self.say("Kasa's help for stuck arrows in WhatsApp is resting. Your keys still work. "
-                     "Kasa+Control+Alt+H starts it again.",
-                     SpeechPriority.DIRECT_REQUEST)
+        stopped from here and froze Kasa for up to 14 seconds (senior review, concern A). Ordinary arrows
+        remain quiet; native keys and explicit helper restart still work."""
         self.log("whatsapp: not moved: the helper is resting, and Kasa does not search WhatsApp itself")
         return True
 
     def _wa_verify_edge(self, up: bool, prev) -> bool:
         """Focus left a message for the chat around it after Up or Down. Ask the helper for the message beyond
-        the one you were on: if there is one, go there; if the helper confirms there is none, say "End of
-        messages" or "Top of loaded messages"; if it cannot tell, say nothing (no false boundary). True when the
+        the one you were on: if there is one, go there; otherwise remain silent and log the reason.
+        True when the
         helper took it; False (old behaviour) only where there is no helper (tests, other systems)."""
         if sys.platform != "win32":
             return False
@@ -5035,17 +5030,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if not answer.get("found"):
                 self._wa_helper_request = None
                 self._wa_pending_steps = (0, 0)
+                # Ordinary arrows that did not move should stay quiet; keep failure and boundary details
+                # in diagnostics only. This includes timeouts at virtualized chat boundaries.
                 if edge_words and answer.get("reason") == "edge" and not still_valid():
-                    self.say(edge_words, SpeechPriority.KEYBOARD_NAV)  # verified: nothing beyond that way
+                    self.log(f"whatsapp: verified boundary ({edge_words}): nothing said")
                 elif edge_words:
                     self.log(f"whatsapp: boundary not verified ({answer.get('reason')}): nothing said")
-                if (answer.get("reason") in ("too slow", "time limit", "unreadable", "too far")
-                        and self._last_any_key() <= keys_at_send
-                        and time.monotonic() - getattr(self, "_wa_not_moved_said", 0.0) > 10):
-                    # Never a press lost in silence (third senior review): you are told it did not move, at
-                    # most once in 10 seconds, and your next press tries again from where you are.
-                    self._wa_not_moved_said = time.monotonic()
-                    self.say("Not moved yet, WhatsApp is slow. Press again.", SpeechPriority.KEYBOARD_NAV)
                 where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
                 self.log(f"whatsapp: helper did not move: {answer.get('reason')} ({where}search "
                          f"{answer.get('ms')} ms, round trip {took} ms)")
@@ -14438,8 +14428,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     return
                 if came_from_row and vk in (0x26, 0x28) and self._wa_verify_edge(vk == 0x26, prev):
                     # Focus slipped off the message onto the chat itself. That is not proof of an edge (a failed
-                    # query, a rebuilt or virtualised row looks the same): the helper checks; Kasa says the edge
-                    # only if it is verified, and moves you on if a message is there (senior review, Batch 2 fix 2).
+                    # query, a rebuilt or virtualised row looks the same): the helper checks silently and moves
+                    # you on if a message is there (senior review, Batch 2 fix 2).
                     return
                 if came_from_row and vk == 0x28:
                     text = "End of messages."
