@@ -160,17 +160,17 @@ class ProgressReporter:
                     say_done = True
             else:
                 step = int(p // 10)
-                if step != last_step:
-                    self._spoken[bar_id] = (step, now, False)
+                self._spoken[bar_id] = (step, now, False)
+                if step != last_step or done:
                     actions.append(("say", f"{step * 10} percent"))
         if beep:
             step = self._beep.update(bar_id, value)
             if step and step[0] == "beep":
                 actions.append(("beep", step[1]))
-            elif step and step[0] == "say" and not speak:
-                say_done = True  # beep-only mode still says Done once at the end
+            elif step and step[0] == "say":
+                actions.append(("beep", 10))  # a completion tone, not speech in beep-only mode
         if say_done:
-            actions.append(("say", "Done"))
+            actions.append(("say", "100 percent. Done."))
         return actions
 
 
