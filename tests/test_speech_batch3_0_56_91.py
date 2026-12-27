@@ -104,14 +104,16 @@ class Lifecycle3B(unittest.TestCase):
         voices = []
         factory = lambda: voices.append(Voice()) or voices[-1]
         e.attach_backends([factory])
+        old_workers = []
         for _ in range(3):
+            old_workers.append(e.worker)
             e.switch_backends([factory])
         self.addCleanup(lambda: e.worker and e.worker.close())
         self.assertTrue(wait_for(lambda: all(v.closed for v in voices[:-1])))
         self.assertFalse(voices[-1].closed)
-        alive = [t for t in threading.enumerate() if t.name == "kasa-speech" and t.is_alive()]
-        self.assertTrue(wait_for(lambda: len([t for t in threading.enumerate()
-                                              if t.name == "kasa-speech" and t.is_alive()]) == 1), alive)
+        # Only this engine's own workers are counted (other tests may leave theirs running).
+        self.assertTrue(wait_for(lambda: not any(w._thread.is_alive() for w in old_workers if w is not e.worker)))
+        self.assertTrue(e.worker._thread.is_alive())
 
     def test_typing_never_restarts_the_voice(self):
         e = SpeechEngine()
