@@ -1402,3 +1402,15 @@ same, with the copyright line.
 Kasa is open source, so anyone may read the code and build their own add-ons and tools. Kasa's authorship is
 built into the program, so the genuine Kasa can always be told apart. If a copy has been changed after it was
 built, About Kasa says so.
+
+
+## Eloquence voice settings (0.57.2)
+
+Kasa settings, Speech, has the same Eloquence controls as NVDA's IBMTTS driver:
+
+- **Sample rate**: 22 kHz (clearest, the new default), 11 kHz (Eloquence's classic sound) or 8 kHz (telephone sound).
+  Changing it restarts the voice for a moment.
+- **Head size, inflection, roughness, breathiness**: 0 to 100. -1 keeps the chosen voice's own value. Lower
+  roughness and breathiness usually make Eloquence clearer; more inflection makes it less flat.
+
+Your values stay when you change between Reed, Shelley and the other Eloquence voices.

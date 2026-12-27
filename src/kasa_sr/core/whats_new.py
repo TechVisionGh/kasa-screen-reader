@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.2": "Eloquence is clearer: it now plays at 22 kHz, and in Kasa settings, Speech, you can set its sample rate, head size, inflection, roughness and breathiness, as in NVDA. When an update or a voice download fails, Kasa now says why.",
     "0.57.1": "WhatsApp: Kasa plus Control plus Alt plus R now goes on in the whole long message from the sentence you last heard, also when you press it while the message is being read.",
     "0.57.0": "WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.",
     "0.56.99": "WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.",

@@ -1001,3 +1001,7 @@ WhatsApp: between the Read more steps of a long story Kasa no longer reads the t
 ## 0.57.1 (27 December 2026)
 
 WhatsApp: Kasa plus Control plus Alt plus R now goes on in the whole long message from the sentence you last heard, also when you press it while the message is being read.
+
+## 0.57.2 (27 December 2026)
+
+Eloquence is clearer: it now plays at 22 kHz, and in Kasa settings, Speech, you can set its sample rate, head size, inflection, roughness and breathiness, as in NVDA. When an update or a voice download fails, Kasa now says why.

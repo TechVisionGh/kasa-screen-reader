@@ -75,12 +75,19 @@ def audible_driver(name: Optional[str], settings) -> str:
     return name or "sapi5"
 
 
+def eloquence_shape(settings) -> dict:
+    return {name: int(getattr(settings, f"eloquence_{name}", -1)) for name in
+            ("head_size", "inflection", "roughness", "breathiness")}
+
+
 def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) -> Optional[Factory]:
     if name == "sapi5":
         return Sapi5Backend
     if name == "eloquence":
         return lambda: EloquenceBackend(getattr(settings, "eloquence_dll", None),
-                                        int(getattr(settings, "eloquence_language", 65536)))
+                                        int(getattr(settings, "eloquence_language", 65536)),
+                                        sample_rate=int(getattr(settings, "eloquence_sample_rate", 22050) or 22050),
+                                        shape=eloquence_shape(settings))
     if name == "espeak-ng":
         return EspeakBackend
     if name == "natural":

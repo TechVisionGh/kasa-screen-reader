@@ -69,7 +69,7 @@ def sanitize_for_eci(text: str) -> str:
 
 
 HOST_SCRIPT = r'''
-param([string]$Dll, [int]$Dialect, [string]$Cache, [string]$Device = "")
+param([string]$Dll, [int]$Dialect, [string]$Cache, [string]$Device = "", [int]$Rate = 1)
 $ErrorActionPreference = "Stop"
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -91,6 +91,8 @@ public static class KasaEciHost {
     [DllImport("eci.dll")] static extern int eciSpeaking(IntPtr h);
     [DllImport("eci.dll")] static extern int eciPause(IntPtr h, int on);
     [DllImport("eci.dll")] static extern int eciSetVoiceParam(IntPtr h, int voice, int param, int value);
+    [DllImport("eci.dll")] static extern int eciSetParam(IntPtr h, int param, int value);
+    [DllImport("eci.dll")] static extern int eciGetParam(IntPtr h, int param);
     [DllImport("eci.dll")] static extern int eciGetVoiceParam(IntPtr h, int voice, int param);
     [DllImport("eci.dll")] static extern int eciCopyVoice(IntPtr h, int from, int to);
     [DllImport("eci.dll")] static extern IntPtr eciNewDict(IntPtr h);
@@ -235,7 +237,7 @@ public static class KasaEciHost {
     static void Pump() { MSG m; int n = 0; while (n++ < 200 && PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) {
         TranslateMessage(ref m); DispatchMessageW(ref m); } }
     static void Say(string s) { Console.Out.WriteLine(s); Console.Out.Flush(); }
-    public static void Run(string dll, int dialect, string device) {
+    public static void Run(string dll, int dialect, string device, int rate) {
         string dir = System.IO.Path.GetDirectoryName(dll);
         SetDllDirectoryW(dir);
         Environment.CurrentDirectory = dir;
@@ -250,6 +252,12 @@ public static class KasaEciHost {
         keepAlive = new EciCallback(OnEci);
         bool marks = false;
         try { eciRegisterCallback(h, keepAlive, IntPtr.Zero); marks = true; } catch (Exception) { }
+        // Sample rate (eciSampleRate = 5): 0 = 8 kHz, 1 = 11 kHz (Eloquence's default), 2 = 22 kHz. 22 kHz is
+        // clearer: users said Eloquence sounded muffled (owner, 27 December). Set before the output buffer.
+        try { if (rate >= 0 && rate <= 2) eciSetParam(h, 5, rate); } catch (Exception) { }
+        int actualRate = 1;
+        try { actualRate = eciGetParam(h, 5); } catch (Exception) { actualRate = 1; }
+        int sampleHz = actualRate == 0 ? 8000 : actualRate == 2 ? 22050 : 11025;
         int devIndex = ResolveDevice(device);
         int woRes = -99, sob = -99;  // for the diagnostic line below, so a tester log shows what the device did
         // "default": no card chosen. Kasa still keeps one sound stream open on the Windows default device, as NVDA
@@ -259,8 +267,8 @@ public static class KasaEciHost {
         if (devIndex >= 0 || mapper) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
-                fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = 11025;  // Eloquence's own output rate
-                fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = 11025 * 2; fmt.cbSize = 0;
+                fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = (uint)sampleHz;  // Eloquence's output rate
+                fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = (uint)(sampleHz * 2); fmt.cbSize = 0;
                 IntPtr wo;
                 woRes = waveOutOpen(out wo, mapper ? 0xFFFFFFFFu : (uint)devIndex, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
                 if (woRes == 0) {
@@ -272,7 +280,7 @@ public static class KasaEciHost {
                 }
             } catch (Exception) { buffered = false; }  // any trouble: leave Eloquence on the default device
         }
-        Say("DEV idx=" + devIndex + " wave=" + woRes + " sob=" + sob + " buffered=" + (buffered ? 1 : 0));
+        Say("DEV idx=" + devIndex + " wave=" + woRes + " sob=" + sob + " buffered=" + (buffered ? 1 : 0) + " hz=" + sampleHz);
         Encoding ansi = Encoding.GetEncoding(1252, new EncoderReplacementFallback("?"), DecoderFallback.ReplacementFallback);
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
@@ -325,6 +333,12 @@ public static class KasaEciHost {
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
                 else if (op == "V") eciSetVoiceParam(h, 0, 7, int.Parse(arg));
+                else if (op == "VP") {  // a voice shape value: "1 50" = head size 50 (1 head size, 3 inflection,
+                    // 4 roughness, 5 breathiness), as NVDA's IBMTTS driver offers
+                    string[] pv = arg.Split(' ');
+                    int which = int.Parse(pv[0]), val = int.Parse(pv[1]);
+                    if (which == 1 || which == 3 || which == 4 || which == 5) eciSetVoiceParam(h, 0, which, Math.Max(0, Math.Min(100, val)));
+                }
                 else if (op == "G") SetBoost(int.Parse(arg));
                 else if (op == "C") { eciCopyVoice(h, int.Parse(arg), 0); Say("BASE " + eciGetVoiceParam(h, 0, 2)); }
                 else if (op == "U") { int on = int.Parse(arg); eciPause(h, on);
@@ -375,8 +389,18 @@ if (-not ("KasaEciHost" -as [type])) {
     if (-not ("KasaEciHost" -as [type]) -and (Test-Path $asm)) { try { Add-Type -Path $asm } catch {} }
     if (-not ("KasaEciHost" -as [type])) { Add-Type -TypeDefinition $src }
 }
-[KasaEciHost]::Run($Dll, $Dialect, $Device)
+[KasaEciHost]::Run($Dll, $Dialect, $Device, $Rate)
 '''
+
+
+#: Eloquence voice shape values (ECI voice parameters), as NVDA's IBMTTS driver offers them.
+SHAPE_PARAMS = {"head_size": 1, "inflection": 3, "roughness": 4, "breathiness": 5}
+SAMPLE_RATES = (8000, 11025, 22050)
+
+
+def rate_code(hz: int) -> int:
+    """ECI's sample rate code: 0 = 8 kHz, 1 = 11 kHz, 2 = 22 kHz."""
+    return {8000: 0, 11025: 1, 22050: 2}.get(int(hz), 2)
 
 
 #: Loudness boost for Eloquence, in percent (100 = none). Set from the "speech_boost" setting.
@@ -387,7 +411,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
     name = "eloquence"
     reports_first_audio = False  # set from the helper's DEV line: only through Kasa's own sound stream
 
-    def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None) -> None:
+    def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None,
+                 sample_rate: int = 22050, shape: Optional[dict] = None) -> None:
         import sys
         if sys.platform != "win32":
             raise RuntimeError("Eloquence needs Windows")
@@ -420,8 +445,11 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         # No card chosen: one steady stream on the Windows default device ("default"), unless a tester turns it
         # off with KASA_ELOQUENCE_DIRECT=1 (then Eloquence plays by itself, as before 0.56.46).
         host_device = device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
+        self.sample_rate = int(sample_rate)
+        self._shape = dict(shape or {})
         self._cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", host_device]
+                     "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", host_device,
+                     "-Rate", str(rate_code(self.sample_rate))]
         self.dict_status = "not loaded"
         self.restarts = 0
         self._voice_index: Optional[int] = None
@@ -461,9 +489,39 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._load_dictionaries()
         if self._voice_index:
             self._send("C", str(self._voice_index))
+        self._send_shape()
         if self._volume is not None:
             self._param("V", self._volume)
         self.set_boost(BOOST)
+
+    def set_shape(self, shape: dict) -> None:
+        """Head size, inflection, roughness and breathiness (0 to 100; -1 or absent = the voice's own), as in
+        NVDA's IBMTTS driver, so each user can make Eloquence clearer for their ear."""
+        self._shape = dict(shape or {})
+        if self._voice_index:
+            self._send("C", str(self._voice_index))  # back to the voice's own shape, then the user's values
+            self._last["P"] = None
+        self._send_shape()
+
+    def _send_shape(self) -> None:
+        for name, param in SHAPE_PARAMS.items():
+            value = self._shape.get(name, -1)
+            if isinstance(value, int) and 0 <= value <= 100:
+                self._send("VP", f"{param} {value}")
+
+    def set_sample_rate(self, hz: int) -> None:
+        """8, 11 or 22 kHz: the helper restarts with the new rate (Eloquence sets it when it starts)."""
+        hz = int(hz)
+        if hz == self.sample_rate:
+            return
+        self.sample_rate = hz
+        self._cmd[self._cmd.index("-Rate") + 1] = str(rate_code(hz))
+        try:
+            self._send("Q")
+        except Exception:
+            pass
+        self._kill()
+        self._spawn()
 
     def set_boost(self, percent: int) -> None:
         """Make Eloquence louder than its own 100 percent (100 = as Eloquence makes it, up to 600)."""
@@ -655,6 +713,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     self._voice_index = i
                     self._send("C", str(i))
                     self._last["P"] = None  # new voice has its own base pitch
+                    self._send_shape()  # the user's head size, roughness... stay with the new voice
                     time.sleep(0.05)
                     return name
         return None
