@@ -1016,4 +1016,4 @@ Speech recovers better when audio devices change and protects the first sound af
 
 ## 0.57.5 (27 December 2026)
 
-Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable. Stale driver requests are rejected before dispatch, audio callbacks are processed in bounded batches, and the speech coordinator avoids duplicate cancellation and idle resets.
+Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable.
