@@ -429,6 +429,9 @@ class BackendWorker:
     def set_volume(self, volume: int) -> None:
         self._submit(("volume", int(volume)))
 
+    def set_boost(self, percent: int) -> None:
+        self._submit(("boost", int(percent)))
+
     def is_current_event(self, generation: int) -> bool:
         with self._submit_lock:
             return not self._stop.is_set() and generation == self._generation
@@ -493,12 +496,12 @@ class BackendWorker:
 
     # ------------------------------------------------------------------- worker
     def _drain_pending(self) -> None:
-        """Discard obsolete audio, not voice/volume changes. Called with submission lock held."""
+        """Discard obsolete audio, not voice/volume/boost changes. Called with submission lock held."""
         settings = {}
         try:
             while True:
                 cmd = self._q.get_nowait()
-                if cmd[0] in ("select_voice", "volume"):
+                if cmd[0] in ("select_voice", "volume", "boost"):
                     settings.pop(cmd[0], None)
                     settings[cmd[0]] = cmd
         except queue.Empty:
@@ -714,6 +717,10 @@ class BackendWorker:
             self.selected_voice = b.select_voice(cmd[1])
         elif name == "volume":
             b.set_volume(cmd[1])
+        elif name == "boost":
+            setter = getattr(b, "set_boost", None)
+            if callable(setter):
+                setter(cmd[1])
 
 
 

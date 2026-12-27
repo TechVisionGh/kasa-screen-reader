@@ -117,5 +117,5 @@ class RequestOwnership(unittest.TestCase):
         self.addCleanup(speaker.close)
         sink = Mock()
         speaker.speak("Empty audio", event_sink=sink)
-        self.assertTrue(speaker.wait(timeout=2))
+        self.assertFalse(speaker.wait(timeout=2))
         sink.assert_called_once_with("failure")

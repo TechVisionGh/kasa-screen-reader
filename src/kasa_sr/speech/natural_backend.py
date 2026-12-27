@@ -45,6 +45,8 @@ class NaturalSpeaker:
         self._outputs: dict = {}
         self._jobs: "queue.Queue" = queue.Queue()
         self._generation = 0
+        self._failed_generation: Optional[int] = None
+        self._closed = False
         self._pending = 0  # jobs queued or being made; counted under the lock, so busy() never blinks
         self._making: Optional[int] = None  # generation of the job being made
         self._paused = False
@@ -70,6 +72,8 @@ class NaturalSpeaker:
         elif self.voice.model == "afritts" and TWI_WORDS is not None:
             text = TWI_WORDS.apply(text, mine_only=True)  # English words stay English for this voice
         with self._lock:
+            if self._closed:
+                raise RuntimeError("Natural speaker is closed")
             if not after:
                 self._generation += 1
                 self._drain()
@@ -82,13 +86,22 @@ class NaturalSpeaker:
             self._capacity_wake.set()
         return generation
 
+    def _stop_locked(self) -> None:
+        self._generation += 1
+        self._drain()
+        for out in self._outputs.values():
+            out.stop()
+        self._capacity_wake.set()
+
     def stop(self) -> None:
         with self._lock:
-            self._generation += 1
-            self._drain()
-            for out in self._outputs.values():
-                out.stop()
-            self._capacity_wake.set()
+            if not self._closed:
+                self._stop_locked()
+
+    def _stop_generation(self, generation: int) -> None:
+        with self._lock:
+            if not self._closed and generation == self._generation:
+                self._stop_locked()
 
     def pause(self) -> None:
         """Shift: hold the voice where it is. Sentences still being made wait behind it."""
@@ -112,27 +125,38 @@ class NaturalSpeaker:
         with self._lock:
             # A job still being made for a stopped request does not count: it will be thrown away.
             waiting = self._pending - (1 if self._making is not None and self._making != self._generation else 0)
-        return waiting > 0 or any(out.busy() for out in list(self._outputs.values()))
+            return waiting > 0 or any(out.busy() for out in self._outputs.values())
 
-    def wait(self, canceled: Callable[[], bool] = lambda: False, timeout: float = 60.0) -> bool:
-        """Block until everything queued has been heard. False if canceled or timed out (speech is stopped)."""
+    def wait(self, canceled: Callable[[], bool] = lambda: False, timeout: float = 60.0,
+             *, generation: Optional[int] = None) -> bool:
+        """True only when this generation drains successfully; never stop newer speech."""
+        with self._lock:
+            generation = self._generation if generation is None else generation
         end = time.monotonic() + timeout
-        time.sleep(0.05)
-        while self.busy():
+        while True:
             if canceled() or time.monotonic() > end:
-                self.stop()
+                self._stop_generation(generation)
                 return False
+            with self._lock:
+                if self._closed or generation != self._generation:
+                    return False
+                waiting = self._pending - (1 if self._making is not None and self._making != generation else 0)
+                if waiting <= 0 and not any(out.busy() for out in self._outputs.values()):
+                    return self._failed_generation != generation
             time.sleep(0.05)
-        return True
 
     def close(self) -> None:
-        self.stop()
-        self._jobs.put(None)
-        for out in self._outputs.values():
-            try:
-                out.close()
-            except Exception:
-                pass
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._stop_locked()
+            self._jobs.put(None)
+            for out in self._outputs.values():
+                try:
+                    out.close()
+                except Exception:
+                    pass
 
     # ----------------------------------------------------------------- worker
     def _drain(self) -> None:  # called with the lock held
@@ -231,6 +255,9 @@ class NaturalSpeaker:
             except Exception as exc:  # a voice problem must never stop Kasa
                 from .backends import _trace
                 _trace(f"natural voice: could not speak ({type(exc).__name__})")
+                with self._lock:
+                    if generation == self._generation:
+                        self._failed_generation = generation
                 if event_sink is not None:
                     event_sink("failure")
             finally:
@@ -332,8 +359,11 @@ def say_and_wait(text: str, canceled: Callable[[], bool] = lambda: False, voice_
         return False
     if speaker is None:
         return False
-    speaker.speak(text, rate)
-    return speaker.wait(canceled)
+    try:
+        generation = speaker.speak(text, rate)
+        return speaker.wait(canceled, generation=generation)
+    except Exception:
+        return False
 
 
 # ------------------------------------------------------------------ the Twi voice for translated reading

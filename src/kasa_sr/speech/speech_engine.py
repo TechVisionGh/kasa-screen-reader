@@ -723,7 +723,7 @@ class SpeechEngine:
             cur = self.current_utterance
             waited = self.continuity.waiting_for_audio() or 0.0
             self.continuity.stalled()
-            asked_at = time.monotonic() - waited
+            asked_at = cur.started if cur is not None else time.monotonic() - waited
             acted = max(getattr(self, "_last_activity", 0.0) or 0.0, getattr(self, "_last_typing", 0.0) or 0.0)
             if cur is not None and acted < asked_at and not cur.key_feedback and not cur.secret:
                 # Nothing was heard and you have not moved on since it was asked for: said again once the voice
@@ -1119,10 +1119,11 @@ class SpeechEngine:
             if self.current_utterance is None and not self.paused:
                 return "Nothing is currently speaking."
             self.paused = not self.paused
+            (self.continuity.pause if self.paused else self.continuity.resume)()
             if self.worker is not None:
                 (self.worker.pause if self.paused else self.worker.resume)()
-                if not self.paused and self._unsent is not None:
-                    self._resume_unsent_locked()
+            if not self.paused and self._unsent is not None:
+                self._resume_unsent_locked()
             return "Speech paused." if self.paused else "Speech resumed."
 
     def repeat_last_spoken(self) -> Optional[UtteranceRecord]:

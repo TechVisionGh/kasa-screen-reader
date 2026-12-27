@@ -85,6 +85,7 @@ class Continuity:
         self.stalls = 0
         self._current = None
         self._asked_at: Optional[float] = None
+        self._paused_at: Optional[float] = None
         self._onset_seen = False
         self._underrun_in_phrase = False
         self._quiet_since: Optional[float] = None
@@ -97,13 +98,15 @@ class Continuity:
         self.started += 1
         self._after_quiet = self._quiet_since is not None and now - self._quiet_since >= QUIET_S
         self._current, self._asked_at, self._onset_seen = token, now, False
+        self._paused_at = None
         self._underrun_in_phrase = False
 
     def first_audio(self, at: Optional[float] = None) -> None:
         if self._current is None or self._onset_seen or self._asked_at is None:
             return
         self._onset_seen = True
-        took = max(0.0, (at if at is not None else self.clock()) - self._asked_at)
+        onset = at if at is not None else self.clock()
+        took = max(0.0, min(onset, self._paused_at if self._paused_at is not None else onset) - self._asked_at)
         if took < 10:
             (self.first_buffer_after_quiet if self._after_quiet else self.first_buffer).append(took)
             del self.first_buffer[:-2000]
@@ -134,6 +137,7 @@ class Continuity:
     def _end(self) -> None:
         self._current = None
         self._asked_at = None
+        self._paused_at = None
         self._quiet_since = self.clock()
 
     def _finish_phrase(self) -> None:
@@ -142,11 +146,21 @@ class Continuity:
             self._end()
 
     # ------------------------------------------------------------- state
+    def pause(self) -> None:
+        if self._current is not None and self._paused_at is None:
+            self._paused_at = self.clock()
+
+    def resume(self) -> None:
+        if self._paused_at is not None:
+            if self._asked_at is not None and not self._onset_seen:
+                self._asked_at += max(0.0, self.clock() - self._paused_at)
+            self._paused_at = None
+
     def waiting_for_audio(self) -> Optional[float]:
         """Seconds since the current phrase was asked for, while no audio has come yet; else None."""
         if self._current is None or self._onset_seen or self._asked_at is None:
             return None
-        return self.clock() - self._asked_at
+        return max(0.0, (self._paused_at if self._paused_at is not None else self.clock()) - self._asked_at)
 
     def playing(self) -> bool:
         return self._current is not None and self._onset_seen
@@ -175,9 +189,11 @@ class Continuity:
 
     def take_report(self) -> str:
         line = self.report()
-        current, asked, onset, quiet = self._current, self._asked_at, self._onset_seen, self._quiet_since
+        current = (self._current, self._asked_at, self._onset_seen, self._quiet_since,
+                   self._paused_at, self._after_quiet, self._underrun_in_phrase)
         self.reset()
-        self._current, self._asked_at, self._onset_seen, self._quiet_since = current, asked, onset, quiet
+        (self._current, self._asked_at, self._onset_seen, self._quiet_since,
+         self._paused_at, self._after_quiet, self._underrun_in_phrase) = current
         return line
 
 
@@ -205,3 +221,4 @@ def speech_state(engine, continuity: Continuity) -> SpeechState:
             return SpeechState.STALLED
         return SpeechState.PROCESSING
     return SpeechState.PLAYING if continuity.playing() else SpeechState.PROCESSING
+
