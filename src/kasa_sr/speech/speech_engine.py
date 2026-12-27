@@ -706,8 +706,18 @@ class SpeechEngine:
             cur = self.current_utterance
             waited = self.continuity.waiting_for_audio() or 0.0
             self.continuity.stalled()
-            if cur is not None:
-                self._unsent = (cur, cur.pitch_delta)  # nothing was heard: said again once the voice is back
+            asked_at = time.monotonic() - waited
+            acted = max(getattr(self, "_last_activity", 0.0) or 0.0, getattr(self, "_last_typing", 0.0) or 0.0)
+            if cur is not None and acted < asked_at and not cur.key_feedback and not cur.secret:
+                # Nothing was heard and you have not moved on since it was asked for: said again once the voice
+                # is back. After any key, or for a typed letter, it is not replayed: it would be old by then
+                # (third senior review). A stop you pressed already cleared it, so it never comes back.
+                self._unsent = (cur, cur.pitch_delta)
+            elif cur is not None:
+                self.continuity.phrase_cut(cur, "recovery (not replayed: you had moved on)")
+                cur.status = UtteranceStatus.INTERRUPTED
+                self.current_utterance = None
+                self._completion_changed.notify_all()
             job = self._begin_recovery_locked(f"Speech stalled: no audio {waited:.1f} s after asking",
                                               preserve_current=True)
             if job is None:

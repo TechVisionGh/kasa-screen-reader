@@ -740,3 +740,44 @@ than 5 words to judge). A test with a differently starting opened label guards i
 - **"Object replacement character".** U+FFFC stands for a picture or emoji WhatsApp draws itself; it is now never
   spoken.
 - Released to the owner as a test build before it goes to main, at his request.
+
+## Third senior review, Batch 3.5 (0.56.94, test build, not on main)
+
+**Message verification.** The 40 % word-overlap check is replaced by ordered anchors (`verify_expansion`): the
+message's own words are separated from WhatsApp's metadata first (the sender label at the start, "Read more", the
+time and delivery or edited marks at the end, only those exact patterns), then runs of five words from the start,
+middle and end of the cut message must appear in the opened text in that order. Two anchors in order: the same
+message. None anywhere: another message (stale). One: unsure, kept, since discarding a real expansion loses the
+message. Overlap alone never decides.
+
+**Focus suppression.** The 20-second quiet window is replaced by an expansion transaction: id, message label,
+conversation generation, the window in front, the key count when it began and an 8-second deadline. A focus event
+is treated as Kasa's own echo only when all hold and the focused element is that message (also when rebuilt with a
+different label). Any key (Alt+Tab, Windows+M, Escape, Tab, arrows), another window or another conversation ends
+it at once. Mouse activity is not yet tracked as ending it.
+
+**Opened-message memory is revision-aware.** Remembered text is used only while the message as it shows now still
+matches it by ordered anchors and its edited mark is unchanged; otherwise it is dropped and the message opened again.
+It lives in session memory only and is cleared on a conversation change.
+
+**Replay after recovery.** A stalled phrase is said again only if no key was pressed since it was asked for, and
+never for typed letters or password stars. A stop you pressed always wins.
+
+**Interruption classes.** The continuity line now also groups interruptions into the nine classes (user
+cancellation, typing, navigation, notification, synthesizer failure, audio device failure, buffer underrun,
+recovery, unknown). "replaced" (a phrase that ended without its cause being recorded) counts as unknown, to be
+investigated.
+
+**Navigation never lost silently.** When a WhatsApp search expires or cannot read, Kasa says "Not moved yet,
+WhatsApp is slow. Press again." (at most every 10 s) instead of nothing; still never a boundary.
+
+**Helper queue health.** The helper report adds the most requests waiting at once, expired and cancelled requests,
+the oldest expired age and how long the worker has been busy.
+
+**Application switching.** Measured from the owner's logs (73 switches): median 108 ms, 95th 375 ms, worst 1,328 ms
+to the new focus being said, with the slow ones in other apps where the provider query itself was short. The log
+line now records the first focus read after the switch and how many passes it took, to find where the time goes
+before changing anything.
+
+**Not yet done:** the logical message buffer (character, word, line and paragraph navigation inside a message),
+loopback audio measurements, and reproducing each of the owner's failed acceptance tests on the latest build.

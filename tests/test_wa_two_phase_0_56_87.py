@@ -110,7 +110,8 @@ class VerifiedBoundary(unittest.TestCase):
     """0.56.88 (Batch 2 fix 2): "End of messages" only when the helper confirms nothing is beyond."""
 
     def test_edge_said_only_when_verified(self):
-        for reason, said in (("edge", ["End of messages."]), ("time limit", []), ("no list", [])):
+        slow = ["Not moved yet, WhatsApp is slow. Press again."]  # 0.56.94: told, never an edge
+        for reason, said in (("edge", ["End of messages."]), ("time limit", slow), ("no list", [])):
             client = FakeClient()
             rt = runtime(client)
             WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")

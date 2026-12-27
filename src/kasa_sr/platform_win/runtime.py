@@ -4981,6 +4981,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     self.say(edge_words, SpeechPriority.KEYBOARD_NAV)  # verified: nothing beyond that way
                 elif edge_words:
                     self.log(f"whatsapp: boundary not verified ({answer.get('reason')}): nothing said")
+                if (answer.get("reason") in ("too slow", "time limit", "unreadable", "too far")
+                        and self._last_any_key() <= keys_at_send
+                        and time.monotonic() - getattr(self, "_wa_not_moved_said", 0.0) > 10):
+                    # Never a press lost in silence (third senior review): you are told it did not move, at
+                    # most once in 10 seconds, and your next press tries again from where you are.
+                    self._wa_not_moved_said = time.monotonic()
+                    self.say("Not moved yet, WhatsApp is slow. Press again.", SpeechPriority.KEYBOARD_NAV)
                 where = f"row {answer.get('row')} of {answer.get('of')}, " if answer.get("row") else ""
                 self.log(f"whatsapp: helper did not move: {answer.get('reason')} ({where}search "
                          f"{answer.get('ms')} ms, round trip {took} ms)")
@@ -11945,6 +11952,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 st["observed_hwnd"] = hwnd
                 st["switch_started"] = time.monotonic()
                 st["switch_query_ms"] = None
+                st["switch_passes"] = 0  # how many focus passes until the new window's focus is said
+                st["switch_first_read_ms"] = None
             request = None
             if entering_window:
                 self._caret_requests.clear()
@@ -11979,6 +11988,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                             break
                 return  # this window is not answering UI Automation: do not stall Kasa asking again
             started = time.monotonic()
+            if st.get("switch_started") is not None:
+                st["switch_passes"] = st.get("switch_passes", 0) + 1
+                if st.get("switch_first_read_ms") is None:
+                    st["switch_first_read_ms"] = int((started - st["switch_started"]) * 1000)
             nav_at_start = getattr(self, "_last_nav_key", 0.0)
             reader.last_nav_key = nav_at_start
             event_count = getattr(reader, "focus_event_count", 0)
@@ -13615,12 +13628,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             threading.Thread(target=self._expand_when_settled, args=(reader, el, node, context),
                              name="kasa-read-more", daemon=True).start()
 
+    @staticmethod
+    def _wa_edited(label: str) -> bool:
+        return bool(re.search(r"\bedited\b", (label or "")[-40:], re.IGNORECASE))
+
     def _wa_full_cached(self, label: str) -> str:
-        """The full text of a message Kasa opened before in this conversation (memory only, never written)."""
+        """The full text of a message Kasa opened before in this conversation (session memory only, never
+        written or logged). Revision-aware (third senior review): used only when the message as it shows now
+        still matches it in order and its edited mark has not changed; otherwise it is dropped and the message
+        is opened again, so old text is never read as current."""
+        from ..apps.wa_expansion import verify_expansion
         from ..apps.wa_reading import fingerprint as _fp
         cache = self.__dict__.get("_wa_full_texts") or {}
-        entry = cache.get((getattr(self, "_wa_chat_generation", 0), _fp(label)))
-        return entry or ""
+        key = (getattr(self, "_wa_chat_generation", 0), _fp(label))
+        entry = cache.get(key)
+        if not entry:
+            return ""
+        full, edited = entry if isinstance(entry, tuple) else (entry, False)
+        if edited != self._wa_edited(label) or verify_expansion(label, full) != "same":
+            cache.pop(key, None)
+            self.log("whatsapp: remembered text no longer matches the message (edited or rebuilt): opened again")
+            return ""
+        return full
 
     def _wa_remember_full(self, label: str, full: str) -> None:
         from ..apps.wa_reading import fingerprint as _fp
@@ -13628,23 +13657,49 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         key = (getattr(self, "_wa_chat_generation", 0), _fp(label))
         if key[1]:
             cache.pop(key, None)
-            cache[key] = full
+            cache[key] = (full, self._wa_edited(label))
             while len(cache) > 40:
                 cache.pop(next(iter(cache)))
 
+    WA_TXN_S = 8.0  # how long Kasa's own expansion may cause focus events for its message
+
+    def _wa_begin_txn(self, label: str) -> None:
+        """Kasa is opening (or putting focus back on) this message: the focus events that causes for this message
+        are Kasa's own and are not announced (third senior review: an expansion transaction, not a time window)."""
+        from .winevents import foreground_window as _fg
+        self._wa_txn_seq = getattr(self, "_wa_txn_seq", 0) + 1
+        self._wa_refocus_quiet = {
+            "id": self._wa_txn_seq, "label": label or "", "keys": self._last_any_key(),
+            "chat": getattr(self, "_wa_chat_generation", 0),
+            "window": _fg() if sys.platform == "win32" else 0,
+            "until": time.monotonic() + self.WA_TXN_S,
+        }
+
     def _wa_refocused_here(self, node) -> bool:
-        """Focus came back to the message Kasa is reading after Read more (Kasa put it back, or WhatsApp rebuilt
-        it): it must not be read again. Before, this held for 3 seconds only; when opening took longer, the
-        rebuilt message was announced and the reading stopped and started again (owner, 26 December, 21:30).
-        Now: until your next key, for the same message (its start), up to 20 seconds; any message for 3."""
-        quiet = getattr(self, "_wa_refocus_quiet", None)
-        if not quiet or getattr(self, "_last_key_time", 0.0) >= quiet[0]:
+        """A focus event is Kasa's own expansion echo only if every one of these holds: the transaction is still
+        open, you have pressed no key since it began (Alt+Tab, Windows+M, Escape, Tab, arrows all end it), the
+        conversation and the window in front are the same, and the focused element is that very message (also
+        when WhatsApp rebuilt it with a different label). Anything else is announced as usual. This replaces the
+        20-second quiet window of 0.56.90 (third senior review)."""
+        txn = getattr(self, "_wa_refocus_quiet", None)
+        if not isinstance(txn, dict):
             return False
-        age = time.monotonic() - quiet[0]
-        if age < 3.0:
-            return True
-        start = " ".join((getattr(node, "name", "") or "").split())[:60]
-        return age < 20.0 and bool(quiet[1]) and len(quiet[1]) >= 20 and start[:40] == quiet[1][:40]
+        if (time.monotonic() > txn["until"] or self._last_any_key() > txn["keys"]
+                or getattr(self, "_wa_chat_generation", 0) != txn["chat"]):
+            self._wa_refocus_quiet = None
+            return False
+        if sys.platform == "win32" and txn["window"]:
+            from .winevents import foreground_window as _fg
+            if _fg() != txn["window"]:
+                self._wa_refocus_quiet = None
+                return False
+        from ..apps.wa_expansion import verify_expansion
+        from ..apps.wa_reading import fingerprint as _fp
+        name = getattr(node, "name", "") or ""
+        if not name or not txn["label"]:
+            return False
+        return _fp(name) == _fp(txn["label"]) or verify_expansion(txn["label"], name) == "same" \
+            or verify_expansion(name, txn["label"]) == "same"
 
     def _hold_long_message(self, node, text: str) -> None:
         """A long message is read once, whole: Kasa first checks Read more (up to about 1.8 seconds), then reads
@@ -13944,7 +13999,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log(f"whatsapp: read more opened, chars={len(full)} pressed_by={'kasa' if press else 'you'}")
         if press and not focus_row:
             # WhatsApp rebuilt the message: keep keyboard focus on it, quietly, so the arrows go on from here.
-            self._wa_refocus_quiet = (time.monotonic(), " ".join((short_label or "").split())[:60])
+            self._wa_begin_txn(short_label)
         if hold is not None and not focus_row:
             with hold["lock"]:
                 if not hold["spoken"]:
@@ -13966,7 +14021,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                          "changed conversation")
             else:
                 # Counted from now: the stages above can take seconds, and the rebuilt message must stay quiet.
-                self._wa_refocus_quiet = (time.monotonic(), " ".join((short_label or "").split())[:60])
+                self._wa_begin_txn(short_label)
                 try:
                     reader.refocus_message(row, short_label)
                 except Exception:
@@ -14363,7 +14418,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 elapsed = int((time.monotonic() - switch_started) * 1000)
                 query = state.pop("switch_query_ms", None) or 0
                 app = "whatsapp-desktop" if wa else "other"
-                self.log(f"window switch focus speech queued: app={app} elapsed={elapsed}ms max_query={query}ms")
+                passes = state.pop("switch_passes", 0)
+                first = state.pop("switch_first_read_ms", None)
+                # Where the time goes (third senior review, application switching): first focus read after the
+                # switch, and how many passes it took (several = the first focus belonged to the switcher).
+                self.log(f"window switch focus speech queued: app={app} elapsed={elapsed}ms max_query={query}ms "
+                         f"first_read={first}ms passes={passes} role={node.role.value}")
             access_base = None
             if node.app_name.lower().removesuffix(".exe") == "msaccess":
                 access_base = getattr(self, "_access_speak_base", None)

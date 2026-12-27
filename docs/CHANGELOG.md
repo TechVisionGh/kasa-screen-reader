@@ -969,3 +969,7 @@ WhatsApp Read more works again. Since 0.56.90 Kasa sometimes threw away the open
 ## 0.56.93 (27 December 2026)
 
 WhatsApp: when a very long message opens in several Read more steps, Kasa now reads only the new part instead of starting again. Pictures and emoji no longer make Kasa say object replacement character.
+
+## 0.56.94 (27 December 2026)
+
+WhatsApp: Kasa checks an opened message more carefully, stays quiet only for its own Read more and not for your keys, and no longer reads remembered text after a message was edited. If WhatsApp is too slow to move, Kasa tells you.

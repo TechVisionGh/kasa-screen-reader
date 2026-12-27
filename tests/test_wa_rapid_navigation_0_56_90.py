@@ -73,7 +73,9 @@ class Rapid(unittest.TestCase):
         WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
         rid = self.finds(client)[-1][0]
         client.callbacks[rid]({"ok": True, "found": False, "reason": "too slow"})
-        self.assertEqual(rt.said, [])
+        self.assertNotIn("End of messages.", rt.said)  # no boundary from an expired search
+        self.assertEqual(rt.said, ["Not moved yet, WhatsApp is slow. Press again."])  # and the press is not lost silently
+        rt.said.clear()
         WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
         rid = self.finds(client)[-1][0]
         client.callbacks[rid]({"ok": True, "found": False, "reason": "edge"})

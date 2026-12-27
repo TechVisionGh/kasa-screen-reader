@@ -16,38 +16,69 @@ class NoTimeAtTheJoin(unittest.TestCase):
         self.assertEqual(_without_tail_time("You: Please read"), "You: Please read")
 
 
-def rt(name):
+def rt(name, keys=1.0):
     r = types.SimpleNamespace()
-    r._last_key_time = 1.0
-    r._wa_refocus_quiet = (time.monotonic() - 10, name[:60])
+    r._last_any_key = lambda: keys
+    r._wa_chat_generation = 3
+    r._wa_refocus_quiet = {"id": 1, "label": name, "keys": 1.0, "chat": 3, "window": 0,
+                           "until": time.monotonic() + 5}
     return r
 
 
-LABEL = "Ama: The meeting moved to Friday and everyone must bring the reports and the budget"
+LABEL = ("Ama: The meeting moved to Friday and everyone must bring the reports and the budget for the "
+         "planning session… Read more 10:42")
 
 
-class NoRestart(unittest.TestCase):
-    def test_rebuilt_message_stays_quiet_after_a_slow_opening(self):
+class ExpansionTransaction(unittest.TestCase):
+    """Third senior review: only Kasa's own expansion echo is kept quiet, not every focus change."""
+
+    def test_rebuilt_message_stays_quiet(self):
         r = rt(LABEL)
-        node = types.SimpleNamespace(name=LABEL + " and the plan. 10:42")
+        node = types.SimpleNamespace(name="The meeting moved to Friday and everyone must bring the reports and "
+                                          "the budget for the planning session next week. 10:42")
         self.assertTrue(WindowsRuntime._wa_refocused_here(r, node))
 
-    def test_another_message_or_a_key_is_read(self):
+    def test_another_message_is_read(self):
         r = rt(LABEL)
-        self.assertFalse(WindowsRuntime._wa_refocused_here(r, types.SimpleNamespace(name="Kofi: something else entirely here")))
-        r._last_key_time = time.monotonic()
+        self.assertFalse(WindowsRuntime._wa_refocused_here(
+            r, types.SimpleNamespace(name="Kofi: something else entirely here about lunch and travel plans")))
+
+    def test_any_key_ends_it(self):
+        r = rt(LABEL, keys=2.0)  # a key (Alt+Tab, Windows+M, Escape, an arrow) after it began
+        self.assertFalse(WindowsRuntime._wa_refocused_here(r, types.SimpleNamespace(name=LABEL)))
+        self.assertIsNone(r._wa_refocus_quiet)
+
+    def test_conversation_change_or_deadline_ends_it(self):
+        r = rt(LABEL)
+        r._wa_chat_generation = 4
+        self.assertFalse(WindowsRuntime._wa_refocused_here(r, types.SimpleNamespace(name=LABEL)))
+        r = rt(LABEL)
+        r._wa_refocus_quiet["until"] = time.monotonic() - 1
         self.assertFalse(WindowsRuntime._wa_refocused_here(r, types.SimpleNamespace(name=LABEL)))
 
 
 class OpenedBeforeIsInstant(unittest.TestCase):
-    def test_cache_per_conversation(self):
-        r = types.SimpleNamespace(_wa_chat_generation=1)
+    def make(self):
+        r = types.SimpleNamespace(_wa_chat_generation=1, log=lambda *_: None, _wa_edited=WindowsRuntime._wa_edited)
         r.__dict__["_wa_full_texts"] = {}
-        WindowsRuntime._wa_remember_full(r, LABEL + "… Read more 10:42", LABEL + " and the plan. 10:42")
-        self.assertTrue(WindowsRuntime._wa_full_cached(r, LABEL + "… Read more 10:42"))
-        r._wa_chat_generation = 2
-        self.assertEqual(WindowsRuntime._wa_full_cached(r, LABEL + "… Read more 10:42"), "")
+        return r
 
+    def test_cache_per_conversation(self):
+        r = self.make()
+        WindowsRuntime._wa_remember_full(r, LABEL, LABEL.replace("… Read more", " next week and more.") )
+        self.assertTrue(WindowsRuntime._wa_full_cached(r, LABEL))
+        r._wa_chat_generation = 2
+        self.assertEqual(WindowsRuntime._wa_full_cached(r, LABEL), "")
+
+    def test_edited_message_is_opened_again(self):
+        r = self.make()
+        WindowsRuntime._wa_remember_full(r, LABEL, LABEL.replace("… Read more", " next week and more."))
+        self.assertEqual(WindowsRuntime._wa_full_cached(r, LABEL.replace("10:42", "Edited 10:42")), "")
+
+    def test_text_that_no_longer_matches_is_dropped(self):
+        r = self.make()
+        WindowsRuntime._wa_remember_full(r, LABEL, "Totally different words that do not belong to this message at all")
+        self.assertEqual(WindowsRuntime._wa_full_cached(r, LABEL), "")
 
 if __name__ == "__main__":
     unittest.main()
