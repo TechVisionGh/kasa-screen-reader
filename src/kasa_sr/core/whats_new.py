@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.0": "WhatsApp: between the Read more steps of a long story Kasa no longer reads the time, so the story flows on. Moving on when the arrows are stuck works also when a WhatsApp pop-up is in front.",
     "0.56.99": "WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.",
     "0.56.98": "WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.",
     "0.56.97": "WhatsApp: when the arrows stop moving between messages, Kasa now really moves you on. Before, its helper always thought the window had changed and never moved.",
