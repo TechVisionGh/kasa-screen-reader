@@ -66,7 +66,7 @@ class Rapid(unittest.TestCase):
         press(rt, False)  # after the focus move was sent: one more, not two
         self.assertEqual(self.finds(client)[-1][1]["steps"], 1)
 
-    def test_end_of_loaded_messages_said_once_and_only_on_edge(self):
+    def test_end_of_loaded_messages_and_slow_search_are_silent(self):
         client = FakeClient()
         rt = runtime(client)
         from kasa_sr.platform_win.runtime import WindowsRuntime
@@ -74,12 +74,14 @@ class Rapid(unittest.TestCase):
         rid = self.finds(client)[-1][0]
         client.callbacks[rid]({"ok": True, "found": False, "reason": "too slow"})
         self.assertNotIn("End of messages.", rt.said)  # no boundary from an expired search
-        self.assertEqual(rt.said, ["Not moved yet, WhatsApp is slow. Press again."])  # and the press is not lost silently
+        self.assertEqual(rt.said, [])  # owner requests silence if navigation did not move
+        self.assertTrue(any("too slow" in line for line in rt.logs))
         rt.said.clear()
         WindowsRuntime._wa_move_in_helper(rt, False, None, edge_words="End of messages.")
         rid = self.finds(client)[-1][0]
         client.callbacks[rid]({"ok": True, "found": False, "reason": "edge"})
-        self.assertEqual(rt.said, ["End of messages."])
+        self.assertEqual(rt.said, [])
+        self.assertTrue(any("verified boundary" in line for line in rt.logs))
 
     def test_incoming_message_or_loading_key_invalidates_the_focus(self):
         client = FakeClient()
