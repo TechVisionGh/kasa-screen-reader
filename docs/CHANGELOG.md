@@ -1017,3 +1017,7 @@ Speech recovers better when audio devices change and protects the first sound af
 ## 0.57.5 (27 December 2026)
 
 Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable.
+
+## 0.57.6 (27 December 2026)
+
+Kasa announces charger and network changes, improves WhatsApp sender names and chat activity, and listens more reliably to voice commands. Kasa Academy has clearer lesson controls; Object presentation offers four progress bar update modes.

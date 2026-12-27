@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.6": "Kasa announces charger and network changes, improves WhatsApp sender names and chat activity, and listens more reliably to voice commands. Kasa Academy has clearer lesson controls; Object presentation offers four progress bar update modes.",
     "0.57.5": "Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable.",
     "0.57.4": "Speech recovers better when audio devices change and protects the first sound after a quiet period. Kasa also improves rapid Eloquence reading and prevents old speech from replaying after you move on. New Kasa releases are x64 only.",
     "0.57.3": "Speech is more reliable and responsive: Kasa tracks each utterance, recovers stalled voices and keeps long readings on track. In Kasa settings, Speech, choose the Eloquence language and accent, including American or British English.",
