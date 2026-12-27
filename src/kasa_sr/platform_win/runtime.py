@@ -66,6 +66,36 @@ def _without_tail_time(text: str) -> str:
     return _TAIL_TIME.sub("", text or "").rstrip()
 
 
+
+def download_problem(exc: BaseException) -> str:
+    """Why a download failed, in a few plain words a user can act on (friends could not download the natural
+    voices or update, 27 December, and nobody could tell why: every failure said the same thing)."""
+    import errno
+    import urllib.error
+    name = type(exc).__name__
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (401, 403):
+            return f"the download site refused it (error {exc.code}); a firewall or network filter may block it."
+        if exc.code == 404:
+            return "the file was not found on the download site."
+        if exc.code == 429:
+            return "the download site is busy; try again in a few minutes."
+        return f"the download site answered with error {exc.code}."
+    if isinstance(exc, urllib.error.URLError):
+        why = str(getattr(exc, "reason", "") or "")
+        if "CERTIFICATE" in why.upper() or "SSL" in why.upper():
+            return "a secure connection could not be made; the computer's date and time, or a network filter, may be wrong."
+        return "the computer could not reach the download site; check the internet connection."
+    if isinstance(exc, TimeoutError) or "timeout" in name.lower():
+        return "the connection was too slow and timed out."
+    if isinstance(exc, OSError) and getattr(exc, "errno", None) == errno.ENOSPC:
+        return "the disk is full."
+    if isinstance(exc, PermissionError):
+        return "Windows did not allow Kasa to save the file; an antivirus program may be blocking it."
+    if "sha" in str(exc).lower() or "checksum" in str(exc).lower() or "damaged" in str(exc).lower():
+        return "the downloaded file was damaged on the way; try again."
+    return f"an error happened ({name})."
+
 def _same_message_wrapper(row_name: str, container_name: str) -> bool:
     """True when a container focused after a message holds only that message (WhatsApp's wrapper around it),
     not the list of messages: it is about as long as the message and contains its text."""
@@ -2191,6 +2221,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         preferred = next((d["label"] for d in drivers if d["id"] == settings.speech_driver), None)
         data = {"drivers": drivers, "synth": preferred, "rate": rate, "volume": engine.volume,
                 "boost": int(getattr(settings, "speech_boost", 250) or 100),
+                **self._eloquence_choices(settings),
                 "layouts": [LAYOUTS[key][0] for key in choices], "layout": LAYOUTS[layout_of(settings.kasa_keys)][0],
                 **self._keyboard_choices_data(),
                 "focus": focus,
@@ -2877,6 +2908,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         engine.adjust_volume(draft["volume"] - engine.volume)
         if "boost" in draft:
             self._apply_speech_boost(int(draft["boost"]))
+        self._apply_eloquence_draft(draft)
         if draft.get("category"):
             self._settings_category = draft["category"]  # the dialog opens there next time, as NVDA's does
         punctuation = draft.get("punctuation")
@@ -3136,9 +3168,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             nv.install(part, progress=lambda message: self.say(message, SpeechPriority.BACKGROUND),
                        canceled=self._stop.is_set)
         except Exception as exc:
-            self.log(f"natural voice: download failed: {type(exc).__name__}")
-            self.say(f"Kasa could not download {what[0].lower() + what[1:]}. Check your internet connection and "
-                     "try again from Kasa plus K, Tools.")
+            import traceback
+            self.log(f"natural voice: download failed: {type(exc).__name__}\n" + traceback.format_exc())
+            self.say(f"Kasa could not download {what[0].lower() + what[1:]}: {download_problem(exc)} "
+                     "Try again from Kasa plus K, Tools. If it keeps failing, Kasa plus Control plus F12 sends "
+                     "the Kasa team a problem report.")
             return False
         self.log(f"natural voice: {part} installed")
         return True
@@ -3379,8 +3413,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._updating = "Downloading the update."
                 path = updater.download(info, progress=progress, sized=sized)
             except Exception as exc:
-                self.log(f"update download failed: {exc}")
-                self.say("The update could not be downloaded. Kasa was not changed.", SpeechPriority.DIRECT_REQUEST)
+                import traceback
+                self.log(f"update download failed: {type(exc).__name__}\n" + traceback.format_exc())
+                self.say(f"The update could not be downloaded: {download_problem(exc)} Kasa was not changed.",
+                         SpeechPriority.DIRECT_REQUEST)
                 return
             if self._stop.is_set():
                 try:
@@ -3404,7 +3440,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 updater.install(path, shutdown_chime=self.sr.settings.startup_sound,
                                 extra_args=self._update_installer_args())
             except OSError as exc:
-                self.log(f"update installer launch failed: {type(exc).__name__}")
+                import traceback
+                self.log(f"update installer launch failed: {type(exc).__name__}\n" + traceback.format_exc())
                 try:
                     os.remove(path)
                 except OSError:
@@ -15371,6 +15408,44 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 "split_labels": list(self.SPLIT_LABELS), "split_ids": list(SPLIT_MODES),
                 "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0],
                 "output_labels": output_labels, "output_names": output_names, "output": output}
+
+    ELO_RATE_LABELS = ("22 kHz, clearest", "11 kHz, Eloquence's classic sound", "8 kHz, telephone sound")
+    ELO_RATE_IDS = (22050, 11025, 8000)
+
+    def _eloquence_choices(self, settings) -> dict:
+        hz = int(getattr(settings, "eloquence_sample_rate", 22050) or 22050)
+        at = self.ELO_RATE_IDS.index(hz) if hz in self.ELO_RATE_IDS else 0
+        return {"elo_rate_labels": list(self.ELO_RATE_LABELS), "elo_rate_ids": list(self.ELO_RATE_IDS),
+                "elo_rate": self.ELO_RATE_LABELS[at],
+                **{f"elo_{k}": int(getattr(settings, f"eloquence_{k}", -1))
+                   for k in ("head_size", "inflection", "roughness", "breathiness")}}
+
+    def _apply_eloquence_draft(self, draft: dict) -> None:
+        """Eloquence's sample rate and voice shape from the settings dialog, applied to the running voice at once
+        (owner, 27 December: Eloquence was unclear; NVDA's IBMTTS driver lets users shape it)."""
+        st = self.sr.settings
+        shape_changed = False
+        for key in ("head_size", "inflection", "roughness", "breathiness"):
+            if f"elo_{key}" in draft:
+                value = max(-1, min(100, int(draft[f"elo_{key}"])))
+                if value != getattr(st, f"eloquence_{key}", -1):
+                    setattr(st, f"eloquence_{key}", value)
+                    shape_changed = True
+        hz = int(draft.get("elo_rate") or 0)
+        rate_changed = hz in self.ELO_RATE_IDS and hz != getattr(st, "eloquence_sample_rate", 22050)
+        if rate_changed:
+            st.eloquence_sample_rate = hz
+        backend = getattr(getattr(self.sr.speech, "worker", None), "backend", None)
+        if backend is None or getattr(backend, "name", "") != "eloquence":
+            return
+        from ..speech.drivers import eloquence_shape
+        try:
+            if shape_changed:
+                backend.set_shape(eloquence_shape(st))
+            if rate_changed:
+                backend.set_sample_rate(hz)
+        except Exception as exc:
+            self.log(f"eloquence voice settings not applied: {type(exc).__name__}")
 
     def _apply_speech_boost(self, percent: int) -> None:
         """Eloquence's loudness boost, saved and applied to the running voice at once."""

@@ -172,6 +172,13 @@ class UserSettings:
     # Diagnostics: log each focus change (app, role, control class, timing; never names or typed text).
     debug_log: bool = True
     eloquence_language: int = 65536     # ECI dialect: 65536 US English (community dictionaries), 65537 British
+    # Eloquence sound and voice shape, as NVDA's IBMTTS driver offers them (owner, 27 December: users found
+    # Eloquence unclear). 22 kHz is clearer than Eloquence's own 11 kHz. Shape values 0 to 100; -1 = the voice's own.
+    eloquence_sample_rate: int = 22050
+    eloquence_head_size: int = -1
+    eloquence_inflection: int = -1
+    eloquence_roughness: int = -1
+    eloquence_breathiness: int = -1
 
 
 def migrate(data: Dict[str, Any]) -> Dict[str, Any]:

@@ -99,6 +99,11 @@ foreach ($cat in $d.categories) {
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
         $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
+        $eloRate = Add-Combo $flow 'Eloquence sample r&ate (sound quality)' $d.elo_rate_labels $d.elo_rate
+        $eloHead = Add-Number $flow 'Eloquence &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
+        $eloInfl = Add-Number $flow 'Eloquence in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
+        $eloRough = Add-Number $flow 'Eloquence rou&ghness (-1 = the voice''s own)' $d.elo_roughness -1 100
+        $eloBreath = Add-Number $flow 'Eloquence &breathiness (-1 = the voice''s own)' $d.elo_breathiness -1 100
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
         $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
         $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
@@ -210,6 +215,9 @@ function Save-Changes {
     $driver.selected = [string] $voice.SelectedItem
     $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
                volume = [int] $volume.Value; boost = [int] $boost.Value; switches = $switches;
+               elo_rate = $(if ($eloRate.SelectedIndex -ge 0) { [int] $d.elo_rate_ids[$eloRate.SelectedIndex] } else { 0 });
+               elo_head_size = [int] $eloHead.Value; elo_inflection = [int] $eloInfl.Value;
+               elo_roughness = [int] $eloRough.Value; elo_breathiness = [int] $eloBreath.Value;
                profile = $d.profiles[$kbProfile.SelectedIndex].id;
                profile_layout = $d.layout_ids[$kbLayout.SelectedIndex];
                modifier = $d.key_ids[$kasaKey.SelectedIndex];

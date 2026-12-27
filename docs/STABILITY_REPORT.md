@@ -868,3 +868,17 @@ whole message: the text Kasa opened (if it still matches) or the text Kasa was r
 **Also seen:** the helper moved focus for the first time in the owner's logs ("helper moved 1 message(s), 62 ms"),
 confirming the 0.56.97 fix. The review keys were not pressed in this run, so the message buffer is still to be
 tested live.
+
+## Eloquence clarity, and download failures that said why (0.57.2)
+
+- **Eloquence clarity** (owner and other users, 27 December). Eloquence ran at its own 11 kHz. It now starts at
+  22 kHz (ECI `eciSampleRate` = 2, set before the output buffer; the sound stream opens at the rate Eloquence
+  reports back, so a library that refuses 22 kHz stays at 11 kHz). Settings, Speech: sample rate (8, 11, 22 kHz),
+  head size, inflection (pitch fluctuation), roughness and breathiness (ECI voice parameters 1, 3, 4, 5), as in
+  NVDA's IBMTTS driver; -1 keeps the voice's own value, and the values are re-applied after a voice change.
+- **Downloads.** A friend in the United States could not download the natural voices, and another user could not
+  update; both only heard a general failure. The release files and the voice files were checked from here and all
+  answer (sizes and checksums match), so the cause is on those computers. Kasa now says which kind of failure it
+  was (refused by a firewall or filter, no connection, a secure-connection problem such as a wrong clock, timed
+  out, disk full, blocked from saving by an antivirus, damaged file), logs it with its place in Kasa's code so a
+  problem report (Kasa+Ctrl+F12) shows it, and suggests sending one.
