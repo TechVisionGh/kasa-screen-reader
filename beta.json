@@ -1,10 +1,10 @@
 {
-  "version": "0.56.95",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.95/KasaSetup-0.56.95-x64.exe",
-  "sha256": "9c9a0ff19e2cbb5f0ad564045f1133e913f7e4da6ebebd864241edbf492cf775",
-  "notes": "WhatsApp: the review keys now read inside a message by letter, word, line and paragraph, and say Top of message or End of message only at its real edge. Messages whose lines WhatsApp runs together are matched and continued correctly.",
+  "version": "0.56.96",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.96/KasaSetup-0.56.96-x64.exe",
+  "sha256": "06e3de2340bd88583a8f387506316a4c229341eb713e2bea27ab8c6b00b165f7",
+  "notes": "WhatsApp: a very long message opened in several Read more steps is now read to its end, and Kasa no longer reads Context menu for message from, or React, after the time.",
   "x86": {
-    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.95/KasaSetup-0.56.95-x86.exe",
-    "sha256": "77e982eafdd3fcf7309fb5b861eb5684015ea82295462268973c7eb10da06a54"
+    "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.56.96/KasaSetup-0.56.96-x86.exe",
+    "sha256": "89d60d345fde5cefa0e46db3bcca5ffa007ac415a7032b71d441b378f2b3bd65"
   }
 }
