@@ -30,12 +30,15 @@ REPLY = ("reply",)
 _CALL_LABELS = {
     "voicecall": "Voice call", "voicecallbutton": "Voice call", "startvoicecall": "Voice call",
     "startvoicecallbutton": "Voice call", "audiocall": "Voice call", "audiocallbutton": "Voice call",
+    "startaudiocall": "Voice call", "startaudiocallbutton": "Voice call",
     "videocall": "Video call", "videocallbutton": "Video call", "startvideocall": "Video call",
     "startvideocallbutton": "Video call",
     "groupcall": "Group call", "groupcallbutton": "Group call", "startgroupcall": "Group call",
     "startgroupcallbutton": "Group call",
     "groupvoicecall": "Group voice call", "groupvoicecallbutton": "Group voice call",
     "startgroupvoicecall": "Group voice call", "startgroupvoicecallbutton": "Group voice call",
+    "groupaudiocall": "Group voice call", "groupaudiocallbutton": "Group voice call",
+    "startgroupaudiocall": "Group voice call", "startgroupaudiocallbutton": "Group voice call",
     "groupvideocall": "Group video call", "groupvideocallbutton": "Group video call",
     "startgroupvideocall": "Group video call", "startgroupvideocallbutton": "Group video call",
     "call": "Call", "callbutton": "Call", "startcall": "Call",
@@ -67,27 +70,38 @@ def call_control_label(name: str, automation_id: str = "", help_text: str = "",
     current = (name or "").strip()
     key = lambda value: re.sub(r"[\s_.-]+", "", (value or "").casefold())
     current_key = key(current)
-    compact_id = not any(c.isspace() for c in current) and current_key in _CALL_LABELS
-    if not generic_control_name(current) and not compact_id:
-        return current
     explicit = _CALL_LABELS.get(current_key)
+    compact_id = not any(c.isspace() for c in current) and explicit
+    if not generic_control_name(current) and not compact_id and explicit != "Call":
+        return current
     if explicit and explicit != "Call":
         return explicit
+    # A real answer/end label from the provider must win over an identifier
+    # left over from a different state of the same control.
+    for value in (help_text, legacy_name):
+        if " ".join((value or "").lower().split()) in ANSWER_MAIN + END_MAIN:
+            return value.strip()
     fallback = explicit or current
+    specific = set()
     for value in (help_text, legacy_name, automation_id, current):
         token = key(value)
-        # Accept explicit button prefixes often used by native/HTML controls.
         for prefix in ("btn", "button"):
             if token.startswith(prefix):
                 token = token[len(prefix):]
                 break
         label = _CALL_LABELS.get(token)
-        if label:
-            if label == "Call":
-                fallback = label
-                continue  # keep looking for voice, video or call options
-            return label
-    return fallback
+        if label == "Call":
+            fallback = label
+        elif label:
+            specific.add(label)
+    # Do not announce a voice/video action when the providers disagree.
+    # Group-specific labels refine matching non-group labels, not conflicts.
+    for label in ("Voice call", "Video call"):
+        if "Group " + label.lower() in specific:
+            specific.discard(label)
+    if len(specific) == 1:
+        return specific.pop()
+    return "Call" if specific else fallback
 
 
 def best_match(names: Sequence[str], wanted: Sequence[str]) -> Optional[int]:

@@ -105,6 +105,8 @@ class ChordTracker:
         self.kasa_vks: Set[int] = set({VK_CAPITAL, VK_INSERT} if kasa_vks is None else kasa_vks)
         self._kasa_pressed: Set[int] = set()
         self._retired_kasa: Set[int] = set()
+        self._retired_commands: Set[int] = set()
+        self._native_modifier_down: Set[int] = set()
         self.mods: Set[str] = set()
         self._mod_keys: Dict[str, Set[int]] = {m: set() for m in ("Ctrl", "Alt", "Shift")}
         self.kasa_down: Optional[int] = None
@@ -129,6 +131,7 @@ class ChordTracker:
         self._win_keys.clear()
         self.win_down = False
         self._retired_kasa.update(self._kasa_pressed)
+        self._retired_commands.update(self._swallowed_down)
         self._kasa_pressed.clear()
         self.kasa_down, self.kasa_used, self._kasa_second_tap = None, False, False
         self._last_tap = (None, 0.0)
@@ -137,6 +140,7 @@ class ChordTracker:
     def set_kasa_keys(self, keys: Set[int]) -> None:
         """Retire held modifiers until physical release; never leak unmatched native key ups."""
         self._retired_kasa.update(self._kasa_pressed)
+        self._retired_commands.update(self._swallowed_down)
         self._kasa_pressed.clear()
         self.kasa_vks = set(keys)
         self.kasa_down = None
@@ -162,9 +166,34 @@ class ChordTracker:
                injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Route the key normally; expose optional feedback separately from the action."""
         self.command_feedback = None
-        if not injected and self.standby():
-            held = vk in self._swallowed_down or vk in self._kasa_pressed or vk in self._retired_kasa
-            if not held:  # a key Kasa took before standby still finishes its own release
+        if not injected:
+            if vk in self._retired_commands:
+                if not down:
+                    self._retired_commands.discard(vk)
+                    self._swallowed_down.discard(vk)
+                    self._app_swallowed_down.discard(vk)
+                return True, None, None
+            # A formerly native Caps Lock/Insert must finish its original key
+            # press even if it becomes the Kasa modifier during that press.
+            if vk in self._native_modifier_down and vk in self.kasa_vks:
+                if not down:
+                    self._native_modifier_down.discard(vk)
+                return False, None, None
+            if not down:
+                self._native_modifier_down.discard(vk)
+            if self.standby():
+                # Finish consumed presses without running any old commands.
+                if vk in self._swallowed_down or vk in self._kasa_pressed or vk in self._retired_kasa:
+                    if not down:
+                        self._swallowed_down.discard(vk)
+                        self._app_swallowed_down.discard(vk)
+                        self._kasa_pressed.discard(vk)
+                        self._retired_kasa.discard(vk)
+                        if self.kasa_down == vk:
+                            self.kasa_down = None
+                    return True, None, None
+                if down and vk in KASA_KEY_CHOICES.values():
+                    self._native_modifier_down.add(vk)
                 return False, None, None
         repeat_escape = self._escape_down
         if not injected and vk == VK_ESCAPE:
@@ -173,6 +202,8 @@ class ChordTracker:
         passthrough = self.pass_through_armed()
         was_swallowed = not injected and down and vk in self._swallowed_down
         result = self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
+        if not injected and down and not result[0] and vk in KASA_KEY_CHOICES.values():
+            self._native_modifier_down.add(vk)
         if was_swallowed and (not result[0] or result[1] == "restart:shortcut"):
             # A physical key whose original press was consumed must remain consumed
             # until release. Otherwise focus/mode changes leak an unmatched native press.
