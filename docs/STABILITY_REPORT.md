@@ -830,3 +830,18 @@ really switch windows or minimise, Kasa never moves focus.
 The owner's log (27 December, 13:36) shows Enter on a message held down: Windows repeated it about 30 times a
 second and Kasa opened the message's menu for Reply 40 times in one second before the reply finally opened. The
 same WhatsApp message command (reply, menu, copy) within 0.7 s is now taken as the key repeating and swallowed.
+
+## Live test 1 again (27 December, 14:01 to 14:07) and fix (0.56.99)
+
+**Result: failed, two causes found.** A 7,000-letter story forwarded from a channel: Kasa read the first 3,822
+letters, then at 14:02:44 started the whole story again from the beginning and read all 7,076 letters (264 s).
+1. The label ended "… Read more 13:17 View channel": another button name after the time, so Read more was not
+   recognised and the second step's new part came out empty. Button names after the time (React, View channel,
+   Forward, Reply, Reactions) are now removed; never words of the message.
+2. 100 s into the reading WhatsApp rebuilt the message and sent a focus event for it; the expansion transaction
+   (8 s) had ended, so Kasa took it for you arriving on the message and read it again from memory. Now, while
+   Kasa is reading a message and you have pressed no key since it began, a focus event for that same message is
+   not read again. Any key, or another conversation, ends this at once.
+
+Test 2 (fast arrows) passed: 180 presses, every move announced within 30 to 60 ms; 18 very fast repeats were
+coalesced. The memory of opened messages now works (read at once from memory at 14:02:44).

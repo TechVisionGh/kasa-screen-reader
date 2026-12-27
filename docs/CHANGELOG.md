@@ -989,3 +989,7 @@ WhatsApp: when the arrows stop moving between messages, Kasa now really moves yo
 ## 0.56.98 (27 December 2026)
 
 WhatsApp: holding Enter on a message no longer opens its menu again and again; one press, one reply.
+
+## 0.56.99 (27 December 2026)
+
+WhatsApp: a long story no longer starts again from the beginning while Kasa is reading it, and messages forwarded from a channel open all their Read more steps. Kasa no longer reads View channel.

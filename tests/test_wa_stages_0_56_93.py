@@ -57,3 +57,29 @@ class ButtonNamesInTheText(unittest.TestCase):
     def test_next_stage_reads_on(self):
         more = self.CUT.replace(' "... Read more', '" Then the night came and the shrine began to glow brightly.')
         self.assertTrue(rest_after_expand(self.CUT, more).startswith("Then the night came"))
+
+
+class StoryRestartedLiveTest(unittest.TestCase):
+    """Owner's live test, 27 December 14:01-14:07: "… Read more 13:17 View channel" hid Read more, and a rebuild
+    of the message being read started it over from the beginning."""
+
+    CUT = "Olagold: CHAPTER THIRTEEN AFTER HE LEFT. She turned away. And th... Read more 13:17 View channel"
+
+    def test_view_channel_is_a_button(self):
+        from kasa_sr.apps.chat_rows import has_read_more, tidy_row_for_speech
+        self.assertTrue(has_read_more(self.CUT))
+        self.assertNotIn("View channel", tidy_row_for_speech("Hello all 13:17 View channel"))
+
+    def test_rebuild_of_the_message_being_read_is_not_read_again(self):
+        import types
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        from kasa_sr.speech.speech_engine import UtteranceStatus
+        rec = types.SimpleNamespace(completed=False, status=UtteranceStatus.SPOKEN)
+        label = ("Olagold: CHAPTER THIRTEEN AFTER HE LEFT. She turned away from the window and walked slowly to "
+                 "the door. And th... Read more 13:17")
+        r = types.SimpleNamespace(_wa_chat_generation=2, _last_any_key=lambda: 5.0,
+                                  _wa_reading_now={"label": label, "rec": rec, "keys": 5.0, "chat": 2})
+        rebuilt = types.SimpleNamespace(name=label.replace("And th... Read more", "And then she was gone."))
+        self.assertTrue(WindowsRuntime._wa_still_reading(r, rebuilt))
+        r._last_any_key = lambda: 6.0  # you pressed a key: it is your move, read as usual
+        self.assertFalse(WindowsRuntime._wa_still_reading(r, rebuilt))

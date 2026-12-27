@@ -13687,12 +13687,34 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             "until": time.monotonic() + self.WA_TXN_S,
         }
 
+    def _wa_still_reading(self, node) -> bool:
+        """WhatsApp rebuilt the very message Kasa is reading while you listen (no key pressed since it began): the
+        focus event it sends is not you moving, and reading it again started the whole message over (owner's live
+        test, 27 December 14:02: a 7,000-letter story restarted from the beginning after 100 seconds)."""
+        now = getattr(self, "_wa_reading_now", None)
+        if not now:
+            return False
+        rec = now["rec"]
+        from ..speech.speech_engine import UtteranceStatus
+        if (rec.completed or rec.status == UtteranceStatus.INTERRUPTED or self._last_any_key() > now["keys"]
+                or getattr(self, "_wa_chat_generation", 0) != now["chat"]):
+            self._wa_reading_now = None
+            return False
+        from ..apps.wa_expansion import verify_expansion
+        from ..apps.wa_reading import fingerprint as _fp
+        name = getattr(node, "name", "") or ""
+        label = now["label"]
+        return bool(name and label) and (_fp(name) == _fp(label) or verify_expansion(label, name) == "same"
+                                         or verify_expansion(name, label) == "same")
+
     def _wa_refocused_here(self, node) -> bool:
         """A focus event is Kasa's own expansion echo only if every one of these holds: the transaction is still
         open, you have pressed no key since it began (Alt+Tab, Windows+M, Escape, Tab, arrows all end it), the
         conversation and the window in front are the same, and the focused element is that very message (also
         when WhatsApp rebuilt it with a different label). Anything else is announced as usual. This replaces the
         20-second quiet window of 0.56.90 (third senior review)."""
+        if WindowsRuntime._wa_still_reading(self, node):
+            return True
         txn = getattr(self, "_wa_refocus_quiet", None)
         if not isinstance(txn, dict):
             return False
@@ -13784,6 +13806,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         text = " ".join(pieces[start:]) if start else words
         rec = self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, app_name=node.app_name,
                                    progress=len(pieces) - start >= 2)
+        if rec is not None:
+            self._wa_reading_now = {"label": label or words, "rec": rec, "keys": self._last_any_key(),
+                                    "chat": getattr(self, "_wa_chat_generation", 0)}
         if rec is None or len(pieces) < 2:
             return
         session = MessageSession(identity, pieces, start, expanded)
