@@ -309,7 +309,8 @@ if ($d.selftest) {
             $boxes = @($page.Controls[0].Controls | Where-Object { $_ -is [Windows.Forms.CheckBox] } |
                        ForEach-Object { @{ name = $_.AccessibleName; text = $_.Text; checked = $_.Checked } })
             $report += @{ category = [string] $list.SelectedItem; visible = $page.Visible; group = $page.Text;
-                          checks = $boxes; controls = $page.Controls[0].Controls.Count }
+                          checks = $boxes; controls = $page.Controls[0].Controls.Count;
+                          progress_mode = $(if ($list.SelectedItem -eq "Object presentation") { [string]$progressMode.SelectedItem } else { $null }) }
         }
         [Console]::WriteLine((ConvertTo-Json -InputObject @{ selftest = $report } -Depth 6 -Compress))
         [Console]::Out.Flush()
