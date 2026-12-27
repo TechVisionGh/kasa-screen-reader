@@ -1,6 +1,6 @@
 {
-  "version": "0.57.5",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.5/KasaSetup-0.57.5-x64.exe",
-  "sha256": "5494bdc7c521c15f30943d9ee038e5bee2ce52a817137cd26489eb5b8ee568b2",
-  "notes": "Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable."
+  "version": "0.57.6",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.6/KasaSetup-0.57.6-x64.exe",
+  "sha256": "29be76003886c0331ec56628da3f5d2f233029cef54f3ad090661dbe00a5fe21",
+  "notes": "Kasa announces charger and network changes, improves WhatsApp sender names and chat activity, and listens more reliably to voice commands. Kasa Academy has clearer lesson controls; Object presentation offers four progress bar update modes."
 }
