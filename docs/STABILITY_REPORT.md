@@ -686,3 +686,36 @@ during loading.
 
 **Not yet done (next):** Batch 3A to 3C (speech continuity instrumentation, synthesizer lifecycle, the Speech
 Health Monitor) and the Windows acceptance measurements, which need the owner's computer.
+
+## Second senior review, Batch 3A to 3C: speech continuity, lifecycle and health (0.56.91, beta)
+
+**3A, continuity instrumentation** (`speech/continuity.py`). Every phrase is followed from request to first audio
+buffer to completion. Every phrase that stops early is attributed to its cause: a newer announcement (by kind:
+keyboard navigation, direct request, alert...), typing, typing with the notice kept for later, a navigation key,
+stop or the stop command, focus moved, app left, voice change, time-out, recovery, speech restart. Phrases dropped
+from the queue before they were heard are counted apart, by cause. The Eloquence host now reports **underruns**
+("UR"): the sound card ran out of audio while Eloquence was still producing the phrase, which is heard as a break
+mid-phrase. Every 200 phrases Kasa logs a "speech continuity" line: phrases, finished, stopped early by cause,
+dropped by cause, underruns, stalls, and request to first buffer at the median, 95th and 99th, with phrases after
+20 s or more of quiet counted apart (devices that sleep). Counts and timings only; no text. First buffer is when
+audio reached the card's queue, not audible onset: the card's own latency comes after it and needs a loopback
+recording to measure.
+
+**3B, synthesizer lifecycle.** Tested: a voice change leaves exactly one speech worker (the old ones closed);
+typing never restarts the voice; a cancel drops queued audio, so old speech never resumes (Eloquence also drops
+its heard-progress marks before `waveOutReset`; natural voices drop pieces of an older generation); rate and
+volume survive a recovery. One dispatcher (`BackendWorker`) owns each voice; cancel is generation-based.
+
+**3C, Speech Health Monitor.** `SpeechEngine.speech_state()`: idle, processing, playing, interrupted (paused),
+stalled, device failure, crashed worker. Silence with nothing to say is idle. **Stalled** means a voice that
+reports its first audio (Eloquence through Kasa's sound stream, natural voices) was asked 4 s ago (plus its
+building time for natural voices) and produced none: Kasa restarts that voice only, keeping settings, profiles,
+rate, volume and reading sessions, and says the phrase again since none was heard. SAPI does not report first
+audio, so it is never called stalled (the existing hang watchdog covers it). Stalls are paced 5, 15, 30, 60 s,
+then up to 5 minutes, reset only when audio plays again, so a voice that restarts fine but stalls each time never
+loops. Failed recoveries use the same schedule (it was a fixed 5 s). When Kasa has to use another voice it says so
+once per stand-in voice. Kasa+Ctrl+K (emergency restart) starts every schedule afresh.
+
+**Still needs the owner's computer:** the acceptance measurements (typing, navigation and cancel at the 95th,
+keyboard processing, the 24 and 72 hour runs), audible onset by loopback, and device changes (USB and Bluetooth
+reconnects, sleep and resume) on real hardware.

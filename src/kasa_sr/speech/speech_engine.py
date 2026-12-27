@@ -173,6 +173,16 @@ class SpeechEngine:
         _backends.AUDIO_ONSET = self._on_audio_onset
         _backends.CANCEL_DONE = self._on_cancel_done
         _backends.SPEECH_PROGRESS = self._on_speech_progress
+        _backends.UNDERRUN = self._on_underrun
+        from .continuity import Continuity
+        self.continuity = Continuity()
+        self.on_continuity_report: Optional[Callable[[str], None]] = None
+        self.fallback_notice: Optional[str] = None  # said once by the runtime when Kasa had to use another voice
+        self._fallback_said: set = set()
+        from ..core.recovery import Backoff
+        self._recovery_backoff = Backoff(steps=(5.0, 15.0, 30.0, 60.0), cap=300.0)
+        self._stall_backoff = Backoff(steps=(5.0, 15.0, 30.0, 60.0), cap=300.0)
+        self._stall_next = 0.0
         self.on_typing_report: Optional[Callable[[str], None]] = None
 
     # ------------------------------------------------------------- typing
@@ -208,6 +218,9 @@ class SpeechEngine:
     def _on_audio_onset(self, at: float) -> None:
         report = None
         with self._lock:
+            self.continuity.first_audio(at)
+            if self._stall_backoff.failures:
+                self._stall_backoff.succeeded()  # audio plays again: the stall schedule starts afresh
             key_at = getattr(self, "_key_waiting_sound", None)
             self._key_waiting_sound = None
             if key_at is not None and 0 <= at - key_at < 5.0 and len(self._sound_latencies) < 2000:
@@ -222,6 +235,23 @@ class SpeechEngine:
         if report and self.on_navigation_report is not None:
             try:
                 self.on_navigation_report(report)
+            except Exception:
+                pass
+
+    def _on_underrun(self) -> None:
+        with self._lock:
+            self.continuity.underrun()
+
+    def _cut(self, rec, source: str) -> None:  # caller holds the lock
+        """Record what stopped a phrase that was being heard (Batch 3A: every interruption has a named cause)."""
+        rec.status = UtteranceStatus.INTERRUPTED
+        self.continuity.phrase_cut(rec, source)
+
+    def _continuity_report(self) -> None:  # caller holds the lock
+        if self.continuity.report_due() and self.on_continuity_report is not None:
+            line = self.continuity.take_report()
+            try:
+                self.on_continuity_report(line)
             except Exception:
                 pass
 
@@ -446,7 +476,7 @@ class SpeechEngine:
 
     def _prepare_explicit_change_locked(self, start):
         """Retire the old worker and reserve this change before releasing the lock."""
-        self._stop_current()
+        self._stop_current("voice change")
         self._preferred_index = 0
         self._left_preferred_at = None
         self._last_hang_index, self._last_hang_at = None, 0.0
@@ -506,7 +536,7 @@ class SpeechEngine:
             tags = getattr(worker, "voice_locale_tags", {})
             if worker is None or worker is not expected_worker or not isinstance(tags, dict) or voice not in tags or voice not in worker.voice_names:
                 return "The available speech voices changed. Choose the language again."
-            self._stop_current()
+            self._stop_current("voice change")
             self.system_voice_override = voice
             self._apply_voice_to_backend()
             return f"Speech voice requested: {voice}."
@@ -581,10 +611,11 @@ class SpeechEngine:
                 silent_fallback = (worker is not None and sys.platform == "win32"
                                    and worker.backend_name == "console")
                 if timed_out or silent_fallback:
-                    self.current_utterance.status = UtteranceStatus.INTERRUPTED
+                    self._cut(self.current_utterance, "timed out" if timed_out else "no voice")
                     self.last_interrupted = self.current_utterance
                 else:
                     self.current_utterance.completed = True
+                    self.continuity.phrase_completed(self.current_utterance)
                 self._completion_changed.notify_all()
             self.current_utterance = None
             self._unsent = None
@@ -598,9 +629,10 @@ class SpeechEngine:
                 self._start_record(nxt)
                 break
 
-    def _discard_deferred(self, records) -> int:
+    def _discard_deferred(self, records, source: str = "superseded") -> int:
         """Cancel waiting records and wake readers immediately. Caller holds the lock."""
         records = list(records)
+        self.continuity.phrases_dropped(len(records), source)
         for rec in records:
             self.deferred_queue.remove(rec)
             rec.status = UtteranceStatus.INTERRUPTED
@@ -649,7 +681,42 @@ class SpeechEngine:
             return self._complete_recovery(job)
         if failed or absent:
             return None
+        stalled = self.check_stall()
+        if stalled:
+            return stalled
         return self.try_preferred_backend()
+
+    def speech_state(self):
+        """Speech Health Monitor (Batch 3C): idle, processing, playing, interrupted, stalled, device failure or
+        crashed worker. Silence with nothing to say is idle, never a failure."""
+        from .continuity import speech_state
+        with self._lock:
+            return speech_state(self, self.continuity)
+
+    def check_stall(self) -> Optional[str]:
+        """A voice that reports its audio was asked to speak and produced none: restart that voice only (settings,
+        profiles, rate and volume are kept) and say the phrase again, since none of it was heard. Paced by the
+        recovery schedule, so a voice that keeps stalling never loops."""
+        from .continuity import SpeechState, speech_state
+        with self._lock:
+            if self._recovery_token is not None or speech_state(self, self.continuity) != SpeechState.STALLED:
+                return None
+            if time.monotonic() < self._next_recovery_at or time.monotonic() < self._stall_next:
+                return None
+            cur = self.current_utterance
+            waited = self.continuity.waiting_for_audio() or 0.0
+            self.continuity.stalled()
+            if cur is not None:
+                self._unsent = (cur, cur.pitch_delta)  # nothing was heard: said again once the voice is back
+            job = self._begin_recovery_locked(f"Speech stalled: no audio {waited:.1f} s after asking",
+                                              preserve_current=True)
+            if job is None:
+                return None
+            # Stalls are paced on their own schedule, reset only once audio really plays again: a voice that
+            # restarts fine but stalls every time is never restarted in a loop.
+            self._stall_backoff.failed()
+            self._stall_next = time.monotonic() + self._stall_backoff.wait()
+        return self._complete_recovery(job)
 
     # ---------------------------------------------------------------- speak
     def silenced(self, priority: SpeechPriority) -> bool:
@@ -738,6 +805,8 @@ class SpeechEngine:
         rec.voice_id = self.studio.active_voice_id
         rec.audio_device = self.active_audio_device
         self.current_utterance = self.last_spoken = rec
+        self.continuity.phrase_started(rec)
+        self._continuity_report()
         if rec.secret:
             self.last_spoken = _masked(rec)
         self.paused = False
@@ -826,7 +895,7 @@ class SpeechEngine:
                     rec.key_feedback, rec.pitch_delta, rec.force = key_feedback, pitch_delta, force
                     self._enqueue_deferred(rec)
                     return rec
-                current.status = UtteranceStatus.INTERRUPTED
+                self._cut(current, f"newer {priority.name.lower().replace('_', ' ')}")
                 self.last_interrupted = current
                 self._completion_changed.notify_all()
 
@@ -879,7 +948,7 @@ class SpeechEngine:
         """Cancel this reading only; never interrupt a newer command or another alert."""
         with self._lock:
             if self.current_utterance is rec:
-                self._stop_current()
+                self._stop_current("reading cancelled")
                 self._on_backend_idle()
             else:
                 for pending in self.deferred_queue:
@@ -896,13 +965,13 @@ class SpeechEngine:
             worker.cancel()
         with self._lock:
             if clear_pending:
-                self._discard_deferred(self.deferred_queue)
+                self._discard_deferred(self.deferred_queue, "stop command")
                 # Stop speech (Ctrl) also silences notices waiting for a pause, urgent ones included; they stay in
                 # the notification history (Kasa+Shift+N).
                 for rec in self._typing_held:
                     rec.status = UtteranceStatus.HELD_FOR_REVIEW
                 self._typing_held = []
-            self._stop_current()
+            self._stop_current("stop command" if clear_pending else "stop")
 
     def stop_for_typing(self, *, resume_pending: bool = False) -> bool:
         """Cancel existing audio and old navigation/reading queued before typing.
@@ -923,7 +992,7 @@ class SpeechEngine:
             if cur is not None and cur.priority >= SpeechPriority.URGENT_ALERT:
                 # An urgent alert finishes; the newest typed letter waits behind it (older ones are dropped, so
                 # speech never runs seconds behind your typing).
-                self._discard_deferred([r for r in self.deferred_queue if r.key_feedback or r.priority in (
+                self._discard_deferred(source="typing", records=[r for r in self.deferred_queue if r.key_feedback or r.priority in (
                     SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)])
                 self._count("alert kept")
                 self._schedule_release()
@@ -935,9 +1004,10 @@ class SpeechEngine:
                 return False  # reading goes on; the letter is not said over it
             stale = [r for r in self.deferred_queue
                      if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
-            self._discard_deferred(stale)
+            self._discard_deferred(stale, "typing")
             cur = self.current_utterance
             if cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0:
+                self.continuity.phrase_cut(cur, "typing (notice kept for later)")
                 self.current_utterance = None
                 if self.worker is not None:
                     self._count("cancels")
@@ -955,16 +1025,16 @@ class SpeechEngine:
                 if cur is not None and not cur.key_feedback:
                     self._count("cut")
                 self._count("cancels")
-                self._stop_current()
+                self._stop_current("typing")
             self._schedule_release()  # also writes the typing report when you pause
             if resume_pending:
                 self._on_backend_idle()
             return True
 
-    def _stop_current(self) -> None:
+    def _stop_current(self, source: str = "stop") -> None:
         """Stop audio and update the active record while holding the speech lock."""
         if self.current_utterance is not None:
-            self.current_utterance.status = UtteranceStatus.INTERRUPTED
+            self._cut(self.current_utterance, source)
             self.last_interrupted = self.current_utterance
             self.current_utterance = None
         self._completion_changed.notify_all()
@@ -980,17 +1050,17 @@ class SpeechEngine:
         with self._lock:
             old = [r for r in self.deferred_queue if r.priority == priority and not r.force
                    and not (keep_key_feedback and r.key_feedback)]
-            return self._discard_deferred(old)
+            return self._discard_deferred(old, "focus moved")
 
     def drop_from(self, app_name: str) -> int:
         """Forget everything waiting to be said that came from ``app_name`` (for example the chat you just left),
         and stop it if it is being said now. Your own reading is never touched."""
         with self._lock:
             old = [r for r in self.deferred_queue if r.app_name == app_name]
-            self._discard_deferred(old)
+            self._discard_deferred(old, "app left")
             speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
             if speaking:
-                self._stop_current()
+                self._stop_current("app left")
                 # Canceling the worker does not trigger its normal completion callback.
                 # Promote the next surviving request now so it cannot replay after a later key.
                 self._on_backend_idle()
@@ -1006,11 +1076,11 @@ class SpeechEngine:
             stale = [rec for rec in self.deferred_queue
                      if rec.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)
                      and rec.started < cutoff]
-            self._discard_deferred(stale)
+            self._discard_deferred(stale, "navigation key")
             cur = self.current_utterance
             if cur is not None and cur.started >= cutoff:
                 return False
-            self._stop_current()
+            self._stop_current("navigation key")
             # Worker cancellation bypasses the idle callback. Retained alerts and
             # newer speech should start now, even if navigation hit a boundary.
             self._on_backend_idle()
@@ -1043,7 +1113,12 @@ class SpeechEngine:
     def restart_speech(self) -> str:
         """Restart the chosen voice without holding the speech lock during driver startup."""
         with self._lock:
-            self._discard_deferred(self.deferred_queue)
+            self._discard_deferred(self.deferred_queue, "speech restart")
+            # Your emergency restart (Kasa+Ctrl+K) starts every recovery schedule afresh.
+            self._recovery_backoff.succeeded()
+            self._stall_backoff.succeeded()
+            self._stall_next = 0.0
+            self._fallback_said.clear()
             job = self._prepare_explicit_change_locked(0)
         name = self._finish_explicit_change(job)
         if name is not None:
@@ -1054,7 +1129,7 @@ class SpeechEngine:
         """Reset speech engine and audio routing while preserving active task, caret, and draft."""
         preserved = preserve_state_cb() if preserve_state_cb else {}
         with self._lock:
-            self._discard_deferred(self.deferred_queue)
+            self._discard_deferred(self.deferred_queue, "speech reset")
             self.active_audio_device = self.fallback_audio_device
             self.studio.select_voice(self.studio.fallback_voice_id)
             self.system_voice_override = None
@@ -1102,7 +1177,7 @@ class SpeechEngine:
             old.close()
         if not preserve_current:
             if self.current_utterance is not None:
-                self.current_utterance.status = UtteranceStatus.INTERRUPTED
+                self._cut(self.current_utterance, "recovery")
                 self.last_interrupted = self.current_utterance
                 self.current_utterance = None
                 self._completion_changed.notify_all()
@@ -1168,14 +1243,22 @@ class SpeechEngine:
             self._install_backend(worker, index)
             if worker is None:
                 self._backend_index = 0
-                self._next_recovery_at = time.monotonic() + 5.0
-                self.recovery_events.append(f"No speech backend recovered from '{reason}'; will retry.")
+                # Tried again after 5, 15, 30, 60 s, then less often (Batch 3C): never a restart loop.
+                self._recovery_backoff.failed()
+                self._next_recovery_at = time.monotonic() + self._recovery_backoff.wait()
+                self.recovery_events.append(f"No speech backend recovered from '{reason}'; will retry in "
+                                            f"{self._recovery_backoff.wait():.0f} s.")
                 return None
             self._next_recovery_at = 0.0
+            self._recovery_backoff.succeeded()
             if index != self._preferred_index:
                 self._left_preferred_at = time.monotonic()
+                if worker.backend_name not in self._fallback_said:
+                    self._fallback_said.add(worker.backend_name)  # said once, not at every recovery
+                    self.fallback_notice = f"Speech switched to {worker.backend_name} while your voice recovers."
             else:
                 self._left_preferred_at = None
+                self._fallback_said.clear()
             self._resume_unsent_locked()
             msg = f"Recovered from '{reason}' using {self.fallback_audio_device} ({worker.backend_name})."
             self.recovery_events.append(msg)

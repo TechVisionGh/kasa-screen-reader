@@ -220,6 +220,8 @@ class NaturalSpeaker:
 class NaturalVoiceBackend(SpeechBackend):
     """Kasa speech driver "natural"."""
 
+    reports_first_audio = True  # audio_onset when the first piece starts playing (Speech Health Monitor)
+
     name = "natural"
 
     def __init__(self) -> None:

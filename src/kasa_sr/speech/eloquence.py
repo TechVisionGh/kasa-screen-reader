@@ -140,6 +140,9 @@ public static class KasaEciHost {
     // written before Eloquence reached that mark (not when Eloquence merely synthesized it). Marks are cleared before
     // any reset, so a stop never reports unheard sentences as heard.
     static long buffersWritten = 0, buffersDone = 0;
+    // Underrun (Batch 3A): the card has played everything while Eloquence is still producing the phrase: a break
+    // you hear in the middle. Reported once per dry spell as "UR".
+    static bool dry = false;
     static System.Collections.Generic.List<long[]> heardMarks = new System.Collections.Generic.List<long[]>();
     static System.Collections.Concurrent.ConcurrentQueue<int> heardNow = new System.Collections.Concurrent.ConcurrentQueue<int>();
     static void Reclaim() {  // free the buffers Windows has finished playing (call under waveLock)
@@ -197,6 +200,7 @@ public static class KasaEciHost {
             }
             pending.Add(new IntPtr[] { hdr, data });
             buffersWritten++;
+            dry = false;
         }
         if (awaitingOnset) { awaitingOnset = false; onsetMs = (int)(DateTime.UtcNow - commandAt).TotalMilliseconds; onsetReady = true; }
     }
@@ -346,6 +350,11 @@ public static class KasaEciHost {
             if (speaking) {
                 int still = eciSpeaking(h);  // also lets Eloquence deliver the index and waveform callbacks
                 bool synthDone = (marks && reachedIndex == phrase) || still == 0;
+                if (buffered && !synthDone && !awaitingOnset) {
+                    bool ranDry = false;
+                    lock (waveLock) { if (pending.Count == 0 && !dry) { dry = true; ranDry = true; } }
+                    if (ranDry) Say("UR");
+                }
                 if (synthDone && !(buffered && Draining())) {  // in buffered mode, wait for the card to finish playing
                     speaking = false;
                     Say("D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
@@ -376,6 +385,7 @@ BOOST = 250
 
 class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI.DLL
     name = "eloquence"
+    reports_first_audio = False  # set from the helper's DEV line: only through Kasa's own sound stream
 
     def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None) -> None:
         import sys
@@ -493,7 +503,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                 except (IndexError, ValueError):
                     pass
                 self._ready.set()
+            elif line == "UR":
+                from .backends import underrun
+                underrun()  # the card ran out of audio mid-phrase (a break you hear)
             elif line.startswith("DEV"):
+                # Eloquence reports its first audio buffer ("O") only when it plays through Kasa's sound stream.
+                self.reports_first_audio = "buffered=1" in line
                 try:
                     from .backends import _trace
                     _trace("eloquence output device: " + line + " (requested '" + getattr(self, "output_device", "") + "')")
