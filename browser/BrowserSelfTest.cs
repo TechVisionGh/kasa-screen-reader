@@ -27,6 +27,7 @@ internal static class BrowserSelfTest
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
                 Record("Browser accessibility controls verified deferred tab placeholders, bounded zoom and in-memory closed-tab recovery.");
+                Record("Page outline focus, dynamic label recovery and local extension install, disable, enable and removal verified.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -221,7 +222,7 @@ internal static class BrowserSelfTest
               <button class="ytp-skip-ad-button" onclick="this.dataset.clicked='true'">Skip</button>
             </div>
             """);
-        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(directory, "profile"));
+        var environment = await BrowserEnvironments.BrowserAsync(Path.Combine(directory, "profile"));
         await view.EnsureCoreWebView2Async(environment);
         var core = view.CoreWebView2;
         foreach (var host in new[] { "kasa-test.invalid", "www.facebook.com", "www.youtube.com" })
@@ -244,6 +245,12 @@ internal static class BrowserSelfTest
             throw new InvalidOperationException("The browser control list omitted a control or exposed a protected field.");
         await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'unknown' && !document.activeElement.dataset.activated");
         await VerifyRepairProfile(core, directory);
+        await core.ExecuteScriptAsync("document.querySelector('#enable').setAttribute('data-tooltip','Disable')");
+        await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Disable'");
+        await core.ExecuteScriptAsync("document.querySelector('#enable').setAttribute('aria-label','Author label')");
+        await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
+        await VerifyOutline(core, directory);
+        await VerifyExtensions(core, directory);
 
 
         await Navigate(core, "https://kasa-test.invalid/forms.html");
@@ -276,8 +283,54 @@ internal static class BrowserSelfTest
         await core.ExecuteScriptAsync("document.querySelector('.ad-showing').classList.remove('ad-showing')");
         await WaitUntil(core, "!document.querySelector('video').muted");
         await VerifyDownloads(core, directory);
-        await VerifyPlayer(environment, directory);
+        await VerifyPlayer(await BrowserEnvironments.PlayerAsync(directory), directory);
         await VerifyDocuments(core, directory);
+    }
+
+    private static async Task VerifyOutline(CoreWebView2 core, string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "outline.html"), """
+            <!doctype html><title>Outline</title>
+            <nav aria-label="Main navigation"><a href="#section">Jump</a></nav>
+            <main><h1 id="section">Independent access</h1><h2 hidden>Hidden heading</h2>
+            <h2 role="heading" aria-level="3" id="details" onclick="this.dataset.clicked='true'">Details</h2></main>
+            """);
+        await Navigate(core, "https://kasa-test.invalid/outline.html");
+        const string key = "\"kasa-outline-test\"";
+        var entries = Json.Strings(Json.Parse(await core.ExecuteScriptAsync(PageOutline.Snapshot(key))));
+        int index = Array.IndexOf(entries, "Heading 3: Details");
+        if (index < 0 || !entries.Contains("Heading 1: Independent access")
+            || !entries.Contains("Landmark navigation: Main navigation") || entries.Any(x => x.Contains("Hidden heading")))
+            throw new InvalidOperationException("The page outline missed visible headings or landmarks or included a hidden heading.");
+        await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'details' && !document.activeElement.dataset.clicked");
+        await core.ExecuteScriptAsync("document.querySelector('#details').remove()");
+        await Expect(core, $"window[{key}]({index}) === false");
+    }
+
+    private static async Task VerifyExtensions(CoreWebView2 core, string directory)
+    {
+        var folder = Path.Combine(directory, "test-extension");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "manifest.json"), """
+            {"manifest_version":3,"name":"Kasa local extension self-test","version":"1.0","permissions":["storage"]}
+            """);
+        if (!ExtensionManifest.Review(folder).Contains("permissions: storage"))
+            throw new InvalidOperationException("The extension permission review did not identify declared permissions.");
+        var extension = await core.Profile.AddBrowserExtensionAsync(folder);
+        try
+        {
+            if (!(await core.Profile.GetBrowserExtensionsAsync()).Any(item => item.Id == extension.Id && item.IsEnabled))
+                throw new InvalidOperationException("The test extension did not install.");
+            await extension.EnableAsync(false);
+            if ((await core.Profile.GetBrowserExtensionsAsync()).Any(item => item.Id == extension.Id && item.IsEnabled))
+                throw new InvalidOperationException("The test extension was not disabled.");
+            await extension.EnableAsync(true);
+            if (!(await core.Profile.GetBrowserExtensionsAsync()).Any(item => item.Id == extension.Id && item.IsEnabled))
+                throw new InvalidOperationException("The test extension was not enabled.");
+        }
+        finally { await extension.RemoveAsync(); }
+        if ((await core.Profile.GetBrowserExtensionsAsync()).Any(item => item.Id == extension.Id))
+            throw new InvalidOperationException("The test extension remained installed.");
     }
 
     private static async Task VerifyDownloads(CoreWebView2 core, string directory)

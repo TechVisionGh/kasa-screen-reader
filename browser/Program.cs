@@ -55,7 +55,7 @@ internal sealed class PlayerHost : Form
             try
             {
                 Directory.CreateDirectory(Data);
-                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
+                var environment = await BrowserEnvironments.PlayerAsync(Data);
                 var player = new MediaPlayerWindow(environment, Data, files.Length > 0 ? files : null);
                 player.FormClosed += (_, _) => Close();
                 player.Show();
@@ -149,6 +149,8 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Zoom out", 16, () => ChangeZoom(-25)));
         toolbar.Controls.Add(Button("Zoom in", 17, () => ChangeZoom(25)));
         toolbar.Controls.Add(Button("Reset page zoom", 18, () => ChangeZoom(0)));
+        toolbar.Controls.Add(Button("Page outline", 19, () => _ = ShowOutline()));
+        toolbar.Controls.Add(Button("Extensions", 20, ShowExtensions));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -213,7 +215,7 @@ internal sealed class BrowserWindow : Form
             {
                 Directory.CreateDirectory(Data);
                 _ = LoadAdFilters();
-                environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
+                environment = await BrowserEnvironments.BrowserAsync(Data);
                 var previous = restoreTabs.Checked ? session.Read() : new TabSession.Snapshot([], 0);
                 if (IsDisposed || closing.IsCancellationRequested) return;
                 // Restore lightweight tab placeholders. No background web pages, processes or scripts
@@ -238,7 +240,7 @@ internal sealed class BrowserWindow : Form
             catch (Exception) when (IsDisposed || closing.IsCancellationRequested) { }
             catch (Exception)
             {
-                MessageBox.Show(this, "Kasa Browser needs the Microsoft Edge WebView2 Runtime.",
+                MessageBox.Show(this, "Kasa Browser could not start WebView2. Close any older Kasa Browser and Player windows, check the Microsoft Edge WebView2 Runtime, then try again.",
                     "Kasa Browser", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Close();
             }
@@ -275,6 +277,8 @@ internal sealed class BrowserWindow : Form
             case Keys.F8: _ = DownloadMedia(); return true;
             case Keys.F9: _ = InspectControls(); return true;
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
+            case Keys.Control | Keys.Shift | Keys.F9: _ = ShowOutline(); return true;
+            case Keys.Control | Keys.Shift | Keys.X: ShowExtensions(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -491,6 +495,8 @@ internal sealed class BrowserWindow : Form
 
     private ConvertWindow? converter;
     private MediaPlayerWindow? player;
+    private bool openingPlayer;
+    private bool outlining;
     private volatile AdFilters? adFilters;  // AdGuard's and EasyList's rules, once loaded
 
     private async Task LoadAdFilters()
@@ -519,17 +525,48 @@ internal sealed class BrowserWindow : Form
         return sb.Append('"').ToString();
     }
 
-    private void ShowPlayer(string? file)
+    private async void ShowPlayer(string? file)
     {
-        if (environment is null) return;
         if (player is { IsDisposed: false })
         {
             if (file is not null) player.AddFiles([file]);
             player.Activate();
             return;
         }
-        player = new MediaPlayerWindow(environment, Data, file is null ? null : [file]);
-        player.Show(this);
+        if (openingPlayer) { Announce("Kasa Player is starting. Try again shortly."); return; }
+        openingPlayer = true;
+        try
+        {
+            var mediaEnvironment = await BrowserEnvironments.PlayerAsync(Data);
+            if (IsDisposed || closing.IsCancellationRequested) return;
+            player = new MediaPlayerWindow(mediaEnvironment, Data, file is null ? null : [file]);
+            player.Show(this);
+        }
+        catch (Exception)
+        {
+            if (!IsDisposed) Announce("Could not open Kasa Player. Check WebView2 and try again.");
+        }
+        finally { openingPlayer = false; }
+    }
+
+    private async Task ShowOutline()
+    {
+        if (outlining) return;
+        if (ActiveView is not { CoreWebView2: not null } view)
+        { Announce("Open a web page first."); return; }
+        outlining = true;
+        bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+        try { await PageOutline.ShowAsync(this, view, Current); }
+        catch (Exception) { if (Current()) Announce("Could not read the page outline."); }
+        finally { outlining = false; }
+    }
+
+    private void ShowExtensions()
+    {
+        if (ActiveView?.CoreWebView2 is not { } core)
+        { Announce("Wait until the browser is ready."); return; }
+        using var manager = new ExtensionManager(core.Profile);
+        manager.ShowDialog(this);
     }
 
     private void ShowConverter(string? file)
@@ -685,7 +722,7 @@ internal sealed class BrowserWindow : Form
         reopening = true;
         try
         {
-            environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
+            environment = await BrowserEnvironments.BrowserAsync(Data);
             await AddTab(state.Address, tab);
         }
         catch (Exception)

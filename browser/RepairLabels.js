@@ -8,7 +8,8 @@
     const candidates = `:is(${selector}):is([title], [data-tooltip], [data-tooltip-content], :has(img[alt], svg > title))`;
     const repaired = new Map();
     let enabled = INITIAL_REPAIR_STATE;
-    let scheduled = false;
+    let timer = 0;
+    let lastScan = 0;
     let observer;
     const clean = value => (value || '').replace(/\s+/g, ' ').trim();
 
@@ -52,8 +53,9 @@
     }
 
     function scan() {
-        scheduled = false;
+        timer = 0;
         if (!enabled) return;
+        lastScan = performance.now();
         for (const [control, previous] of repaired) {
             if (!control.isConnected || !control.matches(selector)
                     || control.getAttribute('aria-label') !== previous.label
@@ -74,15 +76,20 @@
     }
 
     function schedule() {
-        if (!enabled || scheduled) return;
-        scheduled = true;
-        setTimeout(scan, 120);
+        if (!enabled || timer) return;
+        // Coalesce mutation storms and limit expensive whole-page scans, especially in background tabs.
+        const interval = document.hidden ? 1500 : 400;
+        timer = setTimeout(scan, Math.max(120, interval - (performance.now() - lastScan)));
     }
 
     function start() {
         if (!document.documentElement) return;
         if (enabled) {
-            observer ??= new MutationObserver(schedule);
+            observer ??= new MutationObserver(records => {
+                // Kasa's own label writes do not justify a second full document scan.
+                if (records.some(record => record.type !== 'attributes' || record.attributeName !== 'aria-label'
+                    || repaired.get(record.target)?.label !== record.target.getAttribute('aria-label'))) schedule();
+            });
             observer.observe(document.documentElement, {
                 childList: true, subtree: true, characterData: true, attributes: true,
                 attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title',
@@ -91,6 +98,7 @@
             schedule();
         } else {
             observer?.disconnect();
+            if (timer) { clearTimeout(timer); timer = 0; }
             for (const [control, previous] of repaired) restore(control, previous);
             repaired.clear();
         }
@@ -116,6 +124,12 @@
     });
     addEventListener('kasa-label-repair', event => {
         if (window.top === window) setEnabled(event.detail === true);
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && enabled) {
+            if (timer) { clearTimeout(timer); timer = 0; }
+            schedule();
+        }
     });
     if (window.parent !== window) window.parent.postMessage({kasaFrameLabelReady: true}, '*');
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start, {once: true});

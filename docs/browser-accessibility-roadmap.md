@@ -7,6 +7,11 @@ The goal is independent use, with choice rather than dependence on a particular 
 - Offer window-local, bounded closed-tab recovery and native page zoom (50–300%, reset). Keep the existing screen reader profiles and normal web keyboard commands intact.
 - Test startup, rapid tab switching, address entry while a page starts, closing a loading tab, failed renderer recovery, screen reader speech, and high-DPI/low-vision usability on Windows x64. Compare cold/warm start, time to usable address bar, time to first speech, input-to-feedback latency and memory with the previous version. Do not claim a speed win until measurements exist.
 
+## Batch 2: page accessibility and extensions (implementation, awaiting Windows tests)
+- Coalesce label-repair mutation storms and defer repeated whole-page scans in inactive tabs while preserving author-provided names.
+- Search the top-document headings and landmarks through a native outline dialog; selecting an item focuses it without activating it.
+- Review permissions before importing a trusted unpacked Chromium extension; manage enable/disable/remove. Keep the embedded and standalone player in an extension-free web profile. Test runtime lifecycle and dynamic label updates. Chrome/Edge store installation, Firefox add-ons and arbitrary extension APIs are not promised.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
