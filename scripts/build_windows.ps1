@@ -140,6 +140,13 @@ if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
 & dotnet publish "launcher/KasaHotkey.csproj" -c Release -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force
+# A separate x64 secure-desktop reader, with no access to Kasa's normal runtime or settings.
+& dotnet publish "secure_reader/KasaSecureReader.csproj" -c Release -o "dist/KasaScreenReader/Secure"
+if ($LASTEXITCODE -ne 0) { throw "Kasa secure reader build failed." }
+$secureTest = Start-Process -FilePath "dist/KasaScreenReader/Secure/KasaSecureReader.exe" -ArgumentList "--self-test" -Wait -PassThru
+if ($secureTest.ExitCode -ne 0) { throw "Kasa secure reader smoke test failed." }
+Set-Content -Path "dist/KasaScreenReader/Secure/secure_version.txt" -Value $Version -Encoding ascii
+
 
 # The bridge is 64-bit because VirtualDJ is 64-bit only.
 # Kasa Bridge for VirtualDJ: a small C++ plugin VirtualDJ loads from Plugins64\AutoStart, so Kasa can read every

@@ -2288,90 +2288,71 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self.log("secure screen: locked down")
 
     def _secure_screens_started(self) -> None:
-        """Tell Windows Kasa is running (so admin prompts get the secure copy), and offer to update that copy
-        when Kasa itself was updated since."""
         from .. import __version__
         from . import secure_screens as ss
         try:
             ss.clear_start_flag()
-            if not ss.is_registered():
-                return
-            threading.Thread(target=self._watch_stray_copies, name="kasa-stray-copies", daemon=True).start()
-            old = ss.installed_version()
-            if old and old != __version__:
-                # No question after every update (owner, 20 December: asked each time, then Windows' Alt+Y prompt).
-                # The older copy keeps working on those screens; Kasa+K, Tools, Kasa on secure screens updates it.
-                self.log(f"secure screens: copy is {old}, Kasa is {__version__}; update it from the Kasa menu")
+            if ss.is_registered() and ss.installed_version() != __version__:
+                self.log("secure reader: update with the all-users installer")
         except Exception:
             self.log("secure screens:\n" + traceback.format_exc())
 
-    def _watch_stray_copies(self) -> None:
-        from . import secure_screens as ss
-        while True:
-            try:
-                n = ss.stop_stray_copies()
-                if n:
-                    self.log(f"secure screens: closed {n} copy started on your own screen")
-            except Exception:
-                self.log("secure screens watch:\n" + traceback.format_exc())
-                return
-            if self._stop.wait(20):
-                return
-
     def _secure_screens_menu(self) -> None:
         from . import secure_screens as ss
-        registered = ss.is_registered()
-        choices = ["Sign-in screen and admin prompts", "Admin prompts only"]
-        if registered:
-            choices.append("Stop using Kasa on these screens")
-        answer = self._ask_user(
-            "Kasa can read the Windows sign-in screen and the prompts that ask for administrator permission. "
-            "This copies Kasa to Program Files once. Where should Kasa read?", "Kasa on secure screens",
-            choices=choices, selected=0)
-        if answer == choices[0] or answer == choices[1]:
-            self._secure_screens_setup(answer == choices[0])
-        elif registered and answer == choices[-1]:
+        if not ss.reader_installed() or not ss.is_registered():
+            self.say("Kasa's secure-screen reader is not registered. Open the latest Kasa installer, "
+                     "choose Install for all users, and review the Windows permission prompt with Narrator "
+                     "if needed. Kasa never changes your security settings.", SpeechPriority.DIRECT_REQUEST)
+            return
+        choices = ["Admin prompts only", "Sign-in screen and admin prompts", "Disable secure-screen reader"]
+        answer = self._ask_user("The separate Kasa reader is installed for Windows permission prompts. "
+                                "You can also enable it at sign-in.", "Kasa on secure screens",
+                                choices=choices, selected=1 if ss.logon_enabled() else 0)
+        if answer == choices[2]:
             self._secure_screens_remove()
+        elif answer in choices[:2]:
+            self._secure_screens_setup(answer == choices[1])
 
     def _uac_hint(self) -> None:
-        self.sr.speech.speak("Windows will now ask for permission on a secure screen, which Kasa cannot read yet. "
-                             "Press Alt Y to allow. Press Escape to refuse.", priority=SpeechPriority.URGENT_ALERT)
-        time.sleep(5.5)  # let it finish before Windows switches screens and the sound stops
+        self.sr.speech.speak("Windows will ask for administrator permission. Review the request before "
+                             "deciding. If Kasa is silent, start Windows Narrator with Windows Control Enter.",
+                             priority=SpeechPriority.URGENT_ALERT)
+        time.sleep(5.5)
 
     def _secure_screens_setup(self, logon: bool) -> None:
-        import json as _json
-        from dataclasses import asdict
-        from .. import __version__
-        from ..core.secure_screens import secure_settings, setup_script
-        from ..speech.eloquence import find_eci_dll
         from . import secure_screens as ss
-        if not getattr(sys, "frozen", False):
-            self.say("Secure screens work with installed Kasa only.", SpeechPriority.DIRECT_REQUEST)
+        from ..core.secure_screens import KEY_NAME
+        if not ss.is_registered():
+            self.say("Install Kasa for all users to enable secure screens.", SpeechPriority.DIRECT_REQUEST)
             return
-        source = os.path.dirname(sys.executable)
-        eci = find_eci_dll(getattr(self.sr.settings, "eloquence_dll", None) or None)
-        settings = secure_settings(asdict(self.sr.capture_settings()), ss.secure_dir(),
-                                   os.path.basename(eci) if eci else None)
-        script = setup_script(source, __version__, _json.dumps(settings), os.path.dirname(eci) if eci else None, logon)
+        # Only the all-users installer supplies the protected executable. Change just the sign-in preference.
+        flag = "$true" if logon else "$false"
+        script = fr"""$ErrorActionPreference = 'Stop'
+$acc = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility'
+$conf = @(((Get-ItemProperty -Path $acc -Name Configuration -ErrorAction SilentlyContinue).Configuration -split ',') |
+          Where-Object {{ $_ -and $_ -ne '{KEY_NAME}' }})
+if ({flag}) {{ $conf += '{KEY_NAME}' }}
+Set-ItemProperty -Path $acc -Name Configuration -Value ($conf -join ',')
+"""
         self._uac_hint()
         ok = ss.run_elevated(script)
-        if ok and ss.is_registered() and ss.installed_version() == __version__:
-            where = "the sign-in screen and admin prompts" if logon else "admin prompts"
-            self.log(f"secure screens set up: logon={logon}")
-            self.say(f"Done. Kasa will now read {where}. On those screens Kasa only reads and moves; its tools stay "
-                     "off for safety.", SpeechPriority.DIRECT_REQUEST)
-        else:
-            self.log("secure screens setup did not finish")
-            self.say("Kasa was not set up for secure screens. Windows permission was refused or the copy did not "
-                     "finish. You can try again from the Kasa menu, Tools.", SpeechPriority.DIRECT_REQUEST)
+        self.say("Secure-screen sign-in preference updated." if ok else
+                 "The secure-screen preference was not changed.", SpeechPriority.DIRECT_REQUEST)
 
     def _secure_screens_remove(self) -> None:
-        from ..core.secure_screens import remove_script
         from . import secure_screens as ss
+        from ..core.secure_screens import KEY_NAME
+        script = fr"""$ErrorActionPreference = 'Stop'
+$acc = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility'
+$conf = @(((Get-ItemProperty -Path $acc -Name Configuration -ErrorAction SilentlyContinue).Configuration -split ',') |
+          Where-Object {{ $_ -and $_ -ne '{KEY_NAME}' }})
+Set-ItemProperty -Path $acc -Name Configuration -Value ($conf -join ',')
+Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
+"""
         self._uac_hint()
-        ok = ss.run_elevated(remove_script())
-        self.say("Kasa no longer reads secure screens." if ok and not ss.is_registered() else
-                 "Kasa could not be removed from secure screens.", SpeechPriority.DIRECT_REQUEST)
+        ok = ss.run_elevated(script)
+        self.say("Secure-screen reader disabled." if ok else
+                 "The secure-screen reader was not disabled.", SpeechPriority.DIRECT_REQUEST)
 
     def _kasa_menu_choice(self, action: str) -> str:
         """A choice in the Kasa menu's Preferences: takes effect at once, as NVDA's menu toggles do."""
