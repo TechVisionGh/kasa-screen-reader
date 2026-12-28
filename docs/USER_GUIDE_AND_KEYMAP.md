@@ -1125,6 +1125,9 @@ keys in section 7 work in it too.
 | Ctrl+F9 | Form fields: which are required and which have mistakes. |
 | Ctrl+Shift+F9 | Open the searchable page outline: visible headings and landmarks. Select one to move focus without activating it. |
 | Ctrl+Shift+X | Open Kasa Browser's extension manager. |
+| Ctrl+D | Save a bookmark for the current regular website. |
+| Ctrl+Shift+B | Open, search, import, export or remove bookmarks. |
+| Ctrl+Shift+A | Search open tabs and switch to a matching tab. |
 | F8 | Download the video or audio on this page. |
 | Ctrl+J | Downloads list. |
 | Ctrl+O | Open a document (Word, Excel, CSV, EPUB, RTF, web page or text) as an easy page to read. |
@@ -1135,6 +1138,8 @@ keys in section 7 work in it too.
 When Restore tabs at startup is on, the selected tab starts first. Other saved tabs appear in the tab list and load only when selected. The Zoom in, Zoom out, Reset page zoom and Reopen closed tab buttons also work from the toolbar. Recently closed tabs are kept in memory for the current window, not in a persistent history file.
 
 **Browser extensions.** In Extensions (Ctrl+Shift+X), enter or browse to a trusted unpacked Chromium extension folder containing `manifest.json`. Read the permission preview before installing. The list reports installed extensions and whether they are enabled; use Enable or disable selected, Remove selected, or Refresh. Compatible extensions may run immediately after installation and can potentially inspect websites and browser documents. Keep the source folder available, and disable unneeded extensions before handling sensitive information. Chrome/Edge store installation, arbitrary Firefox add-ons, toolbar popups, and all extension APIs are not guaranteed. Kasa Player runs in a separate extension-free web profile.
+
+**Bookmarks and low vision.** Save a bookmark with Ctrl+D. Query strings and fragments are excluded unless you explicitly choose to keep them; internal document addresses and URLs with embedded credentials are not saved. Ctrl+Shift+B opens the searchable bookmarks list and HTML import/export (standard browser bookmark exports, up to 500 bookmarks). Import does not execute or open any website. Ctrl+Shift+A searches open tabs by title or host without loading unselected tabs. The Large browser controls checkbox increases the size of the main browser toolbar, tab labels and status text and is remembered locally. Page zoom remains separate; Windows system contrast settings still apply to native controls.
 
 **Downloads list** (Ctrl+J)
 

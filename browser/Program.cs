@@ -81,6 +81,8 @@ internal sealed class BrowserWindow : Form
     private static readonly string RestorePreference = Path.Combine(Data, "restore-tabs");
     private static readonly string MutePreference = Path.Combine(Data, "mute-youtube-ads");
     private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
+    private static readonly string LargeControlsPreference = Path.Combine(Data, "large-controls");
+    private readonly BrowserBookmarks bookmarks = new(Data);
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
@@ -151,6 +153,28 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Reset page zoom", 18, () => ChangeZoom(0)));
         toolbar.Controls.Add(Button("Page outline", 19, () => _ = ShowOutline()));
         toolbar.Controls.Add(Button("Extensions", 20, ShowExtensions));
+        toolbar.Controls.Add(Button("Bookmark page", 21, SaveBookmark));
+        toolbar.Controls.Add(Button("Bookmarks", 22, ShowBookmarks));
+        toolbar.Controls.Add(Button("Search tabs", 23, SearchTabs));
+        var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
+            Checked = File.Exists(LargeControlsPreference) };
+        toolbar.Controls.Add(largeControls);
+        var normalFont = toolbar.Font;
+        var largeFont = new Font(normalFont.FontFamily, Math.Max(14f, normalFont.Size * 1.4f), normalFont.Style);
+        void ApplyControlSize()
+        {
+            var font = largeControls.Checked ? largeFont : normalFont;
+            toolbar.Font = tabs.Font = status.Font = font;
+            address.Width = largeControls.Checked ? 480 : 420;
+            status.Height = largeControls.Checked ? 44 : 24;
+        }
+        largeControls.CheckedChanged += (_, _) =>
+        {
+            ApplyControlSize();
+            PersistPreference(LargeControlsPreference, !largeControls.Checked);
+        };
+        ApplyControlSize();
+        FormClosed += (_, _) => largeFont.Dispose();
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -279,6 +303,9 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.F9: _ = InspectControls(formOnly: true); return true;
             case Keys.Control | Keys.Shift | Keys.F9: _ = ShowOutline(); return true;
             case Keys.Control | Keys.Shift | Keys.X: ShowExtensions(); return true;
+            case Keys.Control | Keys.D: SaveBookmark(); return true;
+            case Keys.Control | Keys.Shift | Keys.B: ShowBookmarks(); return true;
+            case Keys.Control | Keys.Shift | Keys.A: SearchTabs(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -665,6 +692,75 @@ internal sealed class BrowserWindow : Form
             return;
         }
         _ = AddTab(location);
+    }
+
+    private void SaveBookmark()
+    {
+        var core = ActiveView?.CoreWebView2;
+        if (core is null || BrowserBookmarks.SafeUrl(core.Source, true) is null)
+        { Announce("Open a regular website before bookmarking it."); return; }
+        try
+        {
+            var entry = BookmarkWindow.Review(this, core.DocumentTitle, core.Source);
+            if (entry is null) return;
+            int added = bookmarks.Add([entry]);
+            Announce(added > 0 ? "Bookmark saved." : "Bookmark already saved, or the bookmark limit was reached.");
+        }
+        catch (Exception) { Announce("Could not save the bookmark. Check available space and try again."); }
+    }
+
+    private void ShowBookmarks()
+    {
+        try
+        {
+            using var window = new BookmarkWindow(bookmarks);
+            if (window.ShowDialog(this) == DialogResult.OK && window.OpenAddress is { } url)
+                _ = AddTab(url);
+        }
+        catch (Exception) { Announce("Could not open the bookmarks list."); }
+    }
+
+    private void SearchTabs()
+    {
+        var pages = tabs.TabPages.Cast<TabPage>().ToArray();
+        if (pages.Length == 0) { Announce("No tabs open."); return; }
+        using var dialog = new Form { Text = "Search open tabs", Width = 700, Height = 450,
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false };
+        var filterLabel = new Label { Text = "Search open tabs", Dock = DockStyle.Top, AutoSize = true };
+        var filter = new TextBox { Dock = DockStyle.Top, AccessibleName = "Search open tabs", TabIndex = 0 };
+        var list = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Matching open tabs", TabIndex = 1 };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, TabIndex = 2 };
+        var go = new Button { Text = "Switch to tab", AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        bar.Controls.Add(go); bar.Controls.Add(cancel);
+        dialog.Controls.Add(list); dialog.Controls.Add(filter); dialog.Controls.Add(filterLabel); dialog.Controls.Add(bar);
+        dialog.AcceptButton = go; dialog.CancelButton = cancel;
+        var matching = new List<TabPage>();
+        void RefreshMatches()
+        {
+            matching.Clear(); list.BeginUpdate(); list.Items.Clear();
+            for (int i = 0; i < pages.Length; i++)
+            {
+                var tab = pages[i];
+                var safe = BrowserBookmarks.SafeUrl((tab.Tag as TabState)?.Address, false);
+                string name = $"{i + 1}. {tab.Text}" + (safe is not null ? " — " + new Uri(safe).Host : "");
+                if (name.IndexOf(filter.Text, StringComparison.CurrentCultureIgnoreCase) < 0) continue;
+                matching.Add(tab); list.Items.Add(name);
+            }
+            if (matching.Count > 0) list.SelectedIndex = 0;
+            list.EndUpdate(); go.Enabled = list.SelectedIndex >= 0;
+        }
+        filter.TextChanged += (_, _) => RefreshMatches();
+        filter.KeyDown += (_, e) => { if (e.KeyCode == Keys.Down && list.Items.Count > 0)
+            { list.Focus(); e.SuppressKeyPress = true; } };
+        list.SelectedIndexChanged += (_, _) => go.Enabled = list.SelectedIndex >= 0;
+        list.DoubleClick += (_, _) => { if (list.SelectedIndex >= 0) dialog.DialogResult = DialogResult.OK; };
+        RefreshMatches(); dialog.Shown += (_, _) => filter.Focus();
+        if (dialog.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0
+            && tabs.TabPages.Contains(matching[list.SelectedIndex]))
+        {
+            tabs.SelectedTab = matching[list.SelectedIndex]; tabs.Focus();
+        }
     }
 
     private void MoveTab(int step)

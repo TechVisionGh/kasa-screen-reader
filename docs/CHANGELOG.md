@@ -1061,3 +1061,7 @@ Kasa Browser restores saved tabs without loading unselected pages, so you can en
 ## 0.57.16 (28 December 2026)
 
 Kasa Browser reduces repeated control-label scans on busy pages and now offers a searchable headings and landmarks outline with Control Shift F9. Control Shift X opens the extension manager for compatible unpacked Chromium extensions, with permission review, enable, disable and removal; Kasa Player uses a separate extension-free profile.
+
+## 0.57.17 (28 December 2026)
+
+Kasa Browser adds keyboard-accessible bookmarks with local HTML import and export, searchable open tabs, and a remembered larger browser controls setting. Bookmark import and saving can remove private URL parameters, and page zoom remains independent.

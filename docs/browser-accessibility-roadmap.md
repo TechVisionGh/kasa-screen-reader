@@ -12,6 +12,11 @@ The goal is independent use, with choice rather than dependence on a particular 
 - Search the top-document headings and landmarks through a native outline dialog; selecting an item focuses it without activating it.
 - Review permissions before importing a trusted unpacked Chromium extension; manage enable/disable/remove. Keep the embedded and standalone player in an extension-free web profile. Test runtime lifecycle and dynamic label updates. Chrome/Edge store installation, Firefox add-ons and arbitrary extension APIs are not promised.
 
+## Batch 3: browsing independence and low vision (implementation, awaiting Windows tests)
+- Local bookmarks, keyboard-first search, open/remove, explicit browser HTML import/export. Reject unsupported schemes, credential-bearing URLs and internal document pages; default to removing query strings and fragments, with an explicit opt-in to preserve them. Bound storage and avoid lost updates across browser windows.
+- Search and switch open tabs by title or host without opening unselected pages.
+- Remember a large main-browser-controls setting, retaining Windows system colors and separate native page zoom. Validate high contrast and larger-font layout on Windows; no claim of custom website contrast.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
