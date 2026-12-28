@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.8": "Release check: no errors in the last day of use. The short pause of Windows accessibility when it starts is no longer recorded as an error, and the documentation covers everything up to this version.",
     "0.57.7": "WhatsApp arrow navigation stays quiet when no message can be reached, including at the start or end of a chat. Kasa still recovers navigation when another message is available, without repeating a slow WhatsApp warning.",
     "0.57.6": "Kasa announces charger and network changes, improves WhatsApp sender names and chat activity, and listens more reliably to voice commands. Kasa Academy has clearer lesson controls; Object presentation offers four progress bar update modes.",
     "0.57.5": "Kasa avoids unnecessary speech resets and skips abandoned speech after you move on. WhatsApp call labels and keyboard profile switching are more reliable.",

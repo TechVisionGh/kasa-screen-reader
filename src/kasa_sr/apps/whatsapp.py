@@ -286,14 +286,21 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
                 cr.AddProperty(pid)
             cr.TreeScope = 7  # element, children and all descendants: the whole chat in ONE call
             self.cr = cr
-        except Exception:
+        except Exception as exc:
+            # Right after Windows starts, UI Automation often refuses the first call (COMError "Unspecified
+            # error") and the retry works a moment later. That is not a fault, so it is logged in one line; only
+            # a failure that lasts (5 tries) is logged as an error with its details, for problem reports.
+            self._start_fails = getattr(self, "_start_fails", 0) + 1
             err = traceback.format_exc()
-            if err != getattr(self, "_start_err", ""):
+            if self._start_fails == 1:
+                self.log(f"WhatsApp support not ready yet ({type(exc).__name__}); trying again")
+            elif self._start_fails == 5 and err != getattr(self, "_start_err", ""):
                 self._start_err = err
                 self.log("WhatsApp support could not start, trying again:\n" + err)
             return False
-        if getattr(self, "_start_err", ""):
-            self.log("WhatsApp support started after retrying")
+        if getattr(self, "_start_fails", 0):
+            self.log(f"WhatsApp support started after {self._start_fails} tries")
+            self._start_fails = 0
         return True
 
     def _loop(self) -> None:

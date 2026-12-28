@@ -895,6 +895,36 @@ JAWS do. All of this is fetched in the same single request, so moving stays as q
 * **Office**: Excel cells are called cells (not rows), PowerPoint placeholders are called placeholders (not
   images), and the empty panes and Excel's hidden typing box are no longer read on every Tab, Enter or Escape.
 
+## New since 0.56.44 (versions 0.56.77 to 0.57.8, December 2026)
+
+### WhatsApp
+- **Long messages and Read more.** Kasa opens Read more for you and reads the whole message once, including
+  messages that open in several steps (stories, channel posts), without starting again, without reading the time
+  or button names ("Context menu", "React", "View channel") in the middle, and without reading pictures as
+  "object replacement character". A message you opened before in the chat is read at once from memory.
+- **Continue Reading, Kasa+Ctrl+Alt+R.** Goes on in a long message from the last sentence you heard (also when you
+  press it while the message is being read), and in documents and browse mode where Say all stopped. Focus and the
+  caret do not move.
+- **Reading inside a message.** The review keys read a message by letter, word, line and paragraph from Kasa's
+  copy; "Top of message" and "End of message" only at the real edge.
+- **Arrows that get stuck.** When WhatsApp's own arrows stop moving between messages, Kasa moves you on. "End of
+  messages" and "Top of loaded messages" are said only when Kasa has checked. Kasa+Ctrl+Alt+H restarts Kasa's
+  WhatsApp helper at once; it also restarts by itself after 5, 15, 30 and 60 seconds.
+- **Typing and notifications.** Notifications wait until you pause typing, as with NVDA and JAWS, and several are
+  summarised. Holding Enter on a message replies once.
+
+### Speech
+- Every phrase is followed from request to sound; a voice that goes silent is restarted alone and the phrase said
+  again only if you have not moved on; a stand-in voice is announced once. Kasa+Ctrl+K restarts speech.
+- **Eloquence** plays at 22 kHz (clearer). Settings, Speech: sample rate, head size, inflection, roughness,
+  breathiness, and language and accent, as in NVDA's IBMTTS driver.
+- Speech recovers when headphones or sound cards change, and the first sound after a quiet period is protected.
+
+### Updates and downloads
+- When an update or a voice download fails, Kasa says why (firewall or filter, no connection, secure connection
+  or clock, timeout, disk full, antivirus, damaged file) and suggests a problem report (Kasa+Ctrl+F12).
+- New releases are for 64-bit Windows only.
+
 ## New in 0.44.0
 
 ### Search and address bar suggestions

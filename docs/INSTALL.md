@@ -24,7 +24,7 @@ or the [Kasa page at techvisiongh.com](https://techvisiongh.com/downloads/kasa-s
 Each release lists a SHA-256 checksum for each installer. In PowerShell, type `Get-FileHash`, a space, the
 path of the installer in quotes, and press Enter. For example:
 
-    Get-FileHash "$env:USERPROFILE\Downloads\KasaSetup-0.56.4-x64.exe"
+    Get-FileHash "$env:USERPROFILE\Downloads\KasaSetup-0.57.8-x64.exe"
 
 The long code it reads out must match the checksum on the release page exactly. If it does not, do not run the
 file, and tell us.

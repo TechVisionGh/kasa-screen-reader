@@ -882,3 +882,37 @@ tested live.
   was (refused by a firewall or filter, no connection, a secure-connection problem such as a wrong clock, timed
   out, disk full, blocked from saving by an antivirus, damaged file), logs it with its place in Kasa's code so a
   problem report (Kasa+Ctrl+F12) shows it, and suggests sending one.
+
+## 0.57.3 to 0.57.7 (27 December, other developers' work on main)
+
+These were committed directly to main by the owner's other developers on 27 December; summarised here from their
+release notes so this report stays complete:
+
+| Version | What changed |
+| --- | --- |
+| 0.57.3 | Each speech request is owned and tracked; stalled voices recover; long readings keep their place on a driver failure; Eloquence language and accent (American or British English) in Settings, Speech |
+| 0.57.4 | Speech recovers when audio devices change or disconnect; the first sound after a quiet period is protected; rapid Eloquence reading; old speech never replays after you move on. Releases are x64 only; stable promotion became manual and needs the owner's tested approval |
+| 0.57.5 | Fewer needless speech resets; abandoned speech is skipped; application switching responds faster; WhatsApp call labels and keyboard profile switching fixed |
+| 0.57.6 | Charger and network changes announced; WhatsApp sender names and chat activity; Kasa Assistant listens more reliably; Kasa Academy lesson controls; four progress bar announcement modes |
+| 0.57.7 | WhatsApp arrows stay quiet when no message can be reached (start or end of a chat) and still recover when one is |
+
+## Release check before going public (28 December, 0.57.8)
+
+**Health reports.** The owner's computer sent a health summary every 15 minutes from 16:34 on 27 December to 06:13
+on 28 December (0.57.1 to 0.57.7, about 60 reports): **no crash**, and the only error recorded was WhatsApp
+support refusing its first UI Automation call right after Kasa started (COMError, "Unspecified error"), which
+the retry fixed each time a moment later.
+
+**The day's log (04:44 to 06:18, 0.57.7).** No traceback. Speech: 0 underruns, 0 stalls, no unexplained
+interruption; request to first audio buffer median 22 to 24 ms, 95th 34 to 37 ms, 99th 40 to 42 ms, and 13 ms
+median after 20 s or more of quiet. Every interruption had a named cause (navigation, typing or your stop
+command). The WhatsApp helper's worker got stuck once for 8 s (05:34) and was replaced at once; round trips
+otherwise median 0.3 ms, 99th 1.2 ms. A WhatsApp notification window that closes while Kasa reads it takes about
+3 s to answer (three times); Kasa already detects it and asks that window less often, and keys are not delayed.
+Two "WinEvent focus not usable" notes come from windows that vanished; Kasa fell back to UI Automation.
+
+**Fixed in 0.57.8.** The first refused WhatsApp start is now a one-line note, not an error; only a failure lasting
+five tries is logged with its details for problem reports.
+
+**Still to do with the owner** (third senior review): the full ten-test acceptance run, the 24 and 72 hour runs,
+audible onset by loopback, and the review keys inside a WhatsApp message, which have not been pressed live yet.
