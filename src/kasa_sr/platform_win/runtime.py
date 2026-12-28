@@ -11616,15 +11616,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         now = time.monotonic()
         if now < getattr(self, "_vdj_probe_at", 0):
             return
+        probe_lock = self.__dict__.setdefault("_vdj_probe_lock", threading.Lock())
+        if not probe_lock.acquire(blocking=False):
+            return
         self._vdj_probe_at = now + 10
 
         def work():
-            from ..apps.virtualdj import as_bool
-            context = self._vdj_context()
-            lock = self._vdj_io()
-            if not context or not lock.acquire(blocking=False):
-                return
+            lock = None
+            acquired = False
             try:
+                from ..apps.virtualdj import as_bool
+                context = self._vdj_context()
+                lock = self._vdj_io()
+                if not context or not lock.acquire(blocking=False):
+                    return
+                acquired = True
                 if not self._vdj_context_current(context):
                     return
                 client = self._vdj_client()  # rediscover the port/token each time, including after a restart
@@ -11640,8 +11646,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception as exc:
                 self._watch_health().record("virtualdj_bridge", False, type(exc).__name__)
             finally:
-                lock.release()
-        threading.Thread(target=work, name="kasa-vdj-health", daemon=True).start()
+                if acquired:
+                    lock.release()
+                probe_lock.release()
+        try:
+            threading.Thread(target=work, name="kasa-vdj-health", daemon=True).start()
+        except Exception:
+            probe_lock.release()
+            raise
 
     def _vdj_help_request(self) -> str:
         from ..apps.virtualdj import HELP
@@ -16481,6 +16493,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         last_key = getattr(self, "_last_key_time", 0.0)
         last_restart = getattr(self, "_focus_restarted_at", float("-inf"))
         health = self._watch_health()
+        budget = health.snapshot().get("focus_worker_budget")
+        if budget is not None and budget.state == "failed" and sum(
+                w.is_alive() for w in getattr(self, "_retired_focus_workers", ())) < self.MAX_RETIRED_FOCUS_WORKERS:
+            health.record("focus_worker_budget", True)
         ready = now - last_restart >= RESTART_GAP_S
         # Report a stall even during the restart cooldown. A repair is not a recovery.
         if focus_stuck(getattr(self, "_focus_busy_since", None), last_key, now, float("-inf")):
@@ -16527,16 +16543,28 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception:
                 self.log("focus switch watch error:\n" + traceback.format_exc())
 
+    MAX_RETIRED_FOCUS_WORKERS = 2
+
     def _restart_focus(self, reason: str, *, expected_query=None) -> None:
-        """Start a fresh focus thread; the old one leaves when (if ever) its stuck call returns."""
+        """Start a fresh focus thread, with a hard cap on abandoned native calls."""
         from ..core.focus_watch import thread_stack
         lock = self.__dict__.setdefault("_focus_restart_lock", threading.Lock())
         if not lock.acquire(blocking=False):
             return
         try:
+            if self._stop.is_set():
+                return
             busy = getattr(self, "_focus_busy_since", None)
             stuck_s = time.monotonic() - busy if busy is not None else 0.0
             old = getattr(self, "_focus_worker", None)
+            # Both fast window handoffs and slow-watchdog recovery spend the
+            # same finite budget. A permanently stuck provider cannot leak
+            # another focus/COM thread every ten seconds for the entire day.
+            retired_workers = [w for w in getattr(self, "_retired_focus_workers", ()) if w.is_alive()]
+            self._retired_focus_workers = retired_workers
+            if old is not None and old.is_alive() and len(retired_workers) >= self.MAX_RETIRED_FOCUS_WORKERS:
+                self._watch_health().record("focus_worker_budget", False, "retired_workers_busy")
+                return
             lock_health = self.__dict__.setdefault("_focus_health_lock", threading.Lock())
             with lock_health:
                 if expected_query is not None:
@@ -16559,6 +16587,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._focus_health_state = (gen, "starting", "", self._focus_restarted_at)
                 self._focus_busy_since = None
                 self._focus_query_context = None
+            if old is not None and old.is_alive():
+                retired_workers.append(old)
+            self._watch_health().record("focus_worker_budget", True)
             self.log(f"focus tracking restarted ({reason}; step running {stuck_s:.1f}s). The old thread was at:\n"
                      + thread_stack(old_id))
             self._wake.set()
@@ -16587,7 +16618,11 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         # Keep the keyboard/focus watchdog independent and allow one check only.
         lock = self.__dict__.setdefault("_speech_watch_lock", threading.Lock())
         if not lock.acquire(blocking=False):
+            started = getattr(self, "_speech_watch_started", None)
+            if started is not None and time.monotonic() - started >= 15.0:
+                self._watch_health().record("speech_engine", False, "health_check_timed_out")
             return
+        self._speech_watch_started = time.monotonic()
         def check():
             health = self._watch_health()
             try:
@@ -16617,10 +16652,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             except Exception as exc:
                 health.record("speech_engine", False, type(exc).__name__)
             finally:
+                self._speech_watch_started = None
                 lock.release()
         try:
             threading.Thread(target=check, name="kasa-speech-watch", daemon=True).start()
         except Exception:
+            self._speech_watch_started = None
             lock.release()
             raise
 
@@ -16685,28 +16722,40 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._watch_health().record("virtualdj_install", False, type(exc).__name__)
             finally:
                 lock.release()
-        threading.Thread(target=work, name="kasa-vdj-maintenance", daemon=True).start()
+        try:
+            threading.Thread(target=work, name="kasa-vdj-maintenance", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
 
     def _watchdog_tick(self) -> None:
-        health = self._watch_health()
+        from ..core.watchdog import WatchdogJobs
+        jobs = getattr(self, "_watchdog_jobs", None)
+        if jobs is None:
+            jobs = self._watchdog_jobs = WatchdogJobs(self._watch_health())
         for name, check in (("keyboard_hook", self._watch_keyboard), ("focus_watch_scheduler", self._check_focus_thread),
                             ("speech_watch_scheduler", self._watch_speech), ("dictionaries", self._watch_dictionaries),
                             ("clipboard", self._watch_clipboard)):
-            health.guard(name, check)
+            jobs.schedule(name, check)
         ticks = getattr(self, "_watch_ticks", 0) + 1
         self._watch_ticks = ticks
         if ticks % 30 == 0:
-            health.guard("position_store", self._watch_places)
-            health.guard("bridge_maintenance", self._watch_vdj_install)
-        health.guard("bridge_probe_scheduler", self._vdj_health_check)
-        health.guard("studio_review_scheduler", self._watch_studio_review)
+            jobs.schedule("position_store", self._watch_places)
+            jobs.schedule("bridge_maintenance", self._watch_vdj_install)
+        jobs.schedule("bridge_probe_scheduler", self._vdj_health_check)
+        jobs.schedule("studio_review_scheduler", self._watch_studio_review)
 
     def _watchdog(self) -> None:
-        while not self._stop.wait(1.0):
-            try:
-                self._watchdog_tick()
-            except Exception:
-                self.log("watchdog error:\n" + traceback.format_exc())
+        try:
+            while not self._stop.wait(1.0):
+                try:
+                    self._watchdog_tick()
+                except Exception:
+                    self.log("watchdog error:\n" + traceback.format_exc())
+        finally:
+            jobs = getattr(self, "_watchdog_jobs", None)
+            if jobs is not None:
+                jobs.close()
 
     # --------------------------------------------------------------------- run
     def run(self) -> int:
