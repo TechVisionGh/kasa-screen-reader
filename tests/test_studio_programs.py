@@ -10,7 +10,7 @@ class StudioProgramTests(unittest.TestCase):
                          ("Ableton Live 12 Suite", "ableton"), ("ProTools", "protools"),
                          ("Studio One", "studioone"), ("Studio Pro", "studioone"), ("Resolve", "resolve"),
                          ("CapCut", "capcut"), ("REAPER.exe", "reaper"), ("reaper64.exe", "reaper"),
-                         ("Cakewalk.exe", "cakewalk"), ("SONAR.exe", "cakewalk")):
+                         ("Cakewalk.exe", "cakewalk"), ("SONAR.exe", "cakewalk"), ("VirtualDJ64.exe", "virtualdj")):
             self.assertEqual(studio_program(app).key, key, app)
 
     def test_nuendo_name_and_review_help(self):
@@ -35,7 +35,7 @@ class StudioProgramTests(unittest.TestCase):
 
     def test_help_and_greeting(self):
         for p in PROGRAMS:
-            self.assertIn("Alt plus Shift plus J" if p.key in ("reaper", "cakewalk") else "Kasa plus J", p.greeting())
+            self.assertIn("Alt plus Shift plus J" if p.key in ("reaper", "cakewalk", "virtualdj") else "Kasa plus J", p.greeting())
             self.assertTrue(p.help().startswith(p.name))
             self.assertIn("Space", p.help())
 

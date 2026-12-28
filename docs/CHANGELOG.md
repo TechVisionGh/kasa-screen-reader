@@ -1045,3 +1045,7 @@ Kasa no longer generates continuous low-level noise to keep audio devices awake.
 ## 0.57.12 (28 December 2026)
 
 REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls.
+
+## 0.57.13 (28 December 2026)
+
+Studio control review now includes explicitly linked parameter labels across supported DAWs, including Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, REAPER and SONAR. VirtualDJ gains foreground control and visible-text review alongside its deck bridge. Native application keys and profile commands remain intact.

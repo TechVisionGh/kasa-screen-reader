@@ -45,8 +45,9 @@ TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billi
                     "Cases and requests", "Messages and status", "Records and tables", "Other controls")
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
-STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music", "capcut", "cakewalk"))
-ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music", "capcut", "cakewalk"}
+VDJ_SECTIONS = ("Decks and playback", "Mixer and effects", "Browser and library", "Other controls")
+STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music", "capcut", "cakewalk", "virtualdj"))
+ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music", "capcut", "cakewalk", "virtualdj"}
 # Deliberately narrow: no record arm, transport, delete, export, routing or
 # ambiguous/custom names. Role, provider pattern and live state must also match.
 MIXER_SWITCH_NAMES = frozenset(("mute", "solo", "bypass", "track mute", "track solo",
@@ -60,7 +61,7 @@ def toggle_state_text(state):
     return {0: "not checked", 1: "checked", 2: "mixed"}.get(state, "unknown")
 
 STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
-                          ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "cakewalk")}
+                          ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "cakewalk", "virtualdj")}
 STUDIO_VISUAL_PROFILES["access_visual"] = "access"
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
 WORK_PROFILES = frozenset(("access", "office", "workplace")) | READ_ONLY_PROFILES
@@ -97,6 +98,8 @@ PROFILES = {
                         "Try the Channel Rack, Playlist or Mixer."),
     "studioone": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                                "Try the arrangement or console."),
+    "virtualdj": ReviewProfile(VDJ_SECTIONS, "dmbo", "D decks and playback, M mixer and effects, B browser and library, O other.",
+                              "Use the Kasa VirtualDJ bridge for live deck state; visible text cannot establish playback state."),
     "cakewalk": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                                "Try opening Track view with Alt 1 or the Inspector with I."),
     "reaper": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
@@ -161,6 +164,14 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
     """Categories are navigation aids only. Never turn an ambiguous label into a control name."""
     program = STUDIO_VISUAL_PROFILES.get(program, program)
     words = " ".join((*context, name)).casefold()
+    if program == "virtualdj":
+        for label in (name.casefold(), " ".join(context).casefold()):
+            for index, pattern in ((1, r"\b(mixer|fx|effects?|gain|volume|fader|crossfader|eq|filter|headphones?|cue mix)\b"),
+                                   (2, r"\b(browser|library|folders?|files?|playlist|search|history|side ?view)\b"),
+                                   (0, r"\b(deck|decks|play|pause|stop|cue|sync|bpm|tempo|pitch|loop|hot ?cue|position|timecode)\b")):
+                if re.search(pattern, label):
+                    return VDJ_SECTIONS[index]
+        return VDJ_SECTIONS[-1]
     if program in SPECIAL_PROFILES:
         # These are optional task-oriented headings. Never infer actual customer data or
         # audio states, or identify the underlying vendor from a label.
@@ -211,6 +222,11 @@ def section_for(name: str, context: tuple[str, ...], program: str = "cubase", ro
         if role in (50012, 50020):
             return WORK_SECTIONS[3]
         return WORK_SECTIONS[4]
+    # Explicit plugin panel context keeps otherwise ambiguous parameter labels together.
+    # Never use this classification to infer a numeric scale or allow an adjustment.
+    if program in ("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "cakewalk") and re.search(
+            r"\b(fx|vst3?|aax|plug[ -]?ins?|effects? rack|device rack|inserts?)\b", " ".join(context).casefold()):
+        return RESOLVE_SECTIONS[2] if program == "resolve" else review_profile(program).sections[1]
     if program == "ableton":
         # Browser results may be named after instruments/effects; keep them in
         # the actual browser panel. Otherwise prefer the exposed control label.
@@ -389,6 +405,7 @@ class ReviewItem:
     explicit_blank: bool = False
     grid_key: tuple[int, ...] = ()
     grid_name: str = ""
+    linked_label: bool = False  # provider relationship, not the control’s own native name
 
     @property
     def section(self) -> str:
@@ -418,6 +435,8 @@ class ReviewItem:
         parts.append(label)
         if self.name:
             parts.append(role)
+        if self.linked_label:
+            parts.append("linked label")
         if self.value and self.value.casefold() != label.casefold():
             parts.append(self.value)
         # Zero is only supplied when the provider explicitly supplies ToggleState.
@@ -458,13 +477,13 @@ class ReviewItem:
             parts.append("focused")
         if not self.enabled:
             parts.append("unavailable")
-        elif not self.focusable or self.program in READ_ONLY_PROFILES:
+        elif not self.focusable or self.program in READ_ONLY_PROFILES or self.linked_label:
             parts.append("review only")
         return ", ".join(parts)
 
     @property
     def can_focus(self) -> bool:
-        if self.program in READ_ONLY_PROFILES:
+        if self.program in READ_ONLY_PROFILES or self.linked_label:
             return False
         return bool(self.key and self.enabled and self.focusable and self.name)
 

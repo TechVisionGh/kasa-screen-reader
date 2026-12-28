@@ -16,7 +16,7 @@ REQUIRED, VALID, DESCRIBED_BY = 30025, 30103, 30105
 GRID_ROW_SPAN, GRID_COLUMN_SPAN, GRID_CONTAINER = 30066, 30067, 30068
 BUSINESS_FIELD_ROLES = (50002, 50003, 50004, 50007, 50013, 50015, 50016, 50025, 50029)
 ITEM_STATUS, EXPAND_STATE = 30026, 30070
-MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE)
+MUSIC_PROPS = (ITEM_STATUS, EXPAND_STATE, LABELED_BY, AUTOMATION_ID)
 RANGE_READ_ONLY, RANGE_MIN, RANGE_MAX, RANGE_STEP = 30048, 30049, 30050, 30052
 TOGGLE_AVAILABLE = 30041
 SELECTION_ITEM_AVAILABLE, SELECTION_CONTAINER = 30036, 30080
@@ -173,7 +173,9 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
     top = root.BuildUpdatedCache(request)
     if not top:
         return [], False
-    names = _business_names(top, pid, valid) if business else {}
+    # For studio labels, reuse the same bounded, foreground-only identity index.
+    # A provider relationship can point to another process/window or hidden control.
+    names = _business_names(top, pid, valid) if business or music else {}
     entries = []
     visited = 0
     limited = False
@@ -196,6 +198,21 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
         read_only = required = data_valid = None
         descriptions = ()
         grid_key = ()
+        linked_label = False
+        if music and not business:
+            if _credential(el) or any(credential_label(part) for part in context):
+                return
+            if not name and role in (50000, 50002, 50003, 50004, 50013, 50015, 50016, 50025):
+                try:
+                    target = el.CachedLabeledBy
+                except Exception:
+                    target = None
+                if target:
+                    key = _related_key(target)
+                    label = names.get(key) if key and key != _key(_get(el, RUNTIME)) else None
+                    if not label or credential_label(label):
+                        return  # do not expose a value whose explicit label cannot be verified
+                    name, linked_label = label, True
         if business:
             # Never infer labels by adjacency or read from another window.
             if _credential(el) or any(credential_label(part) for part in context):
@@ -244,13 +261,13 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
             # Pro Tools and Resolve may expose useful clip names or timecode only as text.
             # Include those labels in known panel contexts, not arbitrary project prose.
             panel_label = (bool(name) and (program in WORK_PROFILES or program == "capcut" or
-                           (program in ("protools", "resolve", "ableton", "fl", "studioone", "reaper", "live_music") and
+                           (program in STUDIO_STATUS_PROFILES and
                             section_for(name, context, program, role) != review_profile(program).sections[-1])))
             if role != 50020 or focusable or value or status or panel_label:
                 toggle = _get(el, TOGGLE, explicit=True)
                 selected = _get(el, SELECTED, explicit=True)
                 numeric = None
-                if adjust and role == 50015 and name and enabled and focusable:
+                if adjust and not linked_label and role == 50015 and name and enabled and focusable:
                     numeric = NumericRange.from_provider(*(_get(el, prop, explicit=True) for prop in
                         (RANGE, RANGE_MIN, RANGE_MAX, RANGE_STEP, RANGE_READ_ONLY)))
                 timeline = None
@@ -265,8 +282,8 @@ def scan(reader, hwnd: int, pid: int, valid, *, limit=MAX_ITEMS, program="cubase
                                   focusable and program not in READ_ONLY_PROFILES and not (program in WORK_PROFILES and role in (50020, 50028, 50034, 50035, 50036)),
                                   _get(el, FOCUSED) is True, program,
                                   position, row_headers, column_headers, read_only, status, expand, numeric,
-                                  adjust and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True, timeline,
-                                  required, data_valid, descriptions, explicit_blank, grid_key, grid_name if grid_key else "")
+                                  adjust and not linked_label and role in (50000, 50002) and _get(el, TOGGLE_AVAILABLE, explicit=True) is True, timeline,
+                                  required, data_valid, descriptions, explicit_blank, grid_key, grid_name if grid_key else "", linked_label)
                 entries.append((item, el))
         # Keep meaningful ancestor names to distinguish e.g. two channels' Volume controls.
         next_context = context

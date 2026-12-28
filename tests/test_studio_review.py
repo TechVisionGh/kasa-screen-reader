@@ -116,7 +116,49 @@ class StudioReviewTests(unittest.TestCase):
             self.assertFalse(adapter.focus_item(reader, 100, 42, item, lambda: True))
         clip_title.SetFocus.assert_not_called()
         timecode.SetFocus.assert_not_called()
-        self.assertEqual(adapter.scan(reader, 100, 42, lambda: True)[0], [])
+        self.assertEqual([item.name for item, _ in adapter.scan(reader, 100, 42, lambda: True)[0]], ["00:01:02:03"])
+
+    def test_all_daw_profiles_read_explicit_linked_plugin_parameters_without_actions(self):
+        for program in ("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "cakewalk", "virtualdj"):
+            with self.subTest(program=program):
+                label = Element(1, "Cutoff frequency", 50020, focusable=False)
+                slider = Element(2, "", 50015, labeled_by=label, range=440, range_min=20,
+                                 range_max=20000, range_step=1, range_read_only=False)
+                reader, _ = reader_for(Element(3, "VST plug-in", 50026, label, slider))
+                items = [item for item, _ in adapter.scan(reader, 100, 42, lambda: True, program=program)[0]]
+                result = next(i for i in items if i.role == 50015)
+                self.assertIn("Cutoff frequency, slider, linked label, 440", result.speech())
+                self.assertIn("review only", result.speech())
+                self.assertFalse(result.can_focus)
+                self.assertFalse(result.can_adjust)
+                self.assertFalse(result.can_toggle)
+                self.assertFalse(adapter.focus_item(reader, 100, 42, result, lambda: True))
+                slider.SetFocus.assert_not_called()
+                slider.GetCurrentPattern.assert_not_called()
+
+    def test_studio_linked_label_rejects_foreign_hidden_duplicate_and_secret_targets(self):
+        for invalid in ("foreign", "hidden", "duplicate", "secret", "outside"):
+            label = Element(1, "Secret key" if invalid == "secret" else "Cutoff", 50020, focusable=False)
+            if invalid == "foreign": label.props[adapter.PID] = 99
+            if invalid == "hidden": label.props[adapter.OFFSCREEN] = True
+            slider = Element(2, "", 50015, labeled_by=label, range=440)
+            children = [slider] if invalid == "outside" else [slider, label]
+            if invalid == "duplicate": children.append(Element(1, "Duplicate", 50020))
+            reader, _ = reader_for(*children)
+            items = [item for item, _ in adapter.scan(reader, 100, 42, lambda: True, program="cubase")[0]]
+            self.assertFalse(any(i.role == 50015 for i in items), invalid)
+            slider.SetFocus.assert_not_called()
+            slider.GetCurrentPattern.assert_not_called()
+
+    def test_virtualdj_fallback_review_never_adjusts_decks(self):
+        label = Element(1, "BPM", 50020, focusable=False)
+        mixer = Element(2, "Crossfader", 50015, range=0, range_min=-1, range_max=1, range_step=.1, range_read_only=False)
+        reader, _ = reader_for(Element(3, "Deck 1", 50026, label), mixer)
+        items = [item for item, _ in adapter.scan(reader, 100, 42, lambda: True, program="virtualdj")[0]]
+        self.assertEqual([i.section for i in items], ["Decks and playback", "Mixer and effects"])
+        self.assertFalse(any(i.can_adjust or i.can_toggle for i in items))
+        from kasa_sr.apps.studio_review import STUDIO_VISUAL_PROFILES
+        self.assertEqual(STUDIO_VISUAL_PROFILES["virtualdj_visual"], "virtualdj")
 
     def test_deadline_reports_once_and_only_a_new_success_recovers(self):
         from kasa_sr.core.watchdog import WatchdogHealth
@@ -199,6 +241,27 @@ class StudioReviewTests(unittest.TestCase):
                 self.assertNotIn(key, im.profile_keys)
                 self.assertEqual(im.bindings[canonical_gesture("Kasa+Alt+J")].command,
                                  "open_community")
+
+    def test_native_daw_keys_are_not_remapped_by_profiles(self):
+        from kasa_sr.apps.studio import PROGRAMS
+        from kasa_sr.core.models import AccessibleNode, Role
+        from test_profile_application_keys import runtime
+        names = {"cubase": "Cubase15", "fl": "FL64", "protools": "ProTools",
+                 "ableton": "Ableton Live 12", "studioone": "Studio One", "cakewalk": "SONAR",
+                 "resolve": "Resolve", "reaper": "REAPER", "capcut": "CapCut"}
+        for profile in ("standard", "classic", "navigator"):
+            for layout in ("desktop", "laptop"):
+                for program in PROGRAMS:
+                    if program.key == "virtualdj":
+                        continue  # its opt-in guarded two-deck workflow has separate tests
+                    app = names[program.key]
+                    rt = runtime(profile, AccessibleNode("a", "Track", Role.LIST_ITEM, app))
+                    rt.sr.input_manager.apply_profile(profile, layout)
+                    rt.mode = "app"
+                    with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+                        for key in ("space", "up", "down", "left", "right", "ctrl+s", "ctrl+tab", "f3", "f5", "f6", "f7", "f9", "shift+tab"):
+                            self.assertIsNone(rt._app_key(key), (profile, layout, app, key))
+                            self.assertFalse(rt.sr.input_manager.is_bound(key), (profile, layout, app, key))
 
     def test_request_is_scoped_and_cancels_protected(self):
         from kasa_sr.platform_win.runtime import WindowsRuntime
@@ -501,7 +564,7 @@ class StudioReviewTests(unittest.TestCase):
                  ("excel", "office", "Excel"), ("SAPLOGON.exe", "workplace", "Window"),
                  ("CRMClient", "workplace", "Window"), ("reaper.exe", "reaper", "REAPER"),
                  ("Ableton Live 12 Suite", "ableton", "Ableton Live"), ("FL64", "fl", "FL Studio"),
-                 ("Studio One", "studioone", "Studio One"), ("CapCut", "capcut", "CapCut"))
+                 ("Studio One", "studioone", "Studio One"), ("VirtualDJ64.exe", "virtualdj", "VirtualDJ"), ("CapCut", "capcut", "CapCut"))
         for name, program, title in names:
             with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=100), \
                  patch("kasa_sr.platform_win.uia_adapter.foreground_process_id", return_value=42), \
