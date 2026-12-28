@@ -1106,7 +1106,7 @@ between edits, I and O set in and out, C is the razor, V the selection tool.
 ## 19. Kasa Browser keys
 
 Kasa Browser is Kasa's own web browser. Open it from the desktop or the Start menu. All the browse mode
-keys in section 7 work in it too.
+keys in section 7 work in it too. Open Kasa Academy with Kasa+F1 and choose **Kasa Browser and accessible media** for separate browser-specific lessons, guided exercises and quizzes.
 
 **Tabs and pages**
 
@@ -1128,6 +1128,9 @@ keys in section 7 work in it too.
 | Ctrl+D | Save a bookmark for the current regular website. |
 | Ctrl+Shift+B | Open, search, import, export or remove bookmarks. |
 | Ctrl+Shift+A | Search open tabs and switch to a matching tab. |
+| Ctrl+F | Open the accessible Find on page window. Enter a term and press Find. |
+| F3, Shift+F3 | Next or previous match while the Kasa Find window is open. |
+| Ctrl+Alt+R | Open a simplified, read-only text snapshot of the current page. |
 | F8 | Download the video or audio on this page. |
 | Ctrl+J | Downloads list. |
 | Ctrl+O | Open a document (Word, Excel, CSV, EPUB, RTF, web page or text) as an easy page to read. |
@@ -1140,6 +1143,8 @@ When Restore tabs at startup is on, the selected tab starts first. Other saved t
 **Browser extensions.** In Extensions (Ctrl+Shift+X), enter or browse to a trusted unpacked Chromium extension folder containing `manifest.json`. Read the permission preview before installing. The list reports installed extensions and whether they are enabled; use Enable or disable selected, Remove selected, or Refresh. Compatible extensions may run immediately after installation and can potentially inspect websites and browser documents. Keep the source folder available, and disable unneeded extensions before handling sensitive information. Chrome/Edge store installation, arbitrary Firefox add-ons, toolbar popups, and all extension APIs are not guaranteed. Kasa Player runs in a separate extension-free web profile.
 
 **Bookmarks and low vision.** Save a bookmark with Ctrl+D. Query strings and fragments are excluded unless you explicitly choose to keep them; internal document addresses and URLs with embedded credentials are not saved. Ctrl+Shift+B opens the searchable bookmarks list and HTML import/export (standard browser bookmark exports, up to 500 bookmarks). Import does not execute or open any website. Ctrl+Shift+A searches open tabs by title or host without loading unselected tabs. The Large browser controls checkbox increases the size of the main browser toolbar, tab labels and status text and is remembered locally. Page zoom remains separate; Windows system contrast settings still apply to native controls.
+
+**Reading view and website appearance.** Ctrl+Alt+R opens a local native text snapshot of the visible main content (or the page body). It retains visible heading labels and text, omits hidden material and form controls, and reports when its bounded snapshot is truncated. It does not include images, interactive fields, frames, or guarantee complete article extraction. Choose reader text size or system/white-on-black/yellow-on-black/black-on-white contrast; Escape returns to the original site. No page content is uploaded or written to a reader file. Ctrl+F or the Find on page button opens native WebView2 search with match count, case sensitivity, and previous/next; F3 and Shift+F3 navigate matches while Find is open, and closing Find stops the search. Website appearance lets the user request the Windows, light, or dark color scheme for compatible sites and browser dialogs; websites may ignore that preference. The original page and native zoom remain available.
 
 **Downloads list** (Ctrl+J)
 
