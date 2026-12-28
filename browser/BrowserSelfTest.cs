@@ -20,6 +20,7 @@ internal static class BrowserSelfTest
                 VerifySession(directory);
                 VerifyTabNavigation();
                 VerifyBrowserAccessibilityControls();
+                VerifyBookmarks(directory);
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -28,6 +29,7 @@ internal static class BrowserSelfTest
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
                 Record("Browser accessibility controls verified deferred tab placeholders, bounded zoom and in-memory closed-tab recovery.");
                 Record("Page outline focus, dynamic label recovery and local extension install, disable, enable and removal verified.");
+                Record("Bookmarks verified local persistence, duplicate handling, privacy and safe HTML import/export.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -94,6 +96,44 @@ internal static class BrowserSelfTest
                 throw new InvalidOperationException("Closed tabs did not reopen in reverse order.");
         if (history.Take() is not null)
             throw new InvalidOperationException("Closed-tab history exceeded its limit.");
+    }
+
+    private static void VerifyBookmarks(string directory)
+    {
+        var store = new BrowserBookmarks(Path.Combine(directory, "bookmarks-test"));
+        var safe = BrowserBookmarks.SafeUrl("https://example.com/article?token=secret#private", false);
+        if (safe != "https://example.com/article"
+            || BrowserBookmarks.SafeUrl("https://user:secret@example.com/", true) is not null
+            || BrowserBookmarks.SafeUrl("javascript:alert(1)", true) is not null
+            || BrowserBookmarks.SafeUrl("https://kasa-documents.invalid/private.html", true) is not null)
+            throw new InvalidOperationException("Bookmark URL privacy or scheme validation failed.");
+        if (store.Add([new("First", safe!), new("Duplicate", safe!), new("Unsafe", "file:///C:/secret")]) != 1
+            || store.Read().Length != 1 || store.Read()[0].Title != "First")
+            throw new InvalidOperationException("Bookmark storage did not deduplicate or reject unsafe addresses.");
+        string source = Path.Combine(directory, "import-bookmarks.html");
+        File.WriteAllText(source, """
+            <!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <DL><p>
+            <DT><A HREF="https://example.com/other?q=one&amp;second=two#part">Second &amp; third</A>
+            <DT><A HREF="javascript:alert(1)">Unsafe</A>
+            <DT><A HREF="https://example.com/article">Duplicate</A>
+            </DL><p>
+            """);
+        var imported = BrowserBookmarks.ImportHtml(source, false);
+        if (imported.Length != 2 || imported[0].Url != "https://example.com/other" || imported[0].Title != "Second & third"
+            || store.Add(imported) != 1 || store.Read().Length != 2)
+            throw new InvalidOperationException("Bookmark import did not respect privacy and deduplication.");
+        var exact = BrowserBookmarks.ImportHtml(source, true);
+        if (!exact[0].Url.Contains("?q=one&second=two#part"))
+            throw new InvalidOperationException("Explicit preservation of URL parameters failed.");
+        string export = Path.Combine(directory, "export-bookmarks.html");
+        BrowserBookmarks.ExportHtml(export, store.Read());
+        if (BrowserBookmarks.ImportHtml(export, true).Length != 2
+            || !File.ReadAllText(export).Contains("Second &amp; third"))
+            throw new InvalidOperationException("Bookmark HTML export did not safely round trip.");
+        store.Remove(safe!);
+        if (store.Read().Length != 1 || new BrowserBookmarks(Path.Combine(directory, "bookmarks-test")).Read().Length != 1)
+            throw new InvalidOperationException("Bookmark removal was not durable.");
     }
 
     private static void VerifySession(string directory)
