@@ -1,6 +1,6 @@
 {
-  "version": "0.57.11",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.11/KasaSetup-0.57.11-x64.exe",
-  "sha256": "d359ca536a17402ff2c6a5e169f7b6baa0f29fa2728502271d92690a7df87fa2",
-  "notes": "Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged."
+  "version": "0.57.12",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.12/KasaSetup-0.57.12-x64.exe",
+  "sha256": "f882ed5a03ae63aa1aa98917979a90f895759b2b6337989b4b6f757675243e52",
+  "notes": "REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls."
 }
