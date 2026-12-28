@@ -19,12 +19,14 @@ internal static class BrowserSelfTest
             {
                 VerifySession(directory);
                 VerifyTabNavigation();
+                VerifyBrowserAccessibilityControls();
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
                 await Verify(view, directory);
                 Record("WebView2 verified missing-label recovery, control focus, and ad settings on local pages.");
                 Record("Tab session verified safe URL storage, selected-tab restoration, and exclusive writes.");
+                Record("Browser accessibility controls verified deferred tab placeholders, bounded zoom and in-memory closed-tab recovery.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -63,6 +65,34 @@ internal static class BrowserSelfTest
         if (state.CanUpdateAddress(true, true) || state.CanUpdateAddress(false, false)
             || !state.CanUpdateAddress(true, false))
             throw new InvalidOperationException("A background tab or load could overwrite the address draft.");
+    }
+
+    private static void VerifyBrowserAccessibilityControls()
+    {
+        // Restoring even many saved tabs must not create any WebView2 controls for unselected tabs.
+        using var tabs = new TabControl();
+        for (int i = 0; i < 20; i++)
+            tabs.TabPages.Add(BrowserWindow.CreateDeferredTab($"https://site{i}.invalid/page"));
+        foreach (TabPage tab in tabs.TabPages)
+            if (tab.Controls.Count != 0 || tab.Tag is not BrowserWindow.TabState { Deferred: true, Ready: false })
+                throw new InvalidOperationException("Restored tab eagerly started a browser view.");
+        using var blank = BrowserWindow.CreateDeferredTab(null);
+        if (blank.Tag is not BrowserWindow.TabState { Address: null, Deferred: true })
+            throw new InvalidOperationException("A new deferred tab is not blank.");
+        if (BrowserWindow.NextZoom(100, 25) != 125 || BrowserWindow.NextZoom(300, 25) != 300
+            || BrowserWindow.NextZoom(50, -25) != 50 || BrowserWindow.NextZoom(250, 0) != 100)
+            throw new InvalidOperationException("Page zoom bounds or reset failed.");
+        var history = new ClosedTabHistory();
+        history.Remember("file:///C:/private.txt");
+        history.Remember("https://user:secret@site.invalid/");
+        if (history.Take() is not null)
+            throw new InvalidOperationException("Closed-tab history retained unsafe URLs.");
+        for (int i = 0; i < 21; i++) history.Remember($"https://site.invalid/{i}?q=value");
+        for (int i = 20; i >= 1; i--)
+            if (history.Take() != $"https://site.invalid/{i}?q=value")
+                throw new InvalidOperationException("Closed tabs did not reopen in reverse order.");
+        if (history.Take() is not null)
+            throw new InvalidOperationException("Closed-tab history exceeded its limit.");
     }
 
     private static void VerifySession(string directory)

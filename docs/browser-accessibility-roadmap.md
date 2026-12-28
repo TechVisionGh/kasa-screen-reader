@@ -1,0 +1,18 @@
+# Kasa Browser accessibility engineering roadmap
+
+The goal is independent use, with choice rather than dependence on a particular product. Changes must preserve site security, native web behavior, screen reader responsiveness and low-end-device performance.
+
+## Batch 1: browser performance and keyboard basics
+- Restore saved tabs as lightweight placeholders and initialize only the selected page. Preserve selection, session privacy, pending user navigation and retry behavior.
+- Offer window-local, bounded closed-tab recovery and native page zoom (50–300%, reset). Keep the existing screen reader profiles and normal web keyboard commands intact.
+- Test startup, rapid tab switching, address entry while a page starts, closing a loading tab, failed renderer recovery, screen reader speech, and high-DPI/low-vision usability on Windows x64. Compare cold/warm start, time to usable address bar, time to first speech, input-to-feedback latency and memory with the previous version. Do not claim a speed win until measurements exist.
+
+## Next batches
+1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
+2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
+3. Extension manager: verify WebView2 runtime support, import compatible unpacked Chromium extensions with explicit permission review and enable/disable/remove controls. Never copy entire Chrome/Edge profiles, authentication tokens, passwords or cookies. Keep shared browser/player engine options consistent; test compatibility and startup cost.
+4. Deaf and hard-of-hearing access: opt-in speech-to-text captions and transcripts, caption appearance and keyboard controls, visual alerts alongside sound, and text-based Kasa Assistant interaction. Preserve existing author captions and label generated captions.
+5. Sign-language access: support selectable author-provided interpreter video tracks or an accessible resizable interpreter window, with synchronized play/pause/seek and language labels. Partner with Deaf sign-language users, including Ghanaian Sign Language users, to validate functionality. Different sign languages are not interchangeable. AI sign translation or recognition is research, not a substitute for accurate interpretation; never claim reliable automated interpretation without language-specific validation. Camera use must be voluntary, permission-gated, and off by default.
+6. Accessible documents, OCR, image description and on-demand AI assistance; do not auto-submit forms, payments or share sensitive content without explicit confirmation. Protect downloads and isolate expensive processing.
+
+Release only an exact-tested x64 installer. Run automated Windows CI and real Windows acceptance tests. Keep this work separate from the in-flight Kasa Player release; no stable promotion without its existing verification process.

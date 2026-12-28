@@ -97,12 +97,15 @@ internal sealed class BrowserWindow : Form
     private DownloadsWindow? downloadsWindow;
     private bool starting = true;
     private bool reopening;
+    private readonly ClosedTabHistory closedTabs = new();
     internal sealed class TabState(string? address)
     {
         internal string? Address = address;
         internal bool RetryUsed;
         internal bool NeedsNewView;
         internal bool Ready;
+        internal bool Deferred;
+        internal int ZoomPercent = 100;
         internal string? PendingAddress;
         internal string? TakeInitialAddress(string? original)
         {
@@ -142,6 +145,10 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Export text", 10, () => SaveDocumentCopy(text: true)));
         toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
         toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
+        toolbar.Controls.Add(Button("Reopen closed tab", 15, ReopenClosedTab));
+        toolbar.Controls.Add(Button("Zoom out", 16, () => ChangeZoom(-25)));
+        toolbar.Controls.Add(Button("Zoom in", 17, () => ChangeZoom(25)));
+        toolbar.Controls.Add(Button("Reset page zoom", 18, () => ChangeZoom(0)));
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
         toolbar.Controls.Add(blockAds);
@@ -189,6 +196,7 @@ internal sealed class BrowserWindow : Form
             address.Text = state?.PendingAddress ?? state?.Address ?? "";
             address.Modified = false;
             UpdateTitle();
+            StartSelectedTab();
             SaveSession();
         };
         address.KeyDown += (_, e) =>
@@ -207,21 +215,25 @@ internal sealed class BrowserWindow : Form
                 _ = LoadAdFilters();
                 environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Data);
                 var previous = restoreTabs.Checked ? session.Read() : new TabSession.Snapshot([], 0);
+                if (IsDisposed || closing.IsCancellationRequested) return;
+                // Restore lightweight tab placeholders. No background web pages, processes or scripts
+                // should start until the user selects their tab.
                 foreach (var saved in previous.Addresses)
-                {
-                    if (IsDisposed || closing.IsCancellationRequested) return;
-                    await AddTab(saved);
-                }
+                    tabs.TabPages.Add(CreateDeferredTab(saved));
                 if (IsWebAddress(first) || tabs.TabCount == 0)
-                    await AddTab(first);
+                {
+                    var initial = CreateDeferredTab(first);
+                    tabs.TabPages.Add(initial);
+                    tabs.SelectedTab = initial;
+                }
                 else
                     tabs.SelectedIndex = Math.Min(previous.Selected, tabs.TabCount - 1);
-                if (IsDisposed || closing.IsCancellationRequested) return;
                 starting = false;
                 address.ReadOnly = false;
-                if (status.Text == "Starting Kasa Browser") status.Text = "Browser ready";
+                status.Text = "Browser ready";
                 SaveSession();
                 if (ActiveControl is null || address.Focused || tabs.ContainsFocus) address.Focus();
+                StartSelectedTab();
             }
             catch (Exception) when (IsDisposed || closing.IsCancellationRequested) { }
             catch (Exception)
@@ -247,6 +259,13 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.L: address.Focus(); address.SelectAll(); return true;
             case Keys.Control | Keys.T: _ = AddTab(null); return true;
             case Keys.Control | Keys.W: CloseTab(); return true;
+            case Keys.Control | Keys.Shift | Keys.T: ReopenClosedTab(); return true;
+            case Keys.Control | Keys.Oemplus:
+            case Keys.Control | Keys.Add: ChangeZoom(25); return true;
+            case Keys.Control | Keys.OemMinus:
+            case Keys.Control | Keys.Subtract: ChangeZoom(-25); return true;
+            case Keys.Control | Keys.D0:
+            case Keys.Control | Keys.NumPad0: ChangeZoom(0); return true;
             case Keys.Control | Keys.J: ShowDownloads(); return true;
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(null); return true;
             case Keys.Control | Keys.Shift | Keys.P: ShowPlayer(null); return true;
@@ -558,6 +577,58 @@ internal sealed class BrowserWindow : Form
         finally { downloadingMedia = false; }
     }
 
+    internal static TabPage CreateDeferredTab(string? location)
+    {
+        var destination = IsWebAddress(location) ? location : null;
+        var caption = destination is not null && Uri.TryCreate(destination, UriKind.Absolute, out var url)
+            ? url.Host : "New tab";
+        return new TabPage(caption) { Tag = new TabState(destination) { Deferred = true } };
+    }
+
+    private void StartSelectedTab()
+    {
+        if (starting || environment is null || closing.IsCancellationRequested
+            || tabs.SelectedTab is not { Tag: TabState { Deferred: true } state } tab) return;
+        // Claim the placeholder before any async call so rapidly switching tabs cannot start it twice.
+        state.Deferred = false;
+        _ = AddTab(state.Address, tab);
+    }
+
+    internal static int NextZoom(int current, int delta) =>
+        delta == 0 ? 100 : Math.Max(50, Math.Min(300, current + delta));
+
+    private void ChangeZoom(int delta)
+    {
+        if (tabs.SelectedTab?.Tag is not TabState state) return;
+        try
+        {
+            var view = ActiveView;
+            int current = state.Ready && !state.NeedsNewView && view is not null
+                ? (int)Math.Round(view.ZoomFactor * 100) : state.ZoomPercent;
+            int next = NextZoom(current, delta);
+            if (state.Ready && !state.NeedsNewView && view is not null)
+                view.ZoomFactor = next / 100.0;
+            state.ZoomPercent = next;
+            Announce($"Page zoom {next} percent.");
+        }
+        catch (Exception) { Announce("Could not change page zoom. Try again after the page opens."); }
+    }
+
+    private void ReopenClosedTab()
+    {
+        if (starting || environment is null)
+        {
+            Announce("Browser is still starting.");
+            return;
+        }
+        if (closedTabs.Take() is not { } location)
+        {
+            Announce("No recently closed tabs.");
+            return;
+        }
+        _ = AddTab(location);
+    }
+
     private void MoveTab(int step)
     {
         if (tabs.TabCount == 0) return;
@@ -588,7 +659,7 @@ internal sealed class BrowserWindow : Form
     {
         if (starting || !restoreTabs.Checked || !session.OwnsSession) return;
         var snapshot = TabSession.Capture(tabs.TabPages.Cast<TabPage>()
-            .Select(tab => (tab.Tag as TabState)?.Address), tabs.SelectedIndex);
+            .Select(tab => tab.Tag is TabState state ? state.PendingAddress ?? state.Address : null), tabs.SelectedIndex);
         if (!session.Write(snapshot)) status.Text = "Could not save open tabs.";
     }
 
@@ -632,7 +703,12 @@ internal sealed class BrowserWindow : Form
         }
         if (existing is not null && (existing.IsDisposed || !tabs.TabPages.Contains(existing))) return;
         var tab = existing ?? new TabPage("New tab");
-        var state = new TabState(IsWebAddress(location) ? location : null);
+        var previous = existing?.Tag as TabState;
+        var state = new TabState(IsWebAddress(location) ? location : null)
+        {
+            ZoomPercent = previous?.ZoomPercent ?? 100,
+            PendingAddress = previous?.PendingAddress
+        };
         tab.Tag = state;
         if (existing is not null)
         {
@@ -810,6 +886,9 @@ internal sealed class BrowserWindow : Form
                     + "const s = document.createElement('style'); s.id = 'kasa-adguard'; s.textContent = "
                     + JsString(css) + "; (document.head || document.documentElement).appendChild(s); })()");
             }
+            // Native page zoom, not CSS injection. Keep the requested zoom on newly opened or recovered views.
+            try { view.ZoomFactor = state.ZoomPercent / 100.0; }
+            catch (Exception) { /* Zoom must not prevent the page from opening. */ }
             state.Ready = true;
             string? target = state.TakeInitialAddress(location);
             if (IsWebAddress(target)) core.Navigate(target!);
@@ -826,9 +905,12 @@ internal sealed class BrowserWindow : Form
             else
             {
                 state.NeedsNewView = true;
+                state.Ready = false;
+                tab.Controls.Remove(view);
                 view.Dispose();
             }
-            if (selected) Announce("Could not initialize a browser tab. Try opening it again.");
+            if (selected) Announce(existing is null ? "Could not initialize a browser tab. Try opening it again."
+                : "Could not initialize this tab. Press F5 to retry.");
         }
     }
 
@@ -996,6 +1078,7 @@ internal sealed class BrowserWindow : Form
     private void CloseTab()
     {
         if (tabs.SelectedTab is not { } tab) { Close(); return; }
+        if (tab.Tag is TabState state) closedTabs.Remember(state.PendingAddress ?? state.Address);
         tabs.TabPages.Remove(tab);
         tab.Dispose();
         SaveSession();
@@ -1013,5 +1096,28 @@ internal sealed class BrowserWindow : Form
         }
         catch (IOException) { status.Text = "Could not save the browser setting."; }
         catch (UnauthorizedAccessException) { status.Text = "Could not save the browser setting."; }
+    }
+}
+
+/// <summary>Window-local recovery only: no browsing history or sensitive query strings are written to disk.</summary>
+internal sealed class ClosedTabHistory
+{
+    private const int Limit = 20;
+    private readonly List<string> entries = new();
+
+    internal void Remember(string? location)
+    {
+        if (location is null || location.Length > 8192 || !Uri.TryCreate(location, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)) return;
+        entries.Add(location);
+        if (entries.Count > Limit) entries.RemoveAt(0);
+    }
+
+    internal string? Take()
+    {
+        if (entries.Count == 0) return null;
+        var last = entries[entries.Count - 1];
+        entries.RemoveAt(entries.Count - 1);
+        return last;
     }
 }
