@@ -362,6 +362,7 @@ _WEB = (
         "address like ghana.gov.gh or words to search for, and press Enter.",
         "Alt plus Left Arrow goes back to the page before. Control plus T opens a new tab, Control plus W closes the "
         "tab, and Control plus Tab moves between tabs. Kasa plus F11 lists the tabs you have open.",
+        "For Kasa Browser-specific tools and shortcuts, take the separate Kasa Browser and accessible media course in this Academy.",
     ), "Control plus L for the address, Alt plus Left to go back.",
         quiz=(Q("Which keys take you to the address bar?", "Control plus L", "Control plus A", "Alt plus D twice",
                 why="L for location.", at=0),
@@ -405,6 +406,191 @@ _WEB = (
     ), "On search results, H moves from result to result.",
         quiz=(Q("On a search results page, which key moves from one result to the next?", "H", "K", "Tab",
                 why="Each result title is a heading.", at=0),)),
+)
+
+# ------------------------------------------------------------------------- Kasa Browser and accessible media
+# Keep these unit IDs stable: adding this separate course must not invalidate the general web course or old certificates.
+_BROWSER = (
+    Unit("kb-01", "Opening Kasa Browser and getting around", (
+        "Open Kasa Browser from the Windows Start menu or its desktop shortcut. The browser has an address box, "
+        "a toolbar, a tab list, and the web page. Control plus L selects the address; type the website address "
+        "or a search and press Enter. F6 and Shift plus F6 move between the browser areas.",
+        "Control plus T opens a new tab, Control plus W closes it, and Control plus Tab or Control plus Shift plus "
+        "Tab moves between tabs. Alt plus Left Arrow goes back; F5 reloads the page. If Restore tabs at startup "
+        "is enabled, only the selected saved tab loads first. The remaining saved tabs load when you select them.",
+        "Try opening two ordinary websites, switch between them, then close one and press Control plus Shift plus T "
+        "to reopen it. Recently closed tabs are remembered only in the current window. Use the Reopen closed tab "
+        "button if the shortcut is not received from the page."
+    ), "Control plus L for the address; Control plus Shift plus T reopens a closed web tab.",
+        quiz=(Q("Which shortcut reopens a recently closed tab in Kasa Browser?", "Control plus Shift plus T",
+                "Control plus T", "Control plus W", why="It reopens the most recently closed web tab in this window."),
+              Q("When saved tabs are restored, which ones load first?", "The selected tab", "All tabs at once",
+                "Only the last closed tab", why="Unselected saved tabs load when selected.", at=1))),
+    Unit("kb-02", "Finding and navigating page content", (
+        "Kasa's usual browse-mode quick keys still work: H for headings, B for buttons, and D for landmarks. "
+        "In Kasa Browser, F9 opens Page controls, Control plus F9 opens Form fields, and Control plus Shift plus "
+        "F9 opens the searchable page outline of visible headings and landmarks.",
+        "In the outline, type a heading or landmark name. Press Down Arrow to enter the matching list, choose an "
+        "item, and press Enter to focus it. The outline does not click it. If the website changes while you "
+        "search, open the outline again. It covers the main document, not every embedded frame.",
+        "For native page search, press Control plus F, enter a word, and press Find. Listen for the match count. "
+        "F3 and Shift plus F3 move between matches while Find is open. The Previous and Next buttons are also "
+        "available. Escape or Close ends the search. The screen reader's own find is a separate command."
+    ), "Control plus Shift plus F9 for the outline; Control plus F for browser Find.",
+        quiz=(Q("Does choosing a heading in the page outline activate a button?", "No, it moves focus",
+                "Yes, it submits the form", "Yes, it closes the page", why="The outline is focus-only."),
+              Q("Which command opens the accessible form field review?", "Control plus F9", "Control plus T",
+                "Control plus Shift plus T", why="Form fields surfaces required fields and errors.", at=2))),
+    Unit("kb-03", "Recovering missing labels and safe forms", (
+        "Kasa Browser can recover missing control labels when the site provides a useful tooltip or image label. "
+        "The Recover missing control labels checkbox turns this feature on or off. It does not invent a name "
+        "when the site gives no reliable information.",
+        "Open Page controls with F9 to inspect buttons and other controls. If you know the correct name for an "
+        "unnamed control, use the label-editing option and save the correction for that page. Do not label "
+        "unknown controls as payment or submit buttons just by guessing.",
+        "Control plus F9 reviews form fields and their errors, requirements and guidance. Select a field to move "
+        "focus to it, then use ordinary typing and Tab. Check the destination, price and details yourself before "
+        "submitting. Never share your PIN or one-time code."
+    ), "Use page controls to inspect; use form fields to review without submitting.",
+        quiz=(Q("What should you do if a button has no reliable name?", "Inspect it and label it only when you know its purpose",
+                "Guess that it pays", "Click it until something happens", why="A guessed label can cause a wrong action."),
+              Q("Does the field review submit your form?", "No", "Yes", "Only for banking", why="The user submits intentionally.", at=1))),
+    Unit("kb-04", "Bookmarks, migration and searching tabs", (
+        "Control plus D saves a bookmark for the current regular website. Review its name and address. By default "
+        "Kasa removes URL query strings and fragments; you can keep them if needed, but they may contain private data.",
+        "Control plus Shift plus B opens the bookmark manager. Search by name or host, open a result in a new tab "
+        "or remove it. Use Import HTML bookmarks to bring in a bookmark export from another browser, or Export HTML "
+        "bookmarks to save a portable copy. Imports do not automatically open websites, and the saved limit is 500.",
+        "Control plus Shift plus A searches all open tabs by title or host. Type a search, select a result, and "
+        "press Enter to switch without loading other inactive tabs."
+    ), "Control plus D saves; Control plus Shift plus B manages; Control plus Shift plus A searches tabs.",
+        quiz=(Q("Which shortcut opens the bookmark manager?", "Control plus Shift plus B", "Control plus D",
+                "Control plus Shift plus A", why="The bookmark manager also offers HTML import and export.", at=1),
+              Q("Why can you remove query strings from a bookmark?", "They may contain private information",
+                "To disable the browser", "To install extensions", why="Some addresses contain tokens or private parameters."))),
+    Unit("kb-05", "Extensions and browsing safely", (
+        "Control plus Shift plus X opens Kasa Browser's extension manager. For a compatible unpacked Chromium "
+        "extension, browse to its folder containing manifest.json. Read the name, version, declared permissions "
+        "and security warning before choosing Install trusted extension.",
+        "The manager lets you enable, disable, remove and refresh installed extensions. Keep the source folder "
+        "available. Extensions with broad permissions can read or change websites, including browser documents; "
+        "disable them before handling sensitive information. Do not import a whole Chrome or Edge profile.",
+        "Kasa supports compatible unpacked extensions, not every Chrome, Edge or Firefox extension or store feature. "
+        "If one cannot install or run, remove it or use an alternative. Kasa Player uses a separate extension-free "
+        "profile. Site permissions, unsafe-download warnings and certificate checks still apply."
+    ), "Install only trusted extensions after reading the permissions.",
+        quiz=(Q("Which extension should you install?", "A trusted compatible extension whose permissions you reviewed",
+                "Every extension offered by a website", "Any folder without a manifest", why="Extensions may read sensitive web content."),
+              Q("Can Kasa guarantee every Chrome or Firefox extension works?", "No", "Yes", "Only at night",
+                why="Support depends on WebView2 and the extension APIs.", at=1))),
+    Unit("kb-06", "Reading view and low-vision settings", (
+        "Press Control plus Alt plus R or choose Reading view to open a local simplified snapshot of visible page "
+        "text. Read with the arrow keys, select or copy text, and press Escape to return to the original site. "
+        "The snapshot has heading labels and excludes hidden material, forms, images and frames. If it reaches "
+        "its limit, it tells you to return to the original page for the rest.",
+        "Choose the reading text size and system, white on black, yellow on black, or black on white contrast. "
+        "In the browser, use Control plus Plus, Control plus Minus and Control plus Zero to enlarge, reduce or "
+        "reset page zoom. The Large browser controls checkbox enlarges toolbar, tab and status text.",
+        "Choose Website appearance to request Windows, light or dark colors for supported sites. Some sites "
+        "ignore this preference. Page zoom and native Windows high contrast remain separate. The reading view "
+        "does not upload page content to AI or automatically save it to a file."
+    ), "Reading view is a local snapshot, not a replacement for interactive pages.",
+        quiz=(Q("How do you reset browser page zoom?", "Control plus Zero", "Control plus W", "Control plus T",
+                why="Zero resets the page zoom to 100 percent.", at=2),
+              Q("Can you fill a form directly in reading view?", "No, return to the original page", "Yes",
+                "Only if you zoom", why="Reading view is intentionally read-only."))),
+    Unit("kb-07", "Downloads, documents and media", (
+        "Control plus J opens Downloads. Check the download name and progress before opening files. Control plus O "
+        "opens supported documents, and F9 lets you inspect accessible page controls. For your own or otherwise "
+        "authorized media, the browser's download and conversion controls are available where the site allows them.",
+        "Control plus Shift plus P opens Kasa Player; Control plus Shift plus M opens the converter. In File "
+        "Explorer you can use Open with and select Kasa Player without changing the default player.",
+        "In Kasa Player, Control plus Shift plus C loads an SRT or VTT caption or audio-description file. "
+        "Control plus Shift plus S extracts an available embedded text subtitle track, S toggles spoken captions, "
+        "and Control plus T opens the transcript. Generate speech captions uses installed Windows speech "
+        "recognition locally and can make mistakes. It transcribes speech; it does not automatically describe "
+        "visual scenes or interpret sign language."
+    ), "Use accurate authored captions or descriptions where available; generated speech captions are approximate.",
+        quiz=(Q("Which key opens the transcript in Kasa Player?", "Control plus T", "Control plus F9",
+                "Control plus Shift plus B", why="The transcript lets you review timed cues.", at=1),
+              Q("Do generated speech captions describe every visual scene?", "No", "Yes", "Only with headphones",
+                why="Speech captions transcribe audio; audio description explains visual content."))),
+    Unit("kb-08", "Browser captions and descriptions", (
+        "When a website provides HTML audio or video, press Control plus Alt plus M or choose Media accessibility. "
+        "Select the media item and read the provided text tracks, their kind, language and mode. Choose Show "
+        "selected track to display available captions or subtitles; Turn off selected track disables only that track.",
+        "Some tracks are descriptions rather than speech captions. Their text may be reviewed in the transcript; "
+        "the browser does not create spoken descriptions from an unlabelled visual scene. Some sites use embedded "
+        "players or custom captions that Kasa cannot reach; use the site's own controls when available.",
+        "These are author-provided tracks, not automatically generated live captions. Kasa Player can separately "
+        "generate approximate speech captions for suitable local media."
+    ), "Use a site's own authored text track when it is available.",
+        quiz=(Q("Which command opens browser Media accessibility?", "Control plus Alt plus M",
+                "Control plus Shift plus M", "Control plus F9", why="Media accessibility lists available HTML media tracks."),
+              Q("Does this browser feature generate live captions automatically?", "No", "Yes", "Only with dark mode",
+                why="It exposes available author-provided tracks.", at=1))),
+    Unit("kb-09", "Reviewing a timed transcript", (
+        "In Media accessibility, select a media item and a text track, then choose Open transcript. The list contains "
+        "up to the first 500 available timed cues. Arrow through the entries and read their times and text.",
+        "Choose Seek to selected cue to move the media to that time. This does not automatically start playback. "
+        "If the site restricts the track or only provides image captions, there may be no text transcript. "
+        "Closing the transcript returns you to the original page."
+    ), "Choose a transcript cue to seek, without automatically starting playback.",
+        quiz=(Q("What does Seek to selected cue do?", "Moves to the cue time", "Pays for a video",
+                "Starts automatic sign translation", why="Seeking changes the media position only."),)),
+    Unit("kb-10", "Using a provided sign-language interpreter video", (
+        "Some sites provide an actual interpreter video separately from the main video. When both are visible "
+        "HTML video elements in the current page and have known durations, select the main video in Media "
+        "accessibility and choose Sync a site-provided interpreter video.",
+        "Select the separate interpreter video yourself. Kasa attempts to match its position, playback and rate "
+        "to the main video and mutes the companion while synchronized. If playback is blocked, start the companion "
+        "using the website. Stop interpreter sync ends the pairing and restores the companion audio setting and rate.",
+        "The site must provide the correct interpretation. American Sign Language, Ghanaian Sign Language, British "
+        "Sign Language and other languages are distinct. Kasa neither identifies nor translates sign language "
+        "through this feature. A resizable independent interpreter window and automatic interpretation are future work."
+    ), "Synchronize a real interpreter video; never assume sign languages are interchangeable.",
+        quiz=(Q("Can this feature generate American or Ghanaian Sign Language from speech?", "No",
+                "Yes, automatically", "Yes, with a dark theme", why="Only real interpreter video supplied on the page is synchronized."),
+              Q("How do you end synchronized playback?", "Stop interpreter sync", "Delete your browser profile",
+                "Turn off Windows", why="This restores the companion's audio setting and rate.", at=1))),
+
+    Unit("kb-11", "Opt-in browsing history", (
+        "Control plus H opens Kasa's local browsing history. Recording is off by default. Choose Enable local "
+        "history only if you want successful active-tab website addresses remembered on this computer.",
+        "The local list stores recent website addresses, not their page titles, query strings or fragments. "
+        "A website path can still be private. Search the list, open an entry in a new tab, remove a selected "
+        "entry or clear the local history.",
+        "Disable and clear local history turns recording off and deletes its saved list. WebView2's browsing "
+        "profile, cookies and other site data are separate; this setting is not private or incognito browsing."
+    ), "Local history is optional, and does not make browsing anonymous.",
+        quiz=(Q("Is Kasa's local history enabled by default?", "No", "Yes", "Only on Mondays",
+                why="You explicitly decide whether to store local history."),
+              Q("Does turning local history off delete website cookies?", "No", "Yes", "Only in WhatsApp",
+                why="WebView2 profile data is separate.", at=1))),
+    Unit("kb-12", "Choosing your search engine", (
+        "Choose Search engine on the browser toolbar. Select Bing, Google or DuckDuckGo, then Apply. "
+        "This determines who receives search words entered in the address box.",
+        "Control plus L still selects the address. Type an ordinary website URL to open it directly, or enter "
+        "search words to send them to your chosen provider. Changing the search engine does not make you "
+        "anonymous or change a website's own search function."
+    ), "Select the search provider you trust; direct website addresses still open directly.",
+        quiz=(Q("Where are address-bar search terms sent?", "To the search provider you selected",
+                "Always to Kasa Academy", "To every provider at once", why="Only the chosen provider is used."),)),
+    Unit("kb-13", "Clearing selected browsing data", (
+        "Press Control plus Shift plus Delete or choose Clear browsing data. Select only what you want removed: "
+        "cached resources, cookies and site data, WebView2 browsing history, or Kasa local browsing history. "
+        "Read the confirmation before clearing.",
+        "Cookies and site data can include login sessions and offline website content. Clearing them may sign you "
+        "out. Open websites can recreate their data. Bookmarks, downloaded files and saved passwords are not "
+        "selected by this dialog, and the separate Kasa Player profile is not affected.",
+        "You can clear just the local history without removing cookies. If clearing fails, Kasa reports that "
+        "operation rather than assuming everything was deleted."
+    ), "Review the categories before clearing; keep the data you need.",
+        quiz=(Q("Which category can sign you out of sites?", "Cookies and site data", "Kasa local history",
+                "Bookmarks", why="Cookies often maintain your authenticated session."),
+              Q("Does Clear browsing data automatically select saved passwords?", "No", "Yes", "Only if you press Enter twice",
+                why="This dialog only offers specific categories.", at=2))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing
@@ -560,6 +746,8 @@ COURSES: Tuple[Course, ...] = (
     Course("ai", "Kasa AI and the assistant", "Intermediate",
            "AI descriptions, Kasa AI tasks, talking to Kasa, and Twi.", _AI),
     Course("safe", "Staying safe online", "Everyone", "Passwords, scams and privacy.", _SAFE),
+    Course("kasa-browser", "Kasa Browser and accessible media", "Intermediate",
+           "Kasa Browser navigation, forms, bookmarks, extensions, reading, low vision and media.", _BROWSER),
 )
 
 
