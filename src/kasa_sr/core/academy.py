@@ -554,6 +554,43 @@ _BROWSER = (
               Q("How do you end synchronized playback?", "Stop interpreter sync", "Delete your browser profile",
                 "Turn off Windows", why="This restores the companion's audio setting and rate.", at=1))),
 
+    Unit("kb-11", "Opt-in browsing history", (
+        "Control plus H opens Kasa's local browsing history. Recording is off by default. Choose Enable local "
+        "history only if you want successful active-tab website addresses remembered on this computer.",
+        "The local list stores recent website addresses, not their page titles, query strings or fragments. "
+        "A website path can still be private. Search the list, open an entry in a new tab, remove a selected "
+        "entry or clear the local history.",
+        "Disable and clear local history turns recording off and deletes its saved list. WebView2's browsing "
+        "profile, cookies and other site data are separate; this setting is not private or incognito browsing."
+    ), "Local history is optional, and does not make browsing anonymous.",
+        quiz=(Q("Is Kasa's local history enabled by default?", "No", "Yes", "Only on Mondays",
+                why="You explicitly decide whether to store local history."),
+              Q("Does turning local history off delete website cookies?", "No", "Yes", "Only in WhatsApp",
+                why="WebView2 profile data is separate.", at=1))),
+    Unit("kb-12", "Choosing your search engine", (
+        "Choose Search engine on the browser toolbar. Select Bing, Google or DuckDuckGo, then Apply. "
+        "This determines who receives search words entered in the address box.",
+        "Control plus L still selects the address. Type an ordinary website URL to open it directly, or enter "
+        "search words to send them to your chosen provider. Changing the search engine does not make you "
+        "anonymous or change a website's own search function."
+    ), "Select the search provider you trust; direct website addresses still open directly.",
+        quiz=(Q("Where are address-bar search terms sent?", "To the search provider you selected",
+                "Always to Kasa Academy", "To every provider at once", why="Only the chosen provider is used."),)),
+    Unit("kb-13", "Clearing selected browsing data", (
+        "Press Control plus Shift plus Delete or choose Clear browsing data. Select only what you want removed: "
+        "cached resources, cookies and site data, WebView2 browsing history, or Kasa local browsing history. "
+        "Read the confirmation before clearing.",
+        "Cookies and site data can include login sessions and offline website content. Clearing them may sign you "
+        "out. Open websites can recreate their data. Bookmarks, downloaded files and saved passwords are not "
+        "selected by this dialog, and the separate Kasa Player profile is not affected.",
+        "You can clear just the local history without removing cookies. If clearing fails, Kasa reports that "
+        "operation rather than assuming everything was deleted."
+    ), "Review the categories before clearing; keep the data you need.",
+        quiz=(Q("Which category can sign you out of sites?", "Cookies and site data", "Kasa local history",
+                "Bookmarks", why="Cookies often maintain your authenticated session."),
+              Q("Does Clear browsing data automatically select saved passwords?", "No", "Yes", "Only if you press Enter twice",
+                why="This dialog only offers specific categories.", at=2))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

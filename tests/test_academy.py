@@ -73,13 +73,14 @@ class Courses(unittest.TestCase):
 
     def test_kasa_browser_course_is_up_to_date(self):
         course = next(c for c in a.COURSES if c.id == "kasa-browser")
-        self.assertEqual([u.id for u in course.units[:10]], [f"kb-{i:02d}" for i in range(1, 11)])
+        self.assertEqual([u.id for u in course.units[:13]], [f"kb-{i:02d}" for i in range(1, 14)])
         self.assertTrue(all(u.quiz for u in course.units))
         spoken = " ".join(u.speech() for u in course.units)
         for command in ("Control plus Shift plus T", "Control plus Shift plus F9",
                         "Control plus Shift plus B", "Control plus Shift plus A",
                         "Control plus Shift plus X", "Control plus Alt plus R", "Control plus F",
-                        "Control plus Shift plus C", "Control plus Shift plus S", "Control plus Alt plus M"):
+                        "Control plus Shift plus C", "Control plus Shift plus S", "Control plus Alt plus M", "Control plus H",
+                        "Control plus Shift plus Delete"):
             self.assertIn(command, spoken)
         self.assertIn("not every Chrome, Edge or Firefox extension", spoken)
         self.assertIn("does not automatically describe", spoken)

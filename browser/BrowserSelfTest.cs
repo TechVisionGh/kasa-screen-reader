@@ -21,6 +21,7 @@ internal static class BrowserSelfTest
                 VerifyTabNavigation();
                 VerifyBrowserAccessibilityControls();
                 VerifyBookmarks(directory);
+                VerifyHistoryAndSearch(directory);
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -32,6 +33,7 @@ internal static class BrowserSelfTest
                 Record("Bookmarks verified local persistence, duplicate handling, privacy and safe HTML import/export.");
                 Record("Local reading view, native find match count, and WebView2 light/dark website preference verified.");
                 Record("Web media authored captions, timed transcript, explicit seek and site-provided interpreter synchronization verified.");
+                Record("Opt-in history, stale-visit invalidation, search provider and selected WebView2 site data clearing verified.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -98,6 +100,39 @@ internal static class BrowserSelfTest
                 throw new InvalidOperationException("Closed tabs did not reopen in reverse order.");
         if (history.Take() is not null)
             throw new InvalidOperationException("Closed-tab history exceeded its limit.");
+    }
+
+    private static void VerifyHistoryAndSearch(string directory)
+    {
+        var data=Path.Combine(directory,"history-test");
+        var history=new BrowserHistory(data);
+        if(history.Enabled || history.Generation() is not null)throw new InvalidOperationException("History recording must default off.");
+        history.Record("https://example.com/ignored",null,DateTime.UtcNow);
+        if(history.Read().Length!=0)throw new InvalidOperationException("History stored a visit without opt-in.");
+        history.SetEnabled(true);
+        var generation=history.Generation();
+        history.Record("https://example.com/article?secret=one#token",generation,DateTime.UtcNow);
+        history.Record("https://user:pass@example.com/",generation,DateTime.UtcNow);
+        history.Record("https://kasa-documents.invalid/local.html",generation,DateTime.UtcNow);
+        if(history.Read().Length!=1||history.Read()[0].Url!="https://example.com/article")
+            throw new InvalidOperationException("History stored an unsafe URL or retained query data.");
+        history.Clear();
+        history.Record("https://example.com/old-queued",generation,DateTime.UtcNow);
+        if(history.Read().Length!=0||history.Generation()==generation)
+            throw new InvalidOperationException("A cleared history was recreated by a stale visit.");
+        history.Record("https://example.com/new",history.Generation(),DateTime.UtcNow);
+        history.Remove("https://example.com/new");
+        if(history.Read().Length!=0)throw new InvalidOperationException("Could not remove history entry.");
+        generation=history.Generation();history.SetEnabled(false);
+        history.Record("https://example.com/after-opt-out",generation,DateTime.UtcNow);
+        if(history.Enabled||history.Read().Length!=0)throw new InvalidOperationException("History opt-out failed.");
+        var search=new BrowserSearchPreference(data);
+        if(search.Read()!="Bing")throw new InvalidOperationException("Default search provider changed.");
+        search.Write("DuckDuckGo");
+        if(new BrowserSearchPreference(data).Read()!="DuckDuckGo"
+            ||BrowserSearchPreference.SearchUrl("DuckDuckGo","A & B")!="https://duckduckgo.com/?q=A%20%26%20B"
+            ||BrowserSearchPreference.SearchUrl("Google","test")!="https://www.google.com/search?q=test")
+            throw new InvalidOperationException("Search choice was not persisted or query was not safely encoded.");
     }
 
     private static void VerifyBookmarks(string directory)
@@ -294,6 +329,7 @@ internal static class BrowserSelfTest
         await VerifyOutline(core, directory);
         await VerifyReadingAndFind(core, environment, directory);
         await VerifyWebMedia(core, directory);
+        await VerifyClearSiteData(core, directory);
         await VerifyExtensions(core, directory);
 
 
@@ -388,6 +424,17 @@ internal static class BrowserSelfTest
             await WaitUntil(core, "matchMedia('(prefers-color-scheme: light)').matches");
         }
         finally { core.Profile.PreferredColorScheme = before; }
+    }
+
+    private static async Task VerifyClearSiteData(CoreWebView2 core,string directory)
+    {
+        File.WriteAllText(Path.Combine(directory,"privacy.html"),"<!doctype html><title>Privacy test</title><p>Local fixture</p>");
+        await Navigate(core,"https://kasa-test.invalid/privacy.html");
+        await core.ExecuteScriptAsync("localStorage.setItem('kasa-test','local')");
+        await Expect(core,"localStorage.getItem('kasa-test') === 'local'");
+        await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllSite);
+        await Navigate(core,"https://kasa-test.invalid/privacy.html");
+        await Expect(core,"localStorage.getItem('kasa-test') === null");
     }
 
     private static async Task VerifyWebMedia(CoreWebView2 core, string directory)

@@ -83,6 +83,9 @@ internal sealed class BrowserWindow : Form
     private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
     private static readonly string LargeControlsPreference = Path.Combine(Data, "large-controls");
     private readonly BrowserBookmarks bookmarks = new(Data);
+    private readonly BrowserHistory history = new(Data);
+    private readonly BrowserSearchPreference searchPreference = new(Data);
+    private bool clearingData;
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
@@ -160,6 +163,9 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Reading view", 26, () => _ = ShowReadingView()));
         toolbar.Controls.Add(Button("Website appearance", 27, ShowAppearance));
         toolbar.Controls.Add(Button("Media accessibility", 28, () => _ = ShowMediaAccessibility()));
+        toolbar.Controls.Add(Button("Browsing history", 29, ShowHistory));
+        toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
+        toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -316,6 +322,8 @@ internal sealed class BrowserWindow : Form
             case Keys.Shift | Keys.F3 when findWindow is { IsDisposed: false }: findWindow.Step(false); return true;
             case Keys.Control | Keys.Alt | Keys.R: _ = ShowReadingView(); return true;
             case Keys.Control | Keys.Alt | Keys.M: _ = ShowMediaAccessibility(); return true;
+            case Keys.Control | Keys.H: ShowHistory(); return true;
+            case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -722,6 +730,34 @@ internal sealed class BrowserWindow : Form
         catch (Exception) { Announce("Could not save the bookmark. Check available space and try again."); }
     }
 
+    private void ShowHistory()
+    {
+        try
+        {
+            using var window = new BrowserHistoryWindow(history);
+            if (window.ShowDialog(this) == DialogResult.OK && window.OpenAddress is { } url)
+                _ = AddTab(url);
+        }
+        catch (Exception) { Announce("Could not open the local browsing history."); }
+    }
+
+    private void ShowSearchPreference()
+    {
+        try { searchPreference.Show(this); }
+        catch (Exception) { Announce("Could not save the search engine preference."); }
+    }
+
+    private async Task ClearBrowsingData()
+    {
+        if (clearingData) return;
+        if (ActiveView?.CoreWebView2 is not { } core)
+        { Announce("Wait for the browser to start."); return; }
+        clearingData = true;
+        try { await BrowserPrivacy.ShowAsync(this, core.Profile, history, Announce); }
+        catch (Exception) { if (!IsDisposed) Announce("Could not clear selected browsing data."); }
+        finally { clearingData = false; }
+    }
+
     private void ShowBookmarks()
     {
         try
@@ -1008,7 +1044,8 @@ internal sealed class BrowserWindow : Form
                     address.Text = view.Source?.AbsoluteUri ?? "";
                 if (!e.IsNewDocument)
                 {
-                    if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession(); }
+                    if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession();
+                        if (tabs.SelectedTab == tab) history.QueueVisit(core.Source); }
                     await ApplySavedLabels(core, tab);
                 }
             };
@@ -1020,6 +1057,7 @@ internal sealed class BrowserWindow : Form
                     if (state.Address != core.Source) state.RetryUsed = false;
                     state.Address = core.Source;
                     SaveSession();
+                    if (tabs.SelectedTab == tab) history.QueueVisit(core.Source);
                 }
                 if (tabs.SelectedTab == tab) status.Text = e.IsSuccess ? "Page loaded" : $"Page could not load: {e.WebErrorStatus}";
                 if (e.IsSuccess) await ApplySavedLabels(core, tab);
@@ -1256,7 +1294,7 @@ internal sealed class BrowserWindow : Form
         if (!IsWebAddress(input))
             input = !input.Any(char.IsWhiteSpace) && input.Contains(".") && !input.Contains(":")
                 ? "https://" + input
-                : "https://www.bing.com/search?q=" + Uri.EscapeDataString(input);
+                : BrowserSearchPreference.SearchUrl(searchPreference.Read(), input);
         state.RetryUsed = false;
         if (state.NeedsNewView)
         {
