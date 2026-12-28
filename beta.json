@@ -1,6 +1,6 @@
 {
-  "version": "0.57.10",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.10/KasaSetup-0.57.10-x64.exe",
-  "sha256": "636ec016f3cdfb5290f308bcd7be702498ea644e21338287dca64fb183082eb7",
-  "notes": "Stability improvements to speech, watchdog recovery, long-session resources, startup and shutdown. The new read-only Windows secure screen reader is installed when you choose the all-users installation option."
+  "version": "0.57.11",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.11/KasaSetup-0.57.11-x64.exe",
+  "sha256": "d359ca536a17402ff2c6a5e169f7b6baa0f29fa2728502271d92690a7df87fa2",
+  "notes": "Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged."
 }
