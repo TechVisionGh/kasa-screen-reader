@@ -9,6 +9,7 @@ hands work to a dispatcher thread, so Windows never removes the hook for being s
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from typing import Callable, Dict, Optional, Set, Tuple, Union
 
@@ -554,6 +555,8 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.tracker = tracker
         self.on_event = on_event
         self.thread_id = 0
+        self._stop_requested = threading.Event()
+        self.on_ready = None
         self._hook = None
         self.last_hook_tick = 0
         self.last_repair_tick = 0
@@ -566,6 +569,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.last_raw_key_tick = 0
         self._raw_proc = None
         self._raw_hwnd = None
+        self._raw_class_registered = False
         self._recovery = None
 
         class KBDLLHOOKSTRUCT(ctypes.Structure):
@@ -802,7 +806,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         wc.hInstance = instance
         wc.lpszClassName = "KasaRawKeys"
         u32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
-        u32.RegisterClassW(ctypes.byref(wc))  # 0 when already registered: CreateWindow still works
+        self._raw_class_registered = bool(u32.RegisterClassW(ctypes.byref(wc)))
         u32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
                                         ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
                                         wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
@@ -810,11 +814,29 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         hwnd = u32.CreateWindowExW(0, "KasaRawKeys", None, 0, 0, 0, 0, 0, wintypes.HWND(-3), None, instance, None)
         if not hwnd:
             return
+        self._raw_hwnd = hwnd  # destroy it even if registration fails
+        self._raw_device_type = RAWINPUTDEVICE
         device = RAWINPUTDEVICE(1, 6, 0x00000100, hwnd)  # generic desktop keyboard, RIDEV_INPUTSINK
         u32.RegisterRawInputDevices.argtypes = [ctypes.POINTER(RAWINPUTDEVICE), wintypes.UINT, wintypes.UINT]
         if u32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(RAWINPUTDEVICE)):
-            self._raw_hwnd = hwnd
             self.raw_ok = True
+
+    def _raw_input_stop(self) -> None:
+        ctypes, wintypes = self.ctypes, self.wintypes
+        try:
+            if self.raw_ok:
+                device = self._raw_device_type(1, 6, 1, None)  # RIDEV_REMOVE
+                self.u32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device))
+        finally:
+            self.raw_ok = False
+            if self._raw_hwnd:
+                self.u32.DestroyWindow.argtypes = [wintypes.HWND]
+                self.u32.DestroyWindow(self._raw_hwnd)
+                self._raw_hwnd = None
+            if self._raw_class_registered:
+                self.u32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
+                self.u32.UnregisterClassW("KasaRawKeys", self.k32.GetModuleHandleW(None))
+                self._raw_class_registered = False
 
     def check_alive(self) -> bool:
         """Called about once a second from the watchdog thread. Asks the hook thread to reinstall the hook
@@ -850,8 +872,20 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
 
     def run(self) -> None:
         """Install the hook and pump messages on this thread until stop()."""
+        # Make the message queue before publishing the thread ID; early shutdown must not lose WM_QUIT.
+        msg = self.wintypes.MSG()
+        self.u32.PeekMessageW.argtypes = [self.ctypes.POINTER(self.wintypes.MSG), self.wintypes.HWND,
+                                         self.wintypes.UINT, self.wintypes.UINT, self.wintypes.UINT]
+        self.u32.PeekMessageW(self.ctypes.byref(msg), None, 0, 0, 0)
         self.thread_id = self.k32.GetCurrentThreadId()
-        self._install()
+        if self._stop_requested.is_set():
+            self.thread_id = 0
+            return
+        try:
+            self._install()
+        except Exception:
+            self.thread_id = 0
+            raise
         try:
             self._raw_input_start()
         except Exception:
@@ -873,7 +907,14 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             except Exception:
                 pass  # recovery is optional; the input loop must still run
         try:
-            while self.u32.GetMessageW(self.ctypes.byref(msg), None, 0, 0) > 0:
+            if self.on_ready is not None and not self._stop_requested.is_set():
+                self.on_ready()  # only a signal, never an optional startup service
+            while not self._stop_requested.is_set():
+                result = self.u32.GetMessageW(self.ctypes.byref(msg), None, 0, 0)
+                if result == 0:
+                    break
+                if result < 0:
+                    raise OSError(self.ctypes.get_last_error(), "Keyboard message pump failed")
                 now = time.monotonic()
                 if self._recovery is not None and now - last_pulse >= 0.5:
                     self._recovery.pulse(safe)
@@ -892,11 +933,18 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 self.u32.TranslateMessage(self.ctypes.byref(msg))
                 self.u32.DispatchMessageW(self.ctypes.byref(msg))
         finally:
-            self.disarm_recovery()
-            if timer:
-                self.u32.KillTimer(None, timer)
-            self.u32.UnhookWindowsHookEx(self._hook)
-            self._hook = None
+            try:
+                self.disarm_recovery()
+                if timer:
+                    self.u32.KillTimer(None, timer)
+                try:
+                    self._raw_input_stop()
+                except Exception:
+                    pass
+            finally:
+                self.u32.UnhookWindowsHookEx(self._hook)
+                self._hook = None
+                self.thread_id = 0
 
     def inhibit_recovery(self) -> None:
         if self._recovery is not None:
@@ -907,6 +955,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
             self._recovery.disarm()
 
     def stop(self) -> None:
+        self._stop_requested.set()
         self.disarm_recovery()
         if self.thread_id:
             self.u32.PostThreadMessageW(self.thread_id, self.WM_QUIT, 0, 0)

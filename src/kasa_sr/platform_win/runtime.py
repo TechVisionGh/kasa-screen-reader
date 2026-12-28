@@ -4303,12 +4303,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         event = k32.CreateEventW(None, False, False, "Local\\KasaScreenReaderRestartSpeech")
         if not event:
             return
-        while not self._stop.is_set():
-            if k32.WaitForSingleObject(event, 500) == 0:  # signalled
-                try:
-                    self._restart_speech(from_shortcut=True)
-                except Exception:
-                    self.log("speech restart failed:\n" + traceback.format_exc())
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        try:
+            while not self._stop.is_set():
+                outcome = k32.WaitForSingleObject(event, 500)
+                if outcome == 0 and not self._stop.is_set():
+                    try:
+                        self._restart_speech(from_shortcut=True)
+                    except Exception:
+                        self.log("speech restart failed:\n" + traceback.format_exc())
+                elif outcome not in (0, 258):
+                    break
+        finally:
+            k32.CloseHandle(event)
 
     def _payment_fields(self):
         """(label, value, protected) for the edit boxes on this screen: the web page in browse mode, else the
@@ -4374,19 +4381,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._quit_asked = now
             return "Turn Kasa off? Press Kasa plus Q again to confirm."
         self._quit_asked = 0.0
-        disarm = getattr(getattr(self, "hook", None), "disarm_recovery", None)
-        if disarm is not None:
-            disarm()
-        if self.sr.settings.startup_sound:
-            from ..speech.earcons import play
-            self.sr.speech.stop(clear_pending=True)
-            self._exit_chime_played = play("exit", wait=True)
         self._stop.set()
-        helper = getattr(self, "_uia_helper_client", None)
-        if helper is not None:
-            helper.close()
         if self.hook is not None:
-            self.hook.stop()
+            self.hook.stop()  # stop input before optional cleanup, audio or helper shutdown
         return "Kasa Screen Reader exiting."
 
     # ---------------------------------------------------------------- keyboard
@@ -10596,8 +10593,12 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             elif msg.get("event") == "disconnected":
                 self.log(f"kasa link: {app} disconnected")
         self._app_link = Server(on_event=on_event)
+        if self._stop.is_set():
+            return
         if not self._app_link.start():
             self.log("kasa link: no free port (47830 to 47833)")
+        if self._stop.is_set():
+            self._app_link.stop()
 
     def _premiere_key_of(self, gesture: str):
         from ..apps.app_link import KEYS
@@ -16791,6 +16792,110 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     # --------------------------------------------------------------------- run
     def run(self) -> int:
+        normal = False
+        try:
+            result = self._run_live()
+            normal = True
+            return result
+        finally:
+            self._shutdown_runtime(normal)
+
+    def _shutdown_runtime(self, normal: bool) -> None:
+        """Best-effort cleanup even if startup fails or an optional device raises."""
+        self._stop.set()
+
+        def attempt(label, action):
+            try:
+                action()
+            except Exception:
+                try:
+                    self.log(f"shutdown {label}: {traceback.format_exc()}")
+                except Exception:
+                    pass
+
+        def stop_component(name, method):
+            component = getattr(self, name, None)
+            if component is not None:
+                attempt(name, lambda: getattr(component, method)())
+
+        # Privacy and input state must be restored before any potentially slow optional device.
+        stop_component("hook", "disarm_recovery")
+        remote = getattr(self, "_remote", None)
+        if remote is not None:
+            remote.ended = True  # revoke before network close; restore local privacy/input first
+        curtain = getattr(self, "_curtain", None)
+        if curtain is not None and curtain.on:
+            attempt("screen curtain", curtain.toggle)
+        attempt("mouse buttons", self._release_mouse_buttons)
+        stop_component("_remote", "stop")
+        previous_flag = getattr(self, "_startup_previous_flag", None)
+        if previous_flag is not None:
+            attempt("screen reader flag", lambda: self._set_screen_reader_flag(previous_flag))
+        stop_component("_sel_winevents", "stop")
+        stop_component("chat", "stop")
+        stop_component("_app_link", "stop")
+        stop_component("_uia_helper_client", "close")
+        stop_component("_braille_output", "close")
+        stop_component("_remote_speech_output", "close")
+        stop_component("_audio_awake", "stop")
+        stop_component("_braille_display", "close")
+
+        def close_spare():
+            from .ps_spare import SPARE
+            if SPARE is not None:
+                SPARE.close()
+        attempt("PowerShell spare", close_spare)
+        stop_component("_audio_mix", "stop")
+        attempt("reading place", self._remember_place)
+        attempt("reading places file", self.places.save)
+        if normal and self.sr.settings.startup_sound and not getattr(self, "_exit_chime_played", False):
+            def exit_sound():
+                from ..speech.earcons import play
+                self.sr.speech.stop(clear_pending=True)
+                self._exit_chime_played = play("exit", wait=True)
+            attempt("exit sound", exit_sound)
+        elif normal and self.sr.speech.worker:
+            time.sleep(1.2)  # preserve audible goodbye when startup/exit sounds are disabled
+        if self.sr.speech.worker:
+            attempt("speech", self.sr.speech.worker.close)
+        stop_component("_ocr", "close")
+
+    def _assistant_start_worker(self) -> None:
+        try:
+            self._sync_assistant_voice()
+        except Exception:
+            self.log("assistant setup failed:\n" + traceback.format_exc())
+        if not self._stop.is_set():
+            self._assistant_wake_worker()
+
+    def _optional_startup(self, installed_setup: bool) -> None:
+        # The keyboard hook signals readiness. No integration may hold up the input pump.
+        while not self._startup_done.wait(0.1):
+            if self._stop.is_set():
+                return
+        tasks = [("welcome", lambda: self._welcome_after_setup(installed_setup)),
+                 ("VirtualDJ bridge", lambda: threading.Thread(target=self._vdj_install_bridge,
+                      name="kasa-vdj-bridge", daemon=True).start()),
+                 ("vMix", lambda: threading.Thread(target=self._vmix_watch,
+                      name="kasa-vmix-events", daemon=True).start()),
+                 ("app link", self._start_app_link),
+                 ("secure notify", lambda: threading.Thread(target=self._secure_screens_started,
+                      name="kasa-secure-notify", daemon=True).start())]
+        if not self.sr.security.safe_mode:
+            tasks.append(("health", self._health_report_later))
+        if self.sr.settings.check_updates and not getattr(self, "safe_mode", False):
+            tasks.append(("updates", self._update_check_later))
+        for label, action in tasks:
+            if self._stop.is_set():
+                return
+            try:
+                action()
+            except Exception:
+                self.log(f"startup {label}: {traceback.format_exc()}")
+        if self._stop.is_set() and getattr(self, "_app_link", None) is not None:
+            self._app_link.stop()
+
+    def _run_live(self) -> int:
         from .keyboard_hook import Win32KeyboardHook
 
         self._make_dpi_aware()
@@ -16864,6 +16969,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
                                 or not self._focus_state()[1]))
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
+        self.hook.on_ready = self._startup_done.set
         if not secure:
             self.hook.recovery_safe = self._recovery_safe
 
@@ -16887,8 +16993,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             self.chat = None
             self.log("WhatsApp support failed to start:\n" + traceback.format_exc())
+        self._startup_previous_flag = self._set_screen_reader_flag(True)
         workers = [(self._dispatcher, "kasa-dispatch"), (self._urgent_worker, "kasa-urgent"),
-                   (self._assistant_wake_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
+                   (self._assistant_start_worker, "kasa-assistant-wake"), (self._tab_worker, "kasa-tabs"),
                    (self._focus_watcher, "kasa-focus"), (self._focus_switch_watch, "kasa-focus-switch"),
                    (self._watchdog, "kasa-watchdog"),
                    (self._power_status_worker, "kasa-power-status"),
@@ -16911,63 +17018,14 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         sr.speech.speak(self._welcome_line(), priority=SpeechPriority.URGENT_ALERT, defer_if_busy=True)
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
-        self._startup_done.set()  # the focus thread now says where you are, after this message
-        self._sync_assistant_voice()
         self._ready_on_time()
         if not secure:
-            self._welcome_after_setup(installed_setup)
-            if not sr.security.safe_mode:
-                self._health_report_later()
-            if sr.settings.check_updates and not getattr(self, "safe_mode", False):
-                self._update_check_later()
-            # Kasa Bridge goes into VirtualDJ's plugins at start, so VirtualDJ loads it the next time it opens.
-            threading.Thread(target=self._vdj_install_bridge, name="kasa-vdj-bridge", daemon=True).start()
-            threading.Thread(target=self._vmix_watch, name="kasa-vmix-events", daemon=True).start()
-            self._start_app_link()
-            threading.Thread(target=self._secure_screens_started, name="kasa-secure-notify", daemon=True).start()
+            threading.Thread(target=self._optional_startup, args=(installed_setup,),
+                             name="kasa-optional-startup", daemon=True).start()
         self._has_ui_access = bool(boundary.has_ui_access)
         if not boundary.has_ui_access:
             self.log(boundary.note)
-        previous_flag = self._set_screen_reader_flag(True)
-        try:
-            self.hook.run()  # blocks until Kasa+Q
-        finally:
-            self._set_screen_reader_flag(previous_flag)
-            curtain = getattr(self, "_curtain", None)
-            if curtain is not None and curtain.on:
-                try:
-                    curtain.toggle()  # never leave the screen black after Kasa closes
-                except Exception:
-                    pass
-            self._release_mouse_buttons()  # never leave a mouse button held down
-            self._stop.set()
-            self._braille_output.close()
-            self._remote_speech_output.close()
-            self._audio_awake.stop()
-            if getattr(self, "_remote", None) is not None:
-                self._remote.stop()  # withdraw consent before any hardware shutdown can block
-            if getattr(self, "_braille_display", None) is not None:
-                self._braille_display.close()
-            try:
-                from .ps_spare import SPARE
-                if SPARE is not None:
-                    SPARE.close()
-            except Exception:
-                pass
-            if getattr(self, "_audio_mix", None) is not None:
-                self._audio_mix.stop()  # every program back to its own volume and both ears
-            self._remember_place()
-            self.places.save()
-            if getattr(self, "chat", None) is not None:
-                self.chat.stop()
-            if sr.settings.startup_sound and not getattr(self, "_exit_chime_played", False):
-                from ..speech.earcons import play
-                play("exit", wait=True)
-            time.sleep(1.2)  # let the goodbye message finish
-            if sr.speech.worker:
-                sr.speech.worker.close()
-            if getattr(self, "_ocr", None) is not None:
-                self._ocr.close()
+        self.hook.run()  # ready signal after hook installation; blocks until Kasa+Q
         return 0
 
 
