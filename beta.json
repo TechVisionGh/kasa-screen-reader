@@ -1,6 +1,6 @@
 {
-  "version": "0.57.17",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.17/KasaSetup-0.57.17-x64.exe",
-  "sha256": "58292b2b50950dc4d165306d0a3400cfb5a978ff8229cc1c6240dbe943d8ad73",
-  "notes": "Kasa Browser adds keyboard-accessible bookmarks with local HTML import and export, searchable open tabs, and a remembered larger browser controls setting. Bookmark import and saving can remove private URL parameters, and page zoom remains independent."
+  "version": "0.57.18",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.18/KasaSetup-0.57.18-x64.exe",
+  "sha256": "28fea52f230b9d32943156863ddd5ec206bf82889c05c656c64a3130d569b854",
+  "notes": "Kasa improves navigation in WhatsApp groups when long messages are expanded: moving with the arrow keys cancels old reading and focus recovery, and chat boundaries stay quiet. Kasa Academy adds guidance on long group messages."
 }
