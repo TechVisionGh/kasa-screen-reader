@@ -103,6 +103,9 @@ def parse_percent(value: str) -> Optional[float]:
     return p if 0 <= p <= 100 else None
 
 
+PROGRESS_LIMIT = 256
+
+
 class ProgressBeeper:
     """Turns a stream of progress values into at most one short beep a second (higher as it fills) and the word
     "Done" once at 100 percent. Returns ("beep", step 0 to 10), ("say", "Done") or None."""
@@ -110,7 +113,7 @@ class ProgressBeeper:
     def __init__(self, every_s: float = 1.0, forget_s: float = 10.0,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.every_s, self.forget_s, self._clock = every_s, forget_s, clock
-        self._state: Dict[str, Tuple[float, bool]] = {}  # bar id -> (last beep time, done said)
+        self._state: OrderedDict[str, Tuple[float, bool]] = OrderedDict()  # bar id -> (last beep time, done said)
 
     def update(self, bar_id: str, value: str) -> Optional[Tuple[str, object]]:
         p = parse_percent(value)
@@ -118,6 +121,10 @@ class ProgressBeeper:
             return None
         now = self._clock()
         last, done = self._state.get(bar_id, (-1e9, False))
+        if bar_id in self._state:
+            self._state.move_to_end(bar_id)
+        elif len(self._state) >= PROGRESS_LIMIT:
+            self._state.popitem(last=False)
         if now - last > self.forget_s:
             done = False  # a bar quiet for a while is a new job
         if p >= 100:
@@ -139,7 +146,7 @@ class ProgressReporter:
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.every_s, self.forget_s, self._clock = every_s, forget_s, clock
         self._beep = ProgressBeeper(every_s, forget_s, clock)
-        self._spoken: Dict[str, Tuple[int, float, bool]] = {}  # bar id -> (last ten-percent step, time, done said)
+        self._spoken: OrderedDict[str, Tuple[int, float, bool]] = OrderedDict()  # bar id -> (last ten-percent step, time, done said)
 
     def update(self, bar_id: str, value: str, *, beep: bool, speak: bool) -> List[Tuple[str, object]]:
         if not (beep or speak):
@@ -152,6 +159,10 @@ class ProgressReporter:
         if speak:
             now = self._clock()
             last_step, last_t, done = self._spoken.get(bar_id, (-1, -1e9, False))
+            if bar_id in self._spoken:
+                self._spoken.move_to_end(bar_id)
+            elif len(self._spoken) >= PROGRESS_LIMIT:
+                self._spoken.popitem(last=False)
             if now - last_t > self.forget_s:
                 last_step, done = -1, False  # a bar quiet for a while is a new job
             if p >= 100:
@@ -196,6 +207,8 @@ class PlaceMemory:
             try:
                 for k, v in json.loads(path.read_text(encoding="utf-8")).items():
                     self._places[k] = (int(v[0]), str(v[1]), str(v[2]))
+                    if len(self._places) > self.MAX_PLACES:
+                        self._places.popitem(last=False)
             except (OSError, ValueError, TypeError, IndexError):
                 pass
 

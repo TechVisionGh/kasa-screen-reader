@@ -20,7 +20,7 @@ import re
 import threading
 import time
 import traceback
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime
 from typing import Any, Callable, List, Optional, Tuple
 
@@ -181,6 +181,8 @@ def _key(node: CachedNode) -> str:
 
 class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested)
     INTERVAL, BACKGROUND_INTERVAL = 1.0, 2.0
+    REQUEST_LIMIT, REQUEST_BATCH, REQUEST_TTL = 32, 4, 3.0
+    REACTION_LIMIT = Tracker.SEEN_LIMIT
 
     def __init__(self, speak: Callable[[str, bool], None], log: Callable[[str], None],
                  settings: Callable[[], Any], foreground_app: Callable[[], str],
@@ -193,7 +195,8 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self.tracker = Tracker()
         self.inbox: deque = deque(maxlen=50)      # (chat title, key, text, "HH:MM")
         self.history: deque = deque(maxlen=50)
-        self.requests: "queue.Queue[tuple]" = queue.Queue()
+        self.requests: "queue.Queue[tuple]" = queue.Queue(maxsize=self.REQUEST_LIMIT)
+        self._request_lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self.pane = None
@@ -217,16 +220,41 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self.thread.start()
 
     def stop(self) -> None:
-        self._stop.set()
+        # No more work can enter after shutdown; release queued composer callers immediately.
+        with self._request_lock:
+            self._stop.set()
+            while True:
+                try:
+                    request = self.requests.get_nowait()
+                except queue.Empty:
+                    break
+                self._discard_request(request)
         self._wake.set()
 
     def wake(self) -> None:
         self._wake.set()
 
-    def request(self, cmd: str) -> None:
-        # Commands to review/focus messages belong to the currently active window and chat generation.
-        self.requests.put((cmd, self.foreground_window(), self._generation))
+    @staticmethod
+    def _discard_request(request) -> None:
+        if request[0] == "composer_step":
+            request[-1].put_nowait(None)
+
+    def _offer_request(self, request) -> bool:
+        # A slow UIA provider must never block the input thread or accumulate unbounded work.
+        with self._request_lock:
+            if self._stop.is_set():
+                return False
+            try:
+                self.requests.put_nowait(request)
+            except queue.Full:
+                return False
         self._wake.set()
+        return True
+
+    def request(self, cmd: str) -> bool:
+        # Commands belong to the active window and chat, and should not replay minutes later.
+        return self._offer_request((cmd, self.foreground_window(), self._generation,
+                                    time.monotonic() + self.REQUEST_TTL))
 
     def invalidate(self) -> None:
         """Stop using a chat as soon as its close/navigation was requested, without waiting on UIA."""
@@ -243,6 +271,7 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
         self.hint = None
         self.tracker.reset()
         self.__dict__.pop("_reactions", None)
+        self.__dict__.pop("_reaction_chat", None)
         if old and self.on_chat_change is not None:
             self.on_chat_change(old, "")
 
@@ -326,7 +355,8 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
             in_front = is_whatsapp(self.foreground_app())
             wait = self.INTERVAL if in_front else self.BACKGROUND_INTERVAL
             next_scan = max(self._next_scan, self._invalid_until)
-            self._wake.wait(max(0.05, min(wait, next_scan - time.monotonic())))
+            if self.requests.empty():
+                self._wake.wait(max(0.05, min(wait, next_scan - time.monotonic())))
             self._wake.clear()
 
     def _tick(self) -> None:
@@ -519,40 +549,44 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
 
     def _reaction_changes(self, title: str, messages: List[Message], st) -> List[str]:
         """Reactions added, changed or removed on messages in the open chat (yours or anyone's)."""
-        seen = self.__dict__.setdefault("_reactions", {})
+        seen = self.__dict__.setdefault("_reactions", OrderedDict())
         chat = (title or "").casefold()
-        if seen.get("_chat") != chat:  # a chat just opened: what is there now is the starting point
+        new_chat = getattr(self, "_reaction_chat", None) != chat
+        if new_chat:
             seen.clear()
-            seen["_chat"] = chat
-            for m in messages:
-                seen[m.key] = m.reactions
-            return []
+            self._reaction_chat = chat
         out = []
         for m in messages:
             old = seen.get(m.key)
             seen[m.key] = m.reactions
-            if old is None or old == m.reactions:
-                continue  # a message newly loaded, or nothing changed
-            if getattr(st, "chat_announce_reactions", True):
-                out.append(fmt.reaction_announcement(m, m.reactions))
+            seen.move_to_end(m.key)
+            if not new_chat and old is not None and old != m.reactions:
+                if getattr(st, "chat_announce_reactions", True):
+                    out.append(fmt.reaction_announcement(m, m.reactions))
+        while len(seen) > self.REACTION_LIMIT:
+            seen.popitem(last=False)
         return out
 
     # ------------------------------------------------------------------ commands
     def _handle_requests(self) -> None:
-        while True:
+        # Let incoming messages and typing/recording scans run between command batches.
+        for _ in range(self.REQUEST_BATCH):
+            if self._stop.is_set():
+                return
             try:
-                cmd, hwnd, generation, *args = self.requests.get_nowait()
+                request = self.requests.get_nowait()
             except queue.Empty:
                 return
-            if cmd != "history" and (generation != self._generation or hwnd != self.foreground_window()
-                                     or not is_whatsapp(self.foreground_app())):
-                if cmd == "composer_step":
-                    args[-1].put_nowait(None)
+            cmd, hwnd, generation, deadline, *args = request
+            if (self._stop.is_set() or time.monotonic() >= deadline
+                    or (cmd != "history" and (generation != self._generation
+                        or hwnd != self.foreground_window() or not is_whatsapp(self.foreground_app())))):
+                self._discard_request(request)
                 continue
-            self._active_request = None if cmd == "history" else (hwnd, generation)
+            self._active_request = None if cmd == "history" else (hwnd, generation, deadline)
             try:
                 if cmd == "composer_step":
-                    self._composer_step_now(*args)
+                    self._composer_step_now(deadline, *args)
                 else:
                     getattr(self, "_cmd_" + cmd, lambda: None)()
             finally:
@@ -561,17 +595,18 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
     def composer_step(self, canceled, action=None, expected=None):
         """Inspect or act on the live composer using the monitor's UI Automation thread."""
         reply = queue.Queue(maxsize=1)
-        self.requests.put(("composer_step", self.foreground_window(), self._generation,
-                           time.monotonic() + 3, canceled, action, expected, reply))
-        self._wake.set()
+        if not self._offer_request(("composer_step", self.foreground_window(), self._generation,
+                                    time.monotonic() + self.REQUEST_TTL, canceled, action, expected, reply)):
+            return None  # never authorize an action when the queue is full or stopped
         try:
-            return reply.get(timeout=3)
+            return reply.get(timeout=self.REQUEST_TTL)
         except queue.Empty:
             return None
 
     def _composer_step_now(self, deadline, canceled, action, expected, reply):
         def current():
-            return time.monotonic() < deadline and not canceled() and self._request_current()
+            return (not self._stop.is_set() and time.monotonic() < deadline
+                    and not canceled() and self._request_current())
 
         result = None
         try:
@@ -629,8 +664,9 @@ class WhatsAppMonitor:  # pragma: no cover - Windows only (logic above is tested
 
     def _request_current(self) -> bool:
         context = getattr(self, "_active_request", None)
-        return context is None or (context == (self.foreground_window(), self._generation)
-                                   and is_whatsapp(self.foreground_app()))
+        return not self._stop.is_set() and (context is None or (
+            context[:2] == (self.foreground_window(), self._generation)
+            and time.monotonic() < context[2] and is_whatsapp(self.foreground_app())))
 
     def _ensure_rows(self) -> bool:
         generation, hwnd = self._generation, self.foreground_window()

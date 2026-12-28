@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
@@ -27,11 +28,13 @@ class PlaceAnchor:
 class PlaceTracker:
     """Maintains distinct cursors and supports verified place recovery across switches/restarts."""
 
+    MAX_CARET_CONTEXTS = 150
+
     def __init__(self) -> None:
         self.cursors: Dict[CursorKind, Optional[AccessibleNode]] = {
             kind: None for kind in CursorKind
         }
-        self.caret_offsets: Dict[str, int] = {}
+        self.caret_offsets: OrderedDict[str, int] = OrderedDict()
         self.history: List[PlaceAnchor] = []
         self.last_snapshot: Optional[PlaceAnchor] = None
         self.recent_changes: List[str] = []
@@ -127,6 +130,9 @@ class PlaceTracker:
         anchor = self._make_anchor(node, context_key=context_key)
         self.last_snapshot = anchor
         self.caret_offsets[context_key] = anchor.caret_offset
+        self.caret_offsets.move_to_end(context_key)
+        while len(self.caret_offsets) > self.MAX_CARET_CONTEXTS:
+            self.caret_offsets.popitem(last=False)
         return anchor
 
     def _make_anchor(self, node: AccessibleNode, context_key: Optional[str] = None) -> PlaceAnchor:
