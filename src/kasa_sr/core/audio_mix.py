@@ -62,6 +62,7 @@ class AudioMixer:
         self._ducked = False
         self._last_speech = -1e9
         self._last_scan = -1e9
+        self._scan_failed = False
         self._saved: Dict[str, Tuple[float, float]] = {}    # key -> (own volume, the ducked value we set)
         self._split_applied: Dict[str, str] = {}             # key -> split mode applied to it
 
@@ -88,10 +89,17 @@ class AudioMixer:
         split_pending = any(m != self.split_mode for m in self._split_applied.values()) or (
             self.split_mode != "off" and not self._split_applied)
         active = want or self.split_mode != "off"
-        if not (changed or split_pending or (active and now - self._last_scan >= RESCAN_S)):
+        due = now - self._last_scan >= RESCAN_S
+        # A setting change or a normal speech transition is immediate. A failed scan,
+        # empty device list, or unsuccessful channel update must not spin at 10 Hz.
+        if not ((changed and not self._scan_failed)
+                or (due and (changed or split_pending or active or self._saved))):
             return
         self._last_scan = now
-        sessions = list(self._safe_sessions())
+        sessions = self._safe_sessions()
+        self._scan_failed = sessions is None
+        if sessions is None:
+            return  # enumeration failure is not proof that a session closed
         own = self._own_pids()
         if want:
             self._duck(sessions, own)
@@ -102,7 +110,9 @@ class AudioMixer:
 
     def close(self) -> None:
         """Put every program back as it was: Kasa is closing."""
-        sessions = list(self._safe_sessions())
+        sessions = self._safe_sessions()
+        if sessions is None:
+            return
         self._restore(sessions)
         self._ducked = False
         mode, self.split_mode = self.split_mode, "off"
@@ -110,11 +120,11 @@ class AudioMixer:
         self.split_mode = mode
 
     # ------------------------------------------------------------------ work
-    def _safe_sessions(self) -> Iterable[Session]:
+    def _safe_sessions(self) -> Optional[List[Session]]:
         try:
             return list(self._sessions())
         except Exception:
-            return []
+            return None
 
     @staticmethod
     def _call(fn, *args):
@@ -122,6 +132,13 @@ class AudioMixer:
             return fn(*args)
         except Exception:
             return None
+
+    @staticmethod
+    def _set(fn, *args) -> bool:
+        try:
+            return fn(*args) is not False
+        except Exception:
+            return False
 
     def _duck(self, sessions: List[Session], own: Set[int]) -> None:
         live = set()
@@ -135,7 +152,7 @@ class AudioMixer:
             if volume is None:
                 continue
             ducked = round(volume * self.duck_level, 4)
-            if self._call(s.set_volume, ducked) is not False:
+            if self._set(s.set_volume, ducked):
                 self._saved[s.key] = (volume, ducked)
         for key in [k for k in self._saved if k not in live]:
             del self._saved[key]  # that program has closed
@@ -147,8 +164,10 @@ class AudioMixer:
             if s is not None:
                 now = self._call(s.get_volume)
                 # Only put it back if nobody changed it meanwhile: your own change in the mixer wins.
-                if now is not None and abs(now - ducked) < 0.02:
-                    self._call(s.set_volume, volume)
+                if now is None:
+                    continue  # temporary read failure: retry rather than forget the original volume
+                if abs(now - ducked) < 0.02 and not self._set(s.set_volume, volume):
+                    continue  # volume restore failed; keep the original for the next rescan
             del self._saved[key]
 
     def _split(self, sessions: List[Session], own: Set[int]) -> None:
@@ -163,7 +182,7 @@ class AudioMixer:
             if (self._call(s.channel_count) or 0) < 2:
                 continue  # a mono stream has no ears to choose
             left, right = mine if s.pid in own else theirs
-            if self._call(s.set_channels, left, right) is not False:
+            if self._set(s.set_channels, left, right):
                 self._split_applied[s.key] = self.split_mode
         for key in [k for k in self._split_applied if k not in live]:
             del self._split_applied[key]

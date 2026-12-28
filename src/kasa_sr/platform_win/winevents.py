@@ -70,16 +70,22 @@ class FocusWinEvents:  # pragma: no cover - Windows only
         self._log = log
         self._thread: Optional[threading.Thread] = None
         self._tid = 0
+        self._stop_requested = threading.Event()
+        self._lifecycle_lock = threading.Lock()
         self._proc = None  # keep the ctypes callback alive
         self.active = False
 
     def start(self) -> bool:
         if sys.platform != "win32":
             return False
-        ready = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(ready,), name=f"kasa-winevents-{self.NAME}",
-                                        daemon=True)
-        self._thread.start()
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return self.active
+            self._stop_requested.clear()
+            ready = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(ready,), name=f"kasa-winevents-{self.NAME}",
+                                            daemon=True)
+            self._thread.start()
         ready.wait(2.0)
         return self.active
 
@@ -97,7 +103,7 @@ class FocusWinEvents:  # pragma: no cover - Windows only
 
         def callback(_hook, _event, hwnd, id_object, id_child, _thread, _time):
             try:
-                if self.store.record(hwnd or 0, id_object, id_child):
+                if not self._stop_requested.is_set() and self.store.record(hwnd or 0, id_object, id_child):
                     self._on_event()
             except Exception:
                 pass
@@ -106,26 +112,52 @@ class FocusWinEvents:  # pragma: no cover - Windows only
         u32.SetWinEventHook.restype = wintypes.HANDLE
         u32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, proc_type,
                                         wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
-        hook = u32.SetWinEventHook(self.EVENTS[0], self.EVENTS[1], None, self._proc, 0, 0,
-                                   WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
-        self._tid = k32.GetCurrentThreadId()
-        self.active = bool(hook)
-        if not hook:
-            self._log(f"{self.NAME} WinEvent hook failed: error {ctypes.get_last_error()}")
-        ready.set()
-        if not hook:
-            return
-        msg = wintypes.MSG()
-        while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            u32.TranslateMessage(ctypes.byref(msg))
-            u32.DispatchMessageW(ctypes.byref(msg))
-        u32.UnhookWinEvent(hook)
-        self.active = False
+        u32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+        u32.UnhookWinEvent.restype = wintypes.BOOL
+        u32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT,
+                                    wintypes.UINT, wintypes.UINT]
+        u32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        u32.GetMessageW.restype = ctypes.c_int
+        k32.GetCurrentThreadId.restype = wintypes.DWORD
+        hook = None
+        try:
+            msg = wintypes.MSG()
+            # Create this thread's queue before publishing the ID to stop().
+            u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+            with self._lifecycle_lock:
+                self._tid = k32.GetCurrentThreadId()
+            if self._stop_requested.is_set():
+                return
+            hook = u32.SetWinEventHook(self.EVENTS[0], self.EVENTS[1], None, self._proc, 0, 0,
+                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
+            self.active = bool(hook)
+            if not hook:
+                self._log(f"{self.NAME} WinEvent hook failed: error {ctypes.get_last_error()}")
+            ready.set()
+            if not hook:
+                return
+            while not self._stop_requested.is_set() and u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                u32.TranslateMessage(ctypes.byref(msg))
+                u32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if hook:
+                u32.UnhookWinEvent(hook)
+            with self._lifecycle_lock:
+                self.active = False
+                self._tid = 0
+                self._proc = None
+            ready.set()
 
     def stop(self) -> None:
-        if self._tid:
-            import ctypes
-            ctypes.WinDLL("user32").PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+        with self._lifecycle_lock:
+            self._stop_requested.set()
+            if self._tid:
+                import ctypes
+                from ctypes import wintypes
+                post = ctypes.WinDLL("user32").PostThreadMessageW
+                post.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                post.restype = wintypes.BOOL
+                post(self._tid, WM_QUIT, 0, 0)
 
 
 EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONADD = 0x8006, 0x8007
