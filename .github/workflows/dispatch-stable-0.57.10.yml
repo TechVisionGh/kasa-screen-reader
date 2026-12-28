@@ -1,0 +1,24 @@
+name: Dispatch owner-approved Kasa 0.57.10 stable
+on:
+  push:
+    branches: [release/dispatch-stable-0.57.10]
+    paths: ['.github/workflows/dispatch-stable-0.57.10.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify the exact owner-approved beta and dispatch established promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "TechVisionGh/kasa-screen-reader"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "d28beeb48124f6a38c8b56ad7d4a7e9d924000b9"
+          beta="$(gh api "repos/$GITHUB_REPOSITORY/contents/beta.json?ref=main" --jq .content | base64 -d)"
+          jq -e '.version == "0.57.10" and .sha256 == "636ec016f3cdfb5290f308bcd7be702498ea644e21338287dca64fb183082eb7" and .url == "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.10/KasaSetup-0.57.10-x64.exe" and (has("x86") | not)' <<< "$beta"
+          gh release view v0.57.10 --repo "$GITHUB_REPOSITORY" --json assets,isPrerelease --jq '.isPrerelease and any(.assets[]; .name == "KasaSetup-0.57.10-x64.exe")' | grep -qx true
+          gh workflow run promote-stable.yml --repo "$GITHUB_REPOSITORY" --ref main -f approved_version=0.57.10 -f tested_on_windows=true
