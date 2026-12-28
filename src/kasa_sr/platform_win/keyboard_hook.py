@@ -344,7 +344,7 @@ class ChordTracker:
                     self._swallowed_down.add(vk)
                     self.mask_menu = True
                     return True, gesture, None
-            contextual = ((vk == 0x4B and self.mods == {"Ctrl"})
+            contextual = ((vk == 0x4B and self.mods in ({"Ctrl"}, {"Alt"}))
                           or (vk == 0x4A and self.mods in ({"Ctrl"}, {"Ctrl", "Shift"}))
                           or (vk in (0x25, 0x26, 0x27, 0x28) and self.mods == {"Alt"})
                           or (vk in (0xBC, 0xBE, 0x0C) and not self.mods))
@@ -357,6 +357,15 @@ class ChordTracker:
                     self._swallowed_down.add(vk)
                     self.mask_menu = True
                     return True, special, None
+            if (vk == 0x58 and not self.mods and self.kasa_down is not None
+                    and not self.pass_through_armed() and not self.layer_pending()):
+                # JAWS Windows+Insert+X reads the clipboard (0.57.9). Windows+X alone stays Windows' own menu.
+                gesture = "kasa+win+x"
+                if self.is_bound(gesture):
+                    self.kasa_used = True
+                    self._swallowed_down.add(vk)
+                    self.mask_menu = True
+                    return True, gesture, None
             if (vk in (0x38, 0x39) and self.mods == {"Ctrl"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
                 gesture = "ctrl+win+" + chr(vk)

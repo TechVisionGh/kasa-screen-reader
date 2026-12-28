@@ -17,10 +17,10 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 | Profile | Layout | Implemented | App owned | Alternative key | Needs capability | Product specific |
 | --- | --- | --- | --- | --- | --- | --- |
-| Kasa Classic | Desktop | 186 | 18 | 3 | 0 | 9 |
-| Kasa Classic | Laptop | 192 | 12 | 3 | 0 | 9 |
-| Kasa Navigator | Desktop | 177 | 16 | 0 | 0 | 6 |
-| Kasa Navigator | Laptop | 178 | 16 | 0 | 0 | 6 |
+| Kasa Classic | Desktop | 192 | 18 | 3 | 1 | 9 |
+| Kasa Classic | Laptop | 198 | 12 | 3 | 1 | 9 |
+| Kasa Navigator | Desktop | 179 | 16 | 0 | 0 | 6 |
+| Kasa Navigator | Laptop | 180 | 16 | 0 | 0 | 6 |
 
 ## Kasa Classic, Desktop layout
 
@@ -30,7 +30,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+T | Say the title of the window in front. | anywhere | - | jaws-hotkeys: General | implemented |
 | Kasa+Tab | Say the item you are on, with its prompt and value. | anywhere | - | jaws-hotkeys: General | implemented |
 | Kasa+1 | Keyboard help on or off: keys say what they do instead of doing it. | anywhere | - | jaws-hotkeys: General | implemented |
-| Kasa+Space, then J | Search Kasa's commands by name. | layer | - | jaws-hotkeys: Layered commands | implemented |
+| Kasa+Space, then J | Read the list of Kasa commands. | layer | - | jaws-hotkeys: Layered commands | implemented |
 | Kasa+2 | Cycle typing echo: characters, words, both or off. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+3 | Send the next key straight to the program. | anywhere | - | jaws-hotkeys: General | implemented |
 | Kasa+Space, then H | Speech history: what Kasa said recently. | layer | - | jaws-hotkeys: Layered commands | implemented |
@@ -65,7 +65,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Alt+M | Equation on a page: navigate its exposed mathematical structure. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+K | Kasa menu: settings, tools, help, restart speech and exit. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+Alt+Shift+S | Sound split: Kasa in one ear and other programs in the other, or off. | anywhere | - | kasa: Kasa features | implemented |
-| Kasa+Space, then C | Read clipboard text. | anywhere | - | jaws-hotkeys: Layered commands | implemented |
+| Kasa+Space, then C | Clipboard text in the review viewer. | anywhere | - | jaws-hotkeys: Layered commands | implemented |
 | Kasa+Space, then T | Open the table navigation layer. | anywhere | - | jaws-hotkeys: Tables | implemented |
 | Kasa+Shift+Down | Read selected text. | anywhere | - | jaws-hotkeys: Reading | implemented |
 | Kasa+8 | Open Kasa settings (requested Kasa shortcut). | anywhere | - | kasa: Kasa features | implemented |
@@ -136,6 +136,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl+Shift+K | Browse mode letter: move to the next element of this kind (Shift: previous). | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | 7, then to, then 0 | Browse mode letter: move to the next element of this kind (Shift: previous). | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | Kasa+Space, then M | Select from PlaceMarker. | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
+| Alt+Win+K | In browse mode: go back to the temporary PlaceMarker set with Ctrl+Windows+K. | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | Kasa+Shift+F1 | Display element. | web page | - | jaws-keystrokes: Elements | implemented |
 | Kasa+Ctrl+Shift+F1 | Element details. | web page | - | jaws-keystrokes: Elements | implemented |
 | Kasa+Ctrl+Enter | Move the mouse over the current visible mouse-over element without clicking. | web page | - | jaws-keystrokes: Elements | implemented |
@@ -164,12 +165,14 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Down | Read the opening line of each paragraph and headings in browse mode. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+Ctrl+Shift+Down | Skim reading preferences: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Reading | product specific |
 | Kasa+Space, then S | Speech mode. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+Space, then Shift+S | Speech on demand or mute. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+End | Top line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+PageDown | Bottom line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
+| Kasa+Ctrl+V | Version of the program in front (press twice quickly for Kasa's own version). | anywhere | - | jaws-keystrokes: Informational | implemented |
+|  | Kasa version: this reference key is not taken. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Shift+NumpadPlus | Touch-style keyboard review in the current window. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+NumpadPlus | PC cursor to JAWS cursor. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+NumpadMinus | JAWS cursor to PC cursor. | anywhere | - | jaws-keystrokes: Cursors | implemented |
@@ -186,8 +189,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+C | Read the current word (twice: spell it). | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Shift+Numpad5 | Control hot key. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Alt+Down | Open or close combo box: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Dialogs | app owned |
-| Kasa+F1 | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
-| Kasa+H | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
+| Kasa+F1 | Kasa Academy: courses with practice Kasa checks, typing drills and questions, from where you left off. | anywhere | - | jaws-keystrokes: Help | implemented |
+| Kasa+H | Read the list of Kasa commands and their keys (arrow through it, type a letter to jump). | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+W | Windows key help. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+J | Kasa menu: settings, tools, help, restart speech and exit. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Escape | Build the page view again, to catch what changed. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -202,6 +205,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+G | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+W | Read the words in the window or item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+Shift+W | Virtualize control. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
+| Kasa+Shift+V | Virtualize current control (JAWS 2026 key). | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+S | Select scheme: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Ctrl+Win+L | Select language: use Kasa+Ctrl+Alt+L. This Windows key is not taken. | anywhere | - | jaws-keystrokes: Miscellaneous | alternative key |
 | Kasa+Ctrl+S | Choose any voice of the current synthesizer. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -216,6 +220,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+9 | List view: read column 9 of the item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Ctrl+0 | List view: read column 10 of the item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Win+C | Copy to FSClipboard: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
+| Kasa+Win+X | Say the text on the clipboard. | anywhere | - | jaws-keystrokes: Editing | implemented |
 | Kasa+Space, then D | Audio ducking: lower other sounds while Kasa speaks, always, or off. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Space, then Z | Default mode: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Kasa+Space, then F11 | Screen curtain: black out the screen for privacy; Kasa still reads it. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -236,6 +241,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Space, then P, then C | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Picture Smart | implemented |
 | Kasa+Space, then E, then O | Mouse reading: what is under the pointer is read as it moves (on/off). | anywhere | - | jaws-keystrokes: Mouse echo | implemented |
 | Kasa+Space, then E, then C | Cycle the mouse echo between character, word, line and paragraph. | anywhere | - | jaws-keystrokes: Mouse echo | implemented |
+| PageUp | In touch-style review: Left and Right move by object or by the type chosen with Page Up and Page Down; Ctrl+Home and Ctrl+End go to the first and last object; Up and Down go to parent and child. | anywhere | - | jaws-keystrokes: Touch cursor | implemented |
+| Ctrl+Home | In touch-style review: Left and Right move by object or by the type chosen with Page Up and Page Down; Ctrl+Home and Ctrl+End go to the first and last object; Up and Down go to parent and child. | anywhere | - | jaws-keystrokes: Touch cursor | implemented |
 | WINDOWS | Start, Action Center, Explorer, Settings, Run, search, taskbar (WINDOWS+key): Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
 | Alt+Tab | Switch applications, quit application: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
 | Alt | Menus, context menu, child windows: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
@@ -252,7 +259,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Tab | Say the item you are on, with its prompt and value. | anywhere | - | jaws-hotkeys: General | implemented |
 | Kasa+1 | Keyboard help on or off: keys say what they do instead of doing it. | anywhere | - | jaws-hotkeys: General | implemented |
 | Escape | Leave forms mode when editing a web field; otherwise Escape remains native. | web page | - | jaws-hotkeys: Forms | implemented |
-| Kasa+Space, then J | Search Kasa's commands by name. | layer | - | jaws-hotkeys: Layered commands | implemented |
+| Kasa+Space, then J | Read the list of Kasa commands. | layer | - | jaws-hotkeys: Layered commands | implemented |
 | Kasa+2 | Cycle typing echo: characters, words, both or off. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+3 | Send the next key straight to the program. | anywhere | - | jaws-hotkeys: General | implemented |
 | Kasa+Space, then H | Speech history: what Kasa said recently. | layer | - | jaws-hotkeys: Layered commands | implemented |
@@ -288,7 +295,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Shift+F10 | Native selection mode: select on the web page itself, so Ctrl+C copies with formatting. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+Ctrl+Alt+M | Equation on a page: navigate its exposed mathematical structure. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+Alt+Shift+S | Sound split: Kasa in one ear and other programs in the other, or off. | anywhere | - | kasa: Kasa features | implemented |
-| Kasa+Space, then C | Read clipboard text. | anywhere | - | jaws-hotkeys: Layered commands | implemented |
+| Kasa+Space, then C | Clipboard text in the review viewer. | anywhere | - | jaws-hotkeys: Layered commands | implemented |
 | Kasa+Space, then T | Open the table navigation layer. | anywhere | - | jaws-hotkeys: Tables | implemented |
 | Kasa+Shift+Down | Read selected text. | anywhere | - | jaws-hotkeys: Reading | implemented |
 | Kasa+8 | Open Kasa settings (requested Kasa shortcut). | anywhere | - | kasa: Kasa features | implemented |
@@ -358,6 +365,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Ctrl+Shift+K | Browse mode letter: move to the next element of this kind (Shift: previous). | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | 7, then to, then 0 | Browse mode letter: move to the next element of this kind (Shift: previous). | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | Kasa+Space, then M | Select from PlaceMarker. | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
+| Alt+Win+K | In browse mode: go back to the temporary PlaceMarker set with Ctrl+Windows+K. | anywhere | - | jaws-keystrokes: PlaceMarkers | implemented |
 | Kasa+Shift+F1 | Display element. | web page | - | jaws-keystrokes: Elements | implemented |
 | Kasa+Ctrl+Shift+F1 | Element details. | web page | - | jaws-keystrokes: Elements | implemented |
 | Kasa+Ctrl+Enter | Move the mouse over the current visible mouse-over element without clicking. | web page | - | jaws-keystrokes: Elements | implemented |
@@ -387,12 +395,14 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+Down | Read the opening line of each paragraph and headings in browse mode. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Kasa+Ctrl+Shift+Down | Skim reading preferences: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Reading | product specific |
 | Kasa+Space, then S | Speech mode. | anywhere | - | jaws-keystrokes: Reading | implemented |
+| Kasa+Space, then Shift+S | Speech on demand or mute. | anywhere | - | jaws-keystrokes: Reading | implemented |
 | Ctrl | Stop speech. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+F | Report the formatting where the cursor is. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+Shift+F3 | Find the previous match. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+End | Top line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
 | Kasa+PageDown | Bottom line of window. | anywhere | - | jaws-keystrokes: Informational | implemented |
-| Kasa+Ctrl+V | Application version. | anywhere | - | jaws-keystrokes: Informational | implemented |
+| Kasa+Ctrl+V | Version of the program in front (press twice quickly for Kasa's own version). | anywhere | - | jaws-keystrokes: Informational | implemented |
+|  | Kasa version: this reference key is not taken. | anywhere | - | jaws-keystrokes: Informational | needs capability |
 | Kasa+Shift+; | Touch-style keyboard review in the current window. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+' | PC cursor to JAWS cursor. | anywhere | - | jaws-keystrokes: Cursors | implemented |
 | Kasa+[ | JAWS cursor to PC cursor. | anywhere | - | jaws-keystrokes: Cursors | implemented |
@@ -408,8 +418,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+C | Read the current word (twice: spell it). | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Kasa+Shift+, | Control hot key. | anywhere | - | jaws-keystrokes: Dialogs | implemented |
 | Alt+Down | Open or close combo box: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Dialogs | app owned |
-| Kasa+F1 | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
-| Kasa+Ctrl+Shift+H | Search the list of Kasa commands by name. | anywhere | - | jaws-keystrokes: Help | implemented |
+| Kasa+F1 | Kasa Academy: courses with practice Kasa checks, typing drills and questions, from where you left off. | anywhere | - | jaws-keystrokes: Help | implemented |
+| Kasa+Ctrl+Shift+H | Read the list of Kasa commands and their keys (arrow through it, type a letter to jump). | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+W | Windows key help. | anywhere | - | jaws-keystrokes: Help | implemented |
 | Kasa+Ctrl+Shift+J | Kasa menu: settings, tools, help, restart speech and exit. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Escape | Build the page view again, to catch what changed. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -424,6 +434,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+G | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+W | Read the words in the window or item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+Shift+W | Virtualize control. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
+| Kasa+Shift+V | Virtualize current control (JAWS 2026 key). | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Alt+S | Select scheme: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Ctrl+Win+L | Select language: use Kasa+Ctrl+Alt+L. This Windows key is not taken. | anywhere | - | jaws-keystrokes: Miscellaneous | alternative key |
 | Kasa+Ctrl+S | Choose any voice of the current synthesizer. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -437,6 +448,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Ctrl+9 | List view: read column 9 of the item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Ctrl+0 | List view: read column 10 of the item you are on. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Win+C | Copy to FSClipboard: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
+| Kasa+Win+X | Say the text on the clipboard. | anywhere | - | jaws-keystrokes: Editing | implemented |
 | Kasa+Space, then D | Audio ducking: lower other sounds while Kasa speaks, always, or off. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
 | Kasa+Space, then Z | Default mode: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | jaws-keystrokes: Miscellaneous | product specific |
 | Kasa+Space, then F11 | Screen curtain: black out the screen for privacy; Kasa still reads it. | anywhere | - | jaws-keystrokes: Miscellaneous | implemented |
@@ -457,6 +469,8 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Space, then P, then C | AI: describe the focused item, image or window. | anywhere | - | jaws-keystrokes: Picture Smart | implemented |
 | Kasa+Space, then E, then O | Mouse reading: what is under the pointer is read as it moves (on/off). | anywhere | - | jaws-keystrokes: Mouse echo | implemented |
 | Kasa+Space, then E, then C | Cycle the mouse echo between character, word, line and paragraph. | anywhere | - | jaws-keystrokes: Mouse echo | implemented |
+| PageUp | In touch-style review: Left and Right move by object or by the type chosen with Page Up and Page Down; Ctrl+Home and Ctrl+End go to the first and last object; Up and Down go to parent and child. | anywhere | - | jaws-keystrokes: Touch cursor | implemented |
+| Ctrl+Home | In touch-style review: Left and Right move by object or by the type chosen with Page Up and Page Down; Ctrl+Home and Ctrl+End go to the first and last object; Up and Down go to parent and child. | anywhere | - | jaws-keystrokes: Touch cursor | implemented |
 | WINDOWS | Start, Action Center, Explorer, Settings, Run, search, taskbar (WINDOWS+key): Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
 | Alt+Tab | Switch applications, quit application: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
 | Alt | Menus, context menu, child windows: Windows or the program handles this key; Kasa lets it through. | anywhere | - | jaws-keystrokes: Windows | app owned |
@@ -504,8 +518,10 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Alt+PageDown | Remote help: get help from someone, help someone, or end the session. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+K | Kasa menu: settings, tools, help, restart speech and exit. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+Shift+K | Say where the link you are on goes. | anywhere | - | kasa: Kasa features | implemented |
-| Kasa+F1 | Search Kasa commands. | anywhere | - | kasa: Help | implemented |
+| Kasa+F1 | Open Kasa Academy. | anywhere | - | kasa: Help | implemented |
+| Kasa+Shift+F1 | Read the list of Kasa commands. | anywhere | - | kasa: Help | implemented |
 | Kasa+Ctrl+C | Save current Kasa settings. | anywhere | - | nvda-quickref: Configuration | implemented |
+| Kasa+Ctrl+Shift+V | Version of the program in front (press twice quickly for Kasa's own version). | anywhere | - | nvda-quickref: Configuration | implemented |
 | Ctrl+Alt+N | Start or restart: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Basic | product specific |
 | Ctrl | Stop speech. | anywhere | - | nvda-userguide: Basic | implemented |
 | Shift | Pause or resume speech. | anywhere | - | nvda-userguide: Basic | implemented |
@@ -709,8 +725,10 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 | Kasa+Alt+PageDown | Remote help: get help from someone, help someone, or end the session. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+K | Kasa menu: settings, tools, help, restart speech and exit. | anywhere | - | kasa: Kasa features | implemented |
 | Kasa+Shift+K | Say where the link you are on goes. | anywhere | - | kasa: Kasa features | implemented |
-| Kasa+F1 | Search Kasa commands. | anywhere | - | kasa: Help | implemented |
+| Kasa+F1 | Open Kasa Academy. | anywhere | - | kasa: Help | implemented |
+| Kasa+Shift+F1 | Read the list of Kasa commands. | anywhere | - | kasa: Help | implemented |
 | Kasa+Ctrl+C | Save current Kasa settings. | anywhere | - | nvda-quickref: Configuration | implemented |
+| Kasa+Ctrl+Shift+V | Version of the program in front (press twice quickly for Kasa's own version). | anywhere | - | nvda-quickref: Configuration | implemented |
 | Ctrl+Alt+N | Start or restart: This belongs to the other screen reader itself; Kasa has no such tool. | anywhere | - | nvda-userguide: Basic | product specific |
 | Ctrl | Stop speech. | anywhere | - | nvda-userguide: Basic | implemented |
 | Shift | Pause or resume speech. | anywhere | - | nvda-userguide: Basic | implemented |
@@ -875,7 +893,7 @@ Kasa means the profile's screen reader key (Insert or Caps Lock, chosen with Kas
 
 ## Layered commands
 
-- `classic.space`: J = open_help_search, H = open_speech_history, O = layer:classic.space.o, C = read_clipboard, T = layer:classic.table, M = classic_marker_select, S = cycle_speech_mode, D = cycle_audio_ducking, F11 = toggle_screen_curtain, P = layer:classic.space.p, E = layer:classic.space.e
+- `classic.space`: J = open_help_search, H = open_speech_history, O = layer:classic.space.o, C = view_clipboard, T = layer:classic.table, M = classic_marker_select, S = cycle_speech_mode, SHIFT+S = cycle_speech_mode, D = cycle_audio_ducking, F11 = toggle_screen_curtain, P = layer:classic.space.p, E = layer:classic.space.e
 - `classic.space.o`: W = ocr_focused, A = read_paper, F = read_paper, R = picture_to_word, D = read_pdf, S = ocr_entire_screen, C = ocr_selected_control, Q = cancel_recognition
 - `classic.space.p`: A = describe_camera_picture, F = describe_picture_file, B = describe_clipboard_image, C = ai_describe
 - `classic.space.e`: O = mouse_tracking, C = cycle_mouse_echo_unit

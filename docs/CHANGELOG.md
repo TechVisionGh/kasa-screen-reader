@@ -1029,3 +1029,7 @@ WhatsApp arrow navigation stays quiet when no message can be reached, including 
 ## 0.57.8 (28 December 2026)
 
 Release check: no errors in the last day of use. The short pause of Windows accessibility when it starts is no longer recorded as an error, and the documentation covers everything up to this version.
+
+## 0.57.9 (28 December 2026)
+
+Kasa Classic now has the JAWS 2026 keys it was missing: Windows plus Insert plus X and Insert plus Space C for the clipboard, Insert plus Shift plus V, Alt plus Windows plus K, and the touch cursor keys Page Up, Page Down, Control Home and Control End. A pop-up notification no longer interrupts your typing.
