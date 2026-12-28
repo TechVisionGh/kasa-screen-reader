@@ -1,5 +1,5 @@
 """Studio and video programs: Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, DaVinci Resolve,
-CapCut. Kasa names the program the first time you reach it and Kasa+J lists its main keys, as for VirtualDJ.
+CapCut, REAPER, Cakewalk and VirtualDJ. The universal review keys work independently of the keyboard profile.
 
 Only default keys checked against the makers' manuals or several independent key lists (20 December 2026) are
 listed: a wrong key read to a blind user is worse than none. Buttons these programs draw without a name are read by
@@ -21,14 +21,16 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
+        if self.key == "virtualdj":
+            return "VirtualDJ. Modifier plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text. Use Kasa’s deck bridge for live deck values."
         if self.key == "reaper":
             return "REAPER. Modifier plus Alt plus Shift plus Z, then H, lists Kasa bridge commands. Modifier plus Alt plus Shift plus J reviews exposed controls."
         if self.key == "cakewalk":
             return "Cakewalk SONAR. Modifier plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text."
         if self.key == "capcut":
-            return "CapCut. Kasa plus J lists its keys. Kasa plus Alt plus Shift plus J reviews controls; E instead of J reads visible text."
+            return "CapCut. Kasa plus J lists its keys when the selected profile does not reserve that key. Kasa plus Alt plus Shift plus J reviews controls; E instead of J reads visible text."
         if self.key in ("cubase", "protools", "resolve", "ableton", "fl", "studioone", "capcut"):
-            return f"{self.name}. Kasa plus J lists its main keys. Kasa plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text."
+            return f"{self.name}. Kasa plus J lists its main keys when the selected profile does not reserve that key. Kasa plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text."
         return f"{self.name}. Kasa plus J lists its main keys."
 
     def help(self) -> str:
@@ -45,6 +47,14 @@ def _base(app_name: str) -> str:
 
 
 PROGRAMS = (
+    StudioProgram(
+        "virtualdj", "VirtualDJ", lambda n: n in ("virtualdj", "virtualdj8", "virtualdj_pro", "virtualdj64"),
+        "Space behaviour depends on your VirtualDJ keyboard map and Kasa two-deck workflow setting. "
+        "The VirtualDJ keyboard mapping is kept separate from Kasa’s screen reader profiles.",
+        "Use Kasa’s deck bridge for verified deck, track, playback, and mixer information. "
+        "The Network Control plugin requires the appropriate VirtualDJ licence. "
+        "Modifier plus Alt plus Shift plus J reviews exposed controls, and E instead of J reads visible labels. "
+        "Visible text is not a live deck state and never changes playback."),
     StudioProgram(
         "reaper", "REAPER", lambda n: n in ("reaper", "reaper64"),
         "Space starts or stops playback. With the OSARA keymap installed, Up and Down select tracks, "
@@ -73,18 +83,19 @@ PROGRAMS = (
         "fl", "FL Studio", lambda n: n in ("fl", "fl64") or n.startswith("fl studio"),
         "Space plays and stops. R turns recording on or off. L switches between pattern and song. "
         "F5 is the playlist, F6 the channel rack, F7 the piano roll, F8 the plugin picker, F9 the mixer. "
-        "Control S saves."),
+        "Control S saves. Control H stops sound in an emergency. Control T toggles the typing keyboard as MIDI input; single letters can have different meanings in that mode."),
     StudioProgram(
         "ableton", "Ableton Live", lambda n: n.startswith("ableton live"),
         "Space plays and stops. F9 records. Alt 0 goes to the control bar, Alt 1 Session View, "
         "Alt 2 Arrangement View, Alt 3 Clip View. Control T adds an audio track, Control Shift T a MIDI track. "
         "Tab and Shift Tab move between controls, Control Tab to the next control in the same row. "
         "Control S saves.",
-        "In Live 12, enable Use Tab Key to Move Focus in Display and Input settings. Control comma opens settings. Alt O opens Options, including Accessibility. Kasa plus Alt plus Shift plus J reviews exposed controls; S selects scenes and loops, B browser and samples."),
+        "In Live 12, enable Use Tab Key to Move Focus in Display and Input settings. In Options, Accessibility, turn on spoken menu commands or slider limits if useful. Some third-party devices, automation and modulation controls may not expose accessible information. Control comma opens settings. Alt O opens Options, including Accessibility. Kasa plus Alt plus Shift plus J reviews exposed controls; S selects scenes and loops, B browser and samples."),
     StudioProgram(
         "protools", "Pro Tools", lambda n: n.startswith(("protools", "pro tools")),
         "Space plays and stops. Control Space records. Control equals switches between the Edit and Mix windows. "
         "Control Shift N adds new tracks. Control S saves.",
+        "Control plus number pad 1 shows Transport, and Control plus number pad 3 shows the Big Counter. "
         "Kasa plus Alt plus Shift plus J reviews exposed tracks, clips, mixer, inserts and timeline controls in the current window."),
     StudioProgram(
         "studioone", "Studio One", lambda n: n.startswith(("studio one", "studioone", "studio pro")),
