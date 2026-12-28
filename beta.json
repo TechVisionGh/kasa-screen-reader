@@ -1,6 +1,6 @@
 {
-  "version": "0.57.8",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.8/KasaSetup-0.57.8-x64.exe",
-  "sha256": "d33395da982bc40d28e8f34ff0fe3d5f39faf006ad0a4cbcba731887dee3fc84",
-  "notes": "Release check: no errors in the last day of use. The short pause of Windows accessibility when it starts is no longer recorded as an error, and the documentation covers everything up to this version."
+  "version": "0.57.9",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.9/KasaSetup-0.57.9-x64.exe",
+  "sha256": "d0530e4d1bca3aaa1eebb3b0eeebf96cc768792c7c4e089168a8b640ba06090e",
+  "notes": "Kasa Classic now has the JAWS 2026 keys it was missing: Windows plus Insert plus X and Insert plus Space C for the clipboard, Insert plus Shift plus V, Alt plus Windows plus K, and the touch cursor keys Page Up, Page Down, Control Home and Control End. A pop-up notification no longer interrupts your typing."
 }
