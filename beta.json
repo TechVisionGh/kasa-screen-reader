@@ -1,6 +1,6 @@
 {
-  "version": "0.57.12",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.12/KasaSetup-0.57.12-x64.exe",
-  "sha256": "f882ed5a03ae63aa1aa98917979a90f895759b2b6337989b4b6f757675243e52",
-  "notes": "REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls."
+  "version": "0.57.13",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.13/KasaSetup-0.57.13-x64.exe",
+  "sha256": "948ce1c1a618b2e6693391095ec30905d53f306a9fadb1e4f1d0279c2994b4a4",
+  "notes": "Studio control review now includes explicitly linked parameter labels across supported DAWs, including Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, REAPER and SONAR. VirtualDJ gains foreground control and visible-text review alongside its deck bridge. Native application keys and profile commands remain intact."
 }
