@@ -30,6 +30,8 @@ internal static class BrowserSelfTest
                 Record("Browser accessibility controls verified deferred tab placeholders, bounded zoom and in-memory closed-tab recovery.");
                 Record("Page outline focus, dynamic label recovery and local extension install, disable, enable and removal verified.");
                 Record("Bookmarks verified local persistence, duplicate handling, privacy and safe HTML import/export.");
+                Record("Local reading view, native find match count, and WebView2 light/dark website preference verified.");
+                Record("Web media authored captions, timed transcript, explicit seek and site-provided interpreter synchronization verified.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -290,6 +292,8 @@ internal static class BrowserSelfTest
         await core.ExecuteScriptAsync("document.querySelector('#enable').setAttribute('aria-label','Author label')");
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
         await VerifyOutline(core, directory);
+        await VerifyReadingAndFind(core, environment, directory);
+        await VerifyWebMedia(core, directory);
         await VerifyExtensions(core, directory);
 
 
@@ -345,6 +349,81 @@ internal static class BrowserSelfTest
         await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'details' && !document.activeElement.dataset.clicked");
         await core.ExecuteScriptAsync("document.querySelector('#details').remove()");
         await Expect(core, $"window[{key}]({index}) === false");
+    }
+
+    private static async Task VerifyReadingAndFind(CoreWebView2 core, CoreWebView2Environment environment, string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "reading.html"), """
+            <!doctype html><title>Reading test</title>
+            <nav>MENU SECRET</nav><main>
+            <h1>Independent access</h1><p>FindToken first.</p><p>FindToken second.</p>
+            <p hidden>HIDDEN SECRET</p><div aria-hidden="true">ARIA SECRET</div>
+            <form><label>FORM SECRET</label><input type="password" value="PASSWORD SECRET"><textarea>TEXTAREA SECRET</textarea></form>
+            </main>
+            """);
+        await Navigate(core, "https://kasa-test.invalid/reading.html");
+        var snapshot = ReadingView.Read(await core.ExecuteScriptAsync(ReadingView.SnapshotScript));
+        if (!snapshot.Text.Contains("Heading 1: Independent access") || !snapshot.Text.Contains("FindToken first.")
+            || !snapshot.Text.Contains("FindToken second.") || snapshot.Text.Contains("SECRET") || snapshot.Truncated)
+            throw new InvalidOperationException("Reading view omitted visible text or included hidden or interactive content.");
+        var find = core.Find;
+        var options = environment.CreateFindOptions();
+        options.FindTerm = "FindToken"; options.IsCaseSensitive = true; options.SuppressDefaultFindDialog = true;
+        try
+        {
+            await find.StartAsync(options);
+            for (int i = 0; i < 25 && find.MatchCount != 2; i++) await Task.Delay(80);
+            if (find.MatchCount != 2 || PageFindWindow.MatchMessage(2) != "2 matches found.")
+                throw new InvalidOperationException("Native find did not report the expected matches.");
+            find.FindNext();
+            find.FindPrevious();
+        }
+        finally { find.Stop(); }
+        var before = core.Profile.PreferredColorScheme;
+        try
+        {
+            core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+            await WaitUntil(core, "matchMedia('(prefers-color-scheme: dark)').matches");
+            core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            await WaitUntil(core, "matchMedia('(prefers-color-scheme: light)').matches");
+        }
+        finally { core.Profile.PreferredColorScheme = before; }
+    }
+
+    private static async Task VerifyWebMedia(CoreWebView2 core, string directory)
+    {
+        WriteTone(Path.Combine(directory,"media-fixture.wav"), seconds: 4);
+        File.WriteAllText(Path.Combine(directory,"media-fixture.html"), """
+            <!doctype html><title>Media accessibility test</title>
+            <video id="main" aria-label="Main video" width="200" height="100" preload="metadata" src="media-fixture.wav"></video>
+            <video id="interpreter" aria-label="Interpreter video" width="200" height="100" preload="metadata" src="media-fixture.wav"></video>
+            <script>
+            const track=document.querySelector('#main').addTextTrack('captions','English captions','en');
+            track.mode='hidden';
+            track.addCue(new VTTCue(0,1,'First caption'));
+            track.addCue(new VTTCue(1,2,'Second caption'));
+            track.mode='disabled';
+            </script>
+            """);
+        await Navigate(core,"https://kasa-test.invalid/media-fixture.html");
+        await WaitUntil(core,"Number.isFinite(document.querySelector('#main').duration) && Number.isFinite(document.querySelector('#interpreter').duration)");
+        const string key = "\"media-access-test\"";
+        var media=Json.Array(Json.Parse(await core.ExecuteScriptAsync(WebMediaAccessibility.Snapshot(key))))??[];
+        var first=Json.Object(media.First())!;
+        if(media.Count!=2||!Json.Str(first["Name"]).Contains("Main video")|| (Json.Array(first["Tracks"])??[]).Count!=1)
+            throw new InvalidOperationException("Media accessibility did not expose authored tracks.");
+        await Expect(core,$"window[{key}]('show',0,0) && document.querySelector('#main').textTracks[0].mode === 'showing'");
+        await Expect(core,$"window[{key}]('hide',0,0) && document.querySelector('#main').textTracks[0].mode === 'disabled'");
+        await Expect(core,$"window[{key}]('prepare',0,0)");
+        var cues=Json.Array(Json.Parse(await core.ExecuteScriptAsync($"window[{key}]('cues',0,0)")))??[];
+        if(cues.Count!=2||Json.Str(Json.Object(cues[1])!["Text"])!="Second caption")
+            throw new InvalidOperationException("Authored transcript did not expose timed cues.");
+        await Expect(core,$"window[{key}]('restore') && document.querySelector('#main').textTracks[0].mode === 'disabled'");
+        await Expect(core,$"window[{key}]('seek',0,0,1.5)");
+        await Expect(core,$"window[{key}]('pair',0,1) && document.querySelector('#interpreter').muted");
+        await WaitUntil(core,"Math.abs(document.querySelector('#interpreter').currentTime-1.5)<0.25");
+        await Expect(core,$"window[{key}]('stopPair') && !document.querySelector('#interpreter').muted");
+        await Expect(core,$"window[{key}]('pair',0,0) === false");
     }
 
     private static async Task VerifyExtensions(CoreWebView2 core, string directory)
