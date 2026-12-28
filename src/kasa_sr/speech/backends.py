@@ -13,6 +13,7 @@ then restarts speech on the fallback backend.
 from __future__ import annotations
 
 import math
+from collections import deque
 import queue
 import shutil
 import subprocess
@@ -338,6 +339,10 @@ def _trace(msg: str) -> None:
 class BackendWorker:
     """Owns one backend on a dedicated thread; detects hangs; discards obsolete commands."""
 
+    STARTUP_TIMEOUT_S = 5.0
+    MAX_DRIVER_EVENTS = 256
+    _CRITICAL_EVENTS = frozenset(("onset", "failure", "cancel", "done"))
+
     def __init__(
         self,
         factory: Callable[[], SpeechBackend],
@@ -349,7 +354,10 @@ class BackendWorker:
         self.factory = factory
         self.on_idle = on_idle
         self.on_event = on_event
-        self._events = queue.SimpleQueue()
+        self._events = deque()
+        self._events_lock = threading.Lock()
+        self.dropped_driver_events = 0
+        self._startup_timed_out = False
         self._dispatch_id = 0
         self._chunks = []
         self._chunk_index = 0
@@ -385,7 +393,8 @@ class BackendWorker:
         self.selected_voice: Optional[str] = None
         self._thread = threading.Thread(target=self._run, name="kasa-speech", daemon=True)
         self._thread.start()
-        if not self._ready.wait(timeout=5.0):
+        if not self._ready.wait(timeout=self.STARTUP_TIMEOUT_S):
+            self._startup_timed_out = True
             self.start_error = "Speech backend did not finish starting."
             self._stop.set()
             self._wake.set()
@@ -446,24 +455,70 @@ class BackendWorker:
             return not self._stop.is_set() and generation >= self._discard_before_generation
 
     def _bind_events(self, generation: int) -> None:
-        self._dispatch_id += 1
-        dispatch = self._dispatch_id
+        with self._events_lock:
+            self._dispatch_id += 1
+            dispatch = self._dispatch_id
+            self._events.clear()
         bind = getattr(self.backend, "set_event_sink", None)
         if callable(bind):
             def emit(kind, value=None):
-                self._events.put((generation, dispatch, kind, value))
-                self._wake.set()
+                self._post_event(generation, dispatch, kind, value)
             bind(emit)
         self._onset_seen = False
 
-    def _drain_events(self) -> None:
-        # Return to the command queue regularly even if a driver continuously
-        # posts progress or callbacks from retired generations.
-        for _ in range(128):
-            try:
-                generation, dispatch, kind, value = self._events.get_nowait()
-            except queue.Empty:
+    def _post_event(self, generation, dispatch, kind, value) -> None:
+        # Native callback threads may outlive the utterance or even the worker.
+        # No stale callback has permission to fill the active driver's mailbox.
+        if not self.is_current_event(generation):
+            return
+        with self._events_lock:
+            if self._stop.is_set() or dispatch != self._dispatch_id:
                 return
+            event = (generation, dispatch, kind, value)
+            if len(self._events) >= self.MAX_DRIVER_EVENTS:
+                self.dropped_driver_events += 1
+                # Keep essential lifecycle signals. Under pressure replace old telemetry
+                # with the newest sample; a progress flood cannot evict first audio/failure.
+                victim = next((i for i, item in enumerate(self._events)
+                               if item[2] not in self._CRITICAL_EVENTS), None)
+                if victim is None:
+                    if kind not in self._CRITICAL_EVENTS:
+                        return
+                    # Coalesce repeated critical signals; the first onset remains accurate.
+                    if any(item[2] == kind for item in self._events):
+                        return
+                    # All slots are critical duplicates. Replace a duplicate, not a unique signal.
+                    seen = set()
+                    for i, item in enumerate(self._events):
+                        if item[2] in seen:
+                            victim = i
+                            break
+                        seen.add(item[2])
+                    if victim is None:
+                        return
+                del self._events[victim]
+            self._events.append(event)
+        self._wake.set()
+
+    def _events_empty(self) -> bool:
+        with self._events_lock:
+            return not self._events
+
+    def _notify_event(self, generation, kind, value) -> None:
+        if self.on_event:
+            try:
+                self.on_event(self, generation, kind, value)
+            except Exception:
+                # Optional diagnostics cannot terminate the audio worker.
+                pass
+
+    def _drain_events(self) -> None:
+        # Return to commands and device-status polling even during a callback flood.
+        for _ in range(128):
+            with self._events_lock:
+                if not self._events:
+                    return
+                generation, dispatch, kind, value = self._events.popleft()
             if dispatch != self._dispatch_id or not self.is_current_event(generation):
                 continue
             if kind == "onset":
@@ -479,8 +534,29 @@ class BackendWorker:
                     self._progress_deadline = time.monotonic() + self.max_extra_s
             elif kind == "failure":
                 self.start_error = "Speech driver reported audio failure"
-            if self.on_event:
-                self.on_event(self, generation, kind, value)
+            self._notify_event(generation, kind, value)
+
+    @property
+    def thread_alive(self) -> bool:
+        return self._thread.is_alive()
+
+    @property
+    def retiring(self) -> bool:
+        return self._stop.is_set()
+
+    def wait_closed(self, timeout: float) -> None:
+        if self._thread is not threading.current_thread():
+            self._thread.join(timeout)
+
+    @property
+    def startup_blocked(self) -> bool:
+        return self.thread_alive and self._startup_timed_out and not self._ready.is_set()
+
+    @property
+    def blocked_in_driver(self) -> bool:
+        busy = self._busy_since
+        return self.startup_blocked or (self.thread_alive and busy is not None
+                                        and time.monotonic() - busy >= self.hang_timeout_s)
 
     def is_current_idle(self, generation: int) -> bool:
         # Called under the engine lock, the same lock used to submit announcements.
@@ -523,6 +599,11 @@ class BackendWorker:
     def _run(self) -> None:
         try:
             self.backend = self.factory()
+            if self._stop.is_set():
+                # Startup timed out. Do not make additional calls into that driver.
+                self._ready.set()
+                self._close_backend()
+                return
             self.backend_name = self.backend.name
             if getattr(self.backend, "immediate_completion_status", False) is True:
                 self.start_grace_s = 0.0
@@ -537,17 +618,13 @@ class BackendWorker:
         except Exception as exc:
             self.start_error = f"{type(exc).__name__}: {exc}"
             self._ready.set()
-            if self.backend is not None:
-                try:
-                    self.backend.close()
-                except Exception:
-                    pass
+            self._close_backend()
             return
         self._ready.set()
         while not self._stop.is_set():
             # Audio callbacks and commands wake the owner directly. Only active,
             # unpaused playback needs periodic device-status checks.
-            if self._q.empty() and self._events.empty():
+            if self._q.empty() and self._events_empty():
                 self._wake.wait(self.poll_s if self._speaking and not self._paused else None)
             self._wake.clear()
             try:
@@ -571,7 +648,7 @@ class BackendWorker:
             self._drain_events()
             if self.start_error:
                 break
-            if self._speaking and not self._paused and self._q.empty() and self._events.empty():
+            if self._speaking and not self._paused and self._q.empty():
                 # Do not query a slow driver for status while newer speech/control commands already wait.
                 # This call is also driver code (e.g. SAPI COM). A hung status query must
                 # be visible to the watchdog just like a hung speak() or cancel().
@@ -588,7 +665,7 @@ class BackendWorker:
                 self._drain_events()
                 if self.start_error:
                     break
-                if not self._events.empty() or not self._q.empty():
+                if not self._q.empty():
                     continue
                 missing_audio = (getattr(self.backend, "scoped_audio_events", False) is True
                                  and getattr(self.backend, "reports_first_audio", False) is True
@@ -631,8 +708,7 @@ class BackendWorker:
                 started_long_ago = time.monotonic() - self._speak_started > self.start_grace_s
                 if not still and not missing_audio and self._q.empty() and (self._seen_speaking or started_long_ago):
                     if self._chunks and self.is_current_event(self._active_generation):
-                        if self.on_event:
-                            self.on_event(self, self._active_generation, "progress", self._chunk_index)
+                        self._notify_event(self._active_generation, "progress", self._chunk_index)
                         if self._chunk_index + 1 < len(self._chunks):
                             if not self.is_current_event(self._active_generation):
                                 continue
@@ -658,10 +734,18 @@ class BackendWorker:
                             self.on_idle(self, self._active_generation)
                         except Exception:
                             pass
+        self._close_backend()
+
+    def _close_backend(self) -> None:
+        if self.backend is None:
+            return
+        self._busy_since = time.monotonic()
         try:
             self.backend.close()
         except Exception:
             pass
+        finally:
+            self._busy_since = None
 
     def _execute(self, cmd: tuple) -> None:
         b = self.backend

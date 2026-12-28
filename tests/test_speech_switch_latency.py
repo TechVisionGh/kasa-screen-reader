@@ -1,5 +1,5 @@
 """Regression tests for speech dispatch while navigating or switching applications."""
-import queue
+from collections import deque
 import threading
 import time
 import unittest
@@ -63,12 +63,13 @@ class SwitchLatencyTests(unittest.TestCase):
 
     def test_event_flood_does_not_keep_worker_in_one_drain(self):
         worker = BackendWorker.__new__(BackendWorker)
-        worker._events = queue.Queue()
+        worker._events = deque()
+        worker._events_lock = threading.Lock()
         worker._dispatch_id = 0
         for _ in range(1000):
-            worker._events.put((-1, -1, "progress", 0))
+            worker._events.append((-1, -1, "progress", 0))
         worker._drain_events()
-        self.assertEqual(worker._events.qsize(), 872)
+        self.assertEqual(len(worker._events), 872)
 
     def test_stop_submits_one_cancel_not_two(self):
         voice = Voice()
