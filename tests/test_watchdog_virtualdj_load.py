@@ -3,6 +3,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -472,6 +473,12 @@ class HealthTests(unittest.TestCase):
         rt._watch_clipboard = Mock()
         rt._vdj_health_check = Mock()
         rt._watchdog_tick()
+        self.addCleanup(rt._watchdog_jobs.close)
+        checks = ("keyboard_hook", "focus_watch_scheduler", "speech_watch_scheduler",
+                  "dictionaries", "clipboard", "bridge_probe_scheduler")
+        until = time.monotonic() + 2
+        while time.monotonic() < until and not all(name in rt._watch_health().snapshot() for name in checks):
+            time.sleep(0.005)
         for fn in (rt._check_focus_thread, rt._watch_speech, rt._watch_dictionaries,
                    rt._watch_clipboard, rt._vdj_health_check):
             fn.assert_called_once()
