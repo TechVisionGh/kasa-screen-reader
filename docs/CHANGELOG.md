@@ -1065,3 +1065,7 @@ Kasa Browser reduces repeated control-label scans on busy pages and now offers a
 ## 0.57.17 (28 December 2026)
 
 Kasa Browser adds keyboard-accessible bookmarks with local HTML import and export, searchable open tabs, and a remembered larger browser controls setting. Bookmark import and saving can remove private URL parameters, and page zoom remains independent.
+
+## 0.57.18 (28 December 2026)
+
+Kasa improves navigation in WhatsApp groups when long messages are expanded: moving with the arrow keys cancels old reading and focus recovery, and chat boundaries stay quiet. Kasa Academy adds guidance on long group messages.

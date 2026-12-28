@@ -4837,6 +4837,12 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         December). If focus has not moved half a second after the key, Kasa moves it to the next message."""
         reader = self.sr_reader()
         last = getattr(self, "_loop_state", {}).get("last_node")
+        # Navigation supersedes a held long read and any automatic refocus transaction.
+        hold = getattr(self, "_wa_hold", None)
+        self._wa_hold = None
+        if hold is not None:
+            hold["done"].set()
+        self._wa_refocus_quiet = None
         from ..apps.chat_rows import is_message_row
         if reader is None or last is None or not is_message_row(last.class_name, last.role.value, last.name):
             return  # not on a message: an edit box, a menu, the chat list keep their own arrows
@@ -4844,6 +4850,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         token = object()
         self._wa_arrow_token = token
         hwnd = foreground_window()
+        keys_at_start = self._last_any_key()
+        chat_at_start = getattr(self, "_wa_chat_generation", 0)
         probe = " ".join((last.name or "").split())[:60]
 
         def same_message() -> bool:
@@ -4860,6 +4868,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         def run() -> None:
             time.sleep(0.5)
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
+                    or self._last_any_key() > keys_at_start
+                    or getattr(self, "_wa_chat_generation", 0) != chat_at_start
                     or self.mode != "app" or not same_message()):
                 return  # you reached another message, another key came, or you left WhatsApp
             self.log("whatsapp: arrow left you on the same message; moving on")
@@ -13860,7 +13870,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         the start and the rest as one piece. Reading the start and adding the rest afterwards broke the speech
         and lost sentences at the join, and once the rest never came (owner, 25 December)."""
         hold = {"rid": node.runtime_id, "name": node.name or "", "text": text, "done": threading.Event(),
-                "rest": "", "spoken": False, "lock": threading.Lock()}
+                "rest": "", "spoken": False, "lock": threading.Lock(),
+                "keys": self._last_any_key(), "chat": getattr(self, "_wa_chat_generation", 0)}
         self._wa_hold = hold
         cached = self._wa_full_cached(node.name or "")
         if cached:
@@ -13881,8 +13892,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             hold["done"].wait(3.5)
             with hold["lock"]:
                 hold["spoken"] = True
-            if getattr(self, "_wa_hold", None) is not hold:
-                return  # another message came first
+            if (getattr(self, "_wa_hold", None) is not hold
+                    or self._last_any_key() > hold["keys"]
+                    or getattr(self, "_wa_chat_generation", 0) != hold["chat"]):
+                return  # navigation or a different conversation superseded this read
             self._wa_hold = None
             last = getattr(self, "_loop_state", {}).get("last_node")
             if last is not None and last.runtime_id != hold["rid"] and not _same_message_wrapper(hold["name"], last.name):
@@ -13998,9 +14011,13 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
     def _expand_when_settled(self, reader, el, node, context=None) -> None:
         from .winevents import foreground_window
         context = context or (foreground_window(), getattr(self, "_last_key_time", 0.0))
+        key_at_start = self._last_any_key()
+        chat_at_start = getattr(self, "_wa_chat_generation", 0)
         def current():
             last = getattr(self, "_loop_state", {}).get("last_node")
-            return (context == (foreground_window(), getattr(self, "_last_key_time", 0.0))
+            return (self._last_any_key() == key_at_start
+                    and getattr(self, "_wa_chat_generation", 0) == chat_at_start
+                    and context == (foreground_window(), getattr(self, "_last_key_time", 0.0))
                     and (last is None or (last.runtime_id == node.runtime_id
                          and (last.name == node.name or last.name.startswith(node.name.split("…", 1)[0])))
                          or _same_message_wrapper(node.name, last.name)))  # WhatsApp's box around it
@@ -14041,9 +14058,16 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         hold = getattr(self, "_wa_hold", None)
         if hold is not None and (focus_row or hold["name"] != (short_label or "")):
             hold = None  # it waits for another message
+        # Never stack multiple automatic UIA expansions on the same reader. A blocked provider
+        # must not produce a backlog of writes to focus when it eventually responds.
+        lock = self.__dict__.setdefault("_wa_expansion_lock", threading.Lock())
+        acquired = lock.acquire(blocking=False)
         try:
-            self._expand_and_read_now(reader, row, short_label, press, focus_row, guard, hold)
+            if acquired and (guard is None or guard()):
+                self._expand_and_read_now(reader, row, short_label, press, focus_row, guard, hold)
         finally:
+            if acquired:
+                lock.release()
             if hold is not None:
                 hold["done"].set()  # read it now, opened or not
 
@@ -14084,6 +14108,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             except Exception:
                 return  # WhatsApp rebuilt it: the next visit opens the rest
             more = reader.expand_read_more(row, press=True, guard=guard)
+            if ((guard is not None and not guard()) or self._last_any_key() > keys_at_start
+                    or getattr(self, "_wa_chat_generation", 0) != chat_at_start):
+                return
             if not isinstance(more, str) or len(more) <= len(full) + 20:
                 return
             extra = hide_sender_number(rest_after_expand(full, more))
@@ -14124,7 +14151,13 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         # first took about 8 seconds, longer than Kasa waits, and the start was read alone (owner, 26 Dec).
         if press:
             controller.waiting(key)
-        full = reader.expand_read_more(row, press=press, guard=guard)
+        try:
+            full = reader.expand_read_more(row, press=press, guard=guard)
+        except Exception:
+            if press:
+                controller.cancel(key)
+            self.log("whatsapp: expansion provider unavailable")
+            return
         if guard is not None and not guard():
             if press:
                 controller.cancel(key)  # you moved on: dropped, not failed, and focus is not touched
@@ -14133,9 +14166,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self.log(f"whatsapp: read more not opened ({getattr(reader, 'last_read_more', '') or 'no change'}), "
                      f"label chars={len(short_label or '')}, label says read more={has_read_more(short_label)}")
         if not full:
+            if press:
+                controller.result(key, short_label, None, has_read_more(short_label))
             if press and has_read_more(short_label):
                 # Truly collapsed, and it did not open: say so, never let it pass for the whole message.
-                controller.result(key, short_label, None, True)
                 self.say(FAILED_WORDS + (" Press Enter on Read more to try again." if focus_row else ""),
                          SpeechPriority.DIRECT_REQUEST if focus_row else SpeechPriority.KEYBOARD_NAV)
             elif focus_row:
@@ -14189,9 +14223,18 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 # Counted from now: the stages above can take seconds, and the rebuilt message must stay quiet.
                 self._wa_begin_txn(short_label)
                 try:
-                    reader.refocus_message(row, short_label)
+                    def refocus_valid():
+                        return (self._last_any_key() == keys_at_start
+                                and getattr(self, "_wa_chat_generation", 0) == chat_at_start
+                                and self._window_still_in_front(window_at_start)
+                                and (guard is None or guard()))
+                    reader.refocus_message(row, short_label, guard=refocus_valid)
                 except Exception:
                     pass
+        if (self._last_any_key() > keys_at_start
+                or getattr(self, "_wa_chat_generation", 0) != chat_at_start
+                or (guard is not None and not guard())):
+            return  # no late speech from a message already left
         from ..apps.wa_reading import fingerprint as _fp
         from_cache = getattr(self, "_wa_read_from_cache", None)
         if (text and not focus_row and from_cache and from_cache[0] == _fp(short_label)
