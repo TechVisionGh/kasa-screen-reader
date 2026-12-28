@@ -139,6 +139,10 @@ if ($LASTEXITCODE -ne 0) { throw "The independent recovery helper failed its nat
 if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
 # A distinct executable name enables Windows Open with without claiming the browser as a player.
 Copy-Item -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe" -Force
+# .NET Framework binding redirects are looked up by executable filename.
+if (Test-Path -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe.config") {
+    Copy-Item -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe.config" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe.config" -Force
+}
 & dotnet publish "launcher/KasaHotkey.csproj" -c Release -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force

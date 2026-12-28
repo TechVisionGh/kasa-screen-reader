@@ -28,6 +28,7 @@ class PlayerRegistration(unittest.TestCase):
         build = (ROOT / "scripts" / "build_windows.ps1").read_text(encoding="utf-8")
         program = (ROOT / "browser" / "Program.cs").read_text(encoding="utf-8")
         self.assertIn('KasaBrowser.exe" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe"', build)
+        self.assertIn('KasaBrowser.exe.config" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe.config"', build)
         self.assertIn('IsPlayerExecutable(Application.ExecutablePath)', program)
         self.assertIn('Application.Run(new PlayerHost(PlayerFiles(args)))', program)
         self.assertIn('args.FirstOrDefault() == "--player"', program)

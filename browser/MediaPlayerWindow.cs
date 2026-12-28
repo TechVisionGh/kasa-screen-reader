@@ -138,14 +138,16 @@ internal sealed class MediaPlayerWindow : Form
         const m = document.getElementById('m');
         m.preservesPitch = true;
         window.kasa = {
-          load(src, start) {
+          generation: 0,
+          load(src, start, version) {
+            this.generation = version;
             m.onloadedmetadata = () => { if (start > 0 && start < m.duration - 2) m.currentTime = start; };
             m.src = src;
             m.load();
             return true;
           },
           state() {
-            return JSON.stringify({ t: m.currentTime || 0, d: isFinite(m.duration) ? m.duration : 0, p: m.paused,
+            return JSON.stringify({ generation: this.generation, t: m.currentTime || 0, d: isFinite(m.duration) ? m.duration : 0, p: m.paused,
                                     e: m.ended, err: m.error ? m.error.code : 0, msg: m.error ? (m.error.message || '') : '',
                                     rs: m.readyState, ns: m.networkState, src: m.currentSrc });
           }
@@ -230,7 +232,7 @@ internal sealed class MediaPlayerWindow : Form
         double resume = saved.TryGetValue(path, out var s) ? s.Position : 0;
         try
         {
-        await Js($"window.kasa.load({Json.Quote(url)}, {resume.ToString(CultureInfo.InvariantCulture)})");
+        await Js($"window.kasa.load({Json.Quote(url)}, {resume.ToString(CultureInfo.InvariantCulture)}, {version})");
         if (IsDisposed || version != loadVersion) return;
         await Js($"m.playbackRate = {Speeds[speedIndex].ToString(CultureInfo.InvariantCulture)}; m.volume = {volume.ToString(CultureInfo.InvariantCulture)}");
         if (IsDisposed || version != loadVersion) return;
@@ -330,9 +332,7 @@ internal sealed class MediaPlayerWindow : Form
         if (IsDisposed || version != loadVersion || current < 0 || current >= files.Count) return;
         Diagnostic = raw;
         var s = Json.Object(Json.Parse(Json.StrOrNull(Json.Parse(raw)) ?? "{}"));
-        if (s is null) return;
-        if (!Uri.TryCreate(Json.StrOrNull(s["src"]), UriKind.Absolute, out var source) || !source.IsFile ||
-            !string.Equals(source.LocalPath, Path.GetFullPath(files[current]), StringComparison.OrdinalIgnoreCase)) return;
+        if (s is null || s["generation"] is not double generation || generation != version) return;
         position = s["t"] is double t ? t : 0;
         duration = s["d"] is double d ? d : 0;
         paused = Json.Bool(s["p"]);
@@ -342,6 +342,8 @@ internal sealed class MediaPlayerWindow : Form
             current = -1; caption.Clear();
             return;
         }
+        if (!Uri.TryCreate(Json.StrOrNull(s["src"]), UriKind.Absolute, out var source) || !source.IsFile ||
+            !string.Equals(source.LocalPath, Path.GetFullPath(files[current]), StringComparison.OrdinalIgnoreCase)) return;
         string state = paused ? "paused" : "playing";
         string speed = speedIndex == 2 ? "" : $", speed {Speeds[speedIndex]:0.##}";
         now.Text = $"{Path.GetFileName(files[current])}, {MediaConverter.Clock(position)} of {MediaConverter.Clock(duration)}, {state}{speed}";
