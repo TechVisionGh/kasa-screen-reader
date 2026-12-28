@@ -1,7 +1,7 @@
 """Kasa's side of the UI Automation helper (uia_helper.py): starts it once, sends requests without waiting,
 delivers answers to callbacks, checks the helper is alive, and restarts it when it is not.
 
-Nothing here ever blocks the caller: a request is one short write to a pipe. Answers arrive on a reader thread.
+Requests use a bounded writer queue; a blocked pipe cannot stall callers. Answers arrive on a reader thread.
 
 Safeguards (senior engineering decision 1):
 * one helper, kept running; a request id on every message; a deadline on every search
@@ -95,69 +95,76 @@ class UiaHelperClient:
 
     def start(self) -> bool:
         with self._lock:
-            if self.disabled:
+            if self.disabled or self._stop.is_set():
                 return False
-            if self._proc is not None and self._proc.poll() is None:
-                return True
+            if self._proc is not None:
+                # The monitor owns the recovery of a dead process and its pending requests.
+                return self._proc.poll() is None
             try:
-                self._proc = self._spawn()
+                proc = self._spawn()
             except Exception as exc:
                 self.log(f"uia helper: could not start ({type(exc).__name__}); Kasa searches by itself")
                 self.disabled = True
                 return False
             self.ready.clear()
             self._last_pong = self._started_at = self._clock()
-            proc = self._proc
-        threading.Thread(target=self._read, args=(proc,), name="kasa-uia-helper-read", daemon=True).start()
-        outbox: "queue.Queue" = queue.Queue(maxsize=OUTBOX_SIZE)
-        self._outboxes = {id(proc): outbox}  # a new helper gets a new queue; the old one is dropped with it
-        if getattr(proc, "stdin", None) is not None and not getattr(proc, "direct_writes", False):
-            threading.Thread(target=self._send_loop, args=(proc, outbox), name="kasa-uia-helper-write",
-                             daemon=True).start()
-        else:
-            self._outboxes = {}
-        if self._monitor is None:
-            self._monitor = threading.Thread(target=self._watch, name="kasa-uia-helper-watch", daemon=True)
-            self._monitor.start()
+            self._ping_sent.clear()
+            self.worker_busy_ms, self.worker_busy_id, self.queued = 0, None, 0
+            outbox: "queue.Queue" = queue.Queue(maxsize=OUTBOX_SIZE)
+            self._outboxes = {} if getattr(proc, "direct_writes", False) else {id(proc): outbox}
+            self._proc = proc
+            # Publish the process and its writer together. No production caller may write a pipe directly.
+            threading.Thread(target=self._read, args=(proc,), name="kasa-uia-helper-read", daemon=True).start()
+            if not getattr(proc, "direct_writes", False):
+                threading.Thread(target=self._send_loop, args=(proc, outbox), name="kasa-uia-helper-write",
+                                 daemon=True).start()
+            if self._monitor is None or not self._monitor.is_alive():
+                self._monitor = threading.Thread(target=self._watch, name="kasa-uia-helper-watch", daemon=True)
+                self._monitor.start()
         return True
 
     def close(self) -> None:
         self._stop.set()
         with self._lock:
             proc, self._proc = self._proc, None
+            self._pending.clear()
+            self._outboxes.clear()
+            self._ping_sent.clear()
+            self.ready.clear()
         if proc is not None:
-            try:
-                proc.stdin.write('{"op": "quit"}\n')
-                proc.stdin.flush()
-            except Exception:
-                pass
+            # A graceful pipe write can block indefinitely when the child stops reading.
+            # Terminating this disposable helper needs no cooperation from its worker.
             try:
                 proc.kill()
             except Exception:
                 pass
 
-    def _restart(self, why: str) -> None:
-        with self._lock:
-            proc = self._proc
-        code = proc.poll() if proc is not None else None
-        if code is not None:
-            why += f" (exit code {code}; details in uia_helper_errors.txt)"
+    def _restart(self, why: str, expected_proc=None) -> None:
         now = self._clock()
         with self._lock:
-            proc, self._proc = self._proc, None
+            proc = self._proc
+            if proc is None or self._stop.is_set() or (expected_proc is not None and proc is not expected_proc):
+                return
+            code = proc.poll()
+            self._proc = None
+            self.ready.clear()
+            self._outboxes.clear()
+            self._ping_sent.clear()
             failed = list(self._pending.values())
             self._pending.clear()
             self._restarts = [t for t in self._restarts if now - t < RESTART_WINDOW_S] + [now]
             give_up = len(self._restarts) > MAX_RESTARTS
             if give_up:
                 self.disabled = True
-        if proc is not None:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        if code is not None:
+            why += f" (exit code {code}; details in uia_helper_errors.txt)"
+        try:
+            proc.kill()
+        except Exception:
+            pass
         for _, _, callback in failed:
-            self._deliver(callback, {"ok": False, "error": "helper restarted"})
+            if not self._stop.is_set():
+                self._deliver(callback, {"ok": False, "error": "helper restarted"})
         if give_up:
             self.log(f"uia helper: {why}; restarted {MAX_RESTARTS} times in 10 minutes, so it stays off and Kasa "
                      "searches by itself (with its time limit)")
@@ -176,23 +183,26 @@ class UiaHelperClient:
         now = self._clock()
         with self._lock:
             proc = self._proc
+            if proc is None or self._stop.is_set() or len(self._pending) >= OUTBOX_SIZE:
+                return None
             # A newer search makes the older ones stale: they are answered "superseded" by the helper.
             self._pending[rid] = (now, now + deadline_s, callback)
             self.max_queue = max(self.max_queue, len(self._pending))
         if not self._write(proc, message):
             with self._lock:
                 self._pending.pop(rid, None)
-            self._restart("could not send a request")
+            self._restart("could not send a request", proc)
             return None
         return rid
 
     def cancel(self, rid: Optional[int]) -> None:
-        if rid is not None:
-            self.cancelled += 1
         if rid is None:
             return
         with self._lock:
+            self.cancelled += 1
             proc = self._proc
+            # Superseded requests have no permission to call back.
+            self._pending.pop(rid, None)
         self._write(proc, {"id": 0, "op": "cancel", "target": rid})
 
     def _write(self, proc, message: dict) -> bool:
@@ -200,9 +210,12 @@ class UiaHelperClient:
         queue is full), so the caller does not wait for it."""
         if proc is None:
             return False
-        outbox = self._outboxes.get(id(proc))
+        with self._lock:
+            if self._stop.is_set() or self._proc is not proc:
+                return False
+            outbox = self._outboxes.get(id(proc))
         if outbox is None:
-            return self.write_now(proc, message)  # a process made by a test's spawn without start()
+            return self.write_now(proc, message) if getattr(proc, "direct_writes", False) else False
         try:
             outbox.put_nowait(json.dumps(message, ensure_ascii=False) + "\n")
             return True
@@ -211,13 +224,15 @@ class UiaHelperClient:
 
     def _send_loop(self, proc, outbox) -> None:
         """The one thread that writes to this helper's pipe. If the helper stops reading, only this thread waits."""
-        while not self._stop.is_set():
+        while not self._stop.is_set() and self._proc is proc:
             try:
                 line = outbox.get(timeout=1.0)
             except queue.Empty:
                 if proc.poll() is not None or self._proc is not proc:
                     return
                 continue
+            if self._stop.is_set() or self._proc is not proc:
+                return
             try:
                 proc.stdin.write(line)
                 proc.stdin.flush()
@@ -240,41 +255,51 @@ class UiaHelperClient:
                     answer = json.loads(line)
                 except ValueError:
                     continue
-                self._on_answer(answer)
+                self._on_answer(answer, proc)
         except Exception:
             pass
 
-    def _on_answer(self, answer: dict) -> None:
+    def _on_answer(self, answer: dict, proc=None) -> None:
         rid = answer.get("id")
         now = self._clock()
-        if answer.get("ready"):
-            self.ready.set()
-            self._last_pong = now
-            self.log("uia helper: ready")
-            return
-        if rid == 0 and not answer.get("ok"):
-            self.log(f"uia helper: could not start its UI Automation ({answer.get('error')})")
-            return
-        if answer.get("pong"):
-            sent = self._ping_sent.pop(rid, None)
-            self._last_pong = now
-            self.worker_busy_ms = int(answer.get("busy_ms") or 0)
-            self.worker_busy_id = answer.get("busy_id")
-            self.queued = int(answer.get("queued") or 0)
-            if sent is not None:
-                self.round_trips_ms.append((now - sent) * 1000)
-                del self.round_trips_ms[:-200]
-            return
         with self._lock:
+            # A buffered ready/pong/result from a retired process must not alter the replacement.
+            if self._stop.is_set() or (proc is not None and proc is not self._proc):
+                return
+            if answer.get("ready"):
+                self.ready.set()
+                self._last_pong = now
+                self.log("uia helper: ready")
+                return
+            if rid == 0 and not answer.get("ok"):
+                self.log("uia helper: could not start its UI Automation")
+                return
+            if answer.get("pong"):
+                sent = self._ping_sent.pop(rid, None)
+                self._last_pong = now
+                self.worker_busy_ms = int(answer.get("busy_ms") or 0)
+                self.worker_busy_id = answer.get("busy_id")
+                self.queued = int(answer.get("queued") or 0)
+                if sent is not None:
+                    self.round_trips_ms.append((now - sent) * 1000)
+                    del self.round_trips_ms[:-200]
+                return
             entry = self._pending.pop(rid, None)
-        if entry is not None:
-            work = answer.get("ms")
-            if isinstance(work, (int, float)):
-                waited = max(0.0, (now - entry[0]) * 1000 - work)
-                self.waits_ms.append(waited)
-                del self.waits_ms[:-200]
-                if waited > 250:
-                    self.blocked_waits += 1
+            if entry is None:
+                return
+            if now > entry[1]:
+                self.expired += 1
+                self.max_pending_age_ms = max(self.max_pending_age_ms, (now - entry[0]) * 1000)
+                answer = {"ok": True, "moved": False, "reason": "too slow"}
+            else:
+                work = answer.get("ms")
+                if isinstance(work, (int, float)):
+                    waited = max(0.0, (now - entry[0]) * 1000 - work)
+                    self.waits_ms.append(waited)
+                    del self.waits_ms[:-200]
+                    if waited > 250:
+                        self.blocked_waits += 1
+        if not self._stop.is_set():
             self._deliver(entry[2], answer)
 
     def revive(self) -> None:
@@ -301,43 +326,51 @@ class UiaHelperClient:
         now = self._clock()
         with self._lock:
             proc = self._proc
-            overdue = [rid for rid, (_, deadline, _) in self._pending.items() if now > deadline + DEADLINE_SLACK_S]
-        if proc is None:
-            return
+            if proc is None or self._stop.is_set():
+                return
+            overdue = any(now > deadline + DEADLINE_SLACK_S for _, deadline, _ in self._pending.values())
+            # Check the busy worker before expiring callers; otherwise every waiting request can
+            # disappear and a permanently stuck worker appears healthy because its pipe still answers.
+            stuck = (self.worker_busy_ms > WORKER_STUCK_S * 1000 and self.worker_busy_id is not None
+                     and any(rid > self.worker_busy_id for rid in self._pending))
+            # Also recover a permanently stuck worker when the user has stopped pressing keys.
+            # Give isolated searches more time than the interactive deadline before doing so.
+            wedged = self.worker_busy_ms > (WORKER_STUCK_S + DEADLINE_SLACK_S) * 1000
+            silent = now - self._last_pong > PING_LIMIT_S and self.ready.is_set()
+            unready = not self.ready.is_set() and now - getattr(self, "_started_at", now) > 20.0
+        reason = None
         if proc.poll() is not None:
-            self._restart("the helper closed")
+            reason = "the helper closed"
+        elif overdue:
+            reason = f"a search ran {DEADLINE_SLACK_S:.0f} s past its time limit"
+        elif silent:
+            reason = f"no answer for {PING_LIMIT_S:.0f} s"
+        elif stuck or wedged:
+            reason = f"its search worker was stuck {WORKER_STUCK_S:.0f} s with newer requests waiting" if stuck else "its search worker stopped making progress"
+        elif unready:
+            reason = "it did not get ready in 20 s"
+        if reason:
+            self._restart(reason, proc)
             return
-        if overdue:
-            self._restart(f"a search ran {DEADLINE_SLACK_S:.0f} s past its time limit")
-            return
-        late = [rid for rid, (_, deadline, _) in list(self._pending.items()) if now > deadline + 1.0]
-        for rid in late:  # too late to help: the caller hears so now, the helper keeps going
-            with self._lock:
-                entry = self._pending.pop(rid, None)
-            if entry is not None:
+        with self._lock:
+            if self._proc is not proc or self._stop.is_set():
+                return
+            late = [rid for rid, (_, deadline, _) in self._pending.items() if now > deadline + 1.0]
+            expired = [self._pending.pop(rid) for rid in late]
+            for entry in expired:
                 self.expired += 1
                 self.max_pending_age_ms = max(self.max_pending_age_ms, (now - entry[0]) * 1000)
+            rid = next(self._ids)
+            self._pings = getattr(self, "_pings", 0) + 1
+            self._ping_sent[rid] = now
+            if len(self._ping_sent) > 20:
+                for old in sorted(self._ping_sent)[:-20]:
+                    self._ping_sent.pop(old, None)
+        for entry in expired:
+            if not self._stop.is_set():
                 self._deliver(entry[2], {"ok": True, "moved": False, "reason": "too slow"})
-        if now - self._last_pong > PING_LIMIT_S and self.ready.is_set():
-            self._restart(f"no answer for {PING_LIMIT_S:.0f} s")
-            return
-        if (self.worker_busy_ms > WORKER_STUCK_S * 1000 and self.worker_busy_id is not None
-                and any(rid > self.worker_busy_id for rid in list(self._pending))):
-            # The process answers, but its search worker has been stuck on one request while newer ones wait.
-            self.worker_busy_ms = 0
-            self._restart(f"its search worker was stuck {WORKER_STUCK_S:.0f} s with newer requests waiting")
-            return
-        if not self.ready.is_set() and now - getattr(self, "_started_at", now) > 20.0:
-            self._restart("it did not get ready in 20 s")
-            return
-        rid = next(self._ids)
-        self._pings = getattr(self, "_pings", 0) + 1
-        if self._pings % 150 == 0:  # every 5 minutes: what the extra process costs
+        if self._pings % 150 == 0:
             self.log(self.stats())
-        self._ping_sent[rid] = now
-        if len(self._ping_sent) > 20:
-            for old in sorted(self._ping_sent)[:-20]:
-                self._ping_sent.pop(old, None)
         self._write(proc, {"id": rid, "op": "ping"})
 
     def _watch(self) -> None:

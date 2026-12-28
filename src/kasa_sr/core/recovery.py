@@ -30,7 +30,14 @@ class Backoff:
             return 0.0
         if self.failures <= len(self.steps):
             return self.steps[self.failures - 1]
-        return min(self.cap, self.steps[-1] * 2 ** (self.failures - len(self.steps)))
+        # Saturate before exponentiation: a persistently absent device can keep
+        # failing for days, and converting an enormous integer to float overflows.
+        delay = self.steps[-1]
+        remaining = self.failures - len(self.steps)
+        while remaining > 0 and 0 < delay < self.cap:
+            delay = min(self.cap, delay * 2)
+            remaining -= 1
+        return min(self.cap, delay)
 
     def failed(self) -> None:
         self.failures += 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import time
+import threading
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from enum import Enum
@@ -48,6 +49,11 @@ class EventPipeline:
         coalesce_window_s: float = 0.05,
         provider_timeout_s: float = 0.25,
     ) -> None:
+        if max_queue_size < 1:
+            raise ValueError("max_queue_size must be positive")
+        self._lock = threading.Lock()
+        self._provider_slots = threading.BoundedSemaphore(2)
+        self._closed = False
         self.max_queue_size = max_queue_size
         self.coalesce_window_s = coalesce_window_s
         self.provider_timeout_s = provider_timeout_s
@@ -65,6 +71,12 @@ class EventPipeline:
         self.provider_timeouts: int = 0
 
     def enqueue(self, event: AccessibilityEvent) -> bool:
+        with self._lock:
+            if self._closed:
+                return False
+            return self._enqueue_locked(event)
+
+    def _enqueue_locked(self, event: AccessibilityEvent) -> bool:
         event.sequence_id = self._next_seq
         self._next_seq += 1
 
@@ -84,6 +96,19 @@ class EventPipeline:
             self.coalesced_count += 1
             return False
 
+        # Preserve current focus and alerts ahead of routine background events.
+        # A flood of ordinary value/live-region changes must not evict the user's focus.
+        if len(self._queue) >= self.max_queue_size:
+            def rank(item: AccessibilityEvent) -> int:
+                if item.event_type == EventType.FOCUS_CHANGED:
+                    return 2 if item.sequence_id == (event.sequence_id if focus else self._latest_focus_seq) else 0
+                return 2 if item.event_type == EventType.ALERT else 1
+            victim = min(range(len(self._queue)), key=lambda i: rank(self._queue[i]))
+            self.dropped_count += 1
+            if rank(event) < rank(self._queue[victim]):
+                return False
+            del self._queue[victim]
+
         if focus:
             # A duplicate must not invalidate the focus event already waiting to speak.
             self._latest_focus_seq = event.sequence_id
@@ -94,43 +119,49 @@ class EventPipeline:
             if len(self._last_seen) > 4096:
                 self._last_seen.popitem(last=False)
 
-        # Bounded queue: drop oldest non-alert event if full
-        if len(self._queue) >= self.max_queue_size:
-            dropped = False
-            for idx, item in enumerate(self._queue):
-                if item.event_type != EventType.ALERT:
-                    del self._queue[idx]
-                    dropped = True
-                    break
-            if not dropped:
-                self._queue.popleft()
-            self.dropped_count += 1
-
         self._queue.append(event)
         return True
 
     def drain_ready(self, handler: Callable[[AccessibilityEvent], None], max_batch: int = 64) -> int:
         processed = 0
-        while self._queue and processed < max_batch:
-            event = self._queue.popleft()
-            if event.event_type == EventType.FOCUS_CHANGED and event.sequence_id < self._latest_focus_seq:
-                self.stale_discarded_count += 1
-                continue
+        while processed < max_batch:
+            with self._lock:
+                if not self._queue:
+                    break
+                event = self._queue.popleft()
+                if event.event_type == EventType.FOCUS_CHANGED and event.sequence_id < self._latest_focus_seq:
+                    self.stale_discarded_count += 1
+                    continue
+            # Do not call application code while holding the queue lock.
             handler(event)
             processed += 1
         return processed
 
     def query_provider_isolated(self, fn: Callable[[], AccessibleNode]) -> Optional[AccessibleNode]:
-        """Execute a potentially slow COM/UIA provider call without blocking keyboard/speech."""
-        future = self._executor.submit(fn)
+        """Bound waiting work as well as worker threads; a busy provider fails fast."""
+        with self._lock:
+            if self._closed or not self._provider_slots.acquire(blocking=False):
+                return None
+            try:
+                future = self._executor.submit(fn)
+            except Exception:
+                self._provider_slots.release()
+                return None
+        future.add_done_callback(lambda _: self._provider_slots.release())
         try:
             return future.result(timeout=self.provider_timeout_s)
         except concurrent.futures.TimeoutError:
             future.cancel()
-            self.provider_timeouts += 1
+            with self._lock:
+                self.provider_timeouts += 1
             return None
         except Exception:
             return None
 
     def shutdown(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._queue.clear()
         self._executor.shutdown(wait=False, cancel_futures=True)
