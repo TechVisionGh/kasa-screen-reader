@@ -1115,6 +1115,9 @@ keys in section 7 work in it too.
 | Ctrl+L | Go to the address and search box. |
 | Ctrl+T | Open a new tab. |
 | Ctrl+W | Close the tab. |
+| Ctrl+Shift+T | Reopen the most recently closed web tab in this browser window. |
+| Ctrl+Plus, Ctrl+Minus | Enlarge or reduce page zoom from 50 to 300 percent. |
+| Ctrl+0 | Reset page zoom to 100 percent. |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab. |
 | F6, Shift+F6 | Move between the toolbar, the tabs and the page. |
 | F5 | Reload the page. |
@@ -1126,6 +1129,8 @@ keys in section 7 work in it too.
 | Ctrl+Shift+E | Files: Kasa's file manager. |
 | Ctrl+Shift+M | Convert media: MP3, WAV, smaller videos, trimming and more. |
 | Ctrl+Shift+P | Media player. |
+
+When Restore tabs at startup is on, the selected tab starts first. Other saved tabs appear in the tab list and load only when selected. The Zoom in, Zoom out, Reset page zoom and Reopen closed tab buttons also work from the toolbar. Recently closed tabs are kept in memory for the current window, not in a persistent history file.
 
 **Downloads list** (Ctrl+J)
 
