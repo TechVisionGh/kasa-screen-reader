@@ -30,6 +30,7 @@ internal static class BrowserSelfTest
                 Record("Browser accessibility controls verified deferred tab placeholders, bounded zoom and in-memory closed-tab recovery.");
                 Record("Page outline focus, dynamic label recovery and local extension install, disable, enable and removal verified.");
                 Record("Bookmarks verified local persistence, duplicate handling, privacy and safe HTML import/export.");
+                Record("Local reading view, native find match count, and WebView2 light/dark website preference verified.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -290,6 +291,7 @@ internal static class BrowserSelfTest
         await core.ExecuteScriptAsync("document.querySelector('#enable').setAttribute('aria-label','Author label')");
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
         await VerifyOutline(core, directory);
+        await VerifyReadingAndFind(core, environment, directory);
         await VerifyExtensions(core, directory);
 
 
@@ -345,6 +347,45 @@ internal static class BrowserSelfTest
         await Expect(core, $"window[{key}]({index}) && document.activeElement.id === 'details' && !document.activeElement.dataset.clicked");
         await core.ExecuteScriptAsync("document.querySelector('#details').remove()");
         await Expect(core, $"window[{key}]({index}) === false");
+    }
+
+    private static async Task VerifyReadingAndFind(CoreWebView2 core, CoreWebView2Environment environment, string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "reading.html"), """
+            <!doctype html><title>Reading test</title>
+            <nav>MENU SECRET</nav><main>
+            <h1>Independent access</h1><p>FindToken first.</p><p>FindToken second.</p>
+            <p hidden>HIDDEN SECRET</p><div aria-hidden="true">ARIA SECRET</div>
+            <form><label>FORM SECRET</label><input type="password" value="PASSWORD SECRET"><textarea>TEXTAREA SECRET</textarea></form>
+            </main>
+            """);
+        await Navigate(core, "https://kasa-test.invalid/reading.html");
+        var snapshot = ReadingView.Read(await core.ExecuteScriptAsync(ReadingView.SnapshotScript));
+        if (!snapshot.Text.Contains("Heading 1: Independent access") || !snapshot.Text.Contains("FindToken first.")
+            || !snapshot.Text.Contains("FindToken second.") || snapshot.Text.Contains("SECRET") || snapshot.Truncated)
+            throw new InvalidOperationException("Reading view omitted visible text or included hidden or interactive content.");
+        var find = core.Find;
+        var options = environment.CreateFindOptions();
+        options.FindTerm = "FindToken"; options.IsCaseSensitive = true; options.SuppressDefaultFindDialog = true;
+        try
+        {
+            await find.StartAsync(options);
+            for (int i = 0; i < 25 && find.MatchCount != 2; i++) await Task.Delay(80);
+            if (find.MatchCount != 2 || PageFindWindow.MatchMessage(2) != "2 matches found.")
+                throw new InvalidOperationException("Native find did not report the expected matches.");
+            find.FindNext();
+            find.FindPrevious();
+        }
+        finally { find.Stop(); }
+        var before = core.Profile.PreferredColorScheme;
+        try
+        {
+            core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+            await WaitUntil(core, "matchMedia('(prefers-color-scheme: dark)').matches");
+            core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            await WaitUntil(core, "matchMedia('(prefers-color-scheme: light)').matches");
+        }
+        finally { core.Profile.PreferredColorScheme = before; }
     }
 
     private static async Task VerifyExtensions(CoreWebView2 core, string directory)
