@@ -1033,3 +1033,7 @@ Release check: no errors in the last day of use. The short pause of Windows acce
 ## 0.57.9 (28 December 2026)
 
 Kasa Classic now has the JAWS 2026 keys it was missing: Windows plus Insert plus X and Insert plus Space C for the clipboard, Insert plus Shift plus V, Alt plus Windows plus K, and the touch cursor keys Page Up, Page Down, Control Home and Control End. A pop-up notification no longer interrupts your typing.
+
+## 0.57.10 (28 December 2026)
+
+Stability improvements to speech, watchdog recovery, long-session resources, startup and shutdown. The new read-only Windows secure screen reader is installed when you choose the all-users installation option.
