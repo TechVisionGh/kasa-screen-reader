@@ -1041,3 +1041,7 @@ Stability improvements to speech, watchdog recovery, long-session resources, sta
 ## 0.57.11 (28 December 2026)
 
 Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged.
+
+## 0.57.12 (28 December 2026)
+
+REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls.

@@ -46,9 +46,9 @@ class ReaperKeys(unittest.TestCase):
         for profile in ("standard", "navigator", "classic"):
             rt = runtime(profile, AccessibleNode("a", "Track", Role.LIST_ITEM, "reaper"))
             with patch("kasa_sr.platform_win.winevents.foreground_window", return_value=10):
+                self.assertIsNone(rt._reaper_key("kasa+tab"))
                 if profile != "classic":
                     self.assertIsNone(rt._reaper_key("kasa+z"))
-                    self.assertIsNone(rt._reaper_key("kasa+tab"))
                     self.assertIsNone(rt._reaper_key("n"))
                 self.assertEqual(rt._reaper_key(reaper.UNIVERSAL_LAYER), "reaper:layer")
                 self.assertEqual(rt._reaper_key("n"), "reaper:markers")
@@ -63,6 +63,28 @@ class ReaperKeys(unittest.TestCase):
                 im = InputManager()
                 im.apply_profile(profile, layout)
                 self.assertFalse(im.is_bound(reaper.UNIVERSAL_LAYER))
+
+    def test_profile_shortcuts_and_native_osara_keys(self):
+        for profile in ("standard", "classic", "navigator"):
+            for layout in ("desktop", "laptop"):
+                im = InputManager()
+                im.apply_profile(profile, layout)
+                router = reaper.Router()
+                def route(key):
+                    return router.route(key, 5, active=True, enabled=True, classic=profile == "classic")
+                for key in ("up", "down", "shift+up", "ctrl+left", "ctrl+right", "ctrl+shift+space",
+                            "space", "f5", "f6", "ctrl+s", "ctrl+tab"):
+                    self.assertIsNone(route(key), (profile, layout, key))
+                for key in ("kasa+tab", "kasa+t", "kasa+b", "kasa+1", "kasa+f2", "kasa+3", "kasa+pagedown"):
+                    self.assertEqual(route(reaper.UNIVERSAL_LAYER), "reaper:layer")
+                    self.assertIsNone(route(key), (profile, layout, key))
+                    self.assertIsNone(route("j"))
+                if profile != "standard":
+                    self.assertEqual(im.bindings["kasa+tab"].command, "say_focus")
+                for key, command in (("j", "last"), ("k", "status")):
+                    self.assertEqual(route(reaper.UNIVERSAL_LAYER), "reaper:layer")
+                    self.assertEqual(route(key), "reaper:" + command)
+                    self.assertIsNone(route(key))
 
     def test_all_profiles_dispatch_read_only_reaper_layer(self):
         from kasa_sr.core.models import AccessibleNode, Role
@@ -256,8 +278,8 @@ class ReaperKeys(unittest.TestCase):
         self.assertIsNone(route("h"))
         self.assertEqual(route("kasa+z"), "reaper:layer")
         self.assertIsNone(route("1", hwnd=6))
-        self.assertEqual(route("kasa+tab"), "reaper:last")
-        self.assertEqual(route("kasa+pagedown"), "reaper:status")
+        self.assertIsNone(route("kasa+tab"))
+        self.assertIsNone(route("kasa+pagedown"))
         self.assertEqual(route("alt+shift+home"), "reaper:pass")
         self.assertIsNone(route("alt+shift+home", editable=True))
 

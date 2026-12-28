@@ -45,8 +45,8 @@ TELECOM_SECTIONS = ("Customers and subscribers", "SIM and service plans", "Billi
                     "Cases and requests", "Messages and status", "Records and tables", "Other controls")
 MUSIC_SECTIONS = ("Stems and instruments", "Loops and song sections", "Tempo and click",
                   "Mixer and routing", "Tracks and transport", "Library and setlist", "Other controls")
-STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music", "capcut"))
-ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music", "capcut"}
+STUDIO_STATUS_PROFILES = frozenset(("cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "live_music", "capcut", "cakewalk"))
+ADJUSTMENT_PROFILES = STUDIO_STATUS_PROFILES - {"live_music", "capcut", "cakewalk"}
 # Deliberately narrow: no record arm, transport, delete, export, routing or
 # ambiguous/custom names. Role, provider pattern and live state must also match.
 MIXER_SWITCH_NAMES = frozenset(("mute", "solo", "bypass", "track mute", "track solo",
@@ -60,7 +60,7 @@ def toggle_state_text(state):
     return {0: "not checked", 1: "checked", 2: "mixed"}.get(state, "unknown")
 
 STUDIO_VISUAL_PROFILES = {f"{key}_visual": key for key in
-                          ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve")}
+                          ("capcut", "cubase", "fl", "protools", "ableton", "studioone", "reaper", "resolve", "cakewalk")}
 STUDIO_VISUAL_PROFILES["access_visual"] = "access"
 READ_ONLY_PROFILES = frozenset(("banking", "telecom"))
 WORK_PROFILES = frozenset(("access", "office", "workplace")) | READ_ONLY_PROFILES
@@ -97,6 +97,8 @@ PROFILES = {
                         "Try the Channel Rack, Playlist or Mixer."),
     "studioone": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                                "Try the arrangement or console."),
+    "cakewalk": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
+                               "Try opening Track view with Alt 1 or the Inspector with I."),
     "reaper": ReviewProfile(SECTIONS, "tmro", "T tracks, M mixer, R transport, O other.",
                             "Try the track or mixer window. Use Kasa's REAPER bridge for deeper project access."),
     "capcut": ReviewProfile(VIDEO_SECTIONS, "btipcaeo",
