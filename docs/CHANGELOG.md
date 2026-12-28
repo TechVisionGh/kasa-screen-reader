@@ -1025,3 +1025,7 @@ Kasa announces charger and network changes, improves WhatsApp sender names and c
 ## 0.57.7 (27 December 2026)
 
 WhatsApp arrow navigation stays quiet when no message can be reached, including at the start or end of a chat. Kasa still recovers navigation when another message is available, without repeating a slow WhatsApp warning.
+
+## 0.57.8 (28 December 2026)
+
+Release check: no errors in the last day of use. The short pause of Windows accessibility when it starts is no longer recorded as an error, and the documentation covers everything up to this version.
