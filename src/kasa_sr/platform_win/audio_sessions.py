@@ -267,19 +267,26 @@ def own_process_ids(root: Optional[int] = None) -> Set[int]:  # pragma: no cover
     """Kasa and every process it started (the Eloquence helper, recognition helpers)."""
     root = root or os.getpid()
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, POINTER(_PROCESSENTRY32W)]
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, POINTER(_PROCESSENTRY32W)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
     snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     parents: Dict[int, int] = {}
-    if snap and snap != wintypes.HANDLE(-1).value:
-        try:
-            entry = _PROCESSENTRY32W()
-            entry.dwSize = ctypes.sizeof(entry)
-            ok = k32.Process32FirstW(snap, byref(entry))
-            while ok:
-                parents[entry.th32ProcessID] = entry.th32ParentProcessID
-                ok = k32.Process32NextW(snap, byref(entry))
-        finally:
-            k32.CloseHandle(snap)
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        raise OSError("Could not enumerate Kasa's audio helper processes")
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = k32.Process32FirstW(snap, byref(entry))
+        if not ok:
+            raise OSError("Could not read Kasa's audio helper process snapshot")
+        while ok:
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            ok = k32.Process32NextW(snap, byref(entry))
+    finally:
+        k32.CloseHandle(snap)
     own = {root}
     grew = True
     while grew:
@@ -322,9 +329,25 @@ class AudioThread:  # pragma: no cover - Windows only
         self._thread = threading.Thread(target=self._run, name="kasa-audio-mix", daemon=True)
         self._thread.start()
 
+    def _protect_own_sessions(self, kept: set) -> None:
+        # This scope releases the COM references before returning to the wait loop.
+        own = self._own_pids()
+        sessions = list_sessions()
+        kept.intersection_update(s.key for s in sessions if s.pid in own)
+        for session in sessions:
+            if session.pid in own and session.key not in kept:
+                try:
+                    if session.keep_during_calls():
+                        kept.add(session.key)
+                        self._log(f"audio: Kasa's voice kept during calls (pid {session.pid})")
+                except Exception:
+                    pass  # do not remember a failed protection request as success
+
     def _run(self) -> None:
+        initialized = False
         try:
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            initialized = True
         except Exception:
             pass
         kept: set = set()
@@ -336,15 +359,7 @@ class AudioThread:  # pragma: no cover - Windows only
                 if now >= next_call_check:  # Kasa's own voice is never silenced by Windows during calls
                     next_call_check = now + 1.0
                     try:
-                        own = self._own_pids()
-                        for s in list_sessions():
-                            if s.pid in own and s.key not in kept:
-                                try:
-                                    if s.keep_during_calls():
-                                        kept.add(s.key)
-                                        self._log(f"audio: Kasa's voice kept during calls (pid {s.pid})")
-                                except Exception:
-                                    kept.add(s.key)
+                        self._protect_own_sessions(kept)
                     except Exception:
                         pass
                     if self._on_output_changed is not None:
@@ -370,10 +385,11 @@ class AudioThread:  # pragma: no cover - Windows only
                         self._log(f"audio mix: {exc!r}")
             self.mixer.close()
         finally:
-            try:
-                comtypes.CoUninitialize()
-            except Exception:
-                pass
+            if initialized:
+                try:
+                    comtypes.CoUninitialize()
+                except Exception:
+                    pass
 
     def stop(self) -> None:
         self._stop.set()
