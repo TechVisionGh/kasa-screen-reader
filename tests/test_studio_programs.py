@@ -9,7 +9,8 @@ class StudioProgramTests(unittest.TestCase):
         for app, key in (("Cubase15", "cubase"), ("Nuendo13.exe", "cubase"), ("FL64", "fl"),
                          ("Ableton Live 12 Suite", "ableton"), ("ProTools", "protools"),
                          ("Studio One", "studioone"), ("Studio Pro", "studioone"), ("Resolve", "resolve"),
-                         ("CapCut", "capcut")):
+                         ("CapCut", "capcut"), ("REAPER.exe", "reaper"), ("reaper64.exe", "reaper"),
+                         ("Cakewalk.exe", "cakewalk"), ("SONAR.exe", "cakewalk")):
             self.assertEqual(studio_program(app).key, key, app)
 
     def test_nuendo_name_and_review_help(self):
@@ -19,13 +20,22 @@ class StudioProgramTests(unittest.TestCase):
             self.assertIn("Alt plus Shift plus J", p.greeting())
             self.assertIn("Alt plus Shift plus J", p.help())
 
+    def test_cakewalk_control_review_is_non_adjusting(self):
+        from kasa_sr.apps.studio_review import (ADJUSTMENT_PROFILES, STUDIO_VISUAL_PROFILES,
+                                                STUDIO_STATUS_PROFILES, review_profile, section_for)
+        self.assertIn("cakewalk", STUDIO_STATUS_PROFILES)
+        self.assertNotIn("cakewalk", ADJUSTMENT_PROFILES)
+        self.assertEqual(STUDIO_VISUAL_PROFILES["cakewalk_visual"], "cakewalk")
+        self.assertEqual(review_profile("cakewalk").keys["t"], "Tracks and channels")
+        self.assertEqual(section_for("Track", (), "cakewalk"), "Tracks and channels")
+
     def test_other_programs_are_not_studios(self):
         for app in ("chrome", "explorer", "flameshot", "WhatsApp.Root", "", "resolver"):
             self.assertIsNone(studio_program(app), app)
 
     def test_help_and_greeting(self):
         for p in PROGRAMS:
-            self.assertIn("Kasa plus J", p.greeting())
+            self.assertIn("Alt plus Shift plus J" if p.key in ("reaper", "cakewalk") else "Kasa plus J", p.greeting())
             self.assertTrue(p.help().startswith(p.name))
             self.assertIn("Space", p.help())
 

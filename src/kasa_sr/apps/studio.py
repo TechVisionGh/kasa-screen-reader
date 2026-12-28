@@ -21,6 +21,10 @@ class StudioProgram:
     tip: str = ""
 
     def greeting(self) -> str:
+        if self.key == "reaper":
+            return "REAPER. Modifier plus Alt plus Shift plus Z, then H, lists Kasa bridge commands. Modifier plus Alt plus Shift plus J reviews exposed controls."
+        if self.key == "cakewalk":
+            return "Cakewalk SONAR. Modifier plus Alt plus Shift plus J reviews exposed controls; E instead of J reads visible text."
         if self.key == "capcut":
             return "CapCut. Kasa plus J lists its keys. Kasa plus Alt plus Shift plus J reviews controls; E instead of J reads visible text."
         if self.key in ("cubase", "protools", "resolve", "ableton", "fl", "studioone", "capcut"):
@@ -41,6 +45,19 @@ def _base(app_name: str) -> str:
 
 
 PROGRAMS = (
+    StudioProgram(
+        "reaper", "REAPER", lambda n: n in ("reaper", "reaper64"),
+        "Space starts or stops playback. With the OSARA keymap installed, Up and Down select tracks, "
+        "Control Left and Right select items, and Control Shift Space reports the selected track. "
+        "These are REAPER actions, not Kasa remappings.",
+        "Modifier plus Alt plus Shift plus Z, then H, lists Kasa bridge commands; O instead of H opens setup. "
+        "J in the bridge layer reports the last touched control, K reports project and transport status."),
+    StudioProgram(
+        "cakewalk", "Cakewalk SONAR", lambda n: n in ("cakewalk", "sonar", "sonarpdr", "sonarstd"),
+        "Space controls playback. Alt 1 opens Track view, C toggles the Control Bar, I toggles the Inspector, "
+        "B toggles the Browser, Control T inserts an audio track. These are default SONAR keys; customized maps may differ.",
+        "Modifier plus Alt plus Shift plus J reviews exposed controls; E instead of J reviews visible text. "
+        "Kasa does not rewrite the SONAR keyboard map or claim access to controls the DAW does not expose."),
     StudioProgram(
         "cubase", "Cubase", lambda n: n.startswith(("cubase", "nuendo")),
         "Space starts and stops. Number pad Enter starts, number pad 0 stops, number pad star records. "

@@ -14,8 +14,8 @@ import uuid
 
 from ..core.input_manager import canonical_gesture
 
-HELP = ("REAPER commands. Modifier plus Tab reports the last touched track or effect parameter. "
-        "Modifier plus Page Down reports project and transport status. In Classic, modifier plus Z opens a layer. In every profile, modifier plus Alt plus Shift plus Z opens it. "
+HELP = ("REAPER commands. Modifier plus Tab keeps its normal screen reader focus report. In Classic, modifier plus Z opens a layer. In every profile, modifier plus Alt plus Shift plus Z opens it. "
+        "Then J reports the last touched track or effect parameter, and K reports project and transport status. "
         "Then H reads help, T lists track bookmarks, Shift plus a number saves a bookmark, "
         "a number recalls it, V reads effect parameters, M toggles compressor monitoring, Shift M reports a single reading, L lists tracks, U reports undo and redo, "
         "B reads mixer and permits a single adjustment, Control Up or Down changes volume, Control Left or Right changes pan. F begins parameter review, Left and Right move between parameters, P repeats the current parameter. Shift P prepares an edit, Control Shift Up or Down previews a one percent step, Shift Up or Down previews a fine step, Shift Enter applies, Shift Escape cancels. R toggles transport announcements, C reads cursor and play position, S reads time and loop selection, I reviews selected items, A reads record armed tracks, N reviews markers and song regions, G reads tempo and time signature, D reviews selected track routing. O opens connection setup, Escape closes. Shift Alt Home passes the next key through. "
@@ -29,11 +29,10 @@ LAYER = {"h": "help", "escape": "close", "t": "bookmarks", "o": "setup", "v": "f
          "ctrl+shift+up": "param_preview_up", "ctrl+shift+down": "param_preview_down",
          "shift+up": "param_fine_up", "shift+down": "param_fine_down",
          "shift+enter": "param_apply", "shift+escape": "param_cancel", "r": "transport_monitor", "c": "position",
-         "s": "selection", "i": "items", "a": "armed", "n": "markers", "g": "tempo", "d": "routing", **{str(i): f"goto:{i}" for i in range(10)},
+         "j": "last", "k": "status", "s": "selection", "i": "items", "a": "armed", "n": "markers", "g": "tempo", "d": "routing", **{str(i): f"goto:{i}" for i in range(10)},
          **{f"shift+{i}": f"save:{i}" for i in range(10)}}
 UNIVERSAL_LAYER = "kasa+alt+shift+z"
-DIRECT = {"kasa+z": "layer", UNIVERSAL_LAYER: "layer", "kasa+tab": "last", "kasa+pagedown": "status",
-          "alt+shift+home": "pass"}
+DIRECT = {"kasa+z": "layer", UNIVERSAL_LAYER: "layer", "alt+shift+home": "pass"}
 BRIDGE_NAME = "Kasa REAPER Bridge.lua"
 NOT_CONNECTED = ("REAPER is not connected to Kasa. Press the screen reader modifier plus Alt plus Shift plus Z, then O, "
                  "for instructions to start the REAPER bridge.")
@@ -71,20 +70,17 @@ class Router:
             return None
         if self.window != hwnd:
             self.window = None
-        if not classic and key.startswith("kasa+") and key != UNIVERSAL_LAYER:
-            self.window = None
-            return None  # preserve ordinary modifier gestures in other profiles
-        if key == UNIVERSAL_LAYER:
+        if key == UNIVERSAL_LAYER or (classic and key == "kasa+z"):
             self.window = hwnd
             return "reaper:layer"
         if not classic and self.window is None:
             return None
-        if key in ("kasa+ctrl+shift+k", "kasa+q", "kasa+ctrl+k", "kasa+3", "kasa+1"):
+        if key.startswith("kasa+"):
+            # Screen-reader chords belong to the selected profile, even with the layer open.
             self.window = None
             return None
         if self.window is not None:
             self.window = None
-            key = key.removeprefix("kasa+")
             if key not in LAYER and any(mod in key.split("+") for mod in ("ctrl", "alt", "win")):
                 return None  # native window switching, dialog commands and global rescue keys
             return "reaper:" + LAYER.get(key, "unknown")

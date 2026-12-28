@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.12": "REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls.",
     "0.57.11": "Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged.",
     "0.57.10": "Stability improvements to speech, watchdog recovery, long-session resources, startup and shutdown. The new read-only Windows secure screen reader is installed when you choose the all-users installation option.",
     "0.57.9": "Kasa Classic now has the JAWS 2026 keys it was missing: Windows plus Insert plus X and Insert plus Space C for the clipboard, Insert plus Shift plus V, Alt plus Windows plus K, and the touch cursor keys Page Up, Page Down, Control Home and Control End. A pop-up notification no longer interrupts your typing.",
