@@ -261,6 +261,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.W: CloseTab(); return true;
             case Keys.Control | Keys.Shift | Keys.T: ReopenClosedTab(); return true;
             case Keys.Control | Keys.Oemplus:
+            case Keys.Control | Keys.Shift | Keys.Oemplus:
             case Keys.Control | Keys.Add: ChangeZoom(25); return true;
             case Keys.Control | Keys.OemMinus:
             case Keys.Control | Keys.Subtract: ChangeZoom(-25); return true;
