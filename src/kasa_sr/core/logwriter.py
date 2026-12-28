@@ -23,41 +23,54 @@ class LogWriter:
         self.dropped = 0
         self._q: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=max_queue)
         self._thread: Optional[threading.Thread] = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._closing = threading.Event()
 
     def write(self, msg: str) -> None:
         """Queue one line. Never blocks: if the disk is far behind, the line is counted and dropped."""
-        line = f"{datetime.now().isoformat(timespec='milliseconds')} {msg}\n"  # ms: timing problems show
-        self._ensure_thread()
-        try:
-            self._q.put_nowait(line)
-        except queue.Full:
-            self.dropped += 1
+        line = f"{datetime.now().isoformat(timespec='milliseconds')} {msg}\n"
+        with self._lock:
+            if self._ensure_thread() is False:
+                self.dropped += 1
+                return
+            try:
+                self._q.put_nowait(line)
+            except queue.Full:
+                self.dropped += 1
 
     def close(self, timeout: float = 2.0) -> None:
-        """Write everything still queued, then stop the writer thread."""
-        t = self._thread
-        if t is None:
-            return
-        try:
-            self._q.put(None, timeout=timeout)
-        except queue.Full:
-            pass
-        t.join(timeout)
-        self._thread = None
-
-    # ------------------------------------------------------------------ internals
-    def _ensure_thread(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
+        """Drain what we can within the deadline, never create a second writer."""
         with self._lock:
-            if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="kasa-log", daemon=True)
-                self._thread.start()
+            t = self._thread
+            if t is None or not t.is_alive():
+                return
+            if not self._closing.is_set():
+                self._closing.set()
+                try:
+                    self._q.put_nowait(None)
+                except queue.Full:
+                    pass  # the worker exits when the already-full queue drains
+        if t is not threading.current_thread():
+            t.join(max(0.0, timeout))
+        # Keep the reference if the disk remains blocked; reopening must wait for it to exit.
+
+    def _ensure_thread(self) -> bool:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return not self._closing.is_set()
+            self._closing.clear()
+            self._thread = threading.Thread(target=self._run, name="kasa-log", daemon=True)
+            self._thread.start()
+            return True
 
     def _run(self) -> None:
         while True:
-            line = self._q.get()
+            try:
+                line = self._q.get(timeout=0.2)
+            except queue.Empty:
+                if self._closing.is_set():
+                    return
+                continue
             if line is None:
                 return
             batch = [line]
