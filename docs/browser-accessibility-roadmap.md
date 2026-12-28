@@ -22,6 +22,9 @@ The goal is independent use, with choice rather than dependence on a particular 
 - Native WebView2 Find with keyboard-accessible dialog, explicit query and match count, case-sensitive search, next/previous and cleanup when navigating.
 - Native WebView2 profile light/dark/system preference for sites that support it, plus reader contrast options. Keep website semantics and Windows accessibility intact; no forced changes on sites that ignore the preference.
 
+## Academy maintenance
+Each browser release must update the installed Academy course and user guide together. The separate Kasa Browser and accessible media course preserves existing general-web course completion and uses stable unit IDs. Teach only shipped features, distinguish browser, screen reader and player keys, include limitations and privacy guidance, and add quizzes/tests for new lesson content.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.

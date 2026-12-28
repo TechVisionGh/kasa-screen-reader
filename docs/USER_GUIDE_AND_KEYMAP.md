@@ -1106,7 +1106,7 @@ between edits, I and O set in and out, C is the razor, V the selection tool.
 ## 19. Kasa Browser keys
 
 Kasa Browser is Kasa's own web browser. Open it from the desktop or the Start menu. All the browse mode
-keys in section 7 work in it too.
+keys in section 7 work in it too. Open Kasa Academy with Kasa+F1 and choose **Kasa Browser and accessible media** for separate browser-specific lessons, guided exercises and quizzes.
 
 **Tabs and pages**
 
