@@ -1057,3 +1057,7 @@ Kasa Player is now registered for Windows Open with without changing the default
 ## 0.57.15 (28 December 2026)
 
 Kasa Browser restores saved tabs without loading unselected pages, so you can enter an address without waiting for every restored tab. Reopen recently closed tabs with Control Shift T, and use Control plus, minus or zero to adjust or reset page zoom, with accessible toolbar controls and spoken feedback.
+
+## 0.57.16 (28 December 2026)
+
+Kasa Browser reduces repeated control-label scans on busy pages and now offers a searchable headings and landmarks outline with Control Shift F9. Control Shift X opens the extension manager for compatible unpacked Chromium extensions, with permission review, enable, disable and removal; Kasa Player uses a separate extension-free profile.
