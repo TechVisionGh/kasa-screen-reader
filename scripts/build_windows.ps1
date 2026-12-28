@@ -137,6 +137,12 @@ if ($LASTEXITCODE -ne 0) { throw "The independent recovery helper failed its nat
 # (the self-contained .NET 8 builds added about 160 MB).
 & dotnet publish "browser/KasaBrowser.csproj" -c Release -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa Browser build failed." }
+# A distinct executable name enables Windows Open with without claiming the browser as a player.
+Copy-Item -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe" -Force
+# .NET Framework binding redirects are looked up by executable filename.
+if (Test-Path -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe.config") {
+    Copy-Item -LiteralPath "dist/KasaScreenReader/Browser/KasaBrowser.exe.config" -Destination "dist/KasaScreenReader/Browser/KasaPlayer.exe.config" -Force
+}
 & dotnet publish "launcher/KasaHotkey.csproj" -c Release -o "dist/KasaScreenReader/Browser"
 if ($LASTEXITCODE -ne 0) { throw "Kasa hotkey launcher build failed." }
 Get-ChildItem "dist/KasaScreenReader/Browser" -Include "*.xml", "*.pdb" -Recurse | Remove-Item -Force
@@ -185,7 +191,7 @@ if ($env:GITHUB_ACTIONS -eq "true") {
 if ($env:GITHUB_ACTIONS -eq "true") {
     $browserLog = Join-Path $env:RUNNER_TEMP "kasa-webview-smoke.log"
     $browserArgs = '--browser-self-test "{0}"' -f $browserLog
-    $browserTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaBrowser.exe" -ArgumentList $browserArgs -Wait -PassThru
+    $browserTest = Start-Process -FilePath "dist/KasaScreenReader/Browser/KasaPlayer.exe" -ArgumentList $browserArgs -Wait -PassThru
     if (Test-Path -LiteralPath $browserLog) { Get-Content -LiteralPath $browserLog }
     if ($browserTest.ExitCode -ne 0) { throw "Kasa Browser WebView2 smoke test failed." }
 }

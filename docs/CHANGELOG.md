@@ -1049,3 +1049,7 @@ REAPER now preserves normal screen reader commands across keyboard profiles, and
 ## 0.57.13 (28 December 2026)
 
 Studio control review now includes explicitly linked parameter labels across supported DAWs, including Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, REAPER and SONAR. VirtualDJ gains foreground control and visible-text review alongside its deck bridge. Native application keys and profile commands remain intact.
+
+## 0.57.14 (28 December 2026)
+
+Kasa Player is now registered for Windows Open with without changing the default player. The standalone player opens the media converter, converts audio to MP4 with a black picture, loads spoken captions and timed descriptions, extracts embedded text subtitles and optionally generates approximate speech captions locally. It also saves current video frames for description and protects existing conversion outputs.

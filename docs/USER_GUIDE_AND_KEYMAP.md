@@ -1171,11 +1171,15 @@ keys in section 7 work in it too.
 | N, P | Next or previous track. |
 | R | Repeat on or off. |
 | H | Shuffle on or off. |
-| S | Read the subtitles aloud on or off. |
+| S | Read captions or timed audio descriptions aloud on or off. |
+| Ctrl+Shift+C | Open a local SRT or VTT caption or description file. |
+| Ctrl+Shift+S | Load the first embedded text subtitle track. |
+| Ctrl+Shift+M | Open the media converter directly. |
+| F1 | Player keyboard help. |
 | Escape | Close the player. |
 
 **Kasa Player on its own.** Kasa Player has its own shortcut on the desktop and in the Start menu, beside
-Kasa Browser. It opens straight into the media player; the keys above work the same.
+Kasa Browser. It opens straight into the media player; the keys above work the same. In File Explorer, use Open with and choose Kasa Player for supported audio or video files; installation does not change your default app. The Generate speech captions button uses an installed Windows recognizer locally; its approximate captions describe speech, not visual scenes. The Save current video frame button saves a PNG for Kasa's picture-description command. For further instructions and conversion options, see [Kasa Player](KASA_PLAYER.md).
 
 **Ad blocking.** Kasa Browser blocks adverts the way AdGuard does, with the same public filter lists
 (AdGuard Base, AdGuard Social media and EasyList), refreshed every few days. Ad servers are never contacted,

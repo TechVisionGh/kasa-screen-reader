@@ -11,7 +11,7 @@ internal static class MediaConverter
     internal enum Kind
     {
         ToMp3, ToWav, ToM4a, ExtractAudio, CompressVideo, CompressAudio, Trim, Normalize, Channel, SampleRate,
-        Subtitles, Metadata,
+        Subtitles, Metadata, AudioToVideo,
     }
 
     /// <summary>The words for each conversion, as the window lists them.</summary>
@@ -29,6 +29,7 @@ internal static class MediaConverter
         (Kind.SampleRate, "Change the sample rate"),
         (Kind.Subtitles, "Extract subtitles to a text file (SRT)"),
         (Kind.Metadata, "Edit title, artist and album"),
+        (Kind.AudioToVideo, "Create an MP4 video from audio (black background)"),
     ];
 
     internal static readonly string[] Qualities = ["High quality", "Standard", "Smallest file"];
@@ -78,7 +79,7 @@ internal static class MediaConverter
         Kind.ToMp3 or Kind.CompressAudio => ".mp3",
         Kind.ToWav => ".wav",
         Kind.ToM4a => ".m4a",
-        Kind.CompressVideo => ".mp4",
+        Kind.CompressVideo or Kind.AudioToVideo => ".mp4",
         Kind.Subtitles => ".srt",
         Kind.ExtractAudio => audioCodec switch
         {
@@ -92,6 +93,7 @@ internal static class MediaConverter
     private static string Suffix(Kind kind) => kind switch
     {
         Kind.CompressVideo or Kind.CompressAudio => " (smaller)",
+        Kind.AudioToVideo => " (audio video)",
         Kind.Trim => " (trimmed)",
         Kind.Normalize => " (normalized)",
         Kind.Channel => " (channel)",
@@ -160,6 +162,12 @@ internal static class MediaConverter
             case Kind.CompressAudio:
                 a.AddRange(["-vn", "-c:a", "libmp3lame", "-b:a", AudioBitrate(o.Quality, small: true)]);
                 break;
+            case Kind.AudioToVideo:
+                // Generate only a plain black picture; preserve the selected source audio.
+                a.AddRange(["-f", "lavfi", "-i", "color=c=black:s=640x360:r=15", "-map", "1:v:0", "-map", "0:a:0",
+                            "-c:v", videoEncoder, "-pix_fmt", "yuv420p", "-b:v", "300k",
+                            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]);
+                break;
             case Kind.CompressVideo:
             {
                 string height = o.Quality switch { 0 => "1080", 1 => "720", _ => "480" };
@@ -211,6 +219,7 @@ internal static class MediaConverter
             Kind.ToMp3 or Kind.ToM4a => o.Quality switch { 0 => 256, 1 => 192, _ => 128 },
             Kind.CompressAudio => o.Quality switch { 0 => 128, 1 => 96, _ => 64 },
             Kind.ToWav => 1411,
+            Kind.AudioToVideo => 492,
             Kind.CompressVideo => o.Quality switch { 0 => 2628, 1 => 1328, _ => 728 },
             Kind.Trim => sourceBytes * 8 / 1000.0 / seconds,
             Kind.Metadata or Kind.ExtractAudio or Kind.Normalize or Kind.SampleRate or Kind.Channel => -1,
@@ -267,7 +276,17 @@ internal static class MediaConverter
     internal static async Task RunAsync(IEnumerable<string> args, string output, double seconds, Action<int> percent,
         CancellationToken stop)
     {
-        var launch = new ProcessStartInfo(MediaTools.Tool("ffmpeg.exe"), Compat.CommandLine(args))
+        stop.ThrowIfCancellationRequested();
+        // Write a unique staging file beside the destination, then publish without overwriting.
+        // On a race with another program, never delete or replace its existing file.
+        var arguments = args.ToList();
+        if (arguments.Count == 0 || !string.Equals(arguments.Last(), output, StringComparison.Ordinal))
+            throw new ArgumentException("Conversion output does not match the command.");
+        if (File.Exists(output)) throw new IOException("The output file already exists.");
+        string staging = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!,
+            ".kasa-" + Guid.NewGuid().ToString("N") + Path.GetExtension(output));
+        arguments[arguments.Count - 1] = staging;
+        var launch = new ProcessStartInfo(MediaTools.Tool("ffmpeg.exe"), Compat.CommandLine(arguments))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = MediaTools.Folder,
@@ -293,13 +312,14 @@ internal static class MediaConverter
             }
             stop.ThrowIfCancellationRequested();
             string detail = (await errors).Trim();
-            if (process.ExitCode != 0 || !File.Exists(output) || new FileInfo(output).Length == 0)
+            if (process.ExitCode != 0 || !File.Exists(staging) || new FileInfo(staging).Length == 0)
                 throw new IOException(Explain(detail));
+            File.Move(staging, output); // .NET Framework does not overwrite an existing destination.
             percent(100);
         }
         catch
         {
-            try { if (File.Exists(output)) File.Delete(output); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(staging)) File.Delete(staging); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             throw;
         }
     }

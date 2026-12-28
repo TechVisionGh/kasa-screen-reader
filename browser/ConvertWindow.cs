@@ -37,7 +37,7 @@ internal sealed class ConvertWindow : Form
     internal ConvertWindow(IEnumerable<string>? initial, CancellationToken closing)
     {
         this.closing = closing;
-        Text = "Convert media - Kasa Browser";
+        Text = "Kasa media converter";
         ClientSize = new Size(720, 620);
         StartPosition = FormStartPosition.CenterParent;
         rate.SelectedIndex = Array.IndexOf(MediaConverter.SampleRates, 44100);
@@ -260,7 +260,7 @@ internal sealed class ConvertWindow : Form
                     if (!probes.TryGetValue(path, out var probe))
                         probes[path] = probe = await MediaConverter.ProbeAsync(path, work.Token);
                     if (k == Kind.Subtitles && !probe.HasSubtitles) { Result($"{name}: has no subtitles."); continue; }
-                    if ((k is Kind.ExtractAudio or Kind.ToMp3 or Kind.ToWav or Kind.ToM4a) && !probe.HasAudio)
+                    if ((k is Kind.ExtractAudio or Kind.ToMp3 or Kind.ToWav or Kind.ToM4a or Kind.AudioToVideo) && !probe.HasAudio)
                     { Result($"{name}: has no sound to convert."); continue; }
                     if (k == Kind.CompressVideo && !probe.HasVideo) { Result($"{name}: is not a video. Use Compress audio."); continue; }
                     string output = MediaConverter.OutputPath(k, path, options, probe.AudioCodec);
