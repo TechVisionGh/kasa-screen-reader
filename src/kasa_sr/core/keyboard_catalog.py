@@ -295,6 +295,7 @@ JAWS: List[Entry] = [
     ("PlaceMarkers", "Manage session PlaceMarkers", "CTRL+SHIFT+K", "CTRL+SHIFT+K", "builtin:quick_nav"),
     ("PlaceMarkers", "Read or move to session PlaceMarkers 1 to 4", "7 to 0", "7 to 0", "builtin:quick_nav"),
     ("PlaceMarkers", "Select from PlaceMarker", "INSERT+SPACEBAR M", "CAPS LOCK+SPACEBAR M", "classic_marker_select"),
+    ("PlaceMarkers", "Return to temporary PlaceMarker", "ALT+WINDOWS+K", "ALT+WINDOWS+K", "builtin:marker_return"),
     ("Elements", "Select element", "F8", "F8", "builtin:select_element"),
     ("Elements", "Display element", "SHIFT+INSERT+F1", "CAPS LOCK+SHIFT+F1", "classic_element_display"),
     ("Elements", "Element details", "CTRL+SHIFT+INSERT+F1", "CAPS LOCK+CTRL+SHIFT+F1", "classic_element_details"),
@@ -327,6 +328,7 @@ JAWS: List[Entry] = [
     ("Reading", "Skim reading preferences", "CTRL+SHIFT+INSERT+DOWN ARROW", "CAPS LOCK+CTRL+SHIFT+DOWN ARROW",
      "product"),
     ("Reading", "Speech mode", "INSERT+SPACEBAR S", "CAPS LOCK+SPACEBAR S", "cycle_speech_mode"),
+    ("Reading", "Speech on demand or mute", "INSERT+SPACEBAR SHIFT+S", "CAPS LOCK+SPACEBAR SHIFT+S", "cycle_speech_mode"),
     ("Informational", "Interrupt speech", "CTRL", "CTRL", "builtin:stop_speech"),
     ("Informational", "Say font", "INSERT+F", "CAPS LOCK+F", "report_formatting"),
     ("Informational", "Window title", "INSERT+T", "CAPS LOCK+T", "read_window_title"),
@@ -378,12 +380,16 @@ JAWS: List[Entry] = [
     ("Miscellaneous", "Pass key through", "INSERT+3", "CAPS LOCK+3", "pass_through_next"),
     ("Miscellaneous", "Virtualize window", "ALT+INSERT+W", "ALT+CAPS LOCK+W", "ocr_focused"),
     ("Miscellaneous", "Virtualize control", "ALT+SHIFT+INSERT+W", "ALT+CAPS LOCK+SHIFT+W", "classic_virtual_control"),
+    ("Miscellaneous", "Virtualize current control (JAWS 2026 key)", "INSERT+SHIFT+V", "CAPS LOCK+SHIFT+V",
+     "classic_virtual_control"),
     ("Miscellaneous", "Select scheme", "ALT+INSERT+S", "ALT+CAPS LOCK+S", "product"),
     ("Miscellaneous", "Select language", "CTRL+WINDOWS+L", "CTRL+WINDOWS+L", "select_speech_language"),
     ("Miscellaneous", "Voice profile", "CTRL+INSERT+S", "CAPS LOCK+CTRL+S", "cycle_system_voice"),
     *[("Miscellaneous", f"List view column {n}", f"CTRL+INSERT+{d}", f"CAPS LOCK+CTRL+{d}", f"list_column_{n}")
       for n, d in enumerate("1234567890", 1)],
     ("Miscellaneous", "Copy to FSClipboard", "INSERT+WINDOWS+C", "CAPS LOCK+WINDOWS+C", "product"),
+    ("Editing", "Read clipboard contents", "WINDOWS+INSERT+X", "WINDOWS+CAPS LOCK+X", "read_clipboard"),
+    ("Editing", "Virtualize clipboard contents", "INSERT+SPACEBAR C", "CAPS LOCK+SPACEBAR C", "view_clipboard"),
     ("Miscellaneous", "Speech history", "INSERT+SPACEBAR H", "CAPS LOCK+SPACEBAR H", "open_speech_history"),
     ("Miscellaneous", "Audio ducking", "INSERT+SPACEBAR D", "CAPS LOCK+SPACEBAR D", "cycle_audio_ducking"),
     ("Miscellaneous", "Default mode", "INSERT+SPACEBAR Z", "CAPS LOCK+SPACEBAR Z", "product"),
@@ -406,7 +412,9 @@ JAWS: List[Entry] = [
     ("Picture Smart", "Current control", "INSERT+SPACEBAR P C", "CAPS LOCK+SPACEBAR P C", "ai_describe"),
     ("Mouse echo", "Mouse echo on or off", "INSERT+SPACEBAR E O", "CAPS LOCK+SPACEBAR E O", "mouse_tracking"),
     ("Mouse echo", "Echo character, word, line, paragraph", "INSERT+SPACEBAR E C", "CAPS LOCK+SPACEBAR E C", "cycle_mouse_echo_unit"),
-    ("Touch cursor", "Touch cursor keys", "SHIFT+NUM PAD PLUS", "CAPS LOCK+SHIFT+SEMICOLON", "todo"),
+    ("Touch cursor", "Element types", "PAGE UP", "PAGE UP", "builtin:touch_keys"),
+    ("Touch cursor", "First and last element", "CTRL+HOME", "CTRL+HOME", "builtin:touch_keys"),
+    ("Touch cursor", "Previous and next element", "LEFT ARROW", "LEFT ARROW", "builtin:touch_keys"),
     ("Windows", "Start, Action Center, Explorer, Settings, Run, search, taskbar (WINDOWS+key)", "WINDOWS", "WINDOWS",
      "app"),
     ("Windows", "Switch applications, quit application", "ALT+TAB", "ALT+TAB", "app"),
@@ -462,5 +470,5 @@ def kasa_gesture(ref: str) -> Optional[str]:
     parts = steps[0].split("+")
     steps[0] = "+".join(sorted(parts[:-1], key=lambda m: order.get(m, 9)) + parts[-1:])
     if len(steps) > 1:  # a layered sequence: the first step has the modifier, the rest are single keys
-        steps = [steps[0]] + [s.split("+")[-1] for s in steps[1:]]
+        steps = [steps[0]] + [s if s.startswith("Shift+") else s.split("+")[-1] for s in steps[1:]]
     return " ".join(steps)

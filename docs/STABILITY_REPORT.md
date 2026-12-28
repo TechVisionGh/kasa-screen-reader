@@ -916,3 +916,34 @@ five tries is logged with its details for problem reports.
 
 **Still to do with the owner** (third senior review): the full ten-test acceptance run, the 24 and 72 hour runs,
 audible onset by loopback, and the review keys inside a WhatsApp message, which have not been pressed live yet.
+
+## Shortcut audit against NVDA 2026.3.3 and JAWS 2026, and two fixes (28 December, 0.57.9)
+
+**Method.** The NVDA 2026.3.3 user guide's quick reference tables (861 rows) and Freedom Scientific's JAWS 2026
+keystroke list (Keystrokes.txt, 309 keyboard rows, touch gestures left out) were compared by script with Kasa's
+catalogue (src/kasa_sr/core/keyboard_catalog.py), desktop and laptop columns.
+
+**NVDA.** Every command with a key in NVDA has a row in Kasa Navigator. Nine NVDA commands have no key in NVDA
+itself (screen curtain state, two magnifier commands, six Remote Access commands), so there is nothing to map.
+
+**JAWS: added in 0.57.9.** Windows+Insert+X reads the clipboard; Insert+Space C now opens the clipboard text in the
+review viewer, as JAWS does; Insert+Shift+V virtualizes the current control (JAWS 2026's key, beside
+Alt+Shift+Insert+W); Alt+Windows+K returns to the temporary PlaceMarker; Insert+Space Shift+S cycles the speech
+mode; and the touch cursor keys: Page Up and Page Down choose the kind of object, Left and Right move by that
+kind, Ctrl+Home and Ctrl+End go to the first and last object of the window. The catalogue has no "needs
+capability" JAWS row left for the touch cursor. Everything else in the JAWS list was already a Kasa row, a key
+Windows or the program handles (marked "app owned"), or a Freedom Scientific product feature (Tandem,
+FSClipboard, frames corners), marked "product specific".
+
+**Notification broke typing.** Owner's log 28 December, 06:00 and 06:04: a WhatsApp toast (FlexibleToastView)
+was announced as focus (924 and 480 letters), cutting off what was being typed, and Kasa left the text box.
+Kasa treated it as "you opened the notification area" because the Windows shell was in front for a moment.
+Now that counts only when you pressed a key in the last 3 seconds; otherwise the toast is a pop-up: kept in
+notification history, said when you pause typing, and focus stays where it was.
+
+**Read more "breaks small".** At 06:43:02 a message said Read more but Kasa found no button in 388 parts and read
+the shortened text after a 2 second search. WhatsApp drew Read more at the end of a group's text. Kasa now also
+tries Read more at the end of a group, pane or document part (Invoke or the default action only, never a click).
+Still to be confirmed live.
+
+Tests: tests/test_jaws_gaps_0_57_9.py. docs/KEYBOARD_PROFILES.md regenerated.

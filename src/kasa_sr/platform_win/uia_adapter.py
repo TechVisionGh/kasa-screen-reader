@@ -353,6 +353,16 @@ import re as _re
 _ENDS_READ_MORE = _re.compile(r"(?:read|see|show)\s+more\s*[.…›>]*\s*$", _re.IGNORECASE)
 
 
+def _tail_kind(el) -> bool:
+    """A part whose own text ends in Read more. Buttons, links and text, and (0.57.9, owner's log 28 December: a
+    message said Read more but no button was found in 388 parts) the group or span WhatsApp now draws it in. Only
+    tried with Invoke or the default action, never a click."""
+    try:
+        return int(el.CurrentControlType) in (50000, 50005, 50020, 50026, 50033, 50030)
+    except Exception:
+        return False
+
+
 class UIAReader:  # pragma: no cover - requires Windows + comtypes
     """Live UI Automation reader. Create and use on a single COM-initialised thread."""
 
@@ -1102,7 +1112,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return None
         return None
 
-    def _read_more_under(self, top: Any, limit: int = 400):
+    def _read_more_under(self, top: Any, limit: int = 400):  # noqa: C901
         """(the Read more button inside ``top`` or None, how many parts were looked at). Read more comes after
         all the text, so look from the end backwards: on 23 December a 904-letter message used up a 234-part
         search from the start before reaching it."""
@@ -1121,8 +1131,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 name = child.CurrentName or ""
                 if is_read_more_button(name):
                     return child, seen
-                if (len(tails) < 6 and _ENDS_READ_MORE.search(name[-40:])
-                        and getattr(child, "CurrentControlType", 0) in (50000, 50005, 50020)):
+                if len(tails) < 6 and _ENDS_READ_MORE.search(name[-40:]) and _tail_kind(child):
                     # Read more written at the end of a part's own text (a status caption): kept to try with
                     # Invoke only, never a click, which would pause or skip a status.
                     tails.append(child)
@@ -1579,6 +1588,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception:
             pass
         return None
+
+    def control_type(self, el: Any) -> Optional[int]:
+        try:
+            return int(el.CurrentControlType)
+        except Exception:
+            return None
 
     def foreground_root(self) -> Any:
         """The window in front, as an automation element (for desktop programs such as Telegram)."""

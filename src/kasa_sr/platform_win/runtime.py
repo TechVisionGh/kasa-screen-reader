@@ -379,6 +379,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("classic_skim_read", self._classic_skim_request)
         im.register_handler("classic_text_colour", lambda: self._profile_control_request("colour"))
         im.register_handler("classic_virtual_control", lambda: self._profile_control_request("virtual"))
+        im.register_handler("view_clipboard", self._view_clipboard)
         im.register_handler("classic_rate_temp_up", lambda: self._classic_temp_rate(1))
         im.register_handler("classic_rate_temp_down", lambda: self._classic_temp_rate(-1))
         im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
@@ -3640,6 +3641,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if mode == "browse" and self._active_profile() == "classic":
             if vk == 0x4B and mods == {"Ctrl", "Win"}:
                 return "browse:marker_set"
+            if vk == 0x4B and mods == {"Alt", "Win"}:
+                return "browse:marker_return"  # JAWS: Alt+Windows+K, return to the temporary PlaceMarker
             if vk == 0x4B and mods == {"Ctrl", "Shift"}:
                 return "browse:marker_manage"
             if vk == 0x72 and mods in (set(), {"Shift"}):  # F3 and Shift+F3
@@ -8449,6 +8452,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         except Exception:
             return False
 
+    def _browsing_notifications(self) -> bool:
+        """You are moving around the notification area yourself: it is in front AND you pressed a key just now.
+        A toast that shows by itself while you type also puts the shell in front for a moment (owner's log, 28
+        December: a WhatsApp toast was read as focus, 924 letters, cutting off what you were typing, and Kasa lost
+        its place in the text box). Without a key from you it is a pop-up: read when you pause, place kept."""
+        if not self._notifications_in_front():
+            return False
+        return time.monotonic() - self._last_any_key() < 3.0
+
     PAGE_SETTLE_SECONDS = 6.0
 
     def _settling_page(self) -> bool:
@@ -8868,7 +8880,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if words:
                     say(words, SpeechPriority.KEYBOARD_NAV)
                 return
-            if cmd in ("marker_set", "marker_manage", "k", "shift+k", "7", "8", "9", "0",
+            if cmd in ("marker_set", "marker_manage", "marker_return", "k", "shift+k", "7", "8", "9", "0",
                        "shift+7", "shift+8", "shift+9", "shift+0"):
                 say(self._classic_marker_command(cmd), SpeechPriority.KEYBOARD_NAV)
                 return
@@ -12107,7 +12119,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if node is not None and node.runtime_id != st["last_id"] and (is_notification_popup(
                     node.class_name, node.role.value, node.app_name, node.window_title)
                     or self._from_notification_host(reader, node)) \
-                    and not self._notifications_in_front():
+                    and not self._browsing_notifications():
                 # A notification pop-up took focus for a moment. Read it, but keep your place: focus, browse mode
                 # and the page you were reading stay exactly as they were (it never sends you to the top).
                 if node.runtime_id != getattr(self, "_last_toast_id", None):
@@ -13103,7 +13115,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._classic_review_window = hwnd
         self._navigator_fallback = None
         self.say("Touch-style review. " + words + ". Left and Right move through objects in reading order. "
-                 "Up goes to the parent, Down to the first child. Enter activates, Escape leaves.")
+                 "Up goes to the parent, Down to the first child. Page Up and Page Down choose the type of object, "
+                 "Control Home and Control End go to the first and last. Enter activates, Escape leaves.")
 
     def _classic_restrict_review_request(self) -> str:
         if self.mode != "explore" or self._active_profile() != "classic":
@@ -13150,6 +13163,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.mode = getattr(self, "_explore_back_mode", "app")
             self._classic_review_window = 0
             self._classic_touch = False
+            self._touch_type = 0
             self.say("Touch-style review off." if touch else "Object navigation off.", SpeechPriority.KEYBOARD_NAV)
             return
         if el is None or not allowed(el):
@@ -13181,10 +13195,53 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if key == "m":
             self.say(self._click_object(reader, el, "left", 0), SpeechPriority.KEYBOARD_NAV)
             return
+        if touch and key in ("pageup", "pagedown"):
+            from ..core import touch_cursor
+            self._touch_type = touch_cursor.cycle(getattr(self, "_touch_type", 0), key == "pagedown")
+            self.say(touch_cursor.TYPES[self._touch_type][0] + ".", SpeechPriority.KEYBOARD_NAV)
+            return
+        if touch and key in ("top", "bottom"):
+            # JAWS touch cursor Ctrl+Home and Ctrl+End: the first or last object of the window.
+            root = reader.foreground_root() if hasattr(reader, "foreground_root") else None
+            target = None
+            if root is not None:
+                target = reader.explore_flat(root, True) if key == "top" else None
+                if key == "bottom":
+                    cur, last = root, None
+                    for _ in range(3000):
+                        cur = reader.explore_flat(cur, True)
+                        if cur is None or not reader.element_in_window(cur, restricted or foreground_window()):
+                            break
+                        last = cur
+                    target = last
+            if target is None or not allowed(target):
+                self.say("No objects in this window.", SpeechPriority.KEYBOARD_NAV)
+                return
+            words = reader.describe(target)
+            self._explore_el = target
+            self._navigator_fallback = None
+            self.say(words, SpeechPriority.KEYBOARD_NAV)
+            return
         where = {"up": "parent", "down": "child", "right": "next", "left": "previous"}.get(key)
         if where is None:
             return
-        target = reader.explore_flat(el, key == "right") if touch and key in ("left", "right") else reader.explore_move(el, where)
+        kind = getattr(self, "_touch_type", 0) if touch else 0
+        if touch and key in ("left", "right") and kind:
+            from ..core import touch_cursor
+            target, cur = None, el
+            for _ in range(1500):  # move by the chosen type, never out of the window
+                cur = reader.explore_flat(cur, key == "right")
+                if cur is None or not allowed(cur):
+                    break
+                if touch_cursor.matches(kind, reader.control_type(cur)):
+                    target = cur
+                    break
+            if target is None:
+                name = touch_cursor.TYPES[kind][0].lower()
+                self.say(f"No more {name}.", SpeechPriority.KEYBOARD_NAV)
+                return
+        else:
+            target = reader.explore_flat(el, key == "right") if touch and key in ("left", "right") else reader.explore_move(el, where)
         if target is None:
             self.say({"parent": "No parent object.", "child": "No objects inside.", "next": "No next object.",
                       "previous": "No previous object."}[where], SpeechPriority.KEYBOARD_NAV)
@@ -14934,6 +14991,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 self._request("scroll", b.current)
             return b.items[pos[0]].speech()
 
+        if cmd == "marker_return":
+            return go(0)
         if cmd == "marker_set":
             return capture(0)
         if cmd == "marker_manage":
@@ -16318,6 +16377,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if len(text) > 600:
             return f"{text[:600]}. And {len(text) - 600} more characters."
         return text
+
+    def _view_clipboard(self) -> str:
+        """JAWS Insert+Space C: the clipboard text in the review viewer, line by line."""
+        text = (get_clipboard_text() or "").strip()
+        if not text:
+            return "Clipboard is empty, or holds no text."
+        from ..reading.browse_buffer import wrap_line
+        lines = [part for line in text.splitlines() if line.strip() for part in wrap_line(line, 100)]
+        self._show_lines("Clipboard", lines[:2000], newest_first=False)
+        return ""
 
     def _copy_last_spoken(self) -> str:
         last = getattr(self.sr.speech, "last_spoken", None)

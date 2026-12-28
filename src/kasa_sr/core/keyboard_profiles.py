@@ -211,7 +211,7 @@ def _rows() -> List[Row]:
     add("classic", "both", "Kasa+Alt+Shift+S", "cycle_sound_split",
         "Sound split: Kasa in one ear and other programs in the other, or off.", "kasa", "Kasa features")
     for layout in LAYOUTS:
-        add("classic", layout, "Kasa+Space C", "read_clipboard", "Read clipboard text.", J, "Layered commands")
+        add("classic", layout, "Kasa+Space C", "view_clipboard", "Clipboard text in the review viewer.", J, "Layered commands")
         add("classic", layout, "Kasa+Space T", "classic_table_layer", "Open the table navigation layer.", J, "Tables")
         add("classic", layout, "Kasa+Shift+Down", "read_edit_selection", "Read selected text.", J, "Reading")
         add("classic", layout, "Kasa+8", "open_settings",
@@ -256,6 +256,8 @@ _WORDS = {"classic_restrict_review": "Toggle Classic review cursor restriction t
           "elements_headings": "List the page's headings.", "elements_links": "List the page's links."}
 _BUILTIN_WORDS = {"math_navigation": "In equation review: arrows and Home/End move across mathematical parts; numbers enter children, Space repeats and Escape leaves.",
                   "classic_table": "Classic table command (in browser tables or table layer help).",
+                  "marker_return": "In browse mode: go back to the temporary PlaceMarker set with Ctrl+Windows+K.",
+                  "touch_keys": "In touch-style review: Left and Right move by object or by the type chosen with Page Up and Page Down; Ctrl+Home and Ctrl+End go to the first and last object; Up and Down go to parent and child.",
                   "stop_speech": "Stop speech.", "pause_speech": "Pause or resume speech.",
                   "quick_nav": "Browse mode letter: move to the next element of this kind (Shift: previous).",
                   "table_cells": "Move between table cells.", "activate": "Activate the item you are on.",

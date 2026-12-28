@@ -895,7 +895,13 @@ JAWS do. All of this is fetched in the same single request, so moving stays as q
 * **Office**: Excel cells are called cells (not rows), PowerPoint placeholders are called placeholders (not
   images), and the empty panes and Excel's hidden typing box are no longer read on every Tab, Enter or Escape.
 
-## New since 0.56.44 (versions 0.56.77 to 0.57.8, December 2026)
+## New since 0.56.44 (versions 0.56.77 to 0.57.9, December 2026)
+
+### Keyboard profiles (0.57.9)
+- Checked against NVDA 2026.3.3 and JAWS 2026. Kasa Classic gained Windows+Insert+X and Insert+Space C (clipboard),
+  Insert+Shift+V, Alt+Windows+K, Insert+Space Shift+S and the touch cursor keys (Page Up, Page Down, Ctrl+Home,
+  Ctrl+End). Every NVDA command with a key is in Kasa Navigator. See KEYBOARD_PROFILES.md.
+- A notification pop-up that appears while you type no longer interrupts you or moves you out of the text box.
 
 ### WhatsApp
 - **Long messages and Read more.** Kasa opens Read more for you and reads the whole message once, including
