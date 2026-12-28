@@ -1209,14 +1209,21 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             self.last_error = f"provider text: {exc}"
         return ""
 
-    def refocus_message(self, row: Any, label: str) -> bool:
+    def refocus_message(self, row: Any, label: str, guard=None) -> bool:
         """After Read more, WhatsApp rebuilds the message and keyboard focus falls off it: arrows then did nothing
         and focus later jumped to the newest message (owner, 25 December). Put focus back on the same message:
         the row itself if it still exists, else the row whose text starts as the message did."""
         import time as _time
         # Windows can still report focus on the old copy of the message although WhatsApp has lost it (owner,
         # 26 December): never trust that. Let WhatsApp finish rebuilding, then focus the rebuilt message.
+        deadline = _time.monotonic() + 0.8
+
+        def valid():
+            return _time.monotonic() < deadline and (guard is None or guard())
+
         _time.sleep(0.2)
+        if not valid():
+            return False
         focused = None
         try:
             focused = self.focused_element()
@@ -1225,7 +1232,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         probe = " ".join((label or "").split())[:60]
         if len(probe) < 20:
             try:
-                if row is not None and (row.CurrentName or ""):
+                if valid() and row is not None and (row.CurrentName or "") and valid():
                     row.SetFocus()
                     return True
             except Exception:
@@ -1242,16 +1249,18 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             except Exception:
                 cur = focused
             for _ in range(12):
-                if not cur:
-                    break
+                if not cur or not valid():
+                    return False
                 from ..apps.chat_rows import is_message_row
                 try:
                     found = cur.FindAll(4, condition)
-                    count = min(found.Length, 600)
+                    count = min(found.Length, 100)
                 except Exception:
                     count, found = 0, None
                 rows = []
                 for i in range(count):
+                    if not valid():
+                        return False
                     try:
                         item = found.GetElement(i)
                         # Kasa's message rule: many messages carry no class names (owner, 26 December).
@@ -1262,7 +1271,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 if len(rows) >= 2:
                     for item in rows:
                         try:
-                            if " ".join((item.CurrentName or "").split()).startswith(probe):
+                            if (" ".join((item.CurrentName or "").split()).startswith(probe)
+                                    and valid()):
                                 item.SetFocus()
                                 return True
                         except Exception:
@@ -1272,7 +1282,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         except Exception as exc:
             self.last_error = f"refocus message: {exc}"
         try:
-            if row is not None and (row.CurrentName or ""):
+            if valid() and row is not None and (row.CurrentName or "") and valid():
                 row.SetFocus()
                 return True
         except Exception:

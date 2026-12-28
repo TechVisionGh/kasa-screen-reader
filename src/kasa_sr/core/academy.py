@@ -460,6 +460,13 @@ _MESSAGES = (
              Q("A voice message arrives and you cannot listen now. Which key writes it out as text?",
                "Kasa plus Shift plus X", "Kasa plus Alt plus M", "Kasa plus X",
                why="Kasa transcribes it, in English or Twi.", at=1),)),
+    Unit("msg-03", "Moving through long group messages", (
+        "Use Up and Down Arrow to move between group messages. You do not have to wait for a long message "
+        "to finish before moving to the next one. If you want to hear a long message, stay on it while "
+        "Kasa checks for Read more.",
+        "If an arrow reaches the end of the chat, there may be no new speech. If navigation repeatedly stops "
+        "on a long message, note whether Read more was present and report the problem with your Kasa version.",
+    ), recap="Arrow keys move between messages; stay on a long message to hear it."),
     Unit("msg-02", "Email in Gmail", (
         "Open gmail.com in your browser. Gmail has its own keys once you turn on keyboard shortcuts in its "
         "settings: C writes a new email, J and K move to the next and previous email, Enter opens one, and R "
