@@ -1037,3 +1037,7 @@ Kasa Classic now has the JAWS 2026 keys it was missing: Windows plus Insert plus
 ## 0.57.10 (28 December 2026)
 
 Stability improvements to speech, watchdog recovery, long-session resources, startup and shutdown. The new read-only Windows secure screen reader is installed when you choose the all-users installation option.
+
+## 0.57.11 (28 December 2026)
+
+Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged.

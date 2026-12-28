@@ -4,14 +4,13 @@ Two Windows power savers made the first key after a quiet spell slow, or its fir
 
 1. The sound device sleeps. After a few seconds of silence Windows lets the sound card or a Bluetooth headset
    power down; the next phrase has to wake it. NVDA keeps the device awake by playing silence; Kasa keeps a
-   quiet stream playing for as long as it runs (``KeepAudioAwake``).
+   digitally silent stream playing for as long as it runs (``KeepAudioAwake``).
 2. Windows 11 puts background programs into "efficiency mode" (EcoQoS) and runs them slowly. Kasa and its
    Eloquence helper are background programs, so both opt out and run at a slightly higher priority
    (``stay_responsive``), as a screen reader must answer a key at once.
 """
 from __future__ import annotations
 
-import struct
 import sys
 import threading
 import time
@@ -23,16 +22,6 @@ RATE = 22050
 def silence(seconds: float = 0.5, rate: int = RATE) -> bytes:
     """16-bit mono PCM silence."""
     return b"\x00\x00" * int(rate * seconds)
-
-
-def whisper(seconds: float = 0.5, rate: int = RATE, peak: int = 16) -> bytes:
-    """Quiet nonzero PCM. A one-bit signal can be rounded to silence by the Windows mixer."""
-    seed, out = 12345, bytearray()
-    for _ in range(int(rate * seconds)):
-        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        amplitude = (seed >> 16) % (2 * peak + 1) - peak
-        out += struct.pack("<h", amplitude)
-    return bytes(out)
 
 
 def stay_responsive(pid: Optional[int] = None, log=lambda s: None) -> bool:  # pragma: no cover - Windows only
@@ -76,8 +65,8 @@ def stay_responsive(pid: Optional[int] = None, log=lambda s: None) -> bool:  # p
 
 
 class KeepAudioAwake:  # pragma: no cover - Windows only
-    """A quiet stream that loops for as long as Kasa runs, so the sound device never powers down between
-    phrases. Reopened every few minutes and after errors, so it follows a change of the default device."""
+    """A zero-PCM stream intended to keep the sound device awake between phrases without emitting noise.
+    Reopened every few minutes and after errors, so it follows a change of the default device."""
 
     REOPEN_S = 120.0
     POLL_S = 0.25
@@ -129,7 +118,9 @@ class KeepAudioAwake:  # pragma: no cover - Windows only
         winmm.waveOutReset.argtypes = [wintypes.HANDLE]
         winmm.waveOutClose.argtypes = [wintypes.HANDLE]
 
-        data = whisper(0.5)
+        # Never use nonzero dither/noise to force the device awake: it is audible at studio gain.
+        # Speech backends retain their first-buffer lead-in for endpoints that sleep on zero PCM.
+        data = silence(0.5)
         buf = ctypes.create_string_buffer(data, len(data))
         fmt = WaveFormat(1, 1, RATE, RATE * 2, 2, 16, 0)
         failures = 0

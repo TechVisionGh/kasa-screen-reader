@@ -27,7 +27,7 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("speak_emoji", "Read emoji by name"),
         ("speech_gaps", "Short pause between name, role and state"),
         ("interrupt_on_navigation", "Stop speech when you press a navigation key"),
-        ("keep_audio_awake", "Keep the sound device awake between phrases"),
+        ("keep_audio_awake", "Keep the sound device awake between phrases (silent audio; restart Kasa after changing)"),
     ]),
     ("Keyboard", [
         ("echo_characters", "Speak typed characters"),
