@@ -515,6 +515,45 @@ _BROWSER = (
                 "Control plus Shift plus B", why="The transcript lets you review timed cues.", at=1),
               Q("Do generated speech captions describe every visual scene?", "No", "Yes", "Only with headphones",
                 why="Speech captions transcribe audio; audio description explains visual content."))),
+    Unit("kb-08", "Browser captions and descriptions", (
+        "When a website provides HTML audio or video, press Control plus Alt plus M or choose Media accessibility. "
+        "Select the media item and read the provided text tracks, their kind, language and mode. Choose Show "
+        "selected track to display available captions or subtitles; Turn off selected track disables only that track.",
+        "Some tracks are descriptions rather than speech captions. Their text may be reviewed in the transcript; "
+        "the browser does not create spoken descriptions from an unlabelled visual scene. Some sites use embedded "
+        "players or custom captions that Kasa cannot reach; use the site's own controls when available.",
+        "These are author-provided tracks, not automatically generated live captions. Kasa Player can separately "
+        "generate approximate speech captions for suitable local media."
+    ), "Use a site's own authored text track when it is available.",
+        quiz=(Q("Which command opens browser Media accessibility?", "Control plus Alt plus M",
+                "Control plus Shift plus M", "Control plus F9", why="Media accessibility lists available HTML media tracks."),
+              Q("Does this browser feature generate live captions automatically?", "No", "Yes", "Only with dark mode",
+                why="It exposes available author-provided tracks.", at=1))),
+    Unit("kb-09", "Reviewing a timed transcript", (
+        "In Media accessibility, select a media item and a text track, then choose Open transcript. The list contains "
+        "up to the first 500 available timed cues. Arrow through the entries and read their times and text.",
+        "Choose Seek to selected cue to move the media to that time. This does not automatically start playback. "
+        "If the site restricts the track or only provides image captions, there may be no text transcript. "
+        "Closing the transcript returns you to the original page."
+    ), "Choose a transcript cue to seek, without automatically starting playback.",
+        quiz=(Q("What does Seek to selected cue do?", "Moves to the cue time", "Pays for a video",
+                "Starts automatic sign translation", why="Seeking changes the media position only."),)),
+    Unit("kb-10", "Using a provided sign-language interpreter video", (
+        "Some sites provide an actual interpreter video separately from the main video. When both are visible "
+        "HTML video elements in the current page and have known durations, select the main video in Media "
+        "accessibility and choose Sync a site-provided interpreter video.",
+        "Select the separate interpreter video yourself. Kasa attempts to match its position, playback and rate "
+        "to the main video and mutes the companion while synchronized. If playback is blocked, start the companion "
+        "using the website. Stop interpreter sync ends the pairing and restores the companion audio setting and rate.",
+        "The site must provide the correct interpretation. American Sign Language, Ghanaian Sign Language, British "
+        "Sign Language and other languages are distinct. Kasa neither identifies nor translates sign language "
+        "through this feature. A resizable independent interpreter window and automatic interpretation are future work."
+    ), "Synchronize a real interpreter video; never assume sign languages are interchangeable.",
+        quiz=(Q("Can this feature generate American or Ghanaian Sign Language from speech?", "No",
+                "Yes, automatically", "Yes, with a dark theme", why="Only real interpreter video supplied on the page is synchronized."),
+              Q("How do you end synchronized playback?", "Stop interpreter sync", "Delete your browser profile",
+                "Turn off Windows", why="This restores the companion's audio setting and rate.", at=1))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

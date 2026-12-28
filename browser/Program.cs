@@ -159,6 +159,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Find on page", 25, ShowFind));
         toolbar.Controls.Add(Button("Reading view", 26, () => _ = ShowReadingView()));
         toolbar.Controls.Add(Button("Website appearance", 27, ShowAppearance));
+        toolbar.Controls.Add(Button("Media accessibility", 28, () => _ = ShowMediaAccessibility()));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -314,6 +315,7 @@ internal sealed class BrowserWindow : Form
             case Keys.F3 when findWindow is { IsDisposed: false }: findWindow.Step(true); return true;
             case Keys.Shift | Keys.F3 when findWindow is { IsDisposed: false }: findWindow.Step(false); return true;
             case Keys.Control | Keys.Alt | Keys.R: _ = ShowReadingView(); return true;
+            case Keys.Control | Keys.Alt | Keys.M: _ = ShowMediaAccessibility(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -533,6 +535,7 @@ internal sealed class BrowserWindow : Form
     private bool openingPlayer;
     private bool outlining;
     private bool readingPage;
+    private bool reviewingMedia;
     private PageFindWindow? findWindow;
     private volatile AdFilters? adFilters;  // AdGuard's and EasyList's rules, once loaded
 
@@ -764,6 +767,18 @@ internal sealed class BrowserWindow : Form
         }
         catch (Exception) { if (!IsDisposed) Announce("Could not prepare reading view."); }
         finally { readingPage = false; }
+    }
+
+    private async Task ShowMediaAccessibility()
+    {
+        if (reviewingMedia) return;
+        if (ActiveView is not { CoreWebView2: not null } view)
+        { Announce("Open a page with video or audio first."); return; }
+        reviewingMedia = true;
+        bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+        try { await WebMediaAccessibility.ShowAsync(this, view, Current); }
+        catch (Exception) { if (Current()) Announce("Could not access media on this page."); }
+        finally { reviewingMedia = false; }
     }
 
     private void ShowAppearance()

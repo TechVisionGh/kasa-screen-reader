@@ -25,6 +25,11 @@ The goal is independent use, with choice rather than dependence on a particular 
 ## Academy maintenance
 Each browser release must update the installed Academy course and user guide together. The separate Kasa Browser and accessible media course preserves existing general-web course completion and uses stable unit IDs. Teach only shipped features, distinguish browser, screen reader and player keys, include limitations and privacy guidance, and add quizzes/tests for new lesson content.
 
+## Batch 5: multimedia access (implementation, awaiting Windows tests)
+- Inspect visible top-document HTML media and available caption/subtitle/description text tracks. Explicitly show or disable an authored track; do not invent captions.
+- Review up to 500 timed cues from an available track in a native transcript dialog, seek only on explicit request, restore prior track mode after review.
+- Synchronize a selected website-provided interpreter video with another video of known duration, including pause, seek and playback rate. Companion mute is restored on stop. No sign recognition, no sign generation, no separate interpreter window, no camera, no cloud upload. Update Academy course with three stable new units and comprehension quizzes.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.

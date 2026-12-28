@@ -31,6 +31,7 @@ internal static class BrowserSelfTest
                 Record("Page outline focus, dynamic label recovery and local extension install, disable, enable and removal verified.");
                 Record("Bookmarks verified local persistence, duplicate handling, privacy and safe HTML import/export.");
                 Record("Local reading view, native find match count, and WebView2 light/dark website preference verified.");
+                Record("Web media authored captions, timed transcript, explicit seek and site-provided interpreter synchronization verified.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -292,6 +293,7 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
         await VerifyOutline(core, directory);
         await VerifyReadingAndFind(core, environment, directory);
+        await VerifyWebMedia(core, directory);
         await VerifyExtensions(core, directory);
 
 
@@ -386,6 +388,42 @@ internal static class BrowserSelfTest
             await WaitUntil(core, "matchMedia('(prefers-color-scheme: light)').matches");
         }
         finally { core.Profile.PreferredColorScheme = before; }
+    }
+
+    private static async Task VerifyWebMedia(CoreWebView2 core, string directory)
+    {
+        WriteTone(Path.Combine(directory,"media-fixture.wav"), seconds: 4);
+        File.WriteAllText(Path.Combine(directory,"media-fixture.html"), """
+            <!doctype html><title>Media accessibility test</title>
+            <video id="main" aria-label="Main video" width="200" height="100" preload="metadata" src="media-fixture.wav"></video>
+            <video id="interpreter" aria-label="Interpreter video" width="200" height="100" preload="metadata" src="media-fixture.wav"></video>
+            <script>
+            const track=document.querySelector('#main').addTextTrack('captions','English captions','en');
+            track.mode='hidden';
+            track.addCue(new VTTCue(0,1,'First caption'));
+            track.addCue(new VTTCue(1,2,'Second caption'));
+            track.mode='disabled';
+            </script>
+            """);
+        await Navigate(core,"https://kasa-test.invalid/media-fixture.html");
+        await WaitUntil(core,"Number.isFinite(document.querySelector('#main').duration) && Number.isFinite(document.querySelector('#interpreter').duration)");
+        const string key = "\"media-access-test\"";
+        var media=Json.Array(Json.Parse(await core.ExecuteScriptAsync(WebMediaAccessibility.Snapshot(key))))??[];
+        var first=Json.Object(media.First())!;
+        if(media.Count!=2||!Json.Str(first["Name"]).Contains("Main video")|| (Json.Array(first["Tracks"])??[]).Count!=1)
+            throw new InvalidOperationException("Media accessibility did not expose authored tracks.");
+        await Expect(core,$"window[{key}]('show',0,0) && document.querySelector('#main').textTracks[0].mode === 'showing'");
+        await Expect(core,$"window[{key}]('hide',0,0) && document.querySelector('#main').textTracks[0].mode === 'disabled'");
+        await Expect(core,$"window[{key}]('prepare',0,0)");
+        var cues=Json.Array(Json.Parse(await core.ExecuteScriptAsync($"window[{key}]('cues',0,0)")))??[];
+        if(cues.Count!=2||Json.Str(Json.Object(cues[1])!["Text"])!="Second caption")
+            throw new InvalidOperationException("Authored transcript did not expose timed cues.");
+        await Expect(core,$"window[{key}]('restore') && document.querySelector('#main').textTracks[0].mode === 'disabled'");
+        await Expect(core,$"window[{key}]('seek',0,0,1.5)");
+        await Expect(core,$"window[{key}]('pair',0,1) && document.querySelector('#interpreter').muted");
+        await WaitUntil(core,"Math.abs(document.querySelector('#interpreter').currentTime-1.5)<0.25");
+        await Expect(core,$"window[{key}]('stopPair') && !document.querySelector('#interpreter').muted");
+        await Expect(core,$"window[{key}]('pair',0,0) === false");
     }
 
     private static async Task VerifyExtensions(CoreWebView2 core, string directory)
