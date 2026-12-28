@@ -130,6 +130,9 @@ if ($LASTEXITCODE -ne 0) { throw "Native release modules failed the frozen self-
 $helperOut = '{"id": 1, "op": "ping"}', '{"op": "quit"}' | & "dist\KasaScreenReader\KasaConsole.exe" --uia-helper
 if (-not ($helperOut -match '"ready": true')) { throw "The UI Automation helper did not start: $helperOut" }
 
+& "dist\KasaScreenReader\KasaConsole.exe" --process-supervisor-self-test
+if ($LASTEXITCODE -ne 0) { throw "The independent recovery helper failed its native smoke test." }
+
 # Both C# programs target the .NET Framework 4.8 built into Windows 10 and 11: no runtime is bundled
 # (the self-contained .NET 8 builds added about 160 MB).
 & dotnet publish "browser/KasaBrowser.csproj" -c Release -o "dist/KasaScreenReader/Browser"

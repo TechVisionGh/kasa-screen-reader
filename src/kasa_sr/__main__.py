@@ -397,6 +397,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--export-scorecard", action="store_true", help="Print logged barriers as the 9.1 scorecard")
     parser.add_argument("--no-run", action="store_true", help="Do not start the live screen reader")
     parser.add_argument("--driver", help="Speech driver for --say/--list-voices: sapi5, eloquence, or a plug-in")
+    parser.add_argument("--recovery-restart", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--secure-desktop", action="store_true", help=argparse.SUPPRESS)  # started by Windows there
     parser.add_argument("--about", action="store_true", help="Print authorship, licence and build details, then exit")
     args = parser.parse_args(argv)
@@ -592,7 +593,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             try:
                 runtime = WindowsRuntime(sr, log=_write_log)
                 runtime.secure = secure
-                runtime.startup_notice = run_marker.notice(previous)
+                runtime.startup_notice = ("Kasa recovered from an unresponsive session. It is running again."
+                                          if args.recovery_restart else run_marker.notice(previous))
                 code = runtime.run()
                 run_marker.end(default_config_dir())  # closed normally
                 return code

@@ -68,6 +68,12 @@ if __name__ == "__main__":
         # program that stops answering can never freeze Kasa itself.
         from kasa_sr.platform_win.uia_helper import main as helper_main
         raise SystemExit(helper_main())
+    if sys.argv[1:] == ["--process-supervisor-self-test"]:
+        from kasa_sr.platform_win.process_supervisor import self_test
+        raise SystemExit(self_test())
+    if len(sys.argv) == 5 and sys.argv[1] == "--process-supervisor":
+        from kasa_sr.platform_win.process_supervisor import monitor
+        raise SystemExit(monitor(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]))
     if not _quick_start():
         raise SystemExit(0)
     if sys.argv[1:] == ["--protection-self-test"]:
