@@ -29,6 +29,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+ChangesAssociations=yes
 UninstallDisplayIcon={app}\KasaScreenReader.exe
 ; Updates install over the old version: same AppId and folder, no questions asked again, old files removed.
 UsePreviousAppDir=yes
@@ -65,6 +66,51 @@ Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "speak_emoji"; Str
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "share_diagnostics"; String: "{code:Chosen|diagnostics}"; Check: WriteSetupChoices
 
 [Registry]
+; Register for the installing account (the ordinary player is in LocalAppData even with secure-reader setup).
+; Open with and Default apps candidate only: never set an extension default or UserChoice.
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Kasa Player"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\shell\open\command"; ValueType: string; ValueData: """{app}\Browser\KasaPlayer.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\TechVisionGh.KasaPlayer.Media"; ValueType: string; ValueData: "Kasa media file"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\TechVisionGh.KasaPlayer.Media\shell\open\command"; ValueType: string; ValueData: """{app}\Browser\KasaPlayer.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Kasa Player"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Accessible audio and video playback"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Kasa Player"; ValueData: "Software\TechVisionGh\KasaPlayer\Capabilities"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".m4a"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4v"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".aac"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aac"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".wav"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".oga"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.oga\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".oga"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "TechVisionGh.KasaPlayer.Media"
+Root: HKCU; Subkey: "Software\Classes\Applications\KasaPlayer.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "TechVisionGh.KasaPlayer.Media"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\TechVisionGh\KasaPlayer\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mov"; ValueData: "TechVisionGh.KasaPlayer.Media"
 ; All-users install only: install a read-only secure reader directly from the installer payload.
 Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Kasa Screen Reader"; Flags: uninsdeletekey; Check: IsAdminInstallMode
 Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "Description"; ValueData: "Read Windows secure screens and permission prompts"; Check: IsAdminInstallMode
@@ -96,8 +142,8 @@ Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{group}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
 Name: "{autodesktop}\Kasa Browser"; Filename: "{app}\Browser\KasaBrowser.exe"
-Name: "{group}\Kasa Player"; Filename: "{app}\Browser\KasaBrowser.exe"; Parameters: "--player"; Comment: "Kasa's accessible media player"
-Name: "{autodesktop}\Kasa Player"; Filename: "{app}\Browser\KasaBrowser.exe"; Parameters: "--player"; Comment: "Kasa's accessible media player"
+Name: "{group}\Kasa Player"; Filename: "{app}\Browser\KasaPlayer.exe"; Comment: "Kasa's accessible media player"
+Name: "{autodesktop}\Kasa Player"; Filename: "{app}\Browser\KasaPlayer.exe"; Comment: "Kasa's accessible media player"
 Name: "{group}\Kasa Screen Reader"; Filename: "{app}\KasaScreenReader.exe"; HotKey: "ctrl+alt+k"; Comment: "Start Kasa (Ctrl+Alt+K)"
 Name: "{group}\Kasa Screen Reader (Safe Mode)"; Filename: "{app}\KasaScreenReader.exe"; Parameters: "--safe-mode"
 Name: "{group}\Keyboard Reference & User Guide"; Filename: "notepad.exe"; Parameters: """{app}\docs\USER_GUIDE_AND_KEYMAP.md"""

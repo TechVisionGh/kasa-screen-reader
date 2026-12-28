@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.14": "Kasa Player is now registered for Windows Open with without changing the default player. The standalone player opens the media converter, converts audio to MP4 with a black picture, loads spoken captions and timed descriptions, extracts embedded text subtitles and optionally generates approximate speech captions locally. It also saves current video frames for description and protects existing conversion outputs.",
     "0.57.13": "Studio control review now includes explicitly linked parameter labels across supported DAWs, including Cubase, Nuendo, FL Studio, Ableton Live, Pro Tools, Studio One, REAPER and SONAR. VirtualDJ gains foreground control and visible-text review alongside its deck bridge. Native application keys and profile commands remain intact.",
     "0.57.12": "REAPER now preserves normal screen reader commands across keyboard profiles, and its bridge layer provides last-touched and transport reports. REAPER and Cakewalk SONAR have foreground control and visible-text review, with no automatic changes to SONAR controls.",
     "0.57.11": "Kasa no longer generates continuous low-level noise to keep audio devices awake. Silent PCM replaces it, while existing speech wake-up protection and sound-card routing remain unchanged.",

@@ -15,15 +15,23 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.FirstOrDefault() == "--browser-self-test")
             return BrowserSelfTest.Run(args.ElementAtOrDefault(1));
-        if (args.FirstOrDefault() == "--player")
+        bool playerAlias = IsPlayerExecutable(Application.ExecutablePath);
+        if (playerAlias || args.FirstOrDefault() == "--player")
         {
-            // Kasa Player on its own, from its desktop and Start menu shortcut (files given after --player open in it).
-            Application.Run(new PlayerHost(args.Skip(1).Where(File.Exists).ToArray()));
+            // The separate shell alias shares the browser binaries, but opens only the player.
+            // Keep the original --player shortcut compatible with older installs.
+            Application.Run(new PlayerHost(PlayerFiles(args)));
             return 0;
         }
         Application.Run(new BrowserWindow(args.FirstOrDefault()));
         return 0;
     }
+
+    internal static bool IsPlayerExecutable(string path) =>
+        string.Equals(Path.GetFileName(path), "KasaPlayer.exe", StringComparison.OrdinalIgnoreCase);
+
+    internal static string[] PlayerFiles(string[] args) =>
+        args.Skip(args.FirstOrDefault() == "--player" ? 1 : 0).Where(File.Exists).ToArray();
 }
 
 /// <summary>Starts the media player without the browser: an invisible window that prepares the web engine,

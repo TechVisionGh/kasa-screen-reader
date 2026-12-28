@@ -297,9 +297,13 @@ internal static class BrowserSelfTest
     {
         string media = Path.Combine(directory, "player");
         Directory.CreateDirectory(media);
-        string wav = Path.Combine(media, "lesson.wav");
+        string wav = Path.Combine(media, "lesson with spaces.wav");
         WriteTone(wav, seconds: 4);
-        File.WriteAllText(Path.Combine(media, "lesson.srt"), "1\r\n00:00:00,500 --> 00:00:03,000\r\nWelcome to the lesson\r\n");
+        if (!Program.IsPlayerExecutable("KasaPlayer.exe") || Program.IsPlayerExecutable("KasaBrowser.exe") ||
+            !Program.PlayerFiles([wav]).SequenceEqual(new[] { wav }) ||
+            !Program.PlayerFiles(["--player", wav]).SequenceEqual(new[] { wav }))
+            throw new InvalidDataException("Kasa Player shell launch arguments failed.");
+        File.WriteAllText(Path.Combine(media, "lesson with spaces.srt"), "1\r\n00:00:00,500 --> 00:00:03,000\r\nWelcome to the lesson\r\n");
         string data = Path.Combine(directory, "player-data");
         Directory.CreateDirectory(data);
         using (var player = new MediaPlayerWindow(environment, data, [wav]))
@@ -310,7 +314,7 @@ internal static class BrowserSelfTest
                 throw new InvalidOperationException($"The media player did not open the file (duration {player.Duration:0.00}): {player.Diagnostic}");
             if (player.CueCount != 1) throw new InvalidDataException("The media player did not read the subtitles.");
             player.SeekTo(2.5);
-            await Task.Delay(1200);
+            await Task.Delay(600);
             if (player.Position < 2.0 || player.Position > 4.0)
                 throw new InvalidOperationException($"Seeking went to {player.Position:0.00} seconds instead of 2.5.");
             player.BookmarkHere("key point");
@@ -326,6 +330,11 @@ internal static class BrowserSelfTest
         if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001
             || MediaPlayerWindow.CueAt(cues, 1.5) != "Hello there" || MediaPlayerWindow.CueAt(cues, 2.7) != "")
             throw new InvalidDataException("Subtitle reading failed.");
+        var more = MediaPlayerWindow.ParseCues("WEBVTT\n\n00:04.000 --> 00:05.000\nSecond\n \n00:01.000 --> 00:02.500\nFirst &amp; clear\n\n00:02.000 --> 00:01.000\nInvalid\n");
+        if (more.Count != 2 || more[0].Text != "First & clear" || MediaPlayerWindow.CueAt(more, 4.5) != "Second")
+            throw new InvalidDataException("Caption sorting, entity handling or timing failed.");
+        var roundTrip = MediaPlayerWindow.ParseCues(CaptionRecognition.FormatSrt(more));
+        if (!roundTrip.SequenceEqual(more)) throw new InvalidDataException("SRT export round trip failed.");
     }
 
     private static void WriteTone(string path, int seconds)

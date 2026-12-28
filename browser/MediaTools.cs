@@ -47,7 +47,7 @@ internal static class MediaTools
     private static string ReadyMarker => Path.Combine(Folder, "ready.txt");
 
     internal static bool Installed => File.Exists(ReadyMarker) && File.Exists(Tool("yt-dlp.exe"))
-                                      && File.Exists(Tool("deno.exe")) && File.Exists(Tool("ffmpeg.exe"));
+                                      && File.Exists(Tool("deno.exe")) && File.Exists(Tool("ffmpeg.exe")) && File.Exists(Tool("ffprobe.exe"));
 
     internal static int DownloadMegabytes => Arm64 ? 135 : 150;
 
@@ -306,6 +306,9 @@ internal static class MediaTools
         Check(m4a.Probe.AudioCodec == "aac", "to M4A");
         var extracted = await Convert(MediaConverter.Kind.ExtractAudio, video, o);
         Check(extracted.Path.EndsWith(".m4a") && extracted.Probe.AudioCodec == "aac" && !extracted.Probe.HasVideo, "extract audio");
+        var audioVideo = await Convert(MediaConverter.Kind.AudioToVideo, tone, o);
+        Check(audioVideo.Probe.HasVideo && audioVideo.Probe.HasAudio && Math.Abs(audioVideo.Probe.Seconds - 3) < 1,
+              "audio to MP4 video");
         var small = await Convert(MediaConverter.Kind.CompressVideo, video, new MediaConverter.Options { Quality = 2 });
         Check(small.Probe.HasVideo && small.Probe.HasAudio && small.Path.EndsWith("clip (smaller).mp4"), "compress video with " + encoder);
         var smallAudio = await Convert(MediaConverter.Kind.CompressAudio, tone, o);
@@ -330,6 +333,13 @@ internal static class MediaTools
                                                     "default=nw=1", tagged.Path], t);
         Check(tags.Contains("Lesson one") && tags.Contains("Kasa"), "metadata: " + tags);
         Check(MediaConverter.OutputPath(MediaConverter.Kind.ToMp3, video, o).EndsWith("clip (2).mp3"), "never overwrites");
+        string existing = Path.Combine(directory, "existing.wav");
+        File.WriteAllText(existing, "keep me");
+        var (collisionArgs, _) = MediaConverter.Arguments(MediaConverter.Kind.ToWav, tone, existing, o);
+        bool collisionRejected = false;
+        try { await MediaConverter.RunAsync(collisionArgs!, existing, 3, _ => {}, t); }
+        catch (IOException) { collisionRejected = true; }
+        Check(collisionRejected && File.ReadAllText(existing) == "keep me", "existing output preserved");
         Check(MediaConverter.Arguments(MediaConverter.Kind.Trim, tone, "x.wav", new MediaConverter.Options { Start = "2", End = "1" }).Args is null,
               "end before start refused");
         try
