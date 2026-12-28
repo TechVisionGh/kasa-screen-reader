@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.18": "Kasa improves navigation in WhatsApp groups when long messages are expanded: moving with the arrow keys cancels old reading and focus recovery, and chat boundaries stay quiet. Kasa Academy adds guidance on long group messages.",
     "0.57.17": "Kasa Browser adds keyboard-accessible bookmarks with local HTML import and export, searchable open tabs, and a remembered larger browser controls setting. Bookmark import and saving can remove private URL parameters, and page zoom remains independent.",
     "0.57.16": "Kasa Browser reduces repeated control-label scans on busy pages and now offers a searchable headings and landmarks outline with Control Shift F9. Control Shift X opens the extension manager for compatible unpacked Chromium extensions, with permission review, enable, disable and removal; Kasa Player uses a separate extension-free profile.",
     "0.57.15": "Kasa Browser restores saved tabs without loading unselected pages, so you can enter an address without waiting for every restored tab. Reopen recently closed tabs with Control Shift T, and use Control plus, minus or zero to adjust or reset page zoom, with accessible toolbar controls and spoken feedback.",
