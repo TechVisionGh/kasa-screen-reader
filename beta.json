@@ -1,6 +1,6 @@
 {
-  "version": "0.57.15",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.15/KasaSetup-0.57.15-x64.exe",
-  "sha256": "90296a4758d912a0f6708b1aecd7d7431c52046b571b0511fae6adcfe929f3ec",
-  "notes": "Kasa Browser restores saved tabs without loading unselected pages, so you can enter an address without waiting for every restored tab. Reopen recently closed tabs with Control Shift T, and use Control plus, minus or zero to adjust or reset page zoom, with accessible toolbar controls and spoken feedback."
+  "version": "0.57.16",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.16/KasaSetup-0.57.16-x64.exe",
+  "sha256": "a45e77c4d2adbbb1ce86fc29d38ff94acfa8b039008816ac4e7bc654a4cd2544",
+  "notes": "Kasa Browser reduces repeated control-label scans on busy pages and now offers a searchable headings and landmarks outline with Control Shift F9. Control Shift X opens the extension manager for compatible unpacked Chromium extensions, with permission review, enable, disable and removal; Kasa Player uses a separate extension-free profile."
 }
