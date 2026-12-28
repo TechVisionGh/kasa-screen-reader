@@ -20,11 +20,22 @@ def secure_dir() -> str:
                         FOLDER_NAME)
 
 
+def secure_reader_path() -> str:
+    return os.path.join(secure_dir(), "Secure", "KasaSecureReader.exe")
+
+
+def reader_installed() -> bool:
+    return os.path.isfile(secure_reader_path())
+
+
 def is_registered() -> bool:  # pragma: no cover - Windows only
     import winreg
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _AT_KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
-            return True
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _AT_KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            path, _ = winreg.QueryValueEx(key, "StartExe")
+            params, _ = winreg.QueryValueEx(key, "StartParams")
+            return (reader_installed() and os.path.normcase(os.path.normpath(str(path)))
+                    == os.path.normcase(os.path.normpath(secure_reader_path())) and not params)
     except OSError:
         return False
 
@@ -42,7 +53,7 @@ def logon_enabled() -> bool:  # pragma: no cover - Windows only
 
 def installed_version() -> str:  # pragma: no cover - Windows only
     try:
-        with open(os.path.join(secure_dir(), "secure_version.txt"), encoding="ascii") as fh:
+        with open(os.path.join(secure_dir(), "Secure", "secure_version.txt"), encoding="ascii") as fh:
             return fh.read().strip()
     except OSError:
         return ""

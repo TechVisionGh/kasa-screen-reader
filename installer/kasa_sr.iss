@@ -20,7 +20,7 @@ AppPublisherURL=https://github.com/TechVisionGh/kasa-screen-reader
 DefaultDirName={localappdata}\KasaScreenReader
 DefaultGroupName=Kasa Screen Reader
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 OutputDir=..\dist
 OutputBaseFilename=KasaSetup-{#MyAppVersion}-{#MyArch}
 Compression=lzma2
@@ -65,6 +65,16 @@ Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "speak_emoji"; Str
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "share_diagnostics"; String: "{code:Chosen|diagnostics}"; Check: WriteSetupChoices
 
 [Registry]
+; All-users install only: install a read-only secure reader directly from the installer payload.
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Kasa Screen Reader"; Flags: uninsdeletekey; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "Description"; ValueData: "Read Windows secure screens and permission prompts"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "Profile"; ValueData: "<HCIModel><Accommodation type=""severe vision""/></HCIModel>"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "SimpleProfile"; ValueData: "screenreader"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "ATExe"; ValueData: "KasaScreenReader.exe"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "StartExe"; ValueData: "{commonpf}\Kasa Screen Reader\Secure\KasaSecureReader.exe"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: string; ValueName: "StartParams"; ValueData: ""; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: dword; ValueName: "TerminateOnDesktopSwitch"; ValueData: "0"; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\techvisiongh_kasa_v1"; ValueType: dword; ValueName: "PassiveAutoStartBehavior"; ValueData: "1"; Check: IsAdminInstallMode
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KasaStartupHotkey"; ValueData: """{app}\Browser\KasaHotkey.exe"""; Flags: uninsdeletevalue
 ; Start at sign in: your own account's Run list, no admin rights needed. Removed on uninstall.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KasaScreenReader"; ValueData: """{app}\KasaScreenReader.exe"""; Tasks: autostart; Flags: uninsdeletevalue; Check: WriteSetupChoices
@@ -77,8 +87,10 @@ Type: filesandordirs; Name: "{app}\docs"
 Type: filesandordirs; Name: "{app}\Browser"
 
 [Files]
+Source: "..\dist\KasaScreenReader\Secure\KasaSecureReader.exe"; DestDir: "{commonpf}\Kasa Screen Reader\Secure"; Flags: ignoreversion; Check: IsAdminInstallMode
+Source: "..\dist\KasaScreenReader\Secure\secure_version.txt"; DestDir: "{commonpf}\Kasa Screen Reader\Secure"; Flags: ignoreversion; Check: IsAdminInstallMode
 Source: "..\build\setup-sounds\kasa-exit.wav"; Flags: dontcopy
-Source: "..\dist\KasaScreenReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\KasaScreenReader\*"; DestDir: "{app}"; Excludes: "Secure\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
 
 [Icons]
@@ -96,9 +108,9 @@ FinishedLabel=Kasa is installed. Press Control+Alt+K to start it later. Once Kas
 
 [Run]
 Filename: "{app}\Browser\KasaHotkey.exe"; Flags: nowait runasoriginaluser; Check: StartHotkeyLauncher
-Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent; Check: not LaunchRequested
+Filename: "{app}\KasaScreenReader.exe"; Description: "Launch Kasa Screen Reader"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: not LaunchRequested
 ; Kasa+U updates run the installer silently with /LAUNCH: start the new Kasa afterwards.
-Filename: "{app}\KasaScreenReader.exe"; Flags: nowait; Check: LaunchRequested
+Filename: "{app}\KasaScreenReader.exe"; Flags: nowait runasoriginaluser; Check: LaunchRequested
 
 [UninstallDelete]
 ; Downloaded only when asked for, after installation: the vision pack (camera and handwriting reading),
