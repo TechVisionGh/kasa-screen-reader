@@ -137,6 +137,10 @@ class SpeechEngine:
         self._preferred_index = 0
         self.history_review_index: Optional[int] = None
 
+        # A native driver call cannot be killed safely inside a Python thread.
+        # Keep outstanding starts/retired workers bounded, even across voice switches.
+        self._worker_registry_lock = threading.Lock()
+        self._worker_registry = {}
         self._backend_factories: List[Callable[[], SpeechBackend]] = []
         self._backend_index: int = 0
         self.worker: Optional[BackendWorker] = None
@@ -467,13 +471,61 @@ class SpeechEngine:
             job = self._prepare_explicit_change_locked(0)
         return self._finish_explicit_change(job) or self.backend_name
 
+    MAX_LIVE_BACKEND_WORKERS = 8
+    MAX_WORKERS_PER_FACTORY = 2
+
+    def _new_backend_worker(self, factory):
+        """Reserve a worker slot without holding the speech coordinator lock.
+        Skip a factory if native startup is already stuck. Allow one replacement
+        after a playback failure (the new instance may recover the device), but
+        never let permanently hung threads multiply indefinitely.
+        """
+        # Rapid normal voice changes can leave a healthy close briefly in flight.
+        # Give retiring workers a short opportunity to release their slots, never
+        # wait for a known stuck native driver, and never hold the engine lock.
+        deadline = time.monotonic() + 0.05
+        while True:
+            with self._worker_registry_lock:
+                self._worker_registry = {
+                    token: entry for token, entry in self._worker_registry.items()
+                    if entry[1] is None or entry[1].thread_alive
+                }
+                same = [worker for fn, worker in self._worker_registry.values() if fn is factory]
+                if any(worker is None or worker.startup_blocked for worker in same):
+                    return None
+                if (len(self._worker_registry) < self.MAX_LIVE_BACKEND_WORKERS
+                        and len(same) < self.MAX_WORKERS_PER_FACTORY):
+                    reservation = object()
+                    self._worker_registry[reservation] = (factory, None)
+                    break
+                pool = same if len(same) >= self.MAX_WORKERS_PER_FACTORY else [
+                    worker for _, worker in self._worker_registry.values()]
+                retiring = next((worker for worker in pool if worker is not None
+                                 and worker.retiring and not worker.blocked_in_driver), None)
+            remaining = deadline - time.monotonic()
+            if retiring is None or remaining <= 0:
+                return None
+            retiring.wait_closed(remaining)
+        try:
+            worker = BackendWorker(factory, on_idle=self._on_backend_idle, on_event=self._on_backend_event)
+        except BaseException:
+            with self._worker_registry_lock:
+                self._worker_registry.pop(reservation, None)
+            raise
+        with self._worker_registry_lock:
+            self._worker_registry[reservation] = (factory, worker)
+        return worker
+
     def _make_backend(self, factories, start):
         """Start a driver candidate; no speech-engine lock is required."""
         for index in (*range(start, len(factories)), *range(0, start)):
             try:
-                worker = BackendWorker(factories[index], on_idle=self._on_backend_idle, on_event=self._on_backend_event)
+                worker = self._new_backend_worker(factories[index])
             except Exception as exc:
                 self.recovery_events.append(f"Backend worker could not start: {type(exc).__name__}")
+                continue
+            if worker is None:
+                self.recovery_events.append("Backend start deferred: previous native worker still busy or limit reached.")
                 continue
             if worker.start_error is None and worker.is_healthy():
                 return worker, index
@@ -1322,9 +1374,11 @@ class SpeechEngine:
             old, factories, index = self.worker, self._backend_factories, self._preferred_index
             factory = factories[index]
         try:
-            worker = BackendWorker(factory, on_idle=self._on_backend_idle, on_event=self._on_backend_event)
+            worker = self._new_backend_worker(factory)
         except Exception as exc:
             self.recovery_events.append(f"Preferred worker could not start: {type(exc).__name__}")
+            return None
+        if worker is None:
             return None
         if worker.start_error is not None or not worker.is_healthy():
             worker.close()
@@ -1409,4 +1463,3 @@ class SpeechEngine:
             items = list(self.deferred_queue)
             self.deferred_queue.clear()
             return items
-

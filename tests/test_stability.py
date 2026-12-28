@@ -86,6 +86,12 @@ class TestSpeechRecovery(unittest.TestCase):
         self.assertEqual(e.worker.backend_name, "console")
         SwitchableVoice.broken = False
         time.sleep(0.15)
+        # Both previously hung native workers still exist. Do not allocate
+        # a third while both are blocked; leave the fallback in place.
+        self.assertIsNone(e.check_health())
+        self.assertEqual(e.worker.backend_name, "console")
+        self.assertTrue(wait_for(lambda: any(not w.thread_alive for _, w in e._worker_registry.values()
+                                             if w is not None and w is not e.worker), timeout=4.0))
         msg = e.check_health()
         self.assertIn("chosen voice", msg or "")
         self.assertEqual(e.worker.backend_name, "chosen")

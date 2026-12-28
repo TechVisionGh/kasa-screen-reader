@@ -115,7 +115,10 @@ class TestBackendPauseRecovery(unittest.TestCase):
         from kasa_sr.speech.backends import BackendWorker
 
         worker = BackendWorker.__new__(BackendWorker)
+        from collections import deque
         from threading import Event, Lock
+        worker._events_lock = Lock()
+        worker._events = deque()
         worker._submit_lock = Lock()
         worker._stop = Event()
         worker._discard_before_generation = 0
@@ -137,6 +140,10 @@ class TestBackendPauseRecovery(unittest.TestCase):
         from kasa_sr.speech.backends import BackendWorker
 
         worker = BackendWorker.__new__(BackendWorker)
+        from collections import deque
+        from threading import Lock
+        worker._events_lock = Lock()
+        worker._events = deque()
         worker.backend = Mock()
         worker._dispatch_id = 0
         worker._active_generation = 0
@@ -188,4 +195,3 @@ class TestSpeechViewer(unittest.TestCase):
             lines = path.read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 1)
             self.assertTrue(lines[0].endswith(" Current alert"))
-
