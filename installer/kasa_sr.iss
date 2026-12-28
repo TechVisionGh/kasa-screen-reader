@@ -407,8 +407,8 @@ begin
     LastSpokenProgress := 0;
     PlayUpdateShutdownSound();
   end;
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaScreenReader.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaConsole.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaScreenReader.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaHotkey.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(400);
   if UpdateInProgress then

@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 from collections import deque
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Optional
 
 from ..core.event_pipeline import AccessibilityEvent, EventType
@@ -3507,8 +3508,32 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             pass
         return args
 
+    def _recovery_safe(self) -> bool:
+        return not (self._stop.is_set() or getattr(self, "_recovery_sensitive_tokens", ())
+                    or getattr(self, "_updating", "") or getattr(self, "_mouse_held", ())
+                    or getattr(getattr(self, "_curtain", None), "on", False)
+                    or getattr(self, "_remote", None) is not None)
+
+    @contextmanager
+    def _recovery_sensitive(self):
+        # One-way inhibit before changing any OS-wide privacy or held-input state.
+        # A subsequent input-pump heartbeat may re-arm only when all guards are clear.
+        token = object()
+        tokens = self.__dict__.setdefault("_recovery_sensitive_tokens", set())
+        tokens.add(token)
+        inhibit = getattr(getattr(self, "hook", None), "inhibit_recovery", None)
+        if inhibit is not None:
+            inhibit()
+        try:
+            yield
+        finally:
+            tokens.discard(token)
+
     def _prepare_for_close(self, mark_normal=True) -> None:
         """Save settings and places and note a normal close, before something outside Kasa ends it."""
+        disarm = getattr(getattr(self, "hook", None), "disarm_recovery", None)
+        if disarm is not None:
+            disarm()
         try:
             from ..core import run_marker
             from ..core.settings import default_config_dir, save_settings
@@ -4349,6 +4374,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._quit_asked = now
             return "Turn Kasa off? Press Kasa plus Q again to confirm."
         self._quit_asked = 0.0
+        disarm = getattr(getattr(self, "hook", None), "disarm_recovery", None)
+        if disarm is not None:
+            disarm()
         if self.sr.settings.startup_sound:
             from ..speech.earcons import play
             self.sr.speech.stop(clear_pending=True)
@@ -6517,20 +6545,21 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self._remote_give_help()
 
     def _remote_open(self, role: str, key: str) -> bool:
-        from ..remote.session import RemoteSession
-        session = RemoteSession(role, key, self._remote_message, self._remote_ended)
-        try:
-            session.start()
-        except Exception as exc:
-            text = str(exc)
-            self.log(f"remote help: could not connect ({text})")
-            self.say("No session with that key. Check the key with the person you help, and that they started "
-                     "Get help." if text == "404" else "Kasa could not reach the remote help service. Check the "
-                     "internet connection and try again.", SpeechPriority.DIRECT_REQUEST)
-            return False
-        self._remote, self._remote_role = session, role
-        self.log(f"remote help: {role} session started")
-        return True
+        with self._recovery_sensitive():
+            from ..remote.session import RemoteSession
+            session = RemoteSession(role, key, self._remote_message, self._remote_ended)
+            try:
+                session.start()
+            except Exception as exc:
+                text = str(exc)
+                self.log(f"remote help: could not connect ({text})")
+                self.say("No session with that key. Check the key with the person you help, and that they started "
+                         "Get help." if text == "404" else "Kasa could not reach the remote help service. Check the "
+                         "internet connection and try again.", SpeechPriority.DIRECT_REQUEST)
+                return False
+            self._remote, self._remote_role = session, role
+            self.log(f"remote help: {role} session started")
+            return True
 
     def _remote_get_help(self) -> None:
         from ..remote.session import new_key, spoken_key
@@ -7416,16 +7445,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         self._remote_end(reason)
 
     def _remote_end(self, reason: str) -> None:
-        remote, self._remote = getattr(self, "_remote", None), None
-        self._remote_web, self._remote_viewers, self._remote_share_screen = False, 0, False
-        if getattr(self, "_remote_speech_output", None) is not None:
-            self._remote_speech_output.discard()
-        if self.hook is not None:
-            self.hook.remote_capture = None
-        if remote is not None:
-            remote.stop()
-            self.log("remote help: session ended")
-            self.say(reason, SpeechPriority.DIRECT_REQUEST)
+        with self._recovery_sensitive():
+            remote, self._remote = getattr(self, "_remote", None), None
+            self._remote_web, self._remote_viewers, self._remote_share_screen = False, 0, False
+            if getattr(self, "_remote_speech_output", None) is not None:
+                self._remote_speech_output.discard()
+            if self.hook is not None:
+                self.hook.remote_capture = None
+            if remote is not None:
+                remote.stop()
+                self.log("remote help: session ended")
+                self.say(reason, SpeechPriority.DIRECT_REQUEST)
 
     def _braille_reconnect(self) -> str:
         threading.Thread(target=self._start_braille, args=(True,), name="kasa-braille-start", daemon=True).start()
@@ -15425,14 +15455,15 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         return WINDOWS_KEYS_HELP
 
     def _screen_curtain_toggle(self) -> str:
-        from .system_tools import ScreenCurtain
-        if getattr(self, "_curtain", None) is None:
-            self._curtain = ScreenCurtain()
-        try:
-            return self._curtain.toggle()
-        except Exception:
-            self.log("screen curtain failed:\n" + traceback.format_exc())
-            return "Screen curtain could not start on this computer."
+        with self._recovery_sensitive():
+            from .system_tools import ScreenCurtain
+            if getattr(self, "_curtain", None) is None:
+                self._curtain = ScreenCurtain()
+            try:
+                return self._curtain.toggle()
+            except Exception:
+                self.log("screen curtain failed:\n" + traceback.format_exc())
+                return "Screen curtain could not start on this computer."
 
     # ------------------------------------------------------------------ audio ducking and sound split
     def _start_audio_mix(self) -> None:
@@ -15945,16 +15976,17 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 pass
 
     def _mouse_lock(self, button: str) -> str:
-        from .system_tools import mouse_button
-        held = getattr(self, "_mouse_held", set())
-        self._mouse_held = held
-        if button in held:
-            mouse_button(button, False)
-            held.discard(button)
-            return f"{button.capitalize()} mouse button released."
-        mouse_button(button, True)
-        held.add(button)
-        return f"{button.capitalize()} mouse button held down. Press the same keys again to let go."
+        with self._recovery_sensitive():
+            from .system_tools import mouse_button
+            held = getattr(self, "_mouse_held", set())
+            self._mouse_held = held
+            if button in held:
+                mouse_button(button, False)
+                held.discard(button)
+                return f"{button.capitalize()} mouse button released."
+            mouse_button(button, True)
+            held.add(button)
+            return f"{button.capitalize()} mouse button held down. Press the same keys again to let go."
 
     def _save_profile_settings(self) -> str:
         self.sr.__dict__.pop("_classic_temp_rate_base", None)
@@ -16832,6 +16864,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                                (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
                                 or not self._focus_state()[1]))
         self.hook = Win32KeyboardHook(tracker, self._on_key_event)
+        if not secure:
+            self.hook.recovery_safe = self._recovery_safe
 
         try:
             from .winevents import restore_focus_after_start

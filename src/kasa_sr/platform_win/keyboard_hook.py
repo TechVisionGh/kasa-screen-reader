@@ -566,6 +566,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         self.last_raw_key_tick = 0
         self._raw_proc = None
         self._raw_hwnd = None
+        self._recovery = None
 
         class KBDLLHOOKSTRUCT(ctypes.Structure):
             _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
@@ -856,8 +857,29 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
         except Exception:
             self.raw_ok = False  # the older check stays
         msg = self.wintypes.MSG()
+        timer = 0
+        last_pulse = 0.0
+        safe = getattr(self, "recovery_safe", None)
+        if safe is not None:
+            try:
+                from .process_supervisor import Supervisor
+                self.u32.SetTimer.argtypes = [self.wintypes.HWND, self.ctypes.c_size_t,
+                                             self.wintypes.UINT, self.ctypes.c_void_p]
+                self.u32.SetTimer.restype = self.ctypes.c_size_t
+                self.u32.KillTimer.argtypes = [self.wintypes.HWND, self.ctypes.c_size_t]
+                timer = self.u32.SetTimer(None, 0, 1000, None)
+                if timer:
+                    self._recovery = Supervisor.start()
+            except Exception:
+                pass  # recovery is optional; the input loop must still run
         try:
             while self.u32.GetMessageW(self.ctypes.byref(msg), None, 0, 0) > 0:
+                now = time.monotonic()
+                if self._recovery is not None and now - last_pulse >= 0.5:
+                    self._recovery.pulse(safe)
+                    last_pulse = now
+                if timer and msg.message == 0x113 and not msg.hWnd and msg.wParam == timer:
+                    continue
                 if msg.message == self.WM_APP_REHOOK and not msg.hWnd:
                     old = self._hook
                     try:
@@ -870,9 +892,21 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 self.u32.TranslateMessage(self.ctypes.byref(msg))
                 self.u32.DispatchMessageW(self.ctypes.byref(msg))
         finally:
+            self.disarm_recovery()
+            if timer:
+                self.u32.KillTimer(None, timer)
             self.u32.UnhookWindowsHookEx(self._hook)
             self._hook = None
 
+    def inhibit_recovery(self) -> None:
+        if self._recovery is not None:
+            self._recovery.inhibit()
+
+    def disarm_recovery(self) -> None:
+        if self._recovery is not None:
+            self._recovery.disarm()
+
     def stop(self) -> None:
+        self.disarm_recovery()
         if self.thread_id:
             self.u32.PostThreadMessageW(self.thread_id, self.WM_QUIT, 0, 0)
