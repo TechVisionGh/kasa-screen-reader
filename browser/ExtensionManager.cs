@@ -78,6 +78,7 @@ internal sealed class ExtensionManager : Form
         Text = "Kasa Browser extensions";
         Width = 850; Height = 500; StartPosition = FormStartPosition.CenterParent; MinimizeBox = false;
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, TabIndex = 1 };
+        top.Controls.Add(new Label { Text = "Extension folder:", AutoSize = true, Anchor = AnchorStyles.Left });
         top.Controls.Add(path); top.Controls.Add(browse); top.Controls.Add(install);
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, TabIndex = 2 };
         bottom.Controls.Add(enable); bottom.Controls.Add(remove); bottom.Controls.Add(refresh); bottom.Controls.Add(close);

@@ -9,7 +9,7 @@
     const repaired = new Map();
     let enabled = INITIAL_REPAIR_STATE;
     let timer = 0;
-    let lastScan = 0;
+    let lastScan = -Infinity;
     let observer;
     const clean = value => (value || '').replace(/\s+/g, ' ').trim();
 

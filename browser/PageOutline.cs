@@ -68,7 +68,8 @@ internal static class PageOutline
             var go = new Button { Text = "Go to selected item", AutoSize = true, DialogResult = DialogResult.OK };
             var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
             bottom.Controls.Add(go); bottom.Controls.Add(cancel);
-            dialog.Controls.Add(list); dialog.Controls.Add(search); dialog.Controls.Add(bottom);
+            var filterLabel = new Label { Text = "Filter headings and landmarks", Dock = DockStyle.Top, AutoSize = true };
+            dialog.Controls.Add(list); dialog.Controls.Add(search); dialog.Controls.Add(filterLabel); dialog.Controls.Add(bottom);
             dialog.AcceptButton = go; dialog.CancelButton = cancel;
             var indices = new List<int>();
             void Filter()
