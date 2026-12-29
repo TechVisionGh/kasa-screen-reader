@@ -157,6 +157,7 @@ class UserSettings:
     progress_speak: bool = False        # also say the percentage every ten percent (NVDA's "speak" option)
     remember_place: bool = True         # open a page again where you were reading
     battery_alerts: bool = True         # charger in or out, battery low, battery full
+    audio_device_alerts: bool = True  # confirmed playback endpoint changes
     network_alerts: bool = True         # connection, internet and mobile hotspot changes
     announce_focus_context: bool = True  # like NVDA: say the dialog, group, list or table focus moves into
     auto_read_no_text_terminals: bool = True  # Git Bash, PuTTY and the like: read with screen recognition

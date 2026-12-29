@@ -386,7 +386,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         im.register_handler("profile_general_settings", lambda: self._profile_settings_request("General"))
         im.register_handler("profile_speech_settings", lambda: self._profile_settings_request("Speech"))
         im.register_handler("profile_keyboard_settings", lambda: self._profile_settings_request("Keyboard"))
-        im.register_handler("profile_document_settings", lambda: self._profile_settings_request("Document formatting"))
+        im.register_handler("profile_document_settings", lambda: self._profile_settings_request("Documents and Office"))
         im.register_handler("profile_browse_settings", lambda: self._profile_settings_request("Browse mode"))
         im.register_handler("profile_mouse_settings", lambda: self._profile_settings_request("Mouse"))
         im.register_handler("profile_object_settings", lambda: self._profile_settings_request("Object presentation"))
@@ -476,22 +476,19 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         if getattr(self, "_updating", ""):
             return
         self._update = info
-        self._asked_version = info.version  # asked once per run; "Remind me later" asks again next start
-        while self.mode == "focus" or (time.monotonic() - getattr(self, "_last_key_time", 0.0)) < 20:
-            if self._stop.wait(15):  # never in the middle of typing: wait for a quiet moment
+        # No automatic foreground dialog: never disrupt typing, passwords, or a running meeting.
+        # Wait for a quiet moment; the notification itself also yields to key echo.
+        while (self.mode == "focus" or getattr(self, "secure", False) or self._focus_state()[0]
+               or getattr(self, "_box_title", "") or
+               (time.monotonic() - getattr(self, "_last_key_time", 0.0)) < 20):
+            if self._stop.wait(15):
                 return
-        notes = f" What is new: {info.notes}" if info.notes else ""
-        answer = self._ask_user(f"Kasa version {info.version} is available.{notes} Install it now? Kasa restarts by "
-                                "itself after the update.", "Kasa update",
-                                choices=["Install now", "Remind me later", "Skip this version"])
-        if answer.startswith("Install"):
-            self.say(self._update_request(), SpeechPriority.DIRECT_REQUEST)
-        elif answer.startswith("Skip"):
-            st.skip_update_version = info.version
-            self._save_settings_soon()
-            self._say_after_box(f"Kasa will not ask about version {info.version} again. Kasa plus U still installs it.")
-        else:
-            self._say_after_box("Kasa will ask again next time it starts. Kasa plus U installs it any time.")
+        if self._stop.is_set() or getattr(self, "_updating", "") or not st.check_updates:
+            return
+        self._asked_version = info.version
+        self.sr.speech.speak(f"Kasa {info.version} is available. Press Kasa plus U to review the update.",
+                             priority=SpeechPriority.BACKGROUND, defer_if_busy=True,
+                             hold_while_typing=True, notice_source="app")
 
     def _apply_setup_choices(self) -> bool:
         """Choices from the installer's setup screens, and starting at sign in kept as you chose."""
@@ -2258,6 +2255,9 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
         after_dialog = None
         try:
             for draft in open_settings(data):
+                if draft.get("category_only"):
+                    self._settings_category = draft["category_only"]
+                    continue
                 if draft.get("virtualdj"):
                     configure_virtualdj = True
                     break
@@ -2265,7 +2265,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     after_dialog = "natural_download" if draft.get("natural_download") else "restore_defaults"
                     break
                 if draft.get("action"):
-                    after_dialog = "action:" + str(draft["action"])  # a Tools or Help button
+                    after_dialog = "action:" + str(draft["action"])  # an application-menu action
                     break
                 self._apply_settings_draft(draft, choices, rate)
                 rate = draft["rate"]
@@ -2406,13 +2406,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 "help_buttons": [{"label": l, "action": a} for l, a in help_buttons()]}
 
     def _kasa_menu(self) -> None:
-        """Kasa+K: one Kasa window, as the owner asked (20 December). Categories on the left, each with its
-        position ("Speech, 2 of 14"); Tab and Shift+Tab move through the page's settings to OK, Cancel and Apply;
-        the last two pages, Tools and Help, hold buttons that do things at once (restart speech, exit and more)."""
+        """Kasa+K: categories, staged settings, and Tools, Studio and Help in a native application menu."""
         self._settings_menu()
 
     def _kasa_menu_action(self, action: str) -> None:
         self.log(f"kasa menu: {action}")
+        if action == "virtualdj":
+            self._vdj_setup()
+            return
         if action == "natural_voices":
             self._natural_voices_menu()
             return
@@ -2847,89 +2848,99 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         from ..core.settings_menu import LAYOUTS, SWITCHES
 
         settings, engine = self.sr.settings, self.sr.speech
-        driver = draft["driver"]
+        edited = set(draft.get("edited", draft.keys()))
+        if draft.get("category"):
+            self._settings_category = draft["category"]
+        if not edited:
+            self.say("No settings changed.")
+            return
+        driver = draft["driver"] if "driver" in edited else settings.speech_driver
         result = "Settings applied."
-        from ..speech.natural_voices import part_for, voices_installed
-        if driver == "natural" and draft.get("voice", "") in ("", "Default") and voices_installed():
-            draft["voice"] = voices_installed()[0].name  # "Default" means the first downloaded natural voice
-        if driver == "natural":
-            self.log(f"settings: natural voice chosen, downloaded={self._natural_installed(part_for(draft.get('voice', '')))}")
-        if driver == "natural" and not self._natural_installed(part_for(draft.get("voice", ""))):
-            # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
-            threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
-                             name="kasa-natural-download", daemon=True).start()
-            driver = settings.speech_driver
-            result = "Settings applied. Kasa will offer to download the natural voice next."
-        if driver == "africa_tts" and self._natural_installed("africa_voice"):
-            # The downloaded Africa-TTS voices run inside Kasa's natural voices; the "Africa-TTS Server" choice is
-            # AfriSpeech's separate program. Choosing it with the voices downloaded means "use the Africa voices"
-            # (owner, 26 December: he chose it and heard "Africa-TTS could not be started, using Eloquence").
-            from ..speech.natural_voices import VOICES as _NV
-            driver = "natural"
-            if not draft.get("voice") or draft.get("voice") not in [v.name for v in _NV if v.model == "afritts"]:
-                draft["voice"] = next(v.name for v in _NV if v.model == "afritts")
-            self.log("settings: Africa-TTS chosen; using the downloaded Africa voices")
-        # Stage all Eloquence construction options together. Never mutate a live
-        # backend from the settings thread while its worker is speaking.
-        previous_eloquence = self._stage_eloquence_draft(draft)
-        if driver != settings.speech_driver or (driver == "eloquence" and previous_eloquence):
-            started = self.sr.switch_driver(driver)
-            self.log(f"settings: synthesizer {driver} requested, {started} started"
-                     + (f" ({'; '.join(list(self.sr.speech.recovery_events)[-2:])})" if started != driver else ""))
-            if started != driver and driver == "eloquence" and previous_eloquence:
-                for key, value in previous_eloquence.items():
-                    setattr(settings, key, value)
-                restored = self.sr.switch_driver("eloquence")
-                result = ("Those Eloquence settings could not start. The previous settings were restored."
-                          if restored == "eloquence" else
-                          "Those Eloquence settings could not start. Using fallback speech.")
-            elif started != driver:
-                result = {
-                    "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
-                                  "running on this computer, with Enable API listener ticked. Kasa kept your usual "
-                                  "voice. For Twi without it, choose Natural Twi or Abena AI.",
-                    "abena": "Abena AI could not start: it needs the internet. Kasa kept your usual voice.",
-                    "natural": "The natural voice could not start. Kasa kept your usual voice. Please send a problem "
-                               "report from Kasa plus K, Tools.",
-                }.get(driver, "Settings applied. The requested synthesizer could not start. Using fallback speech.")
-        voice = draft["voice"]
-        if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
-            changed_voice = voice != (engine.system_voice_override or "Default")
-            engine.system_voice_override = None if voice == "Default" else voice
-            engine._apply_voice_to_backend()
-            from ..speech.natural_voices import find_voice
-            chosen = find_voice(voice) if driver == "natural" and changed_voice else None
-            if chosen is not None and chosen.model == "kokoro":
-                # Measured on 20 December: Kokoro voices took 2 to 4 s to start each phrase on a Core i5 laptop.
-                result += (" This voice sounds rich but starts slowly on many computers. For moving around, the"
-                           " voices marked fast start at once.")
-        if draft["rate"] != previous_rate:
+        if edited & {"driver", "voice", "elo_rate", "elo_language", "elo_head_size", "elo_inflection",
+                     "elo_roughness", "elo_breathiness"}:
+            from ..speech.natural_voices import part_for, voices_installed
+            if "voice" not in edited and "driver" not in edited:
+                draft["voice"] = engine.system_voice_override or "Default"
+            if driver == "natural" and draft.get("voice", "") in ("", "Default") and voices_installed():
+                draft["voice"] = voices_installed()[0].name  # "Default" means the first downloaded natural voice
+            if driver == "natural":
+                self.log(f"settings: natural voice chosen, downloaded={self._natural_installed(part_for(draft.get('voice', '')))}")
+            if driver == "natural" and not self._natural_installed(part_for(draft.get("voice", ""))):
+                # Not downloaded yet: keep the current voice, and offer the download once this dialog is closed.
+                threading.Thread(target=self._natural_driver_download, args=(draft["voice"],),
+                                 name="kasa-natural-download", daemon=True).start()
+                driver = settings.speech_driver
+                result = "Settings applied. Kasa will offer to download the natural voice next."
+            if driver == "africa_tts" and self._natural_installed("africa_voice"):
+                # The downloaded Africa-TTS voices run inside Kasa's natural voices; the "Africa-TTS Server" choice is
+                # AfriSpeech's separate program. Choosing it with the voices downloaded means "use the Africa voices"
+                # (owner, 26 December: he chose it and heard "Africa-TTS could not be started, using Eloquence").
+                from ..speech.natural_voices import VOICES as _NV
+                driver = "natural"
+                if not draft.get("voice") or draft.get("voice") not in [v.name for v in _NV if v.model == "afritts"]:
+                    draft["voice"] = next(v.name for v in _NV if v.model == "afritts")
+                self.log("settings: Africa-TTS chosen; using the downloaded Africa voices")
+            # Stage all Eloquence construction options together. Never mutate a live
+            # backend from the settings thread while its worker is speaking.
+            previous_eloquence = self._stage_eloquence_draft(
+                {key: value for key, value in draft.items() if key in edited})
+            if driver != settings.speech_driver or (driver == "eloquence" and previous_eloquence):
+                started = self.sr.switch_driver(driver)
+                self.log(f"settings: synthesizer {driver} requested, {started} started"
+                         + (f" ({'; '.join(list(self.sr.speech.recovery_events)[-2:])})" if started != driver else ""))
+                if started != driver and driver == "eloquence" and previous_eloquence:
+                    for key, value in previous_eloquence.items():
+                        setattr(settings, key, value)
+                    restored = self.sr.switch_driver("eloquence")
+                    result = ("Those Eloquence settings could not start. The previous settings were restored."
+                              if restored == "eloquence" else
+                              "Those Eloquence settings could not start. Using fallback speech.")
+                elif started != driver:
+                    result = {
+                        "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
+                                      "running on this computer, with Enable API listener ticked. Kasa kept your usual "
+                                      "voice. For Twi without it, choose Natural Twi or Abena AI.",
+                        "abena": "Abena AI could not start: it needs the internet. Kasa kept your usual voice.",
+                        "natural": "The natural voice could not start. Kasa kept your usual voice. Please send a problem "
+                                   "report from Kasa plus K, Tools.",
+                    }.get(driver, "Settings applied. The requested synthesizer could not start. Using fallback speech.")
+            voice = draft["voice"]
+            if driver == engine.backend_name and (voice == "Default" or voice in engine.installed_voice_names()):
+                changed_voice = voice != (engine.system_voice_override or "Default")
+                engine.system_voice_override = None if voice == "Default" else voice
+                engine._apply_voice_to_backend()
+                from ..speech.natural_voices import find_voice
+                chosen = find_voice(voice) if driver == "natural" and changed_voice else None
+                if chosen is not None and chosen.model == "kokoro":
+                    # Measured on 20 December: Kokoro voices took 2 to 4 s to start each phrase on a Core i5 laptop.
+                    result += (" This voice sounds rich but starts slowly on many computers. For moving around, the"
+                               " voices marked fast start at once.")
+        if "rate" in edited and draft["rate"] != previous_rate:
             self.sr.__dict__.pop("_classic_temp_rate_base", None)
             engine.rate_multiplier = draft["rate"] / 100
             base = getattr(self.sr, "_speech_profile_base", None)
             if base is not None:
                 self.sr._speech_profile_base = (engine.rate_multiplier, base[1])
-        engine.adjust_volume(draft["volume"] - engine.volume)
-        if "boost" in draft:
+        if "volume" in edited:
+            engine.adjust_volume(draft["volume"] - engine.volume)
+        if "boost" in edited:
             self._apply_speech_boost(int(draft["boost"]))
-        if draft.get("category"):
-            self._settings_category = draft["category"]  # the dialog opens there next time, as NVDA's does
-        punctuation = draft.get("punctuation")
+        punctuation = draft.get("punctuation") if "punctuation" in edited else None
         if punctuation and punctuation != engine.punctuation.value:
             from ..speech.ghana_lexicon import PunctuationLevel
             engine.punctuation = PunctuationLevel(punctuation)
             settings.punctuation = punctuation
-        mix_words = self._apply_audio_mix_draft(draft)
+        mix_words = self._apply_audio_mix_draft({k: v for k, v in draft.items() if k in edited})
         if mix_words:
             result = f"{result} {mix_words}".strip()
-        if "line_length" in draft and draft["line_length"] != settings.browse_line_length:
+        if "line_length" in edited and draft["line_length"] != settings.browse_line_length:
             settings.browse_line_length = max(0, int(draft["line_length"]))
             self._page_changed = time.monotonic()  # pages are laid out again with the new line length
-        if "profile" in draft:
+        if edited & {"profile", "profile_layout", "modifier"}:
             keyboard_words = self._apply_keyboard_draft(draft)
             if keyboard_words:
                 result = f"{result} {keyboard_words}"
-        elif "layout" in draft:
+        elif "layout" in edited:
             layout = LAYOUTS[choices[draft["layout"]]][1]
             if settings.kasa_keys != layout:
                 settings.kasa_keys = layout
@@ -2937,7 +2948,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         had_mic = settings.offline_assistant
         had_wake = settings.assistant_wake_phrase
         for key, _ in SWITCHES:
-            if key not in draft["switches"]:
+            if key not in draft.get("switches", {}):
                 continue
             value = draft["switches"][key]
             if value != getattr(settings, key):
@@ -3379,13 +3390,22 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
     def _update_request(self) -> str:
         if getattr(self, "_updating", ""):
             return self._updating  # already working on it: say where it is instead of starting again
+        if getattr(self, "secure", False) or self._focus_state()[0]:
+            return "Leave the protected field before checking for updates."
+        if getattr(self, "_box_title", ""):
+            return "Close the current Kasa dialog first."
         self._updating = "Still checking for updates."
 
+        last_bucket = 0
+
         def progress(percent: int) -> None:
+            nonlocal last_bucket
             self._updating = f"Downloading the update, {percent} percent."
-            if percent in (25, 50, 75):
-                self.sr.speech.speak(f"Update {percent} percent.", priority=SpeechPriority.BACKGROUND,
-                                     defer_if_busy=True)
+            bucket = min(75, (percent // 25) * 25)
+            if bucket > last_bucket:
+                last_bucket = bucket
+                self.sr.speech.speak(f"Update download {percent} percent.", priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True, hold_while_typing=True)
 
         def sized(total: int) -> None:
             megabytes = max(1, round(total / 1_000_000))
@@ -3404,12 +3424,36 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 # Always look again: the version found when Kasa started may no longer be the newest.
                 info = updater.check(__version__, beta=bool(getattr(self.sr.settings, 'beta_updates', False)))
             except Exception:
-                info = getattr(self, "_update", None)
-                if info is None:
-                    self.say("Could not check for updates. Check the internet connection.", SpeechPriority.DIRECT_REQUEST)
-                    return
+                self.say("Could not check for updates. Check the internet connection.", SpeechPriority.DIRECT_REQUEST)
+                return
             if not info:
                 self.say(f"Kasa is up to date, version {__version__}.", SpeechPriority.DIRECT_REQUEST)
+                return
+            if (self._stop.is_set() or getattr(self, "secure", False) or self._focus_state()[0]
+                    or getattr(self, "_box_title", "")):
+                self.say("Update available. Press Kasa plus U again when ready to review it.")
+                return
+            from .update_dialog import choose_update
+            import ctypes
+            before = ctypes.windll.user32.GetForegroundWindow()
+            self._box_title = "Kasa update"
+            self._updating = "Waiting for your update decision."
+            try:
+                self.say(f"Kasa {__version__} is installed. Version {info.version} is available. "
+                         "Review the release notes, then choose Install now, Remind me later, or Skip this version.")
+                choice = choose_update(__version__, info)
+            finally:
+                self._box_title = ""
+                self._box_pulls, self._box_left_said = [], ""
+                if before:
+                    self._return_to(before)
+            if choice == "skip":
+                self.sr.settings.skip_update_version = info.version
+                self._save_settings_soon()
+                self._say_after_box(f"Kasa will not ask about version {info.version} again.")
+                return
+            if choice != "install" or self._stop.is_set():
+                self._say_after_box("Update deferred. Press Kasa plus U to review it later.")
                 return
             self.say(f"Downloading Kasa {info.version}.", SpeechPriority.DIRECT_REQUEST)
             try:
@@ -3428,7 +3472,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     pass
                 return
             self._updating = "Installing the downloaded update."
-            line = "Download complete. Installing now. Kasa will return when installation finishes."
+            line = ("Download verified. Installing now. Windows speech will announce setup progress. "
+                    "Kasa will return when installation finishes.")
             self.sr.speech.stop(clear_pending=True)
             self.say(line, SpeechPriority.URGENT_ALERT)
             self._prepare_for_close(mark_normal=False)  # keep the marker until Kasa actually stops
@@ -3487,10 +3532,6 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 voice = getattr(engine, "system_voice_override", None) or self.sr.settings.system_voice
                 if voice:
                     args.append(f'/KASAVOICE={voice}')
-            else:
-                # Eloquence and natural voices cannot run inside the installer: rather than a second Windows
-                # voice, the installer stays quiet and Kasa says it is updated in your voice when it starts.
-                args.append("/KASAQUIETUPDATE")
             rate = round(max(-10, min(10, (getattr(engine, "rate_multiplier", 1.0) or 1.0) * 10 - 10)))
             args.append(f"/KASARATE={rate}")
             args.append(f"/KASAVOLUME={max(10, min(100, int(engine.volume)))}")
@@ -4219,12 +4260,19 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         threading.Thread(target=self._restart_speech, name="kasa-restart-speech", daemon=True).start()
         return ""
 
-    def _recover_speech_output(self) -> None:
-        # The audio output device changed under the voice, which can leave it silent while it still reports
-        # that it is speaking. Rebind it by restarting the engine, quietly: no earcons and no "Welcome back",
-        # because this can happen whenever headphones connect or a call starts.
-        threading.Thread(target=self._restart_speech, kwargs={"reason": "audio output device changed"},
-                         name="kasa-recover-speech", daemon=True).start()
+    def _recover_speech_output(self, notice: str = "") -> None:
+        # Rebind promptly when Windows changes endpoints; do not change the
+        # user's saved output selection. Announce only after speech recovery,
+        # using the same typing-aware queue as other ordinary notifications.
+        def recover():
+            self._restart_speech(reason="audio output device changed")
+            if (notice and getattr(self.sr.settings, "audio_device_alerts", True)
+                    and not getattr(self, "secure", False) and not self._stop.is_set()):
+                self.sr.speech.speak(notice, priority=SpeechPriority.BACKGROUND,
+                                     defer_if_busy=True, hold_while_typing=True,
+                                     notice_source="app")
+
+        threading.Thread(target=recover, name="kasa-recover-speech", daemon=True).start()
 
     def _restart_speech(self, from_shortcut: bool = False, reason: str = "") -> None:
         from ..speech.earcons import play
@@ -16132,7 +16180,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         try:
             from .audio_sessions import AudioThread
             worker = lambda: getattr(self.sr.speech.worker, "speaking_now", False)
-            self._audio_mix = AudioThread(worker, self.log, on_output_changed=self._recover_speech_output)
+            self._audio_mix = AudioThread(worker, self.log, on_output_changed_detail=self._recover_speech_output)
             self._apply_audio_mix()
             self._audio_mix.start()
         except Exception:
@@ -16162,6 +16210,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         output_names = [""] + device_names
         output_labels = ["System default (follow Windows)"] + device_names
         chosen = getattr(st, "output_device", "")
+        if chosen and chosen not in output_names:
+            output_names.append(chosen)
+            output_labels.append(f"{chosen} (not currently connected)")
         output = output_labels[output_names.index(chosen)] if chosen in output_names else output_labels[0]
         return {"duck_labels": list(self.DUCK_LABELS), "duck_ids": list(DUCK_MODES),
                 "duck": self.DUCK_LABELS[DUCK_MODES.index(duck) if duck in DUCK_MODES else 0],

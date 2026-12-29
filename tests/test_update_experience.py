@@ -69,6 +69,7 @@ class TestUpdateExperience(unittest.TestCase):
                          ["/KASAVOICE=Microsoft Zira Desktop", "/KASARATE=2", "/KASAVOLUME=80"])
         rt.sr.speech.backend_name = "eloquence"
         self.assertNotIn("/KASAVOICE=Microsoft Zira Desktop", rt._update_installer_args())
+        self.assertNotIn("/KASAQUIETUPDATE", rt._update_installer_args())
 
 
 if __name__ == "__main__":

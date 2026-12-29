@@ -36,7 +36,7 @@ UsePreviousAppDir=yes
 UsePreviousTasks=yes
 DisableDirPage=auto
 DisableProgramGroupPage=auto
-DisableReadyPage=yes
+DisableReadyPage=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -174,8 +174,8 @@ var
   ProfileStandard, ProfileNavigator, ProfileClassic: TNewRadioButton;
   SpokeProfileQuestion: Boolean;
   SetupVoice: Variant;
-  PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished: Boolean;
-  LastSpokenProgress: Integer;
+  PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished, InstallStarted: Boolean;
+  LastSpokenProgress, LastLoggedProgress: Integer;
   LastSpokenTick: Cardinal;
 
 function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
@@ -410,7 +410,22 @@ begin
   if (PageID = ListenPage.ID) or (PageID = ProfilePage.ID) then
     Result := ExistingInstall()
   else if PageID = wpSelectTasks then
-    Result := ExistingInstall() or QuickSetup.Checked;
+    Result := ExistingInstall() or QuickSetup.Checked
+  else if PageID = wpReady then
+    Result := ExistingInstall();
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  ProfileName, SetupName: String;
+begin
+  ProfileName := 'Kasa Standard';
+  if ProfileNavigator.Checked then ProfileName := 'Kasa Navigator'
+  else if ProfileClassic.Checked then ProfileName := 'Kasa Classic';
+  if QuickSetup.Checked then SetupName := 'Recommended settings' else SetupName := 'Guided settings';
+  Result := 'Setup: ' + SetupName + NewLine + 'Keyboard commands: ' + ProfileName + NewLine +
+    NewLine + MemoDirInfo + NewLine + MemoGroupInfo + NewLine + MemoTasksInfo;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -429,6 +444,8 @@ begin
       'Choose Kasa Navigator if you know NVDA. Choose Kasa Classic if you know JAWS. ' +
       'Use the arrow keys to choose, then press Enter.');
   end
+  else if (CurPageID = wpReady) and not WizardSilent() then
+    SpeakSetup('Kasa is ready to install. Review the setup summary, then choose Install, or Back to make changes.')
   else if CurPageID <> ListenPage.ID then
     StopPreview(nil);
 end;
@@ -461,10 +478,12 @@ var
   Code: Integer;
 begin
   PreserveChoices := ExistingInstall();
+  InstallStarted := True;
+  LastSpokenProgress := 0;
+  LastLoggedProgress := 0;
   if PreserveChoices then
   begin
     UpdateInProgress := True;
-    LastSpokenProgress := 0;
     PlayUpdateShutdownSound();
   end;
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaConsole.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
@@ -472,7 +491,9 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KasaHotkey.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(400);
   if UpdateInProgress then
-    SpeakSetupWithFlags('Installing.', 1);
+    SpeakSetupWithFlags('Installing Kasa update.', 1)
+  else
+    SpeakSetupWithFlags('Installing Kasa.', 1);
   Result := '';
 end;
 
@@ -481,32 +502,46 @@ var
   Percent, Bucket: Integer;
   Progress64: Int64;
 begin
-  if not UpdateInProgress or (MaxProgress <= 0) then
+  if not InstallStarted or (MaxProgress <= 0) then
     Exit;
   Progress64 := CurProgress;
   Percent := (Progress64 * 100) div MaxProgress;
   Bucket := (Percent div 10) * 10;
   if (Bucket > LastSpokenProgress) and (Bucket < 100) then
   begin
-    LastSpokenProgress := Bucket;
-    Log('Kasa update progress: ' + IntToStr(Bucket) + ' percent');
+    if Bucket > LastLoggedProgress then
+    begin
+      LastLoggedProgress := Bucket;
+      if UpdateInProgress then
+        Log('Kasa update progress: ' + IntToStr(Bucket) + ' percent')
+      else
+        Log('Kasa installation progress: ' + IntToStr(Bucket) + ' percent');
+    end;
     // A short update says nothing more until it is done. A slow one says how far it is, at most every
     // five seconds, and never cuts off its own words.
     if (GetTickCount() - LastSpokenTick > 5000) and not VoiceBusy() then
+    begin
+      LastSpokenProgress := Bucket;
       SpeakSetupWithFlags(IntToStr(Bucket) + ' percent.', 1);
+    end;
   end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if UpdateInProgress and (CurStep = ssPostInstall) then
+  if InstallStarted and (CurStep = ssPostInstall) then
   begin
     UpdateFinished := True;
-    Log('Kasa update progress: 100 percent');
+    if UpdateInProgress then
+      Log('Kasa update progress: 100 percent')
+    else
+      Log('Kasa installation progress: 100 percent');
     if LaunchRequested() then
       SpeakSetupWithFlags('Done. Starting Kasa.', 2)
+    else if UpdateInProgress then
+      SpeakSetupWithFlags('Kasa update installed.', 2)
     else
-      SpeakSetupWithFlags('Kasa update installed.', 2);
+      SpeakSetupWithFlags('Kasa installation complete.', 2);
   end;
 end;
 
@@ -514,6 +549,8 @@ procedure DeinitializeSetup();
 var
   Code: Integer;
 begin
+  if InstallStarted and not UpdateFinished and not UpdateInProgress then
+    SpeakSetupAlways('Kasa installation did not finish. You can try setup again.', 2);
   if UpdateInProgress and not UpdateFinished then
   begin
     // Setup has put the old files back. Never leave someone without their screen reader: start it again.

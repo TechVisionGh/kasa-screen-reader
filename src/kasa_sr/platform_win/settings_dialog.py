@@ -1,7 +1,6 @@
 """Native WinForms settings with staged edits and explicit commit buttons."""
 from __future__ import annotations
 
-import base64
 import json
 import subprocess
 
@@ -12,41 +11,87 @@ Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Console]::InputEncoding = [Text.Encoding]::UTF8
 $d = [Console]::ReadLine() | ConvertFrom-Json
-# Laid out like NVDA's settings: categories on the left, the chosen category's settings on the right, in a
-# group named after it. Ctrl+Tab and Ctrl+Shift+Tab move between categories from anywhere in the window.
+# Native Kasa settings: a menu bar for actions, a category list, scrollable settings and commit buttons.
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Kasa settings'
 $f.StartPosition = 'CenterScreen'
-$f.ClientSize = New-Object Drawing.Size(780, 560)
 $f.AutoScaleMode = 'Dpi'
-$f.TopMost = $true
+$f.AutoScaleDimensions = New-Object Drawing.SizeF(96, 96)
+$f.ClientSize = New-Object Drawing.Size(850, 600)
+$f.MinimumSize = New-Object Drawing.Size(660, 430)
 $f.KeyPreview = $true
+$menu = New-Object Windows.Forms.MenuStrip
+$menu.TabStop = $false
+$menu.AccessibleName = 'Kasa application menu'
+$menuRecords = @()
+function Add-ActionMenu($name, $buttons) {
+    if (-not $buttons) { return }
+    $section = New-Object Windows.Forms.ToolStripMenuItem
+    $section.Text = $name
+    foreach ($b in $buttons) {
+        $item = New-Object Windows.Forms.ToolStripMenuItem
+        $item.Text = $b.label
+        $item.AccessibleName = $b.label.Replace('&', '').TrimEnd('.')
+        $item.Tag = [string] $b.action
+        $item.Add_Click({
+            param($sender, $e)
+            [Console]::WriteLine((ConvertTo-Json -InputObject @{ action = [string] $sender.Tag } -Compress))
+            [Console]::Out.Flush()
+            $f.Close()
+        })
+        [void] $section.DropDownItems.Add($item)
+        $script:menuRecords += @{ name = $item.AccessibleName; action = $item.Tag; menu = $name }
+    }
+    [void] $menu.Items.Add($section)
+}
+Add-ActionMenu '&Tools' $d.tool_buttons
+Add-ActionMenu 'St&udio' @(@{ label = 'VirtualDJ connection...'; action = 'virtualdj' })
+Add-ActionMenu '&Help' $d.help_buttons
+$f.MainMenuStrip = $menu
+$f.Controls.Add($menu)
 $catLabel = New-Object Windows.Forms.Label
 $catLabel.Text = '&Categories:'
-$catLabel.SetBounds(10, 10, 200, 20)
+$catLabel.SetBounds(16, 40, 218, 20)
+$catLabel.TabStop = $false
+$catLabel.TabIndex = 0
+$catLabel.UseMnemonic = $true
 $f.Controls.Add($catLabel)
 $list = New-Object Windows.Forms.ListBox
-$list.SetBounds(10, 32, 200, 472)
+$list.SetBounds(16, 64, 218, 474)
 $list.Anchor = 'Top, Bottom, Left'
 $list.AccessibleName = 'Categories'
 $list.IntegralHeight = $false
-$list.TabIndex = 0
+$list.TabIndex = 1
 $f.Controls.Add($list)
 $pages = @{}
 $checks = @{}
 function New-Page($name) {
     $g = New-Object Windows.Forms.GroupBox
     $g.Text = $name
-    $g.SetBounds(222, 10, 548, 494)
+    $g.SetBounds(248, 40, 586, 498)
     $g.Anchor = 'Top, Bottom, Left, Right'
     $g.Visible = $false
-    $g.TabIndex = 1
+    $g.TabIndex = 2
+    $g.TabStop = $false
     $flow = New-Object Windows.Forms.FlowLayoutPanel
-    $flow.SetBounds(10, 22, 528, 462)
+    $flow.SetBounds(12, 24, 562, 462)
     $flow.Anchor = 'Top, Bottom, Left, Right'
     $flow.FlowDirection = 'TopDown'
     $flow.WrapContents = $false
     $flow.AutoScroll = $true
+    $flow.TabStop = $false
+    $flow.Padding = New-Object Windows.Forms.Padding(4)
+    $flow.Add_SizeChanged({
+        param($sender, $e)
+        $width = [Math]::Max(100, $sender.ClientSize.Width - 28)
+        foreach ($child in $sender.Controls) {
+            if ($child -is [Windows.Forms.Label] -or $child -is [Windows.Forms.CheckBox]) {
+                $child.MaximumSize = New-Object Drawing.Size($width, 0)
+            } elseif ($child -is [Windows.Forms.ComboBox] -or $child -is [Windows.Forms.NumericUpDown]) {
+                $child.Width = $width
+            }
+        }
+    })
     $g.Controls.Add($flow)
     $f.Controls.Add($g)
     $pages[$name] = $g
@@ -57,10 +102,15 @@ function Add-Field($flow, $label, $control) {
     $caption = New-Object Windows.Forms.Label
     $caption.Text = $label
     $caption.AutoSize = $true
+    $caption.TabStop = $false
+    $caption.TabIndex = $flow.Controls.Count
+    $caption.MaximumSize = New-Object Drawing.Size(510, 0)
     $flow.Controls.Add($caption)
     # The & only marks the Alt letter on screen; in the name Kasa read it aloud ("and Synthesizer", 20 December).
     $control.AccessibleName = $label.Replace('&', '')
-    $control.Width = 480
+    $control.Width = 510
+    $control.TabIndex = $flow.Controls.Count
+    $control.Margin = New-Object Windows.Forms.Padding(3, 1, 3, 9)
     $flow.Controls.Add($control)
 }
 function Add-Combo($flow, $label, $choices, $value) {
@@ -86,7 +136,8 @@ function Add-Checks($flow, $items) {
         $box.AccessibleName = $item.label
         $box.Checked = [bool] $item.checked
         $box.AutoSize = $true
-        $box.MaximumSize = New-Object Drawing.Size(500, 0)
+        $box.MaximumSize = New-Object Drawing.Size(510, 0)
+        $box.TabIndex = $flow.Controls.Count
         $flow.Controls.Add($box)
         $checks[$item.key] = $box
     }
@@ -98,27 +149,31 @@ foreach ($cat in $d.categories) {
         $voice = Add-Combo $flow '&Voice' @('Default') 'Default'
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
-        $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
         $eloLanguage = Add-Combo $flow 'Eloquence &language and accent' $d.elo_language_labels $d.elo_language
         $eloRate = Add-Combo $flow 'Eloquence sample r&ate (sound quality)' $d.elo_rate_labels $d.elo_rate
-        $eloHead = Add-Number $flow 'Eloquence &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
-        $eloInfl = Add-Number $flow 'Eloquence in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
-        $eloRough = Add-Number $flow 'Eloquence rou&ghness (-1 = the voice''s own)' $d.elo_roughness -1 100
-        $eloBreath = Add-Number $flow 'Eloquence &breathiness (-1 = the voice''s own)' $d.elo_breathiness -1 100
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
-        $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
-        $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
-        $outdev = Add-Combo $flow 'Speech output &device (sound card)' $d.output_labels $d.output
         $nv = New-Object Windows.Forms.Button
         $nv.Text = 'Download &natural voices...'
         $nv.AccessibleName = 'Download natural voices'
         $nv.AutoSize = $true
+        $nv.TabIndex = $flow.Controls.Count
         $nv.Add_Click({ [Console]::WriteLine('{"natural_download":true}'); [Console]::Out.Flush(); $f.Close() })
         $flow.Controls.Add($nv)
     }
+    if ($cat.name -eq 'Voice tuning') {
+        $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
+        $eloHead = Add-Number $flow 'Eloquence &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
+        $eloInfl = Add-Number $flow 'Eloquence in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
+        $eloRough = Add-Number $flow 'Eloquence rou&ghness (-1 = the voice''s own)' $d.elo_roughness -1 100
+        $eloBreath = Add-Number $flow 'Eloquence &breathiness (-1 = the voice''s own)' $d.elo_breathiness -1 100
+    }
+    if ($cat.name -eq 'Audio and headset') {
+        $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck
+        $split = Add-Combo $flow 'Sound spli&t' $d.split_labels $d.split
+        $outdev = Add-Combo $flow 'Speech output &device (sound card)' $d.output_labels $d.output
+    }
     if ($cat.name -eq 'Keyboard') {
-        # As in NVDA's settings: each choice takes effect as you arrow through it, Tab goes to the next one, and
-        # OK (Enter) or Apply saves them all. Layout and screen reader key follow the profile you are on.
+        # These choices stay in the dialog until Apply or OK.
         $kbProfile = Add-Combo $flow 'Keyboard &profile' $d.profile_labels $d.profile_labels[$d.profile]
         $kbLayout = Add-Combo $flow 'La&yout' $d.layout_labels $d.layout_labels[0]
         $kasaKey = Add-Combo $flow 'Screen &reader key' $d.key_labels $d.key_labels[0]
@@ -138,35 +193,21 @@ foreach ($cat in $d.categories) {
         Add-Checks $flow $cat.items
     }
     if ($cat.name -eq 'Advanced') {
-        $vdj = New-Object Windows.Forms.Button
-        $vdj.Text = 'VirtualDJ connection...'
-        $vdj.AutoSize = $true
-        $vdj.Add_Click({ [Console]::WriteLine('{"virtualdj":true}'); [Console]::Out.Flush(); $f.Close() })
-        $flow.Controls.Add($vdj)
         $reset = New-Object Windows.Forms.Button
         $reset.Text = 'Restore &default settings...'
         $reset.AccessibleName = 'Restore default settings'
         $reset.AutoSize = $true
+        $reset.TabIndex = $flow.Controls.Count
         $reset.Add_Click({ [Console]::WriteLine('{"restore_defaults":true}'); [Console]::Out.Flush(); $f.Close() })
         $flow.Controls.Add($reset)
     }
 }
-# Tools and Help, as pages of buttons (the Kasa menu, Kasa+K): a button closes the window and Kasa does it.
-foreach ($section in @(@{ name = 'Tools'; buttons = $d.tool_buttons }, @{ name = 'Help'; buttons = $d.help_buttons })) {
-    if (-not $section.buttons) { continue }
-    $flow = New-Page $section.name
-    foreach ($b in $section.buttons) {
-        $btn = New-Object Windows.Forms.Button
-        $btn.Text = $b.label
-        $btn.AccessibleName = $b.label.Replace('&', '').TrimEnd('.')
-        $btn.AutoSize = $true
-        $id = $b.action
-        $btn.Add_Click({ [Console]::WriteLine((ConvertTo-Json -InputObject @{ action = $id } -Compress))
-                         [Console]::Out.Flush(); $f.Close() }.GetNewClosure())
-        $flow.Controls.Add($btn)
-    }
-}
+$script:lastDriverIndex = -1
+$script:voiceDrafts = @{}
 function Set-Voices {
+    if ($script:lastDriverIndex -ge 0) {
+        $script:voiceDrafts[$script:lastDriverIndex] = [string] $voice.SelectedItem
+    }
     $driver = $d.drivers[$synth.SelectedIndex]
     $voice.Items.Clear()
     [void] $voice.Items.Add('Default')
@@ -178,7 +219,13 @@ function Set-Voices {
         } catch { $voices = @() }
     }
     foreach ($item in $voices) { [void] $voice.Items.Add([string] $item) }
-    $voice.SelectedIndex = [Math]::Max(0, $voice.Items.IndexOf([string] $driver.selected))
+    $selected = [string] $driver.selected
+    if ($script:voiceDrafts.ContainsKey($synth.SelectedIndex)) { $selected = $script:voiceDrafts[$synth.SelectedIndex] }
+    if ($selected -and $selected -ne 'Default' -and -not $voice.Items.Contains($selected)) {
+        [void] $voice.Items.Add($selected)
+    }
+    $voice.SelectedIndex = [Math]::Max(0, $voice.Items.IndexOf($selected))
+    $script:lastDriverIndex = $synth.SelectedIndex
 }
 Set-Voices
 $synth.Add_SelectedIndexChanged({ Set-Voices })
@@ -206,6 +253,16 @@ $list.Add_SelectedIndexChanged({
     if ($shown) { $shown.Visible = $false }
     $script:shown = $pages[[string] $list.SelectedItem]
     $shown.Visible = $true
+    $panel = $shown.Controls[0]
+    $width = [Math]::Max(100, $panel.ClientSize.Width - 28)
+    foreach ($child in $panel.Controls) {
+        if ($child -is [Windows.Forms.Label] -or $child -is [Windows.Forms.CheckBox]) {
+            $child.MaximumSize = New-Object Drawing.Size($width, 0)
+        } elseif ($child -is [Windows.Forms.ComboBox] -or $child -is [Windows.Forms.NumericUpDown]) {
+            $child.Width = $width
+        }
+    }
+    $panel.PerformLayout()
 })
 $f.Add_KeyDown({
     param($sender, $e)
@@ -219,7 +276,7 @@ $f.Add_KeyDown({
         $e.SuppressKeyPress = $true
     }
 })
-function Save-Changes {
+function Get-Draft {
     $switches = @{}
     foreach ($key in $checks.Keys) { $switches[$key] = $checks[$key].Checked }
     if ($null -ne $progressMode) {
@@ -227,8 +284,7 @@ function Save-Changes {
         $switches['progress_speak'] = [bool]($progressMode.SelectedIndex -band 2)
     }
     $driver = $d.drivers[$synth.SelectedIndex]
-    $driver.selected = [string] $voice.SelectedItem
-    $data = @{ driver = $driver.id; voice = $driver.selected; rate = [int] $rate.Value;
+    $data = @{ driver = $driver.id; voice = [string] $voice.SelectedItem; rate = [int] $rate.Value;
                volume = [int] $volume.Value; boost = [int] $boost.Value; switches = $switches;
                elo_language = $(if ($eloLanguage.SelectedIndex -ge 0) { [int] $d.elo_language_ids[$eloLanguage.SelectedIndex] } else { 0 });
                elo_rate = $(if ($eloRate.SelectedIndex -ge 0) { [int] $d.elo_rate_ids[$eloRate.SelectedIndex] } else { 0 });
@@ -242,7 +298,29 @@ function Save-Changes {
                split_mode = $(if ($split.SelectedIndex -ge 0) { $d.split_ids[$split.SelectedIndex] } else { $null });
                output_device = $(if ($outdev.SelectedIndex -ge 0) { [string] $d.output_names[$outdev.SelectedIndex] } else { '' });
                category = [string] $list.SelectedItem }
-    [Console]::WriteLine((ConvertTo-Json -InputObject $data -Compress))
+    return $data
+}
+function Save-Changes {
+    $snapshot = Get-Draft
+    $edited = @()
+    $changedSwitches = @{}
+    foreach ($key in $snapshot.Keys) {
+        if ($key -eq 'category') { continue }
+        if ($key -eq 'switches') {
+            foreach ($switch in $snapshot.switches.Keys) {
+                if ($snapshot.switches[$switch] -ne $script:baseline.switches[$switch]) {
+                    $changedSwitches[$switch] = $snapshot.switches[$switch]
+                }
+            }
+        } elseif ($snapshot[$key] -ne $script:baseline[$key]) {
+            $edited += $key
+        }
+    }
+    if ($changedSwitches.Count -gt 0) { $edited += 'switches' }
+    $script:baseline = $snapshot.Clone()
+    $snapshot.switches = $changedSwitches
+    $snapshot.edited = $edited
+    [Console]::WriteLine((ConvertTo-Json -InputObject $snapshot -Depth 5 -Compress))
     [Console]::Out.Flush()
 }
 $ok = New-Object Windows.Forms.Button
@@ -253,9 +331,10 @@ $cancel.Text = '&Cancel'
 $apply.Text = '&Apply'
 $i = 0
 foreach ($button in @($ok, $cancel, $apply)) {
-    $button.SetBounds((508 + 92 * $i), 518, 84, 30)
+    $button.SetBounds((528 + 104 * $i), 554, 96, 32)
     $button.Anchor = 'Bottom, Right'
-    $button.TabIndex = $i + 2
+    $button.TabIndex = $i + 3
+    $button.AccessibleName = $button.Text.Replace('&', '')
     $f.Controls.Add($button)
     $i++
 }
@@ -270,9 +349,25 @@ $ok.Add_Click({ Save-Changes; $f.Close() })
 $cancel.DialogResult = 'Cancel'
 $f.AcceptButton = $ok
 $f.CancelButton = $cancel
-$start = [Math]::Max(0, $list.Items.IndexOf([string] $d.category))
+$category = [string] $d.category
+if ($category -eq 'Document formatting') { $category = 'Documents and Office' }
+$start = [Math]::Max(0, $list.Items.IndexOf($category))
 $list.SelectedIndex = $start
+$script:baseline = Get-Draft
+if (-not $d.selftest -and -not $d.taborder) {
+    $f.Add_FormClosed({
+        # Remember the visited category even after Escape/Cancel; no setting
+        # snapshot is emitted unless the user chose Apply or OK.
+        [Console]::WriteLine((ConvertTo-Json -InputObject @{ category_only = [string] $list.SelectedItem } -Compress))
+        [Console]::Out.Flush()
+    })
+}
 $f.Add_Shown({
+    # Avoid clipping on a small screen or large DPI; keep the scrollable area within the monitor.
+    $area = [Windows.Forms.Screen]::FromControl($f).WorkingArea
+    $f.MinimumSize = New-Object Drawing.Size([Math]::Min($f.MinimumSize.Width, $area.Width), [Math]::Min($f.MinimumSize.Height, $area.Height))
+    $f.Size = New-Object Drawing.Size([Math]::Min($f.Width, $area.Width), [Math]::Min($f.Height, $area.Height))
+    $f.Location = New-Object Drawing.Point(($area.Left + [Math]::Max(0, [int](($area.Width - $f.Width) / 2))), ($area.Top + [Math]::Max(0, [int](($area.Height - $f.Height) / 2))))
     $f.Activate()
     if ($d.focus -eq 'profile') { $kbProfile.Focus() } else { $list.Focus() }
 })
@@ -312,7 +407,7 @@ if ($d.selftest) {
                           checks = $boxes; controls = $page.Controls[0].Controls.Count;
                           progress_mode = $(if ($list.SelectedItem -eq "Object presentation") { [string]$progressMode.SelectedItem } else { $null }) }
         }
-        [Console]::WriteLine((ConvertTo-Json -InputObject @{ selftest = $report } -Depth 6 -Compress))
+        [Console]::WriteLine((ConvertTo-Json -InputObject @{ selftest = $report; menu = $menuRecords } -Depth 6 -Compress))
         [Console]::Out.Flush()
         $f.Close()
     })
