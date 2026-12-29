@@ -673,6 +673,20 @@ _BROWSER = (
               Q("What happens when the website supplies a fresh label?", "Kasa preserves the website label",
                 "Kasa submits the form", "Kasa deletes the control", why="The author label takes precedence."))),
 
+    Unit("kb-21", "Moving between browser regions", (
+        "Press F6 to move forward between the address and toolbar, the tab strip and the selected web page. "
+        "Shift plus F6 goes in reverse. While a restored tab is still starting or a page is unavailable, "
+        "the browser skips the unavailable region rather than waiting for it to load.",
+        "Use Tab and Shift plus Tab within the toolbar. Controls now follow their displayed order. "
+        "Control plus L returns directly to the address bar; Focus tabs and Focus page are also on the toolbar.",
+        "Browser region keys are separate from screen reader browse and focus modes. If a page or a screen "
+        "reader intercepts F6, use the toolbar or Control plus L instead. Recheck your position before typing."
+    ), "F6 and Shift plus F6 move among available regions; Tab explores toolbar controls.",
+        quiz=(Q("Which key moves backward between browser regions?", "Shift plus F6", "Control plus F6",
+                "Alt plus F6", why="Shift reverses the region cycle."),
+              Q("What happens if the selected page is not ready?", "The unavailable region is skipped",
+                "The browser waits indefinitely", "All saved tabs load", why="Focus navigation never starts a dormant tab."))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

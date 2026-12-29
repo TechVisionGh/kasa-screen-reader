@@ -213,6 +213,10 @@ internal sealed class BrowserWindow : Form
             else if (!session.Clear()) status.Text = "Could not remove the saved tabs.";
         };
         toolbar.Controls.Add(restoreTabs);
+        // Tab follows the visual/insertion order, not the old duplicate toolbar indices.
+        BrowserFocusOrder.AssignToolbarIndices(toolbar);
+        tabs.TabIndex = 1;
+        status.TabStop = false;
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
@@ -943,23 +947,40 @@ internal sealed class BrowserWindow : Form
         tabs.Focus();
     }
 
+    private bool PageCanReceiveFocus =>
+        tabs.SelectedTab?.Tag is TabState { Ready: true, NeedsNewView: false }
+        && ActiveView is { IsDisposed: false, CoreWebView2: not null, CanFocus: true };
+
     private void MoveFocusRegion(int step)
     {
         var view = ActiveView;
         var region = view?.ContainsFocus == true ? 2 : tabs.ContainsFocus ? 1 : 0;
-        switch ((region + step + 3) % 3)
+        foreach (int next in BrowserFocusOrder.NextRegions(region, step, tabs.TabCount > 0 && tabs.CanFocus,
+                                                           PageCanReceiveFocus))
         {
-            case 0: address.Focus(); break;
-            case 1: tabs.Focus(); break;
-            case 2: FocusPage(); break;
+            bool focused = next switch
+            {
+                0 => address.Focus(),
+                1 => tabs.Focus(),
+                2 => TryFocusPage(),
+                _ => false
+            };
+            if (focused) return;
         }
+    }
+
+    private bool TryFocusPage()
+    {
+        return PageCanReceiveFocus && ActiveView is { } view && (view.ContainsFocus || view.Focus());
     }
 
     private void FocusPage()
     {
-        if (tabs.SelectedTab?.Tag is TabState { Ready: true, NeedsNewView: false }
-            && ActiveView is { CoreWebView2: not null } view) view.Focus();
-        else address.Focus();
+        if (!TryFocusPage())
+        {
+            address.Focus();
+            Announce("Page is not ready for keyboard focus.");
+        }
     }
 
     private void SaveSession()
