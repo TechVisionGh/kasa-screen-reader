@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.36": "New Windows installations explicitly choose Eloquent with Reed. Kasa waits for the bundled engine's bounded first startup instead of falling back to Windows speech too early. Existing voice preferences are retained, and installer checks now verify the actual selected synthesizer on a clean profile.",
     "0.57.35": "Kasa checks Windows network connectivity independently of slower connection details, so it can announce network disconnection, reconnection and Internet loss or recovery even if the profile lookup fails. Wi-Fi names and mobile hotspot changes are still reported when available, without repeating the same transition. Charger alerts are unchanged.",
     "0.57.34": "WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message.",
     "0.57.33": "Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.",

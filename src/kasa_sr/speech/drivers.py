@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from .backends import ConsoleBackend, EspeakBackend, Sapi5Backend, SpeechBackend
-from .eloquence import EloquenceBackend, find_eci_dll
+from .eloquence import EloquenceBackend, ELOQUENCE_WORKER_STARTUP_S, find_eci_dll
 
 ELOQUENT_LABEL = "Eloquent"
 ELOQUENT_CREDIT = "Eloquent uses the third-party ETI Eloquence speech engine; its rights remain with the respective owners."
@@ -97,10 +97,15 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
     if name == "sapi5":
         return Sapi5Backend
     if name == "eloquence":
-        return lambda: EloquenceBackend(getattr(settings, "eloquence_dll", None),
-                                        int(getattr(settings, "eloquence_language", 65536)),
-                                        sample_rate=int(getattr(settings, "eloquence_sample_rate", 22050) or 22050),
-                                        shape=eloquence_shape(settings))
+        def make_eloquence():
+            return EloquenceBackend(getattr(settings, "eloquence_dll", None),
+                                    int(getattr(settings, "eloquence_language", 65536)),
+                                    sample_rate=int(getattr(settings, "eloquence_sample_rate", 22050) or 22050),
+                                    shape=eloquence_shape(settings))
+        # First startup compiles the x86 helper and initializes the dictionaries.
+        # Keep its bounded native deadline rather than the generic five-second one.
+        make_eloquence.startup_timeout_s = ELOQUENCE_WORKER_STARTUP_S
+        return make_eloquence
     if name == "espeak-ng":
         return EspeakBackend
     if name == "natural":

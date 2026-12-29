@@ -393,9 +393,15 @@ class BackendWorker:
         self.selected_voice: Optional[str] = None
         self._thread = threading.Thread(target=self._run, name="kasa-speech", daemon=True)
         self._thread.start()
-        if not self._ready.wait(timeout=self.STARTUP_TIMEOUT_S):
+        # Built-in engines may declare a longer bounded native startup budget.
+        # Other engines keep the usual short deadline; invalid/unbounded values are ignored.
+        budget = self.STARTUP_TIMEOUT_S
+        requested = getattr(factory, "startup_timeout_s", None)
+        if type(requested) in (int, float) and math.isfinite(requested) and requested > 0:
+            budget = max(budget, min(float(requested), 30.0))
+        if not self._ready.wait(timeout=budget):
             self._startup_timed_out = True
-            self.start_error = "Speech backend did not finish starting."
+            self.start_error = f"Speech backend did not finish starting within {budget:g} seconds."
             self._stop.set()
             self._wake.set()
 

@@ -32,7 +32,7 @@ def default_config_dir() -> Path:
 
 
 def default_speech_driver() -> str:
-    """Eloquence is Kasa's preferred first-run Windows synthesizer, not a bundled engine."""
+    """Eloquent is Kasa's preferred first-run Windows synthesizer, bundled in official installers."""
     return "eloquence" if sys.platform == "win32" else "sapi5"
 
 

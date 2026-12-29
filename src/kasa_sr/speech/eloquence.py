@@ -26,6 +26,11 @@ from typing import List, Optional, Sequence
 
 from .backends import SpeechBackend
 
+HOST_READY_TIMEOUT_S = 20.0
+DICTIONARY_READY_TIMEOUT_S = 5.0
+# The outer speech worker must not abandon the helper while its own bounded startup is still running.
+ELOQUENCE_WORKER_STARTUP_S = HOST_READY_TIMEOUT_S + DICTIONARY_READY_TIMEOUT_S + 3.0
+
 ELOQUENCE_VOICES = ["Reed", "Shelley", "Bobby", "Rocko", "Glen", "Sandy", "Grandma", "Grandpa"]
 DIALECTS = {65536: "English (United States) - American English", 65537: "English (United Kingdom) - British English", 131072: "Castilian Spanish",
             131073: "Latin American Spanish", 196608: "French", 196609: "French Canadian",
@@ -635,7 +640,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             stay_responsive(self._proc.pid)
         except Exception:
             pass
-        if not self._ready.wait(20):
+        if not self._ready.wait(HOST_READY_TIMEOUT_S):
             self._kill()
             raise RuntimeError("Eloquence helper did not start in time")
         if self._error:
@@ -705,7 +710,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         args = "\t".join(str(paths[k]) if paths[k] else "" for k in ("main", "root", "abbr"))
         self._dict_reply.clear()
         self._send("DICT", args)
-        self._dict_reply.wait(5)
+        self._dict_reply.wait(DICTIONARY_READY_TIMEOUT_S)
 
     def _kill(self) -> None:
         try:
