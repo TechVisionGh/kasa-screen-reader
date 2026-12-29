@@ -1186,7 +1186,7 @@ class SpeechEngine:
         always silences what was being read, even at the top or bottom where focus cannot move. Speech that
         began after the key (the new item's announcement) is kept."""
         with self._lock:
-            if self.typing_quiet_s > 0:
+            if self._typing_recent():
                 for rec in list(self.deferred_queue):
                     if rec.hold_while_typing and not rec.force:
                         self.deferred_queue.remove(rec)
@@ -1198,7 +1198,7 @@ class SpeechEngine:
                      and rec.started < cutoff and not rec.force]
             self._discard_deferred(stale, "navigation key")
             cur = self.current_utterance
-            if cur is not None and cur.hold_while_typing and not cur.force and self.typing_quiet_s > 0:
+            if cur is not None and cur.hold_while_typing and not cur.force and self._typing_recent():
                 self._rehold_current_notice()
                 cur = None
             if cur is not None and (cur.started >= cutoff or cur.force):
