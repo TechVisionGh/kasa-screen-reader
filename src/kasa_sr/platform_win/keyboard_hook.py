@@ -88,9 +88,11 @@ class ChordTracker:
         feedback_mode: Callable[[], str] = lambda: "off",
         single_letter_navigation: Callable[[], bool] = lambda: True,
         app_intercept: Callable[[str], Optional[str]] = lambda _: None,
+        native_observer: Callable[[str], Optional[str]] = lambda _: None,
     ) -> None:
         self.single_letter_navigation = single_letter_navigation
         self.app_intercept = app_intercept
+        self.native_observer = native_observer
         self._app_swallowed_down: Set[int] = set()
         self.feedback_mode = feedback_mode
         self.command_feedback: Optional[str] = None
@@ -467,6 +469,10 @@ class ChordTracker:
         elif current_mode == "focus" and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
+        if current_mode in ("app", "focus", "focus_locked"):
+            observed = self.native_observer(gesture)
+            if observed:
+                return False, None, observed  # native key reaches Word; Kasa only observes
         # A normal paste stays with the app. Kasa only observes the result.
         if (vk == 0x56 and mods == {"Ctrl"}) or (vk == VK_INSERT and mods == {"Shift"}):
             return False, None, "paste"

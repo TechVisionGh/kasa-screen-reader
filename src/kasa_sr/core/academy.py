@@ -698,6 +698,10 @@ _WRITING = (
         "new document, Control plus S saves it, and Control plus O opens one you saved.",
         "Control plus B makes the selected text bold and Control plus I italic. Kasa plus F says how the text at "
         "the cursor is formatted. F7 checks the spelling; Kasa reads each mistake and the suggestions.",
+        "In desktop Word, try Control plus B, I or U. Listen for the actual format: bold on or off, italic on or off, "
+        "underline on or off, or mixed formatting. Control plus L, E, R and J report paragraph alignment. "
+        "Control plus 1, 2 or 5 reports line spacing. Word commands remain native. If Undo or Redo cannot be "
+        "verified, Kasa says the result was not confirmed; check the document rather than assuming success.",
         "Save often. The first time, Word asks for a name and a folder: type the name, press Enter, and your work is "
         "in Documents.",
     ), "Control plus S saves; save often.",

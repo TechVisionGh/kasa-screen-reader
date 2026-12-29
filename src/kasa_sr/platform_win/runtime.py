@@ -4469,6 +4469,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
+        if action and action.startswith("word_feedback:"):
+            from .winevents import foreground_window
+            self._commands.put((None, ("word_feedback", action.partition(":")[2], foreground_window(),
+                                       self._key_event_sequence, self._focus_node(), profile_epoch)))
+            if self.sr.settings.interrupt_on_navigation:
+                self._urgent.put(("nav_stop", time.perf_counter()))
+            self._wake.set()
+            return
         if action == "native_shortcut":
             if self.sr.settings.interrupt_on_navigation:
                 self._urgent.put(("nav_stop", time.perf_counter()))
@@ -5452,12 +5460,16 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 shown_gesture = gesture if isinstance(gesture, str) and not gesture.startswith("char") else bool(gesture)
                 self.log(f"key dispatch: gesture={shown_gesture} action={shown_action} mode={self.mode}")
             if getattr(self, "_lesson", None) is not None:
-                self._lesson_feed(gesture, action)
+                lesson_action = ("edit:mutation" if isinstance(action, tuple) and action[0] == "word_feedback"
+                                 and action[1] in ("undo", "redo") else action)
+                self._lesson_feed(gesture, lesson_action)
             if action in ("nav:38", "nav:40") and self.mode == "app" and getattr(self, "_wa_active", False):
                 self._wa_arrow_watch(action == "nav:38", received=key_context[1] if key_context else None)
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
                     self._speak_current_key_feedback(action[1], action[2])
+                elif isinstance(action, tuple) and action[0] == "word_feedback":
+                    self._word_feedback_request(*action[1:])
                 elif isinstance(action, tuple) and action[0] == "nav_stop":
                     self.sr.speech.stop_if_older(action[1])
                 elif isinstance(action, tuple) and action[0] == "vdjkey":
@@ -8626,6 +8638,74 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         self.sr.settings.per_app_mode[app] = mode
         words = {"browse": "browse mode", "focus": "focus mode", "app": "without browse mode"}
         return f"{app} will always start in {words[mode]}."
+
+    def _word_native_observer(self, gesture):
+        # Hook-side: cached focus only; no COM or UIA here.
+        from ..enterprise.word_feedback import SHORTCUTS
+        operation = SHORTCUTS.get(gesture)
+        if (not operation or getattr(self, "secure", False) or self.sr.speech.asleep
+                or not self._keyboard_focus_is_current()):
+            return None
+        node = self._focus_node()
+        if self._office_cell_app(node) == "winword" and self.mode in ("app", "focus"):
+            return "word_feedback:" + operation
+        return None
+
+    def _word_feedback_request(self, operation, hwnd, sequence, node, epoch):
+        from .winevents import foreground_window
+        from ..enterprise.word_feedback import word_feedback
+        deadline = time.monotonic() + 1.5
+        lock = self.__dict__.setdefault("_word_feedback_lock", threading.Lock())
+
+        def valid():
+            try:
+                focused = self._focus_node()
+                return (time.monotonic() < deadline and not self._stop.is_set()
+                        and hwnd and hwnd == foreground_window() and focused is not None
+                        and node is not None and focused.runtime_id == node.runtime_id
+                        and focused.window_title == node.window_title
+                        and self._office_cell_app(focused) == "winword"
+                        and self.mode in ("app", "focus") and not getattr(self, "secure", False)
+                        and not self.sr.speech.asleep
+                        and sequence == getattr(self, "_key_event_sequence", 0)
+                        and epoch == getattr(self, "_keyboard_profile_epoch", 0))
+            except Exception:
+                return False
+
+        if not valid() or not lock.acquire(blocking=False):
+            return
+        if operation in ("undo", "redo"):
+            self.echo.reset()
+            self._last_edit_selection = None
+            self._char_before_caret = self._text_before_caret = None
+            self._pending_paste = None
+            self._last_editor_change_key = self._last_key_time
+
+        def run():
+            initialized = False
+            try:
+                time.sleep(0.18)
+                if not valid():
+                    return
+                import pythoncom
+                pythoncom.CoInitialize()
+                initialized = True
+                words = word_feedback(operation, hwnd, valid=valid)
+                if words and valid():
+                    self.say(words, SpeechPriority.KEYBOARD_NAV, app="winword")
+            except Exception:
+                pass
+            finally:
+                try:
+                    if initialized:
+                        pythoncom.CoUninitialize()
+                finally:
+                    lock.release()
+
+        try:
+            threading.Thread(target=run, name="kasa-word-feedback", daemon=True).start()
+        except Exception:
+            lock.release()
 
     def _office_context_request(self) -> str:
         node = self._focus_node()
@@ -17021,6 +17101,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._hook_keyboard_mode, intercept=self._intercept_key,
                                app_intercept=self._app_key,
+                               native_observer=self._word_native_observer,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,
                                single_letter_navigation=self._single_letter_navigation_enabled,
