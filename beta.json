@@ -1,6 +1,6 @@
 {
-  "version": "0.57.21",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.21/KasaSetup-0.57.21-x64.exe",
-  "sha256": "c0b140a24fe541d78e005635912a485a9990a0d2e7926440bda04d2a15ed48a5",
-  "notes": "Kasa Browser adds optional focus highlighting, underlined links and reduced CSS motion, and guards asynchronous accessibility tools against stale results after page reloads, navigation or tab switches. The Academy includes sixteen dedicated browser lessons."
+  "version": "0.57.22",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.22/KasaSetup-0.57.22-x64.exe",
+  "sha256": "ac39192a25ca549b2015e667d7e0f6826496b211c982e65a06f62bf4a4910faf",
+  "notes": "Kasa Browser adds optional temporary status history and a searchable keyboard command guide. Browser status uses Control Shift F8 to avoid the NVDA startup shortcut; Kasa Academy includes eighteen dedicated browser lessons."
 }
