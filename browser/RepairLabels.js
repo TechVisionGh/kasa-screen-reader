@@ -13,7 +13,16 @@
     let observer;
     const clean = value => (value || '').replace(/\s+/g, ' ').trim();
 
+    function protectedControl(control) {
+        const tokens = (control.getAttribute('autocomplete') || '').toLowerCase().trim().split(/\s+/);
+        return control.matches('input[type="password"], input[type="hidden"]')
+            || Boolean(control.closest('[contenteditable]:not([contenteditable="false"])'))
+            || tokens.some(token => token === 'one-time-code' || token === 'current-password'
+                || token === 'new-password' || token.startsWith('cc-'));
+    }
+
     function suggestedName(control) {
+        if (protectedControl(control)) return '';
         // Standard naming wins, including references the page intends to populate later.
         if (control.hasAttribute('aria-labelledby') || control.querySelector('[aria-label], [aria-labelledby]')
                 || control.labels?.length || hasText(control)) return '';
@@ -52,27 +61,47 @@
         else control.setAttribute('aria-label', previous.original);
     }
 
+    function revalidate(control) {
+        const previous = repaired.get(control);
+        if (previous && (!control.isConnected || !control.matches(selector)
+                || control.getAttribute('aria-label') !== previous.label
+                || suggestedName(control) !== previous.label)) {
+            restore(control, previous);
+            repaired.delete(control);
+        }
+    }
+
+    function repairOne(control) {
+        if (!enabled || !control?.isConnected || !control.matches(selector)) return;
+        revalidate(control);
+        if (repaired.has(control) || repaired.size >= 250) return;
+        const original = control.getAttribute('aria-label');
+        if (clean(original)) return;
+        const label = suggestedName(control);
+        if (!label) return;
+        control.setAttribute('aria-label', label);
+        repaired.set(control, {label, original});
+    }
+
     function scan() {
         timer = 0;
         if (!enabled) return;
         lastScan = performance.now();
-        for (const [control, previous] of repaired) {
-            if (!control.isConnected || !control.matches(selector)
-                    || control.getAttribute('aria-label') !== previous.label
-                    || suggestedName(control) !== previous.label) {
-                restore(control, previous);
-                repaired.delete(control);
-            }
-        }
+        for (const control of repaired.keys()) revalidate(control);
+        // Bound work spent examining controls on unusually large pages. A newly focused
+        // control is independently considered, even if it lies beyond this initial scan.
+        let budget = 1200;
         for (const control of document.querySelectorAll(candidates)) {
-            if (repaired.size >= 250) break;
-            const original = control.getAttribute('aria-label');
-            if (clean(original)) continue;
-            const label = suggestedName(control);
-            if (!label) continue;
-            control.setAttribute('aria-label', label);
-            repaired.set(control, {label, original});
+            if (repaired.size >= 250 || budget-- <= 0) break;
+            if (!repaired.has(control)) repairOne(control);
         }
+    }
+
+    function onFocus(event) {
+        if (!enabled || !(event.target instanceof Element)) return;
+        const control = event.target.closest(selector);
+        if (control) repairOne(control);
+        else if (repaired.has(event.target)) revalidate(event.target);
     }
 
     function schedule() {
@@ -93,11 +122,14 @@
             observer.observe(document.documentElement, {
                 childList: true, subtree: true, characterData: true, attributes: true,
                 attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title',
-                    'alt', 'data-tooltip', 'data-tooltip-content', 'hidden', 'inert', 'href', 'role']
+                    'alt', 'data-tooltip', 'data-tooltip-content', 'hidden', 'inert', 'href', 'role',
+                    'type', 'autocomplete', 'contenteditable', 'id', 'for']
             });
+            document.addEventListener('focusin', onFocus, true);
             schedule();
         } else {
             observer?.disconnect();
+            document.removeEventListener('focusin', onFocus, true);
             if (timer) { clearTimeout(timer); timer = 0; }
             for (const [control, previous] of repaired) restore(control, previous);
             repaired.clear();
