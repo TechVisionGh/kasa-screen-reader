@@ -1,6 +1,6 @@
 {
-  "version": "0.57.31",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.31/KasaSetup-0.57.31-x64.exe",
-  "sha256": "d2f36b603c8f3d95a266b22815e80155c2c15eff60f8c4b88d9cbbf9e3b34289",
-  "notes": "Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings."
+  "version": "0.57.32",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.32/KasaSetup-0.57.32-x64.exe",
+  "sha256": "5bd6f16eae661febaec9da46c97553fa393f01d63e9b5239abdc1e1351b59b75",
+  "notes": "Eloquent is the new name in Kasa for the third-party Eloquence engine. It handles hidden control characters and PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and recover failed audio outputs. Existing voice settings are preserved."
 }
