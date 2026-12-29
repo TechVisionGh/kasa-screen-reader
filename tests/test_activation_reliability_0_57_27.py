@@ -21,7 +21,7 @@ def method(file, name, namespace=None):
 class ActivationTests(unittest.TestCase):
     def setUp(self):
         self.uia = types.ModuleType("comtypes.gen.UIAutomationClient")
-        for name in ("Invoke", "Toggle", "SelectionItem", "LegacyIAccessible"):
+        for name in ("Invoke", "Toggle", "SelectionItem", "LegacyIAccessible", "ExpandCollapse"):
             setattr(self.uia, "IUIAutomation" + name + "Pattern", object())
         gen = types.ModuleType("comtypes.gen")
         gen.UIAutomationClient = self.uia
@@ -48,6 +48,14 @@ class ActivationTests(unittest.TestCase):
         self.el.GetCurrentPattern.return_value = None
         self.assertEqual(self.activate(None, self.item), "focused")
         self.el.SetFocus.assert_called_once()
+
+    def test_known_expandable_uses_one_expand_action(self):
+        self.item.states = ["collapsed"]
+        action = Mock()
+        self.el.GetCurrentPattern.side_effect = lambda pid: action if pid == 10005 else None
+        self.assertEqual(self.activate(None, self.item), "invoke")
+        action.QueryInterface.return_value.Expand.assert_called_once()
+        self.el.GetCurrentPattern.assert_called_once_with(10005)
 
     def test_disabled_never_activated(self):
         self.el.CurrentIsEnabled = False

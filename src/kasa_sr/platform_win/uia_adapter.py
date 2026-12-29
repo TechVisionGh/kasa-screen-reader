@@ -2076,11 +2076,18 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             pass
         if not focus_only:
             from comtypes.gen import UIAutomationClient as UIA  # type: ignore
-            for pid, iface_name, method, result in (
+            patterns = []
+            # An explicitly expandable control can use its state-specific action as the first dispatch.
+            states = getattr(item, "states", ()) or ()
+            if "collapsed" in states or "expanded" in states:
+                patterns.append((10005, "IUIAutomationExpandCollapsePattern",
+                                 "Expand" if "collapsed" in states else "Collapse", "invoke"))
+            patterns.extend((
                     (10015, "IUIAutomationTogglePattern", "Toggle", "toggle"),
                     (10000, "IUIAutomationInvokePattern", "Invoke", "invoke"),
                     (10010, "IUIAutomationSelectionItemPattern", "Select", "select"),
-                    (10018, "IUIAutomationLegacyIAccessiblePattern", "DoDefaultAction", "invoke")):
+                    (10018, "IUIAutomationLegacyIAccessiblePattern", "DoDefaultAction", "invoke")))
+            for pid, iface_name, method, result in patterns:
                 try:
                     iface = getattr(UIA, iface_name)
                     pat = el.GetCurrentPattern(pid)
