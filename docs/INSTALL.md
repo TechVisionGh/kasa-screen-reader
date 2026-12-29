@@ -52,12 +52,12 @@ Silent install for schools and offices: `KasaSetup-<version>-x64.exe /VERYSILENT
 ## Eloquence on first start
 
 The setup wizard speaks with Windows voices, because it runs before Kasa. Once Kasa starts,
-the official Windows installer includes Eloquence as its default voice, with the ten supported
+the official Windows installer includes Eloquent (powered by the third-party ETI Eloquence engine) as its default voice, with the ten supported
 language dialects. NVDA and separate engine installation are not required. The bundled runtime
 supersedes older Eloquence copies while retaining voice, language, rate and volume preferences.
 Other explicitly selected synthesizers are preserved.
 
-If Eloquence cannot start, Kasa explains the temporary Windows voice fallback and keeps
+If Eloquent cannot start, Kasa explains the temporary Windows voice fallback and keeps
 the preferred synthesizer. Repair or reinstall the official Kasa package if its engine files
 are missing. You can select a different synthesizer in Kasa settings.
 

@@ -91,7 +91,15 @@ def pitch_to_eci_baseline(pitch: int, base: int = 65) -> int:
 
 def sanitize_for_eci(text: str) -> str:
     """ECI treats backquote as the start of an inline annotation; keep text plain and on one line."""
-    return text.replace("`", "'").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    # A NUL truncates ECI's byte string; other control characters can enter the
+    # line/mark protocol. PDF ligatures and discretionary hyphens are visual
+    # formatting, not words. Preserve supported accented letters and punctuation.
+    text = text.translate(str.maketrans({
+        "`": "'", "\u00ad": "", "\ufeff": "", "\u200b": " ",
+        "\u2028": " ", "\u2029": " ", "\ufb00": "ff", "\ufb01": "fi",
+        "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl", "\ufb05": "st", "\ufb06": "st",
+    }))
+    return "".join(" " if unicodedata.category(char) == "Cc" else char for char in text)
 
 
 def prepare_for_eci(text: str, rate: int) -> str:
@@ -168,6 +176,8 @@ public static class KasaEciHost {
     static bool testPcm = false;
     static long testSamples = 0;
     static int testPeak = 0;
+    static System.IO.MemoryStream labPcm = null;
+    static bool labOverflow = false;
     static GCHandle eciBufPin;
     static readonly object waveLock = new object();
     static readonly System.Collections.Generic.List<IntPtr[]> pending = new System.Collections.Generic.List<IntPtr[]>();
@@ -246,10 +256,21 @@ public static class KasaEciHost {
             if (eciBuf != null && nSamples > 0 && nSamples <= eciBuf.Length) {
                 testSamples += nSamples;
                 for (int n = 0; n < nSamples; n++) testPeak = Math.Max(testPeak, Math.Abs((int)eciBuf[n]));
+                if (labPcm != null && !labOverflow) {
+                    int bytes = nSamples * 2;
+                    if (labPcm.Length + bytes > 2000000) labOverflow = true;
+                    else {
+                        byte[] chunk = new byte[bytes];
+                        Buffer.BlockCopy(eciBuf, 0, chunk, 0, bytes);
+                        labPcm.Write(chunk, 0, bytes);
+                    }
+                }
             }
             return;
         }
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
+        // An invalid callback length must never read beyond the pinned PCM buffer.
+        if (eciBuf == null || nSamples > eciBuf.Length) { audioFailed = true; return; }
         lock (waveLock) {
             Reclaim();
             // Protect both a newly opened endpoint and a long-silent endpoint with
@@ -357,7 +378,8 @@ public static class KasaEciHost {
         // A named device that disappeared must use the default buffered route,
         // rather than silently bypassing Kasa's waveOut clarity and progress features.
         bool mapper = device == "default" || (devIndex < 0 && !string.IsNullOrEmpty(device));
-        testPcm = device == "__kasa_test_pcm__";  // build diagnostic, no physical audio endpoint needed
+        testPcm = device == "__kasa_test_pcm__" || device == "__kasa_lab_pcm__";  // diagnostic, no endpoint needed
+        if (device == "__kasa_lab_pcm__") labPcm = new System.IO.MemoryStream();
         if (testPcm) {
             eciBuf = new short[4096];
             eciBufPin = GCHandle.Alloc(eciBuf, GCHandleType.Pinned);
@@ -410,6 +432,8 @@ public static class KasaEciHost {
                 if (op == "X") { eciStop(h); DropQueued(); request = nextRequest; speaking = false; Say("E " + request + " D stop"); }
                 else if (op == "S") {
                     eciStop(h); DropQueued(); request = nextRequest;
+                    if (testPcm) { testSamples = 0; testPeak = 0; }
+                    if (labPcm != null) { labPcm.SetLength(0); labPcm.Position = 0; labOverflow = false; }
                     byte[] b = ansi.GetBytes(arg + "\0");
                     phrase = phrase % 100000 + 1;
                     eciAddText(h, b);
@@ -491,6 +515,7 @@ public static class KasaEciHost {
                 if (synthDone && !(buffered && Draining())) {  // in buffered mode, wait for the card to finish playing
                     speaking = false;
                     if (testPcm) Say("TEST " + testSamples + " " + testPeak + " " + sampleHz);
+                    if (labPcm != null && !labOverflow) Say("PCM " + Convert.ToBase64String(labPcm.ToArray()));
                     Say("E " + request + " D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
                 }
             }
@@ -533,7 +558,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
     reports_first_audio = False  # set from the helper's DEV line: only through Kasa's own sound stream
 
     def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None,
-                 sample_rate: int = 22050, shape: Optional[dict] = None, test_pcm: bool = False) -> None:
+                 sample_rate: int = 22050, shape: Optional[dict] = None, test_pcm: bool = False,
+                 capture_pcm: bool = False) -> None:
         import sys
         if sys.platform != "win32":
             raise RuntimeError("Eloquence needs Windows")
@@ -565,7 +591,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self.output_device = device
         # No card chosen: one steady stream on the Windows default device ("default"), unless a tester turns it
         # off with KASA_ELOQUENCE_DIRECT=1 (then Eloquence plays by itself, as before 0.56.46).
-        host_device = "__kasa_test_pcm__" if test_pcm else device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
+        self._capture_pcm = bool(capture_pcm and test_pcm)
+        host_device = "__kasa_lab_pcm__" if self._capture_pcm else "__kasa_test_pcm__" if test_pcm else device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
         self.test_pcm_result = None
         self.sample_rate = int(sample_rate)
         self.actual_sample_rate: Optional[int] = None
@@ -601,6 +628,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._base_pitch = 65
         self._last = {"R": None, "PO": None, "V": None}
         self.test_pcm_result = None
+        self.captured_pcm = None
         threading.Thread(target=self._read_loop, args=(self._proc,), name="kasa-eci-reader", daemon=True).start()
         try:  # the voice must answer at once after idle: keep its helper out of Windows 11's efficiency mode
             from ..platform_win.awake import stay_responsive
@@ -724,6 +752,12 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                         _trace(f"eloquence: {self.sample_rate} Hz asked, this engine plays at {hz} Hz")
                 except (ValueError, IndexError):
                     pass
+            elif line.startswith("PCM ") and getattr(self, "_capture_pcm", False):
+                import base64
+                try:
+                    self.captured_pcm = base64.b64decode(line[4:], validate=True) if len(line) <= 2666672 else None
+                except ValueError:
+                    self.captured_pcm = None
             elif line.startswith("TEST "):
                 try:
                     self.test_pcm_result = tuple(map(int, line.split()[1:4]))
@@ -824,6 +858,9 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
 
     def speak(self, text: str, rate: int, pitch: int) -> None:
         self._ensure_alive()
+        if getattr(self, "_capture_pcm", False):
+            self.captured_pcm = None
+            self.test_pcm_result = None
         self._param("R", rate_to_eci_speed(rate))
         self._param("PO", pitch)
         # Mark "speaking" BEFORE sending: a short phrase can finish, and its "D" (done) reach the reader thread,
