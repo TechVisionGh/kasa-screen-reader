@@ -44,8 +44,11 @@ class SettingsRecovery(unittest.TestCase):
             errors = []
             import os
             replace = os.replace
+            first_attempt = threading.local()
             def overlap(src, dst):
-                barrier.wait(5)
+                if not getattr(first_attempt, 'seen', False):
+                    first_attempt.seen = True
+                    barrier.wait(5)
                 replace(src, dst)
             def save(volume):
                 try:
@@ -59,6 +62,37 @@ class SettingsRecovery(unittest.TestCase):
             self.assertFalse(a.is_alive() or b.is_alive())
             self.assertEqual(errors, [])
             self.assertIn(load_settings(p).volume, (44, 81))
+            self.assertEqual(list(Path(folder).glob("*.tmp")), [])
+
+
+    def test_transient_replace_denial_retries_without_losing_settings(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "settings.json"
+            save_settings(UserSettings(volume=44), p)
+            replace = os.replace
+            calls = []
+            def denied_once(src, dst):
+                calls.append(src)
+                if len(calls) == 1:
+                    raise PermissionError(13, "Access is denied")
+                replace(src, dst)
+            with patch("kasa_sr.core.settings.os.replace", side_effect=denied_once):
+                save_settings(UserSettings(volume=81), p)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(load_settings(p).volume, 81)
+            self.assertEqual(list(Path(folder).glob("*.tmp")), [])
+
+    def test_persistent_denial_preserves_previous_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "settings.json"
+            save_settings(UserSettings(volume=44), p)
+            with patch("kasa_sr.core.settings.os.replace", side_effect=PermissionError(13, "Access is denied")) as replace, \
+                    patch("kasa_sr.core.settings.time.sleep"):
+                with self.assertRaises(PermissionError):
+                    save_settings(UserSettings(volume=81), p)
+            self.assertEqual(replace.call_count, 5)
+            self.assertEqual(load_settings(p).volume, 44)
             self.assertEqual(list(Path(folder).glob("*.tmp")), [])
 
 
