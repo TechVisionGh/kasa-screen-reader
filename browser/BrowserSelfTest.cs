@@ -23,6 +23,8 @@ internal static class BrowserSelfTest
                 VerifyBookmarks(directory);
                 VerifyHistoryAndSearch(directory);
                 VerifyVisualAidPreferences(directory);
+                VerifyBrowserActivity();
+                VerifyBrowserCommandGuide();
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -36,6 +38,7 @@ internal static class BrowserSelfTest
                 Record("Web media authored captions, timed transcript, explicit seek and site-provided interpreter synchronization verified.");
                 Record("Opt-in history, stale-visit invalidation, search provider and selected WebView2 site data clearing verified.");
                 Record("Optional focus highlight, link underlines and reduced CSS motion verified, including preference persistence and reversible styles.");
+                Record("Optional browser status history verified: off by default, bounded, deduplicated, clearable and erased when disabled.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -62,6 +65,44 @@ internal static class BrowserSelfTest
         {
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, message + Environment.NewLine);
         }
+    }
+
+    private static void VerifyBrowserCommandGuide()
+    {
+        var all = BrowserCommandGuide.Search(null);
+        if (all.Length < 30 || all.Select(x => x.Shortcut).Distinct(StringComparer.OrdinalIgnoreCase).Count() != all.Length)
+            throw new InvalidOperationException("Missing or duplicate browser shortcut.");
+        if (BrowserCommandGuide.Search("STATUS f8").Single().Shortcut != "Ctrl+Shift+F8"
+            || BrowserCommandGuide.Search("page outline").Single().Shortcut != "Ctrl+Shift+F9"
+            || BrowserCommandGuide.Search("does-not-exist").Length != 0
+            || BrowserCommandGuide.Search("  ").Length != all.Length
+            || all.Any(x => x.Shortcut == "Ctrl+Alt+N"))
+            throw new InvalidOperationException("Browser shortcut search or NVDA startup shortcut isolation failed.");
+    }
+
+    private static void VerifyBrowserActivity()
+    {
+        var activity = new BrowserActivity();
+        activity.Record("not retained");
+        if (activity.Enabled || activity.Snapshot().Length != 0)
+            throw new InvalidOperationException("Browser status history retained data before opt-in.");
+        activity.SetEnabled(true);
+        activity.Record("download finished"); activity.Record("download finished");
+        if (activity.Snapshot().Length != 1)
+            throw new InvalidOperationException("Duplicate status messages were retained.");
+        for (int i = 0; i < 60; i++) activity.Record("Notice " + i);
+        if (activity.Snapshot().Length != BrowserActivity.Limit || activity.Snapshot()[0] != "Notice 59"
+            || activity.Snapshot()[49] != "Notice 10")
+            throw new InvalidOperationException("Browser activity history exceeded its bound or lost order.");
+        activity.Record(new string('a', 2000));
+        if (activity.Snapshot()[0].Length != BrowserActivity.MaxText)
+            throw new InvalidOperationException("Browser activity message limit failed.");
+        activity.Clear();
+        if (!activity.Enabled || activity.Snapshot().Length != 0)
+            throw new InvalidOperationException("Clearing activity unexpectedly changed its setting.");
+        activity.Record("notice after clearing"); activity.SetEnabled(false); activity.Record("not retained");
+        if (activity.Enabled || activity.Snapshot().Length != 0)
+            throw new InvalidOperationException("Disabling activity did not clear history.");
     }
 
     private static void VerifyTabNavigation()
