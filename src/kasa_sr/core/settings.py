@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import math
 import tempfile
+import time
 
 import json
 import os
@@ -310,7 +311,17 @@ def save_settings(settings: UserSettings, path: Optional[Path] = None) -> Path:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(asdict(settings), stream, indent=2, allow_nan=False)
-        os.replace(tmp, path)
+        # Windows can transiently deny an atomic replacement while another writer,
+        # reader or antivirus has the destination open. Keep the old file intact and
+        # retry briefly; persistent permission failures still propagate to the caller.
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.015 * (2 ** attempt))
     finally:
         tmp.unlink(missing_ok=True)
     return path
