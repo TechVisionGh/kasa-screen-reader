@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import math
+import tempfile
 
 import json
 import os
@@ -251,20 +253,64 @@ def restored_defaults(current: UserSettings, speech_driver: str = "sapi5") -> Us
     return fresh
 
 
+def _safe_settings_values(data: dict) -> dict:
+    """Keep well-formed preferences even if one saved field is damaged."""
+    defaults = UserSettings()
+    clean = {}
+    for f in fields(defaults):
+        if f.name not in data:
+            continue
+        value, default = data[f.name], getattr(defaults, f.name)
+        if default is None:
+            if f.name == "rate_multiplier":
+                valid = value is None or (type(value) in (int, float) and
+                                          0.1 <= value <= 10 and math.isfinite(value))
+            else:
+                valid = value is None or isinstance(value, str)
+        else:
+            valid = type(value) is type(default)
+        if not valid:
+            continue
+        # These lists are used as strings (application names and copied text).
+        if isinstance(value, list):
+            value = [entry for entry in value if isinstance(entry, str)]
+        clean[f.name] = value
+    return clean
+
+
 def load_settings(path: Optional[Path] = None) -> UserSettings:
     path = path or default_config_dir() / "settings.json"
     try:
-        data = migrate(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return UserSettings()
+        # Validate fields before migration, but retain old modifier aliases for legacy installations.
+        data = _safe_settings_values(raw)
+        for alias in ("nvda_key", "filipika_keys"):
+            if isinstance(raw.get(alias), str):
+                data[alias] = raw[alias]
+        if "version" in raw:
+            try:
+                data["version"] = int(raw["version"])
+            except (TypeError, ValueError, OverflowError):
+                data["version"] = SETTINGS_VERSION  # don't reset good preferences on a damaged version
+        data = migrate(data)
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
         return UserSettings()
-    known = {f.name for f in fields(UserSettings)}
-    return UserSettings(**{k: v for k, v in data.items() if k in known})
+    return UserSettings(**_safe_settings_values(data))
 
 
 def save_settings(settings: UserSettings, path: Optional[Path] = None) -> Path:
     path = path or default_config_dir() / "settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
-    os.replace(tmp, path)  # atomic: a crash never leaves half-written settings
+    # A different temp file for each writer: settings dialog, profile changes and background saves
+    # may overlap. A fixed settings.tmp could be replaced while a second writer was still using it.
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    tmp = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(asdict(settings), stream, indent=2, allow_nan=False)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return path

@@ -255,7 +255,12 @@ class UiaHelperClient:
                     answer = json.loads(line)
                 except ValueError:
                     continue
-                self._on_answer(answer, proc)
+                if not isinstance(answer, dict):
+                    continue  # one malformed helper line must not disable the pipe reader
+                try:
+                    self._on_answer(answer, proc)
+                except (TypeError, ValueError, OverflowError):
+                    continue
         except Exception:
             pass
 

@@ -1105,3 +1105,7 @@ Office announces verified formatting, commands and editing results, including un
 ## 0.57.27 (29 December 2026)
 
 WhatsApp finds visible message menus and verifies Reply focus before announcing it. Browser and object navigation distinguish focus from activation, check native click targets, and avoid sending duplicate actions when a control opens a menu or responds slowly.
+
+## 0.57.28 (29 December 2026)
+
+Kasa recovers valid preferences from damaged settings and saves them safely during concurrent changes. Natural speech isolates observer failures and recovers from a broken audio output. Player accepts relative file paths, and Browser limits old download history without dropping active transfers. The UI Automation helper tolerates malformed replies.

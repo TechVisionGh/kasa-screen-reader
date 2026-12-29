@@ -292,6 +292,9 @@ internal sealed class MediaPlayerWindow : Form
 
     private void AddPath(string path)
     {
+        // Command-line and file-dialog paths must resolve to one absolute identity.
+        try { path = Path.GetFullPath(path); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException) { return; }
         if (!File.Exists(path) || files.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         if (!Playable.Contains(Path.GetExtension(path).ToLowerInvariant()))
         {
@@ -335,15 +338,15 @@ internal sealed class MediaPlayerWindow : Form
         playlist.SelectedIndex = index;
         string path = files[index];
         now.Text=Path.GetFileName(path)+", loading";
+        double resume = resumeOverride ?? (saved.TryGetValue(path, out var s) ? s.Position : 0);
+        try
+        {
         string url = new Uri(path).AbsoluteUri;
         cues = ReadSubtitles(path);
         lastCue = ""; lastCueIndex = -1; caption.Clear();
         position = duration = 0;
         paused = true;
         appliedVolume = -1;
-        double resume = resumeOverride ?? (saved.TryGetValue(path, out var s) ? s.Position : 0);
-        try
-        {
         if (enhanced && mediaSource is null) { enhanced = false; Say("Enhanced engine unavailable. Using original playback."); }
         if (enhanced != enhancedPage)
         {
@@ -392,7 +395,12 @@ internal sealed class MediaPlayerWindow : Form
                     fallbackRunning=true;
                     try { await Load(index,play,resume); } finally { fallbackRunning=false; }
                 }
-                else Say("This media could not be opened.");
+                else
+                {
+                    current = -1; paused = true; position = duration = 0;
+                    now.Text = "This media could not be opened.";
+                    caption.Clear(); UpdateTimeline(); Say(now.Text);
+                }
             }
         }
         finally { if (version == loadVersion) loading = false; }
