@@ -44,7 +44,7 @@ internal sealed class PageVisualAids
                 + " text-underline-offset: 0.16em !important; }");
         if ((value & ReduceMotion) != 0)
             css.AppendLine("*, *::before, *::after { animation-duration: 0.01ms !important;"
-                + " animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;"
+                + " animation-iteration-count: 1 !important; transition-property: none !important; transition-duration: 0s !important;"
                 + " scroll-behavior: auto !important; }");
         return css.ToString();
     }
