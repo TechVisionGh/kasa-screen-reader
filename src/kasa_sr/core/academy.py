@@ -751,6 +751,38 @@ _WRITING = (
                 why="Control plus W closes it.", at=0),
               Q("Which key checks the spelling in Word?", "F7", "F2", "Kasa plus F", why="F7 spelling and grammar.",
                 at=1))),
+
+    Unit("write-04", "Working in Excel", (
+        "In a practice workbook type a few values. Select a cell or a small range. Control plus B, I or U reports "
+        "bold, italic or underline when Excel exposes the state. Control plus 1 opens Format Cells. Try number "
+        "formats, alignment, wrap text, cell merging and fill color. Use the ribbon to apply settings.",
+        "Control plus Shift plus L toggles filters. Shift plus F11 inserts a worksheet. Use the Insert and View "
+        "ribbons to create tables or freeze panes. Kasa compares known worksheet settings and counts.",
+        "Use Control plus C, X and V to copy, cut and paste. Cut does not remove the original cells until the "
+        "native Excel operation completes. Undo with Control plus Z. Save with Control plus S. A result not "
+        "confirmed means check the workbook; the key still reached Excel.",
+    ), "Practise formatting and undoing in a disposable workbook."),
+    Unit("write-05", "Creating slides in PowerPoint", (
+        "Open a blank presentation. Control plus M adds a slide. Select text inside a shape and try Control plus B, I or U. "
+        "Use the Home and Design ribbons for alignment, bullets, font sizes and slide dimensions.",
+        "Use Control plus D to duplicate a selected object or slide. Kasa reports verified counts and changes, "
+        "not a predicted result. Save and undo using the native commands.",
+    ), "Practise on a blank presentation."),
+    Unit("write-06", "Using Access databases", (
+        "Use a test database, never your employer's live data for practice. Open a form and edit a test field. "
+        "Shift plus Enter saves the record; Kasa confirms only if the same record's pending edits clear. "
+        "Control plus S is not the same as saving a record. Use the native filter and sort controls. "
+        "Kasa checks available metadata without reading database record values for action confirmation.",
+    ), "Use a disposable record to practise saving."),
+    Unit("write-07", "Other desktop Office applications", (
+        "In classic or new Outlook, and OneNote, try the native formatting commands inside an editable body or note. "
+        "Kasa uses accessible formatting attributes when exposed. It never sends mail, reads mail content for "
+        "action verification, or claims that a message was sent.",
+        "Publisher, Visio and Project can expose formatting or document information through their native interfaces. "
+        "Availability depends on the version and current view. Kasa never treats missing information as success. "
+        "If a result is not confirmed, inspect the document or control before repeating the action.",
+    ), "Practise locally with a blank file or draft."),
+
 )
 
 # ------------------------------------------------------------------------------------- Messages and email

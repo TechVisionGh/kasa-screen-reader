@@ -647,7 +647,7 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 swallow, gesture, action = self.tracker.on_key(
                     int(kb.vkCode), down, injected, extended=bool(kb.flags & 0x01), from_kasa=from_kasa,
                     injected_mods=mods)
-                if action and action.startswith("word_feedback:"):
+                if action and action.startswith(("word_feedback:", "office_feedback:")):
                     observation, _, native_action = action.partition("|")
                     if native_action.startswith("key:"):
                         native_action = self._translate(int(kb.vkCode), int(kb.scanCode), native_action)

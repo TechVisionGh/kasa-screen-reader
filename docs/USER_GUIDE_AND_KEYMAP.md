@@ -1462,3 +1462,19 @@ Kasa settings, Speech, has the same Eloquence controls as NVDA's IBMTTS driver:
 
 Your values stay when you change between Reed, Shelley and the other Eloquence voices.
 
+
+
+## Desktop Office action confirmation
+
+Kasa observes native Office commands; it does not execute them a second time. Word has its own document observer. Excel, PowerPoint and Access use read-only native state when the active window can be verified. Outlook (classic/new), OneNote, Publisher, Visio and Project additionally use available UI Automation formatting attributes. Unsupported operations or inaccessible views are not reported as successful.
+
+- Excel: bold/italic/underline/strikethrough, number formats, alignment, wrapping, merging, colors, filtering, freeze panes, margins, orientation, worksheet/table/object counts, small-range edits and save state.
+- PowerPoint: selected text formatting, bullets, alignment, slide dimensions, slide/object/table counts and save state.
+- Access: record save (Shift+Enter), filter/sort and record/form metadata; no record values are read by this feature.
+- Other desktop Office: exposed text formatting, and verified native metadata where supported. Mail sending and autosave are not inferred.
+- Copy/cut use clipboard sequence numbers, not clipboard contents. Undo/redo require observed changes or history state; a missing provider is not evidence that nothing changed.
+- The observer cancels results if the foreground window, keyboard profile, or input sequence changes. It does not run in protected/private fields. Office Online is not included in the desktop integration.
+
+### Manual acceptance before beta promotion
+
+Use disposable, non-sensitive files. In each application test keyboard and ribbon commands, mixed selection, keyboard and mouse dialog Apply/Cancel, undo/redo including empty history, copy/cut/paste, deletion, save/Save As, app switching while feedback is pending, rapid repeated commands and protected inputs. Verify normal focus/typing speech, keyboard profile parity, and that disabled or cancelled commands are never spoken as success. Test classic/new Outlook drafts without sending messages. Check UIA-only views separately. Test responsiveness while an Office provider is busy. Run the Academy Office lessons with speech enabled.
