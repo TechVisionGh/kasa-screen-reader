@@ -42,6 +42,7 @@ internal static class BrowserSelfTest
                 Record("Browser command guide verified case-insensitive command and shortcut discovery.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
+                Record("Component form search, readonly state, protected field exclusion and stale element focus verified.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
                 Record("Media player verified playback, subtitles, seeking, and the position and bookmark kept between sessions.");
                 Record("Site safety verified look-alike, number-address, disguised-name and insecure-password warnings, program-file and ad-server lists.");
@@ -406,6 +407,47 @@ internal static class BrowserSelfTest
         await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true));
         await Expect(core, $"window[{key}](2, false, '2026-12-31') && document.querySelector('#date').value === '2026-12-31' "
             + "&& !document.querySelector('form').dataset.submitted");
+        // Local payment-form fixture: values and protected fields are not included in the inventory.
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const host = document.createElement('div'); host.id = 'payment-component';
+              document.body.append(host);
+              host.attachShadow({mode:'open'}).innerHTML = '<label id="amount-label" for="amount">Amount to add</label>'
+                + '<input id="amount" type="number" aria-labelledby="amount-label">'
+                + '<input id="balance" aria-label="Balance" readonly value="PRIVATE-FORM-VALUE">'
+                + '<input aria-label="Protected OTP" autocomplete="section-pay one-time-code">'
+                + '<input aria-label="Protected Card" autocomplete="section-pay billing cc-number">'
+                + '<button aria-label="Pay now" onclick="this.dataset.activated=1">Pay</button>';
+              const hidden = document.createElement('div'); hidden.hidden = true;
+              document.body.append(hidden);
+              hidden.attachShadow({mode:'open'}).innerHTML = '<input aria-label="Hidden payment">';
+            })()
+            """);
+        string componentJson = await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true));
+        var component = Json.Object(Json.Parse(componentJson))!;
+        var componentFields = (Json.Array(component["Entries"]) ?? []).Select(item => Json.Object(item)!).ToList();
+        int amountIndex = componentFields.FindIndex(item => Json.Str(item["Name"]) == "Amount to add");
+        int balanceIndex = componentFields.FindIndex(item => Json.Str(item["Name"]) == "Balance");
+        if (amountIndex < 0 || balanceIndex < 0 || Json.Str(componentFields[amountIndex]["Role"]) != "number field"
+            || Json.Str(componentFields[amountIndex]["Id"]) != "" || !Json.Bool(componentFields[balanceIndex]["ReadOnly"])
+            || !Json.Str(componentFields[balanceIndex]["Guidance"]).Contains("Read only")
+            || componentJson.Contains("PRIVATE-FORM-VALUE") || componentJson.Contains("Protected OTP")
+            || componentJson.Contains("Protected Card") || componentJson.Contains("Hidden payment"))
+            throw new InvalidOperationException("Component form field discovery, role, privacy or readonly reporting failed.");
+        if (!ControlInspector.MatchesSearch("Amount to add, number field", "AMOUNT number")
+            || ControlInspector.MatchesSearch("Balance, read only", "amount")
+            || !ControlInspector.MatchesSearch("Balance", " "))
+            throw new InvalidOperationException("Form control search failed.");
+        await Expect(core, $"window[{key}]({amountIndex}) && document.querySelector('#payment-component').shadowRoot.activeElement.id === 'amount'"
+            + " && !document.querySelector('#payment-component').shadowRoot.querySelector('button').dataset.activated");
+        await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true));
+        await core.ExecuteScriptAsync("document.querySelector('#payment-component').shadowRoot.querySelector('#amount').readOnly=true");
+        await Expect(core, $"window[{key}]({amountIndex}) === false");
+        await core.ExecuteScriptAsync("document.querySelector('#payment-component').shadowRoot.querySelector('#amount').readOnly=false");
+        await core.ExecuteScriptAsync(ControlInspector.SnapshotScript(key, true));
+        await core.ExecuteScriptAsync("const a = document.querySelector('#payment-component').shadowRoot.querySelector('#amount'); a.replaceWith(a.cloneNode(true));");
+        await Expect(core, $"window[{key}]({amountIndex}) === false");
+
         await Navigate(core, "https://www.facebook.com/facebook.html");
         await core.ExecuteScriptAsync("dispatchEvent(new CustomEvent('kasa-ad-option', {detail:true}))");
         await Expect(core, "getComputedStyle(document.querySelector('#sponsored')).display === 'none' && getComputedStyle(document.querySelector('#normal')).display !== 'none'");

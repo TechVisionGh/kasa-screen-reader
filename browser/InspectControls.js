@@ -1,14 +1,36 @@
 ((key, formOnly) => {
-    const isProtected = element => element.matches('input[type="password"], [autocomplete="one-time-code"], '
-        + '[autocomplete^="cc-"], [contenteditable]:not([contenteditable="false"])');
+    const isProtected = element => {
+        const tokens = (element.getAttribute('autocomplete') || '').toLowerCase().trim().split(/\s+/);
+        return element.matches('input[type="password"], [contenteditable]:not([contenteditable="false"])')
+            || tokens.some(token => token === 'one-time-code' || token === 'current-password'
+                || token === 'new-password' || token.startsWith('cc-'));
+    };
     const selector = 'button, a[href], select, textarea, input:not([type="hidden"]), summary, '
         + '[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], '
         + '[role="combobox"], [role="tab"], [role="slider"], [role="textbox"], [role="radio"], [role="spinbutton"]';
-    const available = element => element.isConnected && !isProtected(element)
-        && !element.matches(':disabled, [aria-disabled="true"]')
-        && !element.closest('[hidden], [inert], [aria-hidden="true"]')
-        && element.getClientRects().length > 0
-        && element.ownerDocument.defaultView.getComputedStyle(element).visibility === 'visible';
+    // Check composed ancestors, including open shadow hosts and same-origin frames.
+    const available = element => {
+        if (!element.isConnected || !element.getClientRects().length) return false;
+        for (let item = element; item;) {
+            if (isProtected(item) || item.matches(':disabled, [aria-disabled="true"], [hidden], [inert], [aria-hidden="true"]')
+                || item.ownerDocument.defaultView.getComputedStyle(item).visibility !== 'visible') return false;
+            const root = item.getRootNode();
+            // Within a root check hidden/inert/protected ancestors without rejecting display:contents wrappers.
+            for (let parent = item.parentElement; parent; parent = parent.parentElement)
+                if (isProtected(parent) || parent.matches('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]')) return false;
+            item = root.host || item.ownerDocument.defaultView.frameElement;
+        }
+        return true;
+    };
+    const referenceRoot = element => element.getRootNode();
+    function hasFocus(element) {
+        for (let item = element; item;) {
+            const root = item.getRootNode();
+            if (root.activeElement !== item) return false;
+            item = root.host || item.ownerDocument.defaultView.frameElement;
+        }
+        return true;
+    }
     const clean = (text, max) => (text || '').replace(/\s+/g, ' ').trim().slice(0, max);
     const controls = [];
     const notes = new Set();
@@ -17,7 +39,7 @@
     const seen = new Set();
 
     function label(element) {
-        const doc = element.ownerDocument;
+        const doc = referenceRoot(element);
         const ids = (element.getAttribute('aria-labelledby') || '').trim().split(/\s+/);
         const reference = clean(ids.map(id => doc.getElementById(id)?.textContent).filter(Boolean).join(' '), 90);
         const explicitLabel = clean(element.getAttribute('aria-label'), 90);
@@ -33,7 +55,7 @@
         if (element.matches('input[type="file"]')) return element;
         if (!element.matches('button, [role="button"]')) return null;
         const ids = (element.getAttribute('aria-controls') || '').trim().split(/\s+/).slice(0, 5);
-        return ids.map(id => element.ownerDocument.getElementById(id))
+        return ids.map(id => referenceRoot(element).getElementById(id))
             .find(target => target?.matches('input[type="file"]:not(:disabled)')) || null;
     }
 
@@ -41,7 +63,7 @@
         const upload = uploadTarget(element);
         const field = upload || element.matches('textarea, select, input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), '
             + '[role="textbox"], [role="combobox"], [role="checkbox"], [role="radio"], [role="switch"], [role="spinbutton"]');
-        if (!field) return {Field:false, Required:false, Issue:'', Guidance:'', DateEditable:false};
+        if (!field) return {Field:false, Required:false, Issue:'', Guidance:'', DateEditable:false, ReadOnly:false};
         const target = upload || element;
         const required = target.required === true || element.getAttribute('aria-required') === 'true';
         const ariaInvalid = (element.getAttribute('aria-invalid') || '').toLowerCase();
@@ -50,38 +72,44 @@
         let issue = '';
         if (invalid) {
             // Read only the site's explicit error reference or the browser's validation message.
-            const doc = element.ownerDocument;
+            const doc = referenceRoot(element);
             const ids = (element.getAttribute('aria-errormessage') || '').trim().split(/\s+/);
             issue = clean(ids.slice(0, 4).map(id => doc.getElementById(id)?.textContent).filter(Boolean).join(' '), 120)
                 || clean(target.validationMessage, 120) || 'Marked invalid by the website';
         }
-        let guidance = '';
+        const readOnly = target.readOnly === true || element.getAttribute('aria-readonly') === 'true';
+        let guidance = readOnly ? 'Read only. ' : '';
         if (upload) {
             const types = clean(upload.getAttribute('accept'), 70);
-            guidance = 'File upload. ' + (upload.multiple ? 'Multiple files allowed. ' : '')
+            guidance += 'File upload. ' + (upload.multiple ? 'Multiple files allowed. ' : '')
                 + (types ? 'Accepted types ' + types + '. ' : '')
                 + 'Move focus, then use the website file picker.';
         }
-        return {Field:true, Required:required, Issue:issue, Guidance:guidance,
-            DateEditable:element.matches('input[type="date"]:not([readonly])')};
+        return {Field:true, Required:required, Issue:issue, Guidance:guidance.trim(), ReadOnly:readOnly,
+            DateEditable:!readOnly && element.matches('input[type="date"]:not([readonly])')};
     }
 
     function describe(element) {
+        const inputRole = ({number:'number field', date:'date field', email:'email field', tel:'telephone field',
+            url:'URL field', search:'search field', checkbox:'checkbox', radio:'radio button', range:'slider',
+            file:'file upload', button:'button', submit:'submit button', reset:'reset button', image:'button'}[element.type])
+            || 'text field';
         const role = clean(element.getAttribute('role'), 24)
-            || ({A:'link', SELECT:'list', TEXTAREA:'text field', INPUT:'form field', SUMMARY:'disclosure'}[element.tagName])
+            || ({A:'link', SELECT:'list', TEXTAREA:'text field', INPUT:inputRole, SUMMARY:'disclosure'}[element.tagName])
             || 'button';
         const region = element.closest('section, article, fieldset, [role="dialog"]');
         const context = region ? clean(region.querySelector('legend,h1,h2,h3,h4,h5,h6')?.textContent, 60) : '';
         const id = element.id;
-        const repair = element.ownerDocument === document && location.protocol === 'https:'
+        const repair = element.getRootNode() === document && location.protocol === 'https:'
             && /^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$/.test(id || '') && !element.hasAttribute('aria-labelledby')
             && document.querySelectorAll('#' + CSS.escape(id)).length === 1;
         return {Role:role, Name:label(element), Context:context, Id:repair ? id : '', Tag:element.tagName,
             Type:(element.getAttribute('type') || '').toLowerCase(), ...fieldInfo(element)};
     }
 
+    let hostBudget = 12000, candidateBudget = 12000;
     function inventory(root, depth = 0) {
-        if (!root || depth > 5 || seen.has(root)) return;
+        if (!root || depth > 5 || seen.has(root) || seen.size >= 80) return;
         seen.add(root);
         if (formOnly) {
             for (const element of root.querySelectorAll('[aria-current="step"]')) {
@@ -96,7 +124,7 @@
             }
         }
         for (const element of root.querySelectorAll(selector)) {
-            if (results.length === 150) return;
+            if (results.length === 150 || candidateBudget-- <= 0) return;
             if (!available(element)) continue;
             const info = describe(element);
             if (formOnly && !info.Field) continue;
@@ -106,6 +134,13 @@
         for (const frame of root.querySelectorAll('iframe')) {
             if (results.length === 150) return;
             if (available(frame)) inventory(frame.contentDocument, depth + 1);
+        }
+        // Open component roots only. Closed roots and cross-origin frame contents are not pierced.
+        const walker = (root.ownerDocument || root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+        for (let host = walker.nextNode(); host && hostBudget > 0; host = walker.nextNode()) {
+            hostBudget--;
+            if (results.length === 150 || seen.size >= 80) return;
+            if (host.shadowRoot) inventory(host.shadowRoot, depth + 1);
         }
     }
 
@@ -117,7 +152,8 @@
         const before = results[index];
         const now = describe(element);
         if (now.Role !== before.Role || now.Name !== before.Name || now.Context !== before.Context
-                || now.Id !== before.Id || now.Tag !== before.Tag || now.Type !== before.Type) return false;
+                || now.Id !== before.Id || now.Tag !== before.Tag || now.Type !== before.Type
+                || now.ReadOnly !== before.ReadOnly) return false;
         if (date !== undefined) {
             if (!now.DateEditable || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
             const view = element.ownerDocument.defaultView;
@@ -135,7 +171,7 @@
         }
         if (inspectOnly) return Boolean(now.Id);
         element.focus();
-        return element.ownerDocument.activeElement === element;
+        return hasFocus(element);
     }});
     return formOnly ? {Entries:results, Steps:Array.from(steps), Notes:Array.from(notes)} : results;
 })(KASA_INSPECTION_KEY, KASA_FORM_MODE)

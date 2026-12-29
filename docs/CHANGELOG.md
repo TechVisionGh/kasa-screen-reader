@@ -1085,3 +1085,7 @@ Kasa Browser adds optional focus highlighting, underlined links and reduced CSS 
 ## 0.57.22 (29 December 2026)
 
 Kasa Browser adds optional temporary status history and a searchable keyboard command guide. Browser status uses Control Shift F8 to avoid the NVDA startup shortcut; Kasa Academy includes eighteen dedicated browser lessons.
+
+## 0.57.23 (29 December 2026)
+
+Kasa Browser adds searchable page controls and form fields, reports read-only and input types, and supports verified focus in visible open web components. Kasa Academy adds a lesson on dynamic forms.

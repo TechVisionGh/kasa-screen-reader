@@ -111,29 +111,41 @@ internal static class ControlInspector
             .Replace("KASA_FORM_MODE", formOnly ? "true" : "false");
     }
 
+    internal static bool MatchesSearch(string words, string? query) => (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        .All(term => words.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0);
+
     private static (DialogResult Action, int Index) Pick(Form owner, Entry[] entries, bool profiles, FormReview? review)
     {
         bool formOnly = review is not null;
         using var dialog = new Form
         {
             Text = formOnly ? "Form fields" : "Page controls", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(680, 410), MinimizeBox = false, MaximizeBox = false,
+            ClientSize = new Size(680, 454), MinimizeBox = false, MaximizeBox = false,
             FormBorderStyle = FormBorderStyle.FixedDialog,
         };
         int errors = entries.Count(entry => entry.Issue.Length > 0);
         string summary = formOnly ? $"{entries.Length} fields found. {errors} need attention. {review!.Notes.Length} form messages."
                                   : "Page controls. Use arrow keys to move.";
         var heading = new Label { Text = summary, AutoSize = true };
+        var query = new TextBox { AccessibleName = formOnly ? "Search form fields" : "Search page controls", TabIndex = 0 };
+        var searchLabel = new Label { Text = formOnly ? "Search form fields" : "Search page controls", AutoSize = true };
         var filter = new CheckBox { Text = formOnly ? "Only fields needing attention" : "Only controls without a label",
-                                    TabIndex = 0, AutoSize = true };
-        var list = new ListBox { AccessibleName = summary, TabIndex = 1 };
-        var focus = new Button { Text = "&Move focus", DialogResult = DialogResult.OK, TabIndex = 2 };
-        var edit = new Button { Text = "Edit &label", DialogResult = DialogResult.Retry, TabIndex = 3 };
-        var import = new Button { Text = "&Import labels", DialogResult = DialogResult.Yes, TabIndex = 4, Enabled = profiles };
-        var export = new Button { Text = "E&xport labels", DialogResult = DialogResult.No, TabIndex = 5, Enabled = profiles };
-        var date = new Button { Text = "Enter &date", DialogResult = DialogResult.Abort, TabIndex = 3 };
-        var cancel = new Button { Text = "&Cancel", DialogResult = DialogResult.Cancel, TabIndex = 6 };
+                                    TabIndex = 1, AutoSize = true };
+        var list = new ListBox { AccessibleName = summary, TabIndex = 2 };
+        var focus = new Button { Text = "&Move focus", DialogResult = DialogResult.OK, TabIndex = 3 };
+        var edit = new Button { Text = "Edit &label", DialogResult = DialogResult.Retry, TabIndex = 4 };
+        var import = new Button { Text = "&Import labels", DialogResult = DialogResult.Yes, TabIndex = 5, Enabled = profiles };
+        var export = new Button { Text = "E&xport labels", DialogResult = DialogResult.No, TabIndex = 6, Enabled = profiles };
+        var date = new Button { Text = "Enter &date", DialogResult = DialogResult.Abort, TabIndex = 4 };
+        var cancel = new Button { Text = "&Cancel", DialogResult = DialogResult.Cancel, TabIndex = 7 };
         var indices = new List<int>();
+        bool Matches(string words) => MatchesSearch(words, query.Text);
+        void AddNotice(string words)
+        {
+            if (!Matches(words)) return;
+            indices.Add(-1);
+            list.Items.Add(words);
+        }
         void Refresh()
         {
             list.BeginUpdate();
@@ -143,39 +155,42 @@ internal static class ControlInspector
             {
                 foreach (string step in review.Steps)
                 {
-                    indices.Add(-1);
-                    list.Items.Add($"Current step. {step}");
+                    AddNotice($"Current step. {step}");
                 }
                 foreach (string note in review.Notes)
                 {
-                    indices.Add(-1);
-                    list.Items.Add($"Form message. {note}");
+                    AddNotice($"Form message. {note}");
                 }
             }
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
                 if (filter.Checked && (formOnly ? entry.Issue.Length == 0 : entry.Name.Length > 0)) continue;
-                indices.Add(i);
                 string name = entry.Name.Length > 0 ? entry.Name : "Unlabeled";
                 string context = entry.Context.Length > 0 ? $" under {entry.Context}" : "";
                 string required = entry.Required ? ", required" : "";
                 string error = entry.Issue.Length > 0 ? $". Needs attention. {entry.Issue}" : "";
-                list.Items.Add($"{i + 1}. {name}, {entry.Role}{context}{required}{error} {entry.Guidance}".TrimEnd());
+                string words = $"{i + 1}. {name}, {entry.Role}{context}{required}{error} {entry.Guidance}".TrimEnd();
+                if (!Matches(words)) continue;
+                indices.Add(i);
+                list.Items.Add(words);
             }
+            list.AccessibleDescription = $"{list.Items.Count} matching entries.";
             if (list.Items.Count > 0) list.SelectedIndex = 0;
             SelectionChanged();
             list.EndUpdate();
         }
         heading.SetBounds(12, 10, 640, 20);
-        filter.SetBounds(12, 31, 430, 24);
-        list.SetBounds(12, 60, 650, 256);
-        focus.SetBounds(12, 332, 100, 28);
-        edit.SetBounds(122, 332, 100, 28);
-        import.SetBounds(232, 332, 112, 28);
-        export.SetBounds(354, 332, 112, 28);
-        cancel.SetBounds(476, 332, 95, 28);
-        date.SetBounds(122, 332, 100, 28);
+        searchLabel.SetBounds(12, 31, 160, 22);
+        query.SetBounds(185, 30, 475, 24);
+        filter.SetBounds(12, 58, 430, 24);
+        list.SetBounds(12, 87, 650, 272);
+        focus.SetBounds(12, 375, 100, 28);
+        edit.SetBounds(122, 375, 100, 28);
+        import.SetBounds(232, 375, 112, 28);
+        export.SetBounds(354, 375, 112, 28);
+        cancel.SetBounds(476, 375, 95, 28);
+        date.SetBounds(122, 375, 100, 28);
         void SelectionChanged()
         {
             int selected = list.SelectedIndex >= 0 ? indices[list.SelectedIndex] : -1;
@@ -185,13 +200,22 @@ internal static class ControlInspector
         }
         list.SelectedIndexChanged += (_, _) => SelectionChanged();
         filter.CheckedChanged += (_, _) => Refresh();
+        query.TextChanged += (_, _) => Refresh();
+        query.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Down && list.Items.Count > 0)
+            { list.SelectedIndex = 0; list.Focus(); e.SuppressKeyPress = true; }
+            if (e.KeyCode == Keys.Enter) { if (list.Items.Count > 0) list.Focus(); e.SuppressKeyPress = true; }
+        };
         if (formOnly)
-            dialog.Controls.AddRange([heading, filter, list, focus, date, cancel]);
+            dialog.Controls.AddRange([heading, searchLabel, query, filter, list, focus, date, cancel]);
         else
-            dialog.Controls.AddRange([filter, list, focus, edit, import, export, cancel]);
+            dialog.Controls.AddRange([searchLabel, query, filter, list, focus, edit, import, export, cancel]);
         dialog.AcceptButton = focus;
+        query.Enter += (_, _) => dialog.AcceptButton = null;
+        query.Leave += (_, _) => dialog.AcceptButton = focus;
         dialog.CancelButton = cancel;
-        dialog.Shown += (_, _) => { if (list.Items.Count > 0) list.Focus(); };
+        dialog.Shown += (_, _) => query.Focus();
         edit.Enabled = false;
         Refresh();
         var action = dialog.ShowDialog(owner);
