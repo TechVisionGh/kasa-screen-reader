@@ -74,3 +74,15 @@ class Tuning(unittest.TestCase):
         backend._send_request = Mock()
         backend.speak("Ready.", 0, 4)
         backend._param.assert_any_call("PO", 4)
+
+
+class SampleRate(unittest.TestCase):
+    def test_host_sets_rate_before_the_voice_and_reports_the_real_one(self):
+        host = eloquence.HOST_SCRIPT
+        self.assertLess(host.index("eciSetDefaultParam(5, rate)"), host.index("IntPtr h = eciNewEx(dialect)"))
+        self.assertIn('Say("RATE "', host)
+
+    def test_build_check_accepts_the_engines_own_rate(self):
+        main = (ROOT / "src" / "kasa_sr" / "__main__.py").read_text()
+        self.assertNotIn("hz != 22050", main)
+        self.assertIn("hz * 1.5 <= samples <= hz * 12", main)

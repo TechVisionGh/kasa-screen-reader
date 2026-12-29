@@ -132,6 +132,7 @@ public static class KasaEciHost {
     [DllImport("eci.dll")] static extern int eciSetVoiceParam(IntPtr h, int voice, int param, int value);
     [DllImport("eci.dll")] static extern int eciSetParam(IntPtr h, int param, int value);
     [DllImport("eci.dll")] static extern int eciGetParam(IntPtr h, int param);
+    [DllImport("eci.dll")] static extern int eciSetDefaultParam(int param, int value);
     [DllImport("eci.dll")] static extern int eciGetVoiceParam(IntPtr h, int voice, int param);
     [DllImport("eci.dll")] static extern int eciCopyVoice(IntPtr h, int from, int to);
     [DllImport("eci.dll")] static extern IntPtr eciNewDict(IntPtr h);
@@ -327,6 +328,9 @@ public static class KasaEciHost {
         SetDllDirectoryW(dir);
         Environment.CurrentDirectory = dir;
         if (LoadLibraryW(dll) == IntPtr.Zero) { Say("ERR LoadLibrary failed " + Marshal.GetLastWin32Error()); return; }
+        // Some ECI builds only take the sample rate as a default before the voice is made (0.57.31 build check:
+        // eciSetParam alone left the bundled engine at 11 kHz). Set both; the voice reports what it really uses.
+        try { if (rate >= 0 && rate <= 2) eciSetDefaultParam(5, rate); } catch (Exception) { }
         IntPtr h = eciNewEx(dialect);
         if (h == IntPtr.Zero && dialect == 65536) h = eciNew();
         if (h == IntPtr.Zero) { Say("ERR Eloquence language unavailable " + dialect); return; }
@@ -344,6 +348,7 @@ public static class KasaEciHost {
         try { actualRate = eciGetParam(h, 5); } catch (Exception) { actualRate = 1; }
         int sampleHz = actualRate == 0 ? 8000 : actualRate == 2 ? 22050 : 11025;
         outputSampleHz = sampleHz;
+        Say("RATE " + rate + " " + actualRate + " " + sampleHz);  // asked code, the engine's code, Hz played
         int devIndex = ResolveDevice(device);
         int woRes = -99, sob = -99;  // for the diagnostic line below, so a tester log shows what the device did
         // "default": no card chosen. Kasa still keeps one sound stream open on the Windows default device, as NVDA
@@ -563,6 +568,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         host_device = "__kasa_test_pcm__" if test_pcm else device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
         self.test_pcm_result = None
         self.sample_rate = int(sample_rate)
+        self.actual_sample_rate: Optional[int] = None
         self._shape = dict(shape or {})
         self._cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
                      "-Dll", dll, "-Dialect", str(dialect), "-Cache", str(cache_dir), "-Device", host_device,
@@ -706,6 +712,17 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     from .backends import _trace
                     _trace("eloquence output device: " + line + " (requested '" + getattr(self, "output_device", "") + "')")
                 except Exception:
+                    pass
+            elif line.startswith("RATE "):
+                # The engine plays at the rate it accepted, which can be lower than the one asked for: ETI-Eloquence
+                # 6.1 may only do 8 and 11 kHz. Sound is always played at the engine's real rate, never sped up.
+                try:
+                    _asked, _code, hz = (int(x) for x in line.split()[1:4])
+                    self.actual_sample_rate = hz
+                    if hz != self.sample_rate:
+                        from .backends import _trace
+                        _trace(f"eloquence: {self.sample_rate} Hz asked, this engine plays at {hz} Hz")
+                except (ValueError, IndexError):
                     pass
             elif line.startswith("TEST "):
                 try:

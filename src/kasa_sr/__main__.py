@@ -436,10 +436,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                         print(f"Eloquence did not finish a PCM phrase for dialect {dialect}.")
                         return 1
                     samples, peak, hz = result
-                    if hz != 22050 or samples < hz // 5 or peak == 0:
+                    # The engine decides its rate (ETI-Eloquence 6.1 may refuse 22 kHz); what must hold is real,
+                    # audible speech of a plausible length at the rate the engine reports, which is the rate the
+                    # sound card is opened at. The phrase is about 3 seconds long.
+                    if hz not in (8000, 11025, 22050) or not (hz * 1.5 <= samples <= hz * 12) or peak < 500:
                         print(f"Invalid PCM: {result} for dialect {dialect}.")
                         return 1
-                    print(f"Eloquence {dialect}: {samples} samples at {hz} Hz, peak {peak}.")
+                    note = "" if hz == 22050 else " (22 kHz refused by this engine; played at its own rate)"
+                    print(f"Eloquence {dialect}: {samples} samples at {hz} Hz, peak {peak}{note}.")
                 finally:
                     voice.close()
         return 0

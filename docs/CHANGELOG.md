@@ -1120,4 +1120,4 @@ New Windows installations prefer Eloquence from the first Kasa announcement. If 
 
 ## 0.57.31 (29 December 2026)
 
-The official Windows installer includes the owner-authorized Eloquence runtime and its ten supported dialects, so fresh Kasa installations speak with Eloquence independently of NVDA. The bundled copy takes precedence. Reed pitch follows the selected voice, and helper restarts retain loudness. Build checks verify 22 kHz PCM synthesis for US and British English.
+Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings.

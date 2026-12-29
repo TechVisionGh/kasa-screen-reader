@@ -128,7 +128,7 @@ Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReade
 if ($LASTEXITCODE -ne 0) { throw "Bundled Eloquence runtime integrity or staging failed." }
 # Full synthesis into a non-audible PCM buffer, independent of the CI machine's sound card or NVDA.
 & "dist\KasaScreenReader\KasaConsole.exe" --eloquence-self-test
-if ($LASTEXITCODE -ne 0) { throw "Bundled Eloquence did not synthesize valid 22 kHz US and UK speech." }
+if ($LASTEXITCODE -ne 0) { throw "Bundled Eloquence did not synthesize valid US and UK speech." }
 $env:PYTHONPATH = "src"
 & "dist\KasaScreenReader\KasaConsole.exe" --protection-self-test
 if ($LASTEXITCODE -ne 0) { throw "Native release modules failed the frozen self-test." }

@@ -16178,10 +16178,16 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         from ..speech.eloquence import DIALECTS
         languages = dict(DIALECTS)
         selected = getattr(settings, "eloquence_language", 65536)
+        labels = list(self.ELO_RATE_LABELS)
+        worker = getattr(getattr(getattr(self, "sr", None), "speech", None), "worker", None)
+        actual = getattr(worker, "actual_sample_rate", None)
+        if isinstance(actual, int) and actual < 22050:
+            # Say so instead of offering a choice that changes nothing (ETI-Eloquence 6.1 may refuse 22 kHz).
+            labels[0] = f"22 kHz, not available in this Eloquence: it plays at {actual // 1000} kHz"
         return {"elo_language_labels": list(languages.values()), "elo_language_ids": list(languages),
                 "elo_language": languages.get(selected, languages[65536]),
-                "elo_rate_labels": list(self.ELO_RATE_LABELS), "elo_rate_ids": list(self.ELO_RATE_IDS),
-                "elo_rate": self.ELO_RATE_LABELS[at],
+                "elo_rate_labels": labels, "elo_rate_ids": list(self.ELO_RATE_IDS),
+                "elo_rate": labels[at],
                 **{f"elo_{k}": int(getattr(settings, f"eloquence_{k}", -1))
                    for k in ("head_size", "inflection", "roughness", "breathiness")}}
 

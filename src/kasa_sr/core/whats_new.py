@@ -2,7 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
-    "0.57.31": "The official Windows installer includes the owner-authorized Eloquence runtime and its ten supported dialects, so fresh Kasa installations speak with Eloquence independently of NVDA. The bundled copy takes precedence. Reed pitch follows the selected voice, and helper restarts retain loudness. Build checks verify 22 kHz PCM synthesis for US and British English.",
+    "0.57.31": "Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings.",
     "0.57.30": "New Windows installations prefer Eloquence from the first Kasa announcement. If the separately licensed engine is missing or cannot start, Kasa explains the temporary Windows voice fallback and keeps the preference. Previously selected synthesizers are preserved.",
     "0.57.29": "WhatsApp copies the focused message body without the sender when the app exposes it separately or identifies the sender. Ordinary notifications wait for typed-key feedback, including immediate-notification mode. Kasa verifies real editor focus after shell notifications so typing can continue without weakening password protection.",
     "0.57.28": "Kasa recovers valid preferences from damaged settings and saves them safely during concurrent changes. Natural speech isolates observer failures and recovers from a broken audio output. Player accepts relative file paths, and Browser limits old download history without dropping active transfers. The UI Automation helper tolerates malformed replies.",
