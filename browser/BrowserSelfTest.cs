@@ -22,6 +22,7 @@ internal static class BrowserSelfTest
                 VerifyBrowserAccessibilityControls();
                 VerifyBookmarks(directory);
                 VerifyHistoryAndSearch(directory);
+                VerifyVisualAidPreferences(directory);
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -34,6 +35,7 @@ internal static class BrowserSelfTest
                 Record("Local reading view, native find match count, and WebView2 light/dark website preference verified.");
                 Record("Web media authored captions, timed transcript, explicit seek and site-provided interpreter synchronization verified.");
                 Record("Opt-in history, stale-visit invalidation, search provider and selected WebView2 site data clearing verified.");
+                Record("Optional focus highlight, link underlines and reduced CSS motion verified, including preference persistence and reversible styles.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -72,6 +74,15 @@ internal static class BrowserSelfTest
         if (state.CanUpdateAddress(true, true) || state.CanUpdateAddress(false, false)
             || !state.CanUpdateAddress(true, false))
             throw new InvalidOperationException("A background tab or load could overwrite the address draft.");
+        long page = state.PageEpoch;
+        const string source = "https://initial.invalid/";
+        if (!BrowserWindow.PageRequestMatches(page, 3, source, page, 3, source))
+            throw new InvalidOperationException("Current document request was rejected.");
+        state.InvalidatePage();
+        if (BrowserWindow.PageRequestMatches(page, 3, source, state.PageEpoch, 3, source)
+            || BrowserWindow.PageRequestMatches(page, 3, source, page, 5, source)
+            || BrowserWindow.PageRequestMatches(page, 3, source, page, 3, source + "#changed"))
+            throw new InvalidOperationException("A same-address reload, tab switch or changed URL left a stale request valid.");
     }
 
     private static void VerifyBrowserAccessibilityControls()
@@ -328,6 +339,7 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
         await VerifyOutline(core, directory);
         await VerifyReadingAndFind(core, environment, directory);
+        await VerifyVisualAids(view, directory);
         await VerifyWebMedia(core, directory);
         await VerifyClearSiteData(core, directory);
         await VerifyExtensions(core, directory);
@@ -424,6 +436,66 @@ internal static class BrowserSelfTest
             await WaitUntil(core, "matchMedia('(prefers-color-scheme: light)').matches");
         }
         finally { core.Profile.PreferredColorScheme = before; }
+    }
+
+    private static void VerifyVisualAidPreferences(string directory)
+    {
+        var folder = Path.Combine(directory, "visual-aid-test");
+        var prefs = new PageVisualAids(folder);
+        if (prefs.Read() != 0 || PageVisualAids.Css(0) != "")
+            throw new InvalidOperationException("Visual aids must be off by default.");
+        prefs.Save(PageVisualAids.Focus | PageVisualAids.Underline | PageVisualAids.ReduceMotion);
+        if (new PageVisualAids(folder).Read() != 7) throw new InvalidOperationException("Visual aid preferences not saved.");
+        prefs.Save(PageVisualAids.Underline);
+        if (prefs.Read() != 2 || PageVisualAids.Css(2).Contains("animation-duration"))
+            throw new InvalidOperationException("Visual aid choices must remain independent.");
+        File.WriteAllText(Path.Combine(folder, "page-visual-aids"), "99");
+        if (prefs.Read() != 0) throw new InvalidOperationException("Invalid visual-aid preference was accepted.");
+    }
+
+    private static async Task VerifyVisualAids(WebView2 view, string directory)
+    {
+        var core = view.CoreWebView2;
+        File.WriteAllText(Path.Combine(directory, "visual-aids.html"), """
+            <!doctype html><title>Visual aids</title>
+            <style>
+              a {text-decoration:none}
+              input {outline:0}
+              #motion {animation: test 5s infinite; transition: opacity 2s}
+              @keyframes test {from {opacity: 1} to {opacity: .5}}
+            </style>
+            <a id="link" href="#motion">Link</a><input id="field" aria-label="Field">
+            <div id="motion">Animated text</div>
+            """);
+        await Navigate(core, "https://kasa-test.invalid/visual-aids.html");
+        await Expect(core, "getComputedStyle(document.querySelector('#link')).textDecorationLine === 'none'");
+        await Expect(core, "getComputedStyle(document.querySelector('#motion')).animationDuration === '5s'");
+        view.Focus();
+        await core.ExecuteScriptAsync("document.querySelector('#field').focus()");
+        await Expect(core, "document.activeElement.id === 'field'");
+        if (!await PageVisualAids.ApplyAsync(core, 7)) throw new InvalidOperationException("Could not apply test visual aids.");
+        await Expect(core, "document.querySelector('#field').hasAttribute('data-kasa-visual-focus')");
+        string outline = await core.ExecuteScriptAsync("(() => {const e=document.querySelector('#field'),s=getComputedStyle(e);"
+            + "return {style:s.outlineStyle,width:s.outlineWidth,colors:s.outlineColor,focus:e.matches(':focus'),"
+            + "marker:e.hasAttribute('data-kasa-visual-focus'),rules:Array.from(document.querySelector('style[data-kasa-visual-aids]').sheet.cssRules).map(r=>r.cssText)};})()");
+        if (await core.ExecuteScriptAsync("getComputedStyle(document.querySelector('#field')).outlineStyle === 'solid' "
+            + "&& parseFloat(getComputedStyle(document.querySelector('#field')).outlineWidth) >= 2") != "true")
+            throw new InvalidOperationException("Visual aid focus outline not visible: " + outline);
+        await core.ExecuteScriptAsync("document.querySelector('#link').focus()");
+        await WaitUntil(core, "document.querySelector('#link').hasAttribute('data-kasa-visual-focus')"
+            + " && !document.querySelector('#field').hasAttribute('data-kasa-visual-focus')");
+        await Expect(core, "getComputedStyle(document.querySelector('#link')).textDecorationLine.includes('underline')");
+        await Expect(core, "(() => { const d = getComputedStyle(document.querySelector('#motion')).animationDuration;"
+            + " return (parseFloat(d) * (d.endsWith('ms') ? 1 : 1000)) < 1; })()");
+        if (!await PageVisualAids.ApplyAsync(core, PageVisualAids.Underline))
+            throw new InvalidOperationException("Could not change individual aid.");
+        await Expect(core, "document.querySelectorAll('style[data-kasa-visual-aids]').length === 1"
+            + " && getComputedStyle(document.querySelector('#motion')).animationDuration === '5s'"
+            + " && getComputedStyle(document.querySelector('#field')).outlineWidth === '0px'"
+            + " && !document.querySelector('[data-kasa-visual-focus]')");
+        await PageVisualAids.ApplyAsync(core, 0);
+        await Expect(core, "document.querySelectorAll('style[data-kasa-visual-aids]').length === 0"
+            + " && getComputedStyle(document.querySelector('#link')).textDecorationLine === 'none'");
     }
 
     private static async Task VerifyClearSiteData(CoreWebView2 core,string directory)
