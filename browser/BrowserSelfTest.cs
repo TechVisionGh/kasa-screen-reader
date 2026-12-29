@@ -485,6 +485,8 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('#link').hasAttribute('data-kasa-visual-focus')"
             + " && !document.querySelector('#field').hasAttribute('data-kasa-visual-focus')");
         await Expect(core, "getComputedStyle(document.querySelector('#link')).textDecorationLine.includes('underline')");
+        await Expect(core, "getComputedStyle(document.querySelector('#field')).transitionProperty === 'none'"
+            + " && getComputedStyle(document.querySelector('#motion')).transitionDuration === '0s'");
         await Expect(core, "(() => { const d = getComputedStyle(document.querySelector('#motion')).animationDuration;"
             + " return (parseFloat(d) * (d.endsWith('ms') ? 1 : 1000)) < 1; })()");
         if (!await PageVisualAids.ApplyAsync(core, PageVisualAids.Underline))
