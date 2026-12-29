@@ -413,7 +413,7 @@ _WEB = (
 _BROWSER = (
     Unit("kb-01", "Opening Kasa Browser and getting around", (
         "Open Kasa Browser from the Windows Start menu or its desktop shortcut. The browser has an address box, "
-        "a toolbar, a tab list, and the web page. Control plus L selects the address; type the website address "
+        "a compact navigation toolbar, a tab list, and the web page. Press Alt or F10 for the native application menu; use Left and Right to select a menu, Up and Down to explore commands, and Enter to activate. Control plus L selects the address; type the website address "
         "or a search and press Enter. F6 and Shift plus F6 move between the browser areas.",
         "Control plus T opens a new tab, Control plus W closes it, and Control plus Tab or Control plus Shift plus "
         "Tab moves between tabs. Alt plus Left Arrow goes back; F5 reloads the page. If Restore tabs at startup "
@@ -491,7 +491,7 @@ _BROWSER = (
         "its limit, it tells you to return to the original page for the rest.",
         "Choose the reading text size and system, white on black, yellow on black, or black on white contrast. "
         "In the browser, use Control plus Plus, Control plus Minus and Control plus Zero to enlarge, reduce or "
-        "reset page zoom. The Large browser controls checkbox enlarges toolbar, tab and status text.",
+        "reset page zoom. View, Large browser controls enlarges menus, toolbar, tab and status text.",
         "Choose Website appearance to request Windows, light or dark colors for supported sites. Some sites "
         "ignore this preference. Page zoom and native Windows high contrast remain separate. The reading view "
         "does not upload page content to AI or automatically save it to a file."
@@ -506,7 +506,7 @@ _BROWSER = (
         "authorized media, the browser's download and conversion controls are available where the site allows them.",
         "Control plus Shift plus P opens Kasa Player; Control plus Shift plus M opens the converter. In File "
         "Explorer you can use Open with and select Kasa Player without changing the default player.",
-        "In Kasa Player, Control plus Shift plus C loads an SRT or VTT caption or audio-description file. "
+        "In Kasa Player, Alt or F10 opens File, Playback, Sound, Captions, Bookmarks and Help. F6 moves between now playing, playlist, caption and transport. Control plus Shift plus E opens sound settings; Control plus Shift plus C loads an SRT or VTT caption or audio-description file. "
         "Control plus Shift plus S extracts an available embedded text subtitle track, S toggles spoken captions, "
         "and Control plus T opens the transcript. Generate speech captions uses installed Windows speech "
         "recognition locally and can make mistakes. It transcribes speech; it does not automatically describe "
@@ -569,7 +569,7 @@ _BROWSER = (
               Q("Does turning local history off delete website cookies?", "No", "Yes", "Only in WhatsApp",
                 why="WebView2 profile data is separate.", at=1))),
     Unit("kb-12", "Choosing your search engine", (
-        "Choose Search engine on the browser toolbar. Select Bing, Google or DuckDuckGo, then Apply. "
+        "Press Alt and choose Settings, Search engine. Select Bing, Google or DuckDuckGo, then Apply. "
         "This determines who receives search words entered in the address box.",
         "Control plus L still selects the address. Type an ordinary website URL to open it directly, or enter "
         "search words to send them to your chosen provider. Changing the search engine does not make you "
@@ -593,7 +593,7 @@ _BROWSER = (
                 why="This dialog only offers specific categories.", at=2))),
 
     Unit("kb-14", "Making keyboard focus easier to see", (
-        "Press Control plus Alt plus V or choose Page visual aids on the toolbar. Check Highlight keyboard focus "
+        "Press Control plus Alt plus V or choose View, Page visual aids in the application menu. Check Highlight keyboard focus "
         "and choose Apply. A stronger outline helps low-vision users see the item reached with the keyboard.",
         "This is an optional visual change, not a replacement for spoken focus. Clear the checkbox to restore the "
         "site's normal appearance. Some pages may override or block the style."
@@ -618,7 +618,7 @@ _BROWSER = (
                 why="Video playback and CSS motion are different."),)),
 
     Unit("kb-17", "Reviewing browser status and notifications", (
-        "Press Control plus Shift plus F8 or choose Browser status and activity on the toolbar. The current status "
+        "Press Control plus Shift plus F8 or choose Accessibility, Browser status and activity in the application menu. The current status "
         "is shown in a read-only text box, so you can review it without relying on a sound announcement.",
         "If you want to review previous browser notices, check Remember status messages in this window. "
         "Recording is off by default and keeps at most fifty messages while this window is open. Refresh the "
@@ -632,20 +632,20 @@ _BROWSER = (
                 "Delete your cookies", "Close the current tab", why="The activity dialog shows the current status and optional recent notices."))),
 
     Unit("kb-18", "Finding browser commands without memorizing keys", (
-        "When the browser controls have focus, press F1 or choose Browser command guide on the toolbar. "
+        "When the browser controls have focus, press F1 or choose Help, Browser command guide in the application menu. "
         "Type a command name or key, such as bookmark or F9, then press Down to review the matching commands.",
         "The guide is read-only: choosing a result does not run it. Press Escape to return to browsing. "
         "Browser keys are separate from the Kasa Classic, Navigator and Standard screen reader profiles. "
-        "If the page or your screen reader intercepts a key, use the browser toolbar instead.",
+        "If the page or your screen reader intercepts a key, press Control plus L to focus browser controls, then use the application menu.",
         "Browser status and activity uses Control plus Shift plus F8, leaving Control plus Alt plus N available "
         "for NVDA startup when configured on Windows."
     ), "F1 opens the browser command guide; type to search, Down to review, Escape to close.",
         quiz=(Q("Does selecting a command in the guide activate it?", "No", "Yes", "Only on websites",
                 why="The guide is read-only; it helps you learn the key."),
-              Q("What can you use if a website intercepts a shortcut?", "The browser toolbar",
-                "Close Windows", "Turn off speech", why="The toolbar provides accessible controls."))),
+              Q("What can you use if a website intercepts a shortcut?", "The browser application menu",
+                "Close Windows", "Turn off speech", why="The native application menu provides accessible commands."))),
     Unit("kb-19", "Finding fields in dynamic website forms", (
-        "Press Control plus F9 or choose the form fields toolbar command. Type a field name or type of control, "
+        "Press Control plus F9 or choose Accessibility, Form fields in the application menu. Type a field name or type of control, "
         "such as amount or number field. Press Down to move to the matching list, then Enter to move keyboard "
         "focus to the selected field. Kasa reports read-only fields and does not turn them into editable fields.",
         "Some modern sites put fields inside open web components. The form list can discover those and verify "
@@ -678,9 +678,9 @@ _BROWSER = (
         "Shift plus F6 goes in reverse. While a restored tab is still starting or a page is unavailable, "
         "the browser skips the unavailable region rather than waiting for it to load.",
         "Use Tab and Shift plus Tab within the toolbar. Controls now follow their displayed order. "
-        "Control plus L returns directly to the address bar; Focus tabs and Focus page are also on the toolbar.",
+        "Control plus L returns directly to the address bar; Focus tabs and Focus page are in the Navigate menu.",
         "Browser region keys are separate from screen reader browse and focus modes. If a page or a screen "
-        "reader intercepts F6, use the toolbar or Control plus L instead. Recheck your position before typing."
+        "reader intercepts F6, use the Navigate menu or Control plus L instead. Recheck your position before typing."
     ), "F6 and Shift plus F6 move among available regions; Tab explores toolbar controls.",
         quiz=(Q("Which key moves backward between browser regions?", "Shift plus F6", "Control plus F6",
                 "Alt plus F6", why="Shift reverses the region cycle."),

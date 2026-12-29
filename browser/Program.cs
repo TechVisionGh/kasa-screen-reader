@@ -92,10 +92,12 @@ internal sealed class BrowserWindow : Form
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
-    private readonly CheckBox blockAds = new() { Text = "Block ads and unwanted pop-ups", AutoSize = true, TabIndex = 5 };
-    private readonly CheckBox muteAds = new() { Text = "Mute detected YouTube ads", AutoSize = true, TabIndex = 11 };
-    private readonly CheckBox repairLabels = new() { Text = "Recover missing control labels", AutoSize = true, TabIndex = 8 };
-    private readonly CheckBox restoreTabs = new() { Text = "Restore tabs at startup", AutoSize = true, TabIndex = 13 };
+    private readonly ToolStripMenuItem blockAds = KasaChrome.Toggle("Block ads and unwanted pop-ups");
+    private readonly ToolStripMenuItem muteAds = KasaChrome.Toggle("Mute detected YouTube ads");
+    private readonly ToolStripMenuItem repairLabels = KasaChrome.Toggle("Recover missing control labels");
+    private readonly ToolStripMenuItem restoreTabs = KasaChrome.Toggle("Restore tabs at startup");
+    private readonly MenuStrip menu;
+    private bool menuActive;
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, AccessibleName = "Browser status" };
     private readonly CancellationTokenSource closing = new();
     private bool downloadingMedia;
@@ -136,57 +138,94 @@ internal sealed class BrowserWindow : Form
         Width = 1060;
         Height = 740;
         KeyPreview = true;
-        var toolbar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4), TabIndex = 0
-        };
-        toolbar.Controls.Add(address);
-        toolbar.Controls.Add(Button("Go", 1, () => Navigate(address.Text)));
-        toolbar.Controls.Add(Button("Back", 2, () => { if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); }));
-        toolbar.Controls.Add(Button("Reload", 3, () => _ = ReloadCurrent()));
-        toolbar.Controls.Add(Button("New tab", 4, () => _ = AddTab(null)));
-        toolbar.Controls.Add(Button("Focus page", 6, FocusPage));
-        toolbar.Controls.Add(Button("Focus tabs", 7, () => tabs.Focus()));
-        toolbar.Controls.Add(Button("Download media", 9, () => _ = DownloadMedia()));
-        toolbar.Controls.Add(Button("Downloads", 10, ShowDownloads));
-        toolbar.Controls.Add(Button("Convert media", 10, () => ShowConverter(null)));
-        toolbar.Controls.Add(Button("Media player", 10, () => ShowPlayer(null)));
-        toolbar.Controls.Add(Button("Open document", 10, () => _ = OpenDocument(null)));
-        toolbar.Controls.Add(Button("Files", 10, () => ShowFiles(null)));
-        toolbar.Controls.Add(Button("Save accessible copy", 10, () => SaveDocumentCopy(text: false)));
-        toolbar.Controls.Add(Button("Export text", 10, () => SaveDocumentCopy(text: true)));
-        toolbar.Controls.Add(Button("Page controls", 12, () => _ = InspectControls()));
-        toolbar.Controls.Add(Button("Form fields", 14, () => _ = InspectControls(formOnly: true)));
-        toolbar.Controls.Add(Button("Reopen closed tab", 15, ReopenClosedTab));
-        toolbar.Controls.Add(Button("Zoom out", 16, () => ChangeZoom(-25)));
-        toolbar.Controls.Add(Button("Zoom in", 17, () => ChangeZoom(25)));
-        toolbar.Controls.Add(Button("Reset page zoom", 18, () => ChangeZoom(0)));
-        toolbar.Controls.Add(Button("Page outline", 19, () => _ = ShowOutline()));
-        toolbar.Controls.Add(Button("Extensions", 20, ShowExtensions));
-        toolbar.Controls.Add(Button("Bookmark page", 21, SaveBookmark));
-        toolbar.Controls.Add(Button("Bookmarks", 22, ShowBookmarks));
-        toolbar.Controls.Add(Button("Search tabs", 23, SearchTabs));
-        toolbar.Controls.Add(Button("Find on page", 25, ShowFind));
-        toolbar.Controls.Add(Button("Reading view", 26, () => _ = ShowReadingView()));
-        toolbar.Controls.Add(Button("Website appearance", 27, ShowAppearance));
-        toolbar.Controls.Add(Button("Media accessibility", 28, () => _ = ShowMediaAccessibility()));
-        toolbar.Controls.Add(Button("Browsing history", 29, ShowHistory));
-        toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
-        toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
-        toolbar.Controls.Add(Button("Page visual aids", 32, () => _ = ShowVisualAids()));
-        toolbar.Controls.Add(Button("Browser status and activity", 33, ShowActivity));
-        toolbar.Controls.Add(Button("Browser command guide", 34, () => BrowserCommandGuide.Show(this)));
-        var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
-            Checked = File.Exists(LargeControlsPreference) };
-        toolbar.Controls.Add(largeControls);
+        MinimumSize = new Size(630, 420);
+        menu = KasaChrome.Menu(this, "Kasa Browser application menu");
+        menu.MenuActivate += (_,_) => menuActive=true;
+        menu.MenuDeactivate += (_,_) => menuActive=false;
+        ToolStripMenuItem Cmd(string title,Action action,string keys="") => KasaChrome.Command(title,action,keys);
+        var largeControls = KasaChrome.Toggle("Large browser controls", File.Exists(LargeControlsPreference));
+
+        KasaChrome.Group(menu,"&File",
+            Cmd("&New tab",()=>_ = AddTab(null),"Ctrl+T"),
+            Cmd("&Open document...",()=>_ = OpenDocument(null),"Ctrl+O"),
+            Cmd("&Files...",()=>ShowFiles(null),"Ctrl+Shift+E"),
+            KasaChrome.Separator(),
+            Cmd("Save accessible copy...",()=>SaveDocumentCopy(text:false)),
+            Cmd("Export text...",()=>SaveDocumentCopy(text:true)),
+            KasaChrome.Separator(),
+            Cmd("Close &tab",CloseTab,"Ctrl+W"),
+            Cmd("E&xit",Close,"Alt+F4"));
+        KasaChrome.Group(menu,"&Navigate",
+            Cmd("&Address or search",()=>{address.Focus(); address.SelectAll();},"Ctrl+L"),
+            Cmd("&Back",GoBack,"Alt+Left"),
+            Cmd("&Forward",GoForward,"Alt+Right"),
+            Cmd("&Reload",()=>_ = ReloadCurrent(),"F5"),
+            KasaChrome.Separator(),
+            Cmd("Search &tabs...",SearchTabs,"Ctrl+Shift+A"),
+            Cmd("Reopen closed tab",ReopenClosedTab,"Ctrl+Shift+T"),
+            Cmd("Next tab",()=>MoveTab(1),"Ctrl+Tab"),
+            Cmd("Previous tab",()=>MoveTab(-1),"Ctrl+Shift+Tab"),
+            KasaChrome.Separator(),
+            Cmd("Focus tabs",()=>tabs.Focus()),
+            Cmd("Focus page",FocusPage),
+            Cmd("Next focus region",()=>MoveFocusRegion(1),"F6"),
+            Cmd("Previous focus region",()=>MoveFocusRegion(-1),"Shift+F6"));
+        KasaChrome.Group(menu,"&View",
+            Cmd("&Find on page...",ShowFind,"Ctrl+F"),
+            Cmd("&Reading view",()=>_ = ShowReadingView(),"Ctrl+Alt+R"),
+            KasaChrome.Separator(),
+            Cmd("Zoom &in",()=>ChangeZoom(25),"Ctrl+Plus"),
+            Cmd("Zoom &out",()=>ChangeZoom(-25),"Ctrl+Minus"),
+            Cmd("Reset page zoom",()=>ChangeZoom(0),"Ctrl+0"),
+            KasaChrome.Separator(),
+            Cmd("Website appearance...",ShowAppearance),
+            largeControls,
+            Cmd("Page visual aids...",()=>_ = ShowVisualAids(),"Ctrl+Alt+V"));
+        KasaChrome.Group(menu,"&Accessibility",
+            Cmd("&Page controls...",()=>_ = InspectControls(),"F9"),
+            Cmd("&Form fields...",()=>_ = InspectControls(formOnly:true),"Ctrl+F9"),
+            Cmd("Page &outline...",()=>_ = ShowOutline(),"Ctrl+Shift+F9"),
+            repairLabels,
+            Cmd("Media accessibility...",()=>_ = ShowMediaAccessibility(),"Ctrl+Alt+M"),
+            Cmd("Browser status and activity...",ShowActivity,"Ctrl+Shift+F8"));
+        KasaChrome.Group(menu,"&Bookmarks",
+            Cmd("Bookmark this page...",SaveBookmark,"Ctrl+D"),
+            Cmd("Manage bookmarks...",ShowBookmarks,"Ctrl+Shift+B"),
+            Cmd("Browsing history...",ShowHistory,"Ctrl+H"));
+        KasaChrome.Group(menu,"&Media",
+            Cmd("&Downloads...",ShowDownloads,"Ctrl+J"),
+            Cmd("Download &media...",()=>_ = DownloadMedia(),"F8"),
+            Cmd("Open Kasa &Player",()=>ShowPlayer(null),"Ctrl+Shift+P"),
+            Cmd("&Convert media...",()=>ShowConverter(null),"Ctrl+Shift+M"));
+        KasaChrome.Group(menu,"&Settings",
+            blockAds,muteAds,restoreTabs,
+            KasaChrome.Separator(),
+            Cmd("Search engine...",ShowSearchPreference),
+            Cmd("Clear browsing data...",()=>_ = ClearBrowsingData(),"Ctrl+Shift+Delete"),
+            Cmd("Extensions...",ShowExtensions,"Ctrl+Shift+X"));
+        KasaChrome.Group(menu,"&Help",Cmd("Browser command guide...",()=>BrowserCommandGuide.Show(this),"F1"));
+
+        // Compact, responsive navigation strip. Every other command lives in the native menus.
+        var toolbar = new TableLayoutPanel { Name="NavigationToolbar", AccessibleName="Navigation toolbar",
+            Dock=DockStyle.Top, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, ColumnCount=6,
+            RowCount=1, Padding=new Padding(8,5,8,5), TabIndex=0 };
+        for(int i=0;i<6;i++) toolbar.ColumnStyles.Add(i==3?new ColumnStyle(SizeType.Percent,100):new ColumnStyle(SizeType.AutoSize));
+        toolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        toolbar.Controls.Add(KasaChrome.Button("Back",GoBack),0,0);
+        toolbar.Controls.Add(KasaChrome.Button("Forward",GoForward),1,0);
+        toolbar.Controls.Add(KasaChrome.Button("Reload",()=>_ = ReloadCurrent()),2,0);
+        address.Dock=DockStyle.Fill; address.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+        address.Margin=new Padding(5,7,5,5); address.MinimumSize=new Size(80,0);
+        toolbar.Controls.Add(address,3,0);
+        toolbar.Controls.Add(KasaChrome.Button("Go",()=>Navigate(address.Text),primary:true),4,0);
+        toolbar.Controls.Add(KasaChrome.Button("New tab",()=>_ = AddTab(null)),5,0);
         var normalFont = toolbar.Font;
         var largeFont = new Font(normalFont.FontFamily, Math.Max(14f, normalFont.Size * 1.4f), normalFont.Style);
         void ApplyControlSize()
         {
             var font = largeControls.Checked ? largeFont : normalFont;
-            toolbar.Font = tabs.Font = status.Font = font;
-            address.Width = largeControls.Checked ? 480 : 420;
-            status.Height = largeControls.Checked ? 44 : 24;
+            toolbar.Font = menu.Font = tabs.Font = status.Font = font;
+            status.Height = largeControls.Checked ? 44 : 26;
         }
         largeControls.CheckedChanged += (_, _) =>
         {
@@ -194,16 +233,13 @@ internal sealed class BrowserWindow : Form
             PersistPreference(LargeControlsPreference, !largeControls.Checked);
         };
         ApplyControlSize();
-        FormClosed += (_, _) => largeFont.Dispose();
+        Disposed += (_, _) => largeFont.Dispose();
         blockAds.Checked = !File.Exists(AdsPreference);
         blockAds.CheckedChanged += (_, _) => PersistPreference(AdsPreference, blockAds.Checked);
-        toolbar.Controls.Add(blockAds);
         muteAds.Checked = File.Exists(MutePreference);
         muteAds.CheckedChanged += (_, _) => PersistPreference(MutePreference, !muteAds.Checked);
-        toolbar.Controls.Add(muteAds);
         repairLabels.Checked = !File.Exists(RepairPreference);
         repairLabels.CheckedChanged += (_, _) => PersistPreference(RepairPreference, repairLabels.Checked);
-        toolbar.Controls.Add(repairLabels);
         restoreTabs.Checked = File.Exists(RestorePreference);
         restoreTabs.Enabled = session.OwnsSession;
         restoreTabs.CheckedChanged += (_, _) =>
@@ -212,16 +248,20 @@ internal sealed class BrowserWindow : Form
             if (restoreTabs.Checked) SaveSession();
             else if (!session.Clear()) status.Text = "Could not remove the saved tabs.";
         };
-        toolbar.Controls.Add(restoreTabs);
-        // Tab follows the visual/insertion order, not the old duplicate toolbar indices.
+        foreach(var toggle in new[]{blockAds,muteAds,repairLabels,restoreTabs,largeControls})
+            toggle.Click+=(_,_)=>Announce(toggle.Text+" "+(toggle.Checked?"on":"off")+".");
         BrowserFocusOrder.AssignToolbarIndices(toolbar);
         tabs.TabIndex = 1;
         status.TabStop = false;
+        status.Padding=new Padding(8,4,8,0);
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
+        Controls.Add(menu);
+        KasaChrome.FollowSystemContrast(this,menu,toolbar,status);
         status.TextChanged += (_, _) => activity.Record(status.Text);
-        MediaDownloads.Completed = path => downloads.Record(path, "");
+        Action<string> downloadCompleted = path => downloads.Record(path, "");
+        MediaDownloads.Completed = downloadCompleted;
         downloads.Changed += (_, say) =>
         {
             // With the downloads list closed, the browser itself says "Download complete" and the like.
@@ -240,7 +280,13 @@ internal sealed class BrowserWindow : Form
             catch (InvalidOperationException) { }
         };
         FormClosing += (_, _) => SaveSession();
-        FormClosed += (_, _) => { activity.SetEnabled(false); closing.Cancel(); session.Dispose(); };
+        FormClosed += (_,_)=>{activity.SetEnabled(false);closing.Cancel();session.Dispose();};
+        Disposed += (_, _) =>
+        {
+            activity.SetEnabled(false);
+            if(MediaDownloads.Completed==downloadCompleted) MediaDownloads.Completed=null;
+            closing.Cancel(); session.Dispose();
+        };
         tabs.SelectedIndexChanged += (_, _) =>
         {
             selectedTabEpoch++;
@@ -298,15 +344,10 @@ internal sealed class BrowserWindow : Form
         };
     }
 
-    private static Button Button(string text, int index, Action action)
-    {
-        var button = new Button { Text = text, AutoSize = true, TabIndex = index };
-        button.Click += (_, _) => action();
-        return button;
-    }
-
     protected override bool ProcessCmdKey(ref Message message, Keys key)
     {
+        if(menuActive || menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.DropDown.Visible)) return base.ProcessCmdKey(ref message,key);
+        if(key==Keys.F10) return KasaChrome.OpenFirst(menu);
         switch (key)
         {
             case Keys.Control | Keys.L: address.Focus(); address.SelectAll(); return true;
@@ -345,13 +386,24 @@ internal sealed class BrowserWindow : Form
             case Keys.F1: BrowserCommandGuide.Show(this); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
-            case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
-            case Keys.Alt | Keys.Right: if (ActiveView?.CanGoForward == true) ActiveView.GoForward(); return true;
+            case Keys.Alt | Keys.Left: GoBack(); return true;
+            case Keys.Alt | Keys.Right: GoForward(); return true;
             case Keys.F5: _ = ReloadCurrent(); return true;
             case Keys.F6: MoveFocusRegion(1); return true;
             case Keys.Shift | Keys.F6: MoveFocusRegion(-1); return true;
         }
         return base.ProcessCmdKey(ref message, key);
+    }
+
+    private void GoBack()
+    {
+        if(ActiveView?.CanGoBack==true)ActiveView.GoBack();
+        else Announce("No previous page.");
+    }
+    private void GoForward()
+    {
+        if(ActiveView?.CanGoForward==true)ActiveView.GoForward();
+        else Announce("No next page.");
     }
 
     private readonly HashSet<string> trustedAnyway = new(StringComparer.OrdinalIgnoreCase);

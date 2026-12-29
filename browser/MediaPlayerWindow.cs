@@ -25,10 +25,15 @@ internal sealed class MediaPlayerWindow : Form
     private readonly WebView2 view = new() { Dock = DockStyle.Fill, AccessibleName = "Video", TabStop = false };
     private readonly TextBox now = new() { ReadOnly = true, AccessibleName = "Now playing", TabIndex = 0 };
     private readonly ListBox playlist = new() { AccessibleName = "Playlist", IntegralHeight = false, TabIndex = 1 };
-    private readonly CheckBox repeat = new() { Text = "&Repeat (R)", AutoSize = true };
-    private readonly CheckBox shuffle = new() { Text = "S&huffle (H)", AutoSize = true };
-    private readonly CheckBox readSubtitles = new() { Text = "Read &subtitles aloud (S)", AutoSize = true };
-    private readonly CheckBox duck = new() { Text = "Lower the volume while I press keys", AutoSize = true, Checked = true };
+    private readonly ToolStripMenuItem repeat = KasaChrome.Toggle("Repeat", false);
+    private readonly ToolStripMenuItem shuffle = KasaChrome.Toggle("Shuffle", false);
+    private readonly ToolStripMenuItem readSubtitles = KasaChrome.Toggle("Read subtitles aloud", false);
+    private readonly ToolStripMenuItem duck = KasaChrome.Toggle("Lower volume for speech and keys", true);
+    private readonly MenuStrip menu;
+    private bool menuActive;
+    private readonly Label timeline = new() { Text="00:00 / 00:00 · Volume 100%", AutoSize=true,
+        AccessibleName="Playback time and volume", TabStop=false, Margin=new Padding(8,10,0,0) };
+    private readonly Button playButton;
     private readonly System.Windows.Forms.Timer clock = new() { Interval = 250 };
     private readonly TextBox caption = new() { ReadOnly = true, Multiline = true, Height = 44, AccessibleName = "Current caption or audio description" };
     private readonly CancellationTokenSource lifetime = new();
@@ -67,41 +72,109 @@ internal sealed class MediaPlayerWindow : Form
         ClientSize = new Size(1000, 700);
         StartPosition = FormStartPosition.CenterParent;
         KeyPreview = true;
-        var left = new TableLayoutPanel { Dock = DockStyle.Left, Width = 360, ColumnCount = 1, Padding = new Padding(6), AutoScroll = true };
-        left.Controls.Add(new Label { Text = "Now playing:", AutoSize = true });
-        now.Width = 340;
-        left.Controls.Add(now);
-        left.Controls.Add(new Label { Text = "&Playlist (Enter plays):", AutoSize = true });
-        playlist.Size = new Size(340, 220);
-        left.Controls.Add(playlist);
-        left.Controls.Add(new Label { Text = "Current caption or audio description:", AutoSize = true });
-        caption.Width = 340;
-        left.Controls.Add(caption);
-        var buttons = new FlowLayoutPanel { AutoSize = true, Width = 340 };
-        foreach (var (text, action) in new (string, Action)[]
-                 {
-                     ("&Add files...", AddFiles), ("Play or pa&use (Space)", PlayPause), ("S&top", Stop),
-                     ("&Go to time... (Ctrl+G)", GoToTime), ("&Bookmark (Ctrl+B)", AddBookmark),
-                     ("Boo&kmarks (Ctrl+Shift+B)", ShowBookmarks), ("&Transcript (Ctrl+T)", ShowTranscript),
-                     ("Load caption or description file (Ctrl+Shift+C)", LoadCaptionFile),
-                     ("Read embedded captions (Ctrl+Shift+S)", () => _ = ReadOrGenerateCaptions(false)),
-                     ("Generate speech captions", () => _ = ReadOrGenerateCaptions(true)),
-                     ("Cancel caption task", () => captionWork?.Cancel()),
-                     ("Save captions or descriptions", SaveCaptions),
-                     ("Save current video frame for description", () => _ = SaveVideoFrame()),
-                     ("Convert media (Ctrl+Shift+M)", ShowConverter),
-                     ("Sound settings (Ctrl+Shift+E)", () => _ = ShowSoundSettings()),
-                     ("Keyboard help (F1)", ShowHelp),
-                 })
-        {
-            var b = new Button { Text = text, AutoSize = true };
-            b.Click += (_, _) => action();
-            buttons.Controls.Add(b);
-        }
-        left.Controls.Add(buttons);
-        foreach (var box in new[] { repeat, shuffle, readSubtitles, duck }) left.Controls.Add(box);
-        Controls.Add(view);
-        Controls.Add(left);
+        MinimumSize = new Size(690, 470);
+        menu=KasaChrome.Menu(this,"Kasa Player application menu");
+        menu.MenuActivate+=(_,_)=>menuActive=true;
+        menu.MenuDeactivate+=(_,_)=>menuActive=false;
+        ToolStripMenuItem Cmd(string title,Action action,string keys="")=>KasaChrome.Command(title,action,keys);
+        KasaChrome.Group(menu,"&File",
+            Cmd("&Add files...",AddFiles,"Ctrl+O"),
+            Cmd("&Remove selected file",RemoveSelected,"Delete (playlist)"),
+            Cmd("&Convert media...",ShowConverter,"Ctrl+Shift+M"),
+            KasaChrome.Separator(),Cmd("E&xit",Close,"Alt+F4"));
+        KasaChrome.Group(menu,"&Playback",
+            Cmd("Play or &pause",PlayPause,"Space"),
+            Cmd("&Stop",Stop),
+            Cmd("&Previous track",()=>_ = Next(step:-1),"P"),
+            Cmd("&Next track",()=>_ = Next(),"N"),
+            KasaChrome.Separator(),
+            Cmd("Seek backward 5 seconds",()=>Seek(-5),"Left"),
+            Cmd("Seek forward 5 seconds",()=>Seek(5),"Right"),
+            Cmd("Seek backward 30 seconds",()=>Seek(-30),"Ctrl+Left"),
+            Cmd("Seek forward 30 seconds",()=>Seek(30),"Ctrl+Right"),
+            Cmd("&Go to time...",GoToTime,"Ctrl+G"),
+            Cmd("Report time",ReportTime,"T"),
+            KasaChrome.Separator(),
+            Cmd("Slower playback",()=>Speed(-1),"["),
+            Cmd("Faster playback",()=>Speed(1),"]"),
+            repeat,shuffle);
+        KasaChrome.Group(menu,"&Sound",
+            Cmd("Sound settings...",()=>_ = ShowSoundSettings(),"Ctrl+Shift+E"),
+            Cmd("Volume up",()=>Volume(.1),"Ctrl+Up"),
+            Cmd("Volume down",()=>Volume(-.1),"Ctrl+Down"),
+            duck);
+        KasaChrome.Group(menu,"&Captions",
+            readSubtitles,
+            Cmd("&Transcript...",ShowTranscript,"Ctrl+T"),
+            Cmd("Load caption or description file...",LoadCaptionFile,"Ctrl+Shift+C"),
+            Cmd("Read embedded captions",()=>_ = ReadOrGenerateCaptions(false),"Ctrl+Shift+S"),
+            Cmd("Generate speech captions",()=>_ = ReadOrGenerateCaptions(true)),
+            Cmd("Cancel caption task",()=>captionWork?.Cancel()),
+            Cmd("Save captions or descriptions...",SaveCaptions),
+            Cmd("Save current video frame for description...",()=>_ = SaveVideoFrame()));
+        KasaChrome.Group(menu,"&Bookmarks",
+            Cmd("Add bookmark...",AddBookmark,"Ctrl+B"),
+            Cmd("Review bookmarks...",ShowBookmarks,"Ctrl+Shift+B"));
+        KasaChrome.Group(menu,"&Help",
+            Cmd("Keyboard help...",ShowHelp,"F1"),
+            Cmd("Next focus region",()=>FocusRegion(1),"F6"),
+            Cmd("Previous focus region",()=>FocusRegion(-1),"Shift+F6"));
+        repeat.Click+=(_,_)=>Say(repeat.Checked?"Repeat on.":"Repeat off.");
+        shuffle.Click+=(_,_)=>Say(shuffle.Checked?"Shuffle on.":"Shuffle off.");
+        readSubtitles.Click+=(_,_)=>{lastCue="";lastCueIndex=-1;Say(readSubtitles.Checked?"Subtitles read aloud.":"Subtitles silent.");};
+        duck.Click+=(_,_)=>{appliedVolume=-1;Say(duck.Checked?"Speech ducking on.":"Speech ducking off.");};
+
+        // Content first: a generous video surface, a dedicated playlist, and one transport row.
+        var root=new TableLayoutPanel { Name="PlayerWorkspace", AccessibleName="Player workspace",
+            Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(10,6,10,8) };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var header=new TableLayoutPanel { Dock=DockStyle.Top,ColumnCount=1,RowCount=2,AutoSize=true,
+            AutoSizeMode=AutoSizeMode.GrowAndShrink,TabIndex=0 };
+        header.Controls.Add(KasaChrome.Heading("Now playing"),0,0);
+        now.Dock=DockStyle.Fill; now.Text="No file loaded. Use File, Add files.";
+        header.Controls.Add(now,0,1);
+        root.Controls.Add(header,0,0);
+
+        var body=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,TabIndex=1 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,68));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        var videoPanel=new Panel { Dock=DockStyle.Fill,BackColor=Color.Black,Margin=new Padding(3,6,6,3),TabStop=false };
+        videoPanel.Controls.Add(view);
+        body.Controls.Add(videoPanel,0,0);
+        var queue=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(5,0,0,0),TabIndex=0 };
+        queue.RowStyles.Add(new RowStyle(SizeType.AutoSize)); queue.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        queue.Controls.Add(KasaChrome.Heading("Playlist"),0,0);
+        playlist.Dock=DockStyle.Fill; playlist.HorizontalScrollbar=true; playlist.TabIndex=0;
+        playlist.AccessibleDescription="Use Up or Down to select a file, Enter to play it, or Delete to remove it.";
+        queue.Controls.Add(playlist,0,1); body.Controls.Add(queue,1,0);
+        root.Controls.Add(body,0,1);
+
+        var captionPanel=new TableLayoutPanel { Dock=DockStyle.Top,ColumnCount=1,RowCount=2,AutoSize=true,
+            AutoSizeMode=AutoSizeMode.GrowAndShrink,TabIndex=2 };
+        captionPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        captionPanel.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        captionPanel.Controls.Add(KasaChrome.Heading("Current caption or audio description"),0,0);
+        caption.Dock=DockStyle.Fill; caption.Height=42; caption.ScrollBars=ScrollBars.Vertical; caption.TabIndex=0;
+        captionPanel.Controls.Add(caption,0,1); root.Controls.Add(captionPanel,0,2);
+
+        var transport=new FlowLayoutPanel { Name="PlaybackToolbar",AccessibleName="Playback controls",Dock=DockStyle.Top,
+            AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=true,TabIndex=3,Padding=new Padding(0,5,0,0) };
+        transport.Controls.Add(KasaChrome.Button("Previous",()=>_ = Next(step:-1)));
+        playButton=KasaChrome.Button("Play / pause",PlayPause,primary:true);
+        transport.Controls.Add(playButton);
+        transport.Controls.Add(KasaChrome.Button("Next",()=>_ = Next()));
+        transport.Controls.Add(KasaChrome.Button("Stop",Stop));
+        transport.Controls.Add(timeline);
+        BrowserFocusOrder.AssignToolbarIndices(transport);
+        root.Controls.Add(transport,0,3);
+        Controls.Add(root);
+        Controls.Add(menu);
+        KasaChrome.FollowSystemContrast(this,menu,header,captionPanel,queue,transport);
         playlist.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter && playlist.SelectedIndex >= 0) { _ = Load(playlist.SelectedIndex, true); e.Handled = e.SuppressKeyPress = true; }
@@ -189,6 +262,21 @@ internal sealed class MediaPlayerWindow : Form
 
     private Task<string> Js(string script) => view.CoreWebView2?.ExecuteScriptAsync(script) ?? Task.FromResult("null");
 
+    private void ReportTime() => Say(current<0?"Nothing is playing.":$"{Speak(position)} of {Speak(duration)}.");
+
+    private void FocusRegion(int step)
+    {
+        Control[] regions=[now,playlist,caption,playButton];
+        int start=Array.FindIndex(regions,c=>c.ContainsFocus);
+        if(playButton.Parent?.ContainsFocus==true) start=3;
+        if(start<0) start=step>0?-1:0;
+        for(int i=1;i<=regions.Length;i++)
+        {
+            int n=(start+(step<0?-i:i)+regions.Length)%regions.Length;
+            if(regions[n].CanFocus && regions[n].Focus()) return;
+        }
+    }
+
     private void Say(string text) =>
         now.AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.Other,
             AutomationNotificationProcessing.ImportantMostRecent, text);
@@ -199,7 +287,7 @@ internal sealed class MediaPlayerWindow : Form
         foreach (string p in paths) AddPath(p);
         int added = files.Count - before;
         if (added > 0) Say(added == 1 ? "1 file added to the playlist." : $"{added} files added to the playlist.");
-        if (current < 0 && files.Count > 0 && ready) _ = Load(before, true);
+        if (current < 0 && added > 0 && ready) _ = Load(before, true);
     }
 
     private void AddPath(string path)
@@ -228,7 +316,7 @@ internal sealed class MediaPlayerWindow : Form
     {
         int i = playlist.SelectedIndex;
         if (i < 0) return;
-        if (i == current) { Stop(); current = -1; loadVersion++; loading = false; captionWork?.Cancel(); caption.Text = ""; _ = Js("m.pause(); m.removeAttribute(\"src\"); m.load()"); mediaSource?.Clear(); }
+        if (i == current) { Stop(); current = -1; loadVersion++; loading = false; captionWork?.Cancel(); caption.Text = ""; now.Text="No file loaded."; UpdateTimeline(); _ = Js("m.pause(); m.removeAttribute(\"src\"); m.load()"); mediaSource?.Clear(); }
         else if (i < current) current--;
         files.RemoveAt(i);
         playlist.Items.RemoveAt(i);
@@ -246,6 +334,7 @@ internal sealed class MediaPlayerWindow : Form
         current = index;
         playlist.SelectedIndex = index;
         string path = files[index];
+        now.Text=Path.GetFileName(path)+", loading";
         string url = new Uri(path).AbsoluteUri;
         cues = ReadSubtitles(path);
         lastCue = ""; lastCueIndex = -1; caption.Clear();
@@ -408,7 +497,7 @@ internal sealed class MediaPlayerWindow : Form
         if (s["err"] is double err && err > 0)
         {
             Say($"{Path.GetFileName(files[current])} could not be played. Convert it to MP4 or MP3 with Convert media.");
-            current = -1; caption.Clear();
+            current = -1; paused=true; now.Text="This media could not be played."; caption.Clear(); UpdateTimeline();
             return;
         }
         if (enhancedPage)
@@ -420,7 +509,9 @@ internal sealed class MediaPlayerWindow : Form
             !string.Equals(source.LocalPath, Path.GetFullPath(files[current]), StringComparison.OrdinalIgnoreCase)) return;
         string state = paused ? "paused" : "playing";
         string speed = speedIndex == 2 ? "" : $", speed {Speeds[speedIndex]:0.##}";
-        now.Text = $"{Path.GetFileName(files[current])}, {MediaConverter.Clock(position)} of {MediaConverter.Clock(duration)}, {state}{speed}";
+        string title=$"{Path.GetFileName(files[current])}, {state}{speed}";
+        if(now.Text!=title) now.Text=title; // no caret/value churn once per clock tick
+        UpdateTimeline();
         double effectiveVolume = duck.Checked && DateTime.Now < duckUntil ? volume * 0.3 : volume;
         if (Math.Abs(effectiveVolume - appliedVolume) > 0.001)
         {
@@ -451,7 +542,7 @@ internal sealed class MediaPlayerWindow : Form
         if (auto && repeat.Checked && files.Count == 1) next = current;
         else if (shuffle.Checked && files.Count > 1) { do next = random.Next(files.Count); while (next == current); }
         else next = current + step;
-        if (next >= files.Count) { if (!repeat.Checked) { Remember(); Say("End of the playlist."); current = -1; caption.Clear(); return; } next = 0; }
+        if (next >= files.Count) { if (!repeat.Checked) { Remember(); Say("End of the playlist."); current = -1; paused=true; now.Text="End of the playlist."; caption.Clear(); UpdateTimeline(); return; } next = 0; }
         if (next < 0) next = repeat.Checked ? files.Count - 1 : 0;
         if (auto && saved.ContainsKey(files[next])) saved[files[next]] = (0, saved[files[next]].Marks);
         await Load(next, true);
@@ -480,7 +571,7 @@ internal sealed class MediaPlayerWindow : Form
     {
         if (current < 0) return;
         _ = Js("m.pause(); m.currentTime = 0");
-        position = 0;
+        position = 0; paused=true; requestedPlay=false; UpdateTimeline();
         Remember();
         Say("Stopped.");
     }
@@ -502,11 +593,18 @@ internal sealed class MediaPlayerWindow : Form
         Say(speedIndex == 2 ? "Normal speed." : $"Speed {Speeds[speedIndex]:0.##}.");
     }
 
+    private void UpdateTimeline()
+    {
+        string label=$"{MediaConverter.Clock(current<0?0:position)} / {MediaConverter.Clock(current<0?0:duration)} · Volume {(int)Math.Round(volume*100)}%";
+        if(timeline.Text!=label)timeline.Text=label;
+    }
+
     private void Volume(double step)
     {
         volume = Math.Round(Math.Max(0, Math.Min(1, volume + step)), 2);
         appliedVolume = -1;
         _ = SetOutput(duck.Checked && DateTime.Now < duckUntil ? volume * 0.3 : volume);
+        UpdateTimeline();
         Say($"Volume {(int)Math.Round(volume * 100)} percent.");
     }
 
@@ -580,6 +678,8 @@ internal sealed class MediaPlayerWindow : Form
             "Control Shift S extracts the first embedded text subtitle track. Control T reviews or seeks through captions. " +
             "Generate speech captions uses installed Windows speech recognition locally; it does not describe visual scenes. " +
             "Save current video frame creates a local PNG you can describe with Kasa from File Explorer. " +
+            "Alt or F10 opens the native application menus. Arrow keys explore menus and Escape dismisses a menu. " +
+            "F6 and Shift F6 move among now playing, playlist, caption and transport; Tab explores controls. " +
             "Control Shift E opens sound settings: original or enhanced stereo, equalizer, balance and mono. " +
             "Control Shift M opens the converter. Tab moves between controls, Escape closes.", "Kasa Player keyboard help");
     }
@@ -883,19 +983,25 @@ internal sealed class MediaPlayerWindow : Form
     {
         Control focused = this;
         while (focused.Controls.Cast<Control>().FirstOrDefault(c => c.ContainsFocus) is { } child) focused = child;
+        if(menuActive || menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.DropDown.Visible))
+            return base.ProcessCmdKey(ref message,key);
+        if(key==Keys.F10)return KasaChrome.OpenFirst(menu);
         if (focused is TextBox { ReadOnly: false }) return base.ProcessCmdKey(ref message, key);
         if (duck.Checked && current >= 0) duckUntil = DateTime.Now.AddSeconds(1.5);
         switch (key)
         {
             case Keys.Space when focused is not Button and not CheckBox: PlayPause(); return true;
-            case Keys.Left when focused is not TextBox: Seek(-5); return true;
-            case Keys.Right when ActiveControl is not TextBox: Seek(5); return true;
+            case Keys.Left when focused is not TextBox and not Button: Seek(-5); return true;
+            case Keys.Right when focused is not TextBox and not Button: Seek(5); return true;
             case Keys.Control | Keys.Left: Seek(-30); return true;
             case Keys.Control | Keys.Right: Seek(30); return true;
             case Keys.Control | Keys.Up: Volume(0.1); return true;
             case Keys.Control | Keys.Down: Volume(-0.1); return true;
             case Keys.OemOpenBrackets: Speed(-1); return true;
             case Keys.OemCloseBrackets: Speed(1); return true;
+            case Keys.Control | Keys.O: AddFiles(); return true;
+            case Keys.F6: FocusRegion(1); return true;
+            case Keys.Shift | Keys.F6: FocusRegion(-1); return true;
             case Keys.Control | Keys.G: GoToTime(); return true;
             case Keys.Control | Keys.B: AddBookmark(); return true;
             case Keys.Control | Keys.Shift | Keys.B: ShowBookmarks(); return true;
@@ -905,7 +1011,7 @@ internal sealed class MediaPlayerWindow : Form
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(); return true;
             case Keys.Control | Keys.Shift | Keys.E: _ = ShowSoundSettings(); return true;
             case Keys.F1: ShowHelp(); return true;
-            case Keys.T: Say(current < 0 ? "Nothing is playing." : $"{Speak(position)} of {Speak(duration)}."); return true;
+            case Keys.T: ReportTime(); return true;
             case Keys.N: _ = Next(); return true;
             case Keys.P: _ = Next(step: -1); return true;
             case Keys.R: repeat.Checked = !repeat.Checked; Say(repeat.Checked ? "Repeat on." : "Repeat off."); return true;
