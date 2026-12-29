@@ -34,3 +34,11 @@ def test_pronunciation_dictionary_and_rules():
 def test_empty_text_is_silent():
     assert len(synthesize("")) == 0
     assert len(synthesize("...")) == 0
+
+
+def test_british_english():
+    from kasa_labs.accents import to_british
+    assert to_british("car", pronounce("car")) == ["K", "AAB1"]
+    assert to_british("hot", pronounce("hot"))[1] == "OH1"
+    assert to_british("very", pronounce("very")) == ["V", "EH1", "R", "IY0"]   # r before a vowel stays
+    assert len(synthesize("Can you hear the difference?", Voice(accent="uk"))) > 0

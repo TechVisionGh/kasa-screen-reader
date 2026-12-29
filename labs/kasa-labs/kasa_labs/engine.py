@@ -15,10 +15,10 @@ IDX = {n: i for i, n in enumerate(NAMES)}
 FRAME_MS = 5
 
 #: Tuned by recognizer tests (tune.py). dB values: 60 = full.
-T = {"av_unstressed": 59.0,
-     "av_liquid": 57.0,
-     "av_nasal": 58.0,
-     "ah_h": 56.0,
+T = {"av_unstressed": 60.0,
+     "av_liquid": 54.0,
+     "av_nasal": 61.0,
+     "ah_h": 52.0,
      "av_vfric": 47,
      "closure_max": 70.0,
      "av_bar": 42,
@@ -33,7 +33,8 @@ T = {"av_unstressed": 59.0,
      "fric_db": -3.0,
      "dur": 1.0,
      "bright": 0.0,
-     "gain": 1.0}
+     "gain": 0.8,
+     "av_stressed": 63.0}
 
 
 @dataclass
@@ -44,9 +45,12 @@ class Voice:
     sample_rate: int = 22050
     oq: float = 0.55          # open quotient: lower = brighter, buzzier
     tilt: float = 0.0         # dB of extra roll-off: higher = softer
-    breath: float = 0.0       # aspiration added to voicing, dB (0 = none)
+    breath: float = 52.0      # breath noise in the voice, dB (0 = none): softens the buzz
     f_scale: float = 1.0      # formant scale: 1.0 adult male, ~1.15 adult female
     gain: float = 1.0
+    jitter: float = 0.01      # period-to-period pitch wobble (1%)
+    shimmer: float = 0.08     # period-to-period loudness wobble
+    accent: str = "us"        # "us" American English, "uk" British English
 
 
 @dataclass
@@ -60,20 +64,50 @@ class Seg:
     pause: float = 0.0        # ms of silence after (phrase boundaries)
 
 
-def _segments(text: str) -> List[Seg]:
+# Function words are said weakly in running speech: no accent, reduced vowels, shorter. Saying every word with
+# full stress is the main reason synthetic speech sounds robotic.
+FUNCTION = set("""a an the and or but nor so yet of to in on at by for from with as into onto upon about than
+that this these those is am are was were be been being has have had do does did will would shall should can could
+may might must it its he him his she her they them their we us our you your i me my mine not no if then there
+here what which who whom whose when where how up out off over""".split())
+WEAK = {"the": "DH AH0", "a": "AH0", "an": "AH0 N", "and": "AH0 N D", "of": "AH0 V", "to": "T AH0",
+        "for": "F ER0", "from": "F R AH0 M", "at": "AH0 T", "as": "AH0 Z", "can": "K AH0 N", "was": "W AH0 Z",
+        "are": "ER0", "but": "B AH0 T", "than": "DH AH0 N", "that": "DH AH0 T", "them": "DH AH0 M",
+        "her": "HH ER0", "your": "Y ER0", "you": "Y UW0", "some": "S AH0 M", "has": "HH AH0 Z", "have": "HH AH0 V",
+        "had": "HH AH0 D", "do": "D UW0", "does": "D AH0 Z", "is": "IH0 Z", "or": "ER0", "were": "W ER0",
+        "been": "B IH0 N", "will": "W AH0 L", "would": "W AH0 D", "could": "K AH0 D", "should": "SH AH0 D"}
+
+
+def _segments(text: str, accent: str = "us") -> List[Seg]:
     segs: List[Seg] = []
     for words, ending in phrases(text):
-        for w in words:
-            pr = pronounce(w)
+        phrase_start = len(segs)
+        content = [i for i, w in enumerate(words) if w not in FUNCTION]
+        for wi, w in enumerate(words):
+            func = w in FUNCTION and len(words) > 1
+            # A weak form, unless the word ends the phrase ("what are you looking at?") or is alone.
+            pr = WEAK[w].split() if func and w in WEAK and wi < len(words) - 1 else pronounce(w)
+            if accent == "uk":
+                from .accents import to_british
+                pr = to_british(w, pr)
+            first = len(segs)
             for p in pr:
                 base = p.rstrip("012")
                 if base not in PHONES:
                     continue
                 stress = int(p[-1]) if p[-1].isdigit() else -1
-                segs.append(Seg(base, PHONES[base], stress))
-            if segs:
+                if func and stress > 0:
+                    stress = 2
+                seg = Seg(base, PHONES[base], stress)
+                seg.func = func
+                seg.accent = 0
+                if stress == 1 and not func:
+                    # Nuclear accent on the last content word of the phrase, lighter ones before it.
+                    seg.accent = 2 if (content and wi == content[-1]) else 1
+                segs.append(seg)
+            if len(segs) > first:
                 segs[-1].word_end = True
-        if segs:
+        if len(segs) > phrase_start:
             segs[-1].phrase_end = True
             segs[-1].pause = {",": 180, ".": 350, "?": 350, "!": 350}[ending]
             segs[-1].ending = ending
@@ -87,6 +121,8 @@ def _durations(segs: List[Seg], rate: float) -> None:
         nxt = segs[i + 1] if i + 1 < len(segs) else None
         prv = segs[i - 1] if i > 0 else None
         syll = s.phone.kind in SYLLABIC
+        if getattr(s, "func", False):
+            k *= 0.75
         # Phrase-final lengthening of the last syllable's vowel and its coda.
         tail_final = any(t.phrase_end for t in segs[i:i + 4]) and not any(
             t.phone.kind in SYLLABIC for t in segs[i + 1:i + 1 + next((j for j, t in enumerate(segs[i + 1:i + 5]) if t.phrase_end), 0) + 1])
@@ -158,7 +194,7 @@ def _tracks(segs: List[Seg], v: Voice) -> np.ndarray:
         fr = base.copy()
         nv = _next_vowel(segs, i)
         if p.kind in (VOWEL, DIPH):
-            fr[IDX["AV"]] = 60 if s.stress != 0 else T["av_unstressed"]
+            fr[IDX["AV"]] = T["av_stressed"] if s.stress != 0 else T["av_unstressed"]
             if v.breath:
                 fr[IDX["AH"]] = v.breath
             if p.kind == DIPH:
@@ -363,7 +399,7 @@ def _pitch(m: np.ndarray, marks: List[int], segs: List[Seg], v: Voice) -> None:
         f0[a:b + 1] = line
         # Accents on primary-stressed vowels.
         stressed = [k for k in range(a, b + 1) if marks[k] >= 0 and segs[marks[k]].phone.kind in SYLLABIC
-                    and segs[marks[k]].stress == 1]
+                    and getattr(segs[marks[k]], "accent", 0) > 0]
         groups = []
         for k in stressed:
             if groups and k == groups[-1][-1] + 1 and marks[k] == marks[groups[-1][-1]]:
@@ -371,7 +407,8 @@ def _pitch(m: np.ndarray, marks: List[int], segs: List[Seg], v: Voice) -> None:
             else:
                 groups.append([k])
         for gi, g in enumerate(groups):
-            amp = (18 if gi == 0 else 12) * v.pitch_range
+            nuclear = getattr(segs[marks[g[0]]], "accent", 1) == 2
+            amp = (22 if nuclear else (16 if gi == 0 else 10)) * v.pitch_range
             mid = g[0] + len(g) // 3
             for k in range(max(a, g[0] - 6), min(b, g[-1] + 8) + 1):
                 d = (k - mid) / max(3, len(g))
@@ -384,6 +421,16 @@ def _pitch(m: np.ndarray, marks: List[int], segs: List[Seg], v: Voice) -> None:
             tail = max(a, b - 20)
             for k in range(tail, b + 1):
                 f0[k] -= (k - tail) / 20.0 * 14 * v.pitch_range
+    # Microprosody: pitch starts a little higher after a voiceless consonant and a little lower after a voiced
+    # one, then settles over about 60 ms, as in human speech.
+    for k in range(1, n):
+        if marks[k] >= 0 and marks[k] != marks[k - 1] and segs[marks[k]].phone.kind in SYLLABIC:
+            prev = next((segs[marks[j]] for j in range(k - 1, max(0, k - 30), -1) if marks[j] >= 0), None)
+            if prev is not None and prev.phone.kind in (STOP, FRIC, AFFRIC, ASPIR):
+                bump = 10.0 if not prev.phone.voiced else -6.0
+                for j in range(12):
+                    if k + j < n:
+                        f0[k + j] += bump * (1 - j / 12) * v.pitch_range
     voiced = (m[:, IDX["AV"]] > 0)
     f0 = np.convolve(np.pad(f0, 4, mode="edge"), np.ones(9) / 9, mode="valid")
     m[:, IDX["F0"]] = np.where(voiced | (m[:, IDX["AH"]] > 0), f0, 0.0)
@@ -402,14 +449,15 @@ def _load():
             from . import build  # noqa: F401  (compiles on first use)
         _lib = ctypes.CDLL(os.path.join(here, name))
         _lib.kasa_render.argtypes = [ctypes.POINTER(ctypes.c_double), ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                     ctypes.c_double, ctypes.c_double, ctypes.POINTER(ctypes.c_int16)]
+                                     ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+                                     ctypes.POINTER(ctypes.c_int16)]
         _lib.kasa_render.restype = ctypes.c_int
     return _lib
 
 
 def synthesize(text: str, voice: Optional[Voice] = None) -> np.ndarray:
     v = voice or Voice()
-    segs = _segments(text)
+    segs = _segments(text, v.accent)
     if not segs:
         return np.zeros(0, dtype=np.int16)
     _durations(segs, v.rate)
@@ -421,7 +469,7 @@ def synthesize(text: str, voice: Optional[Voice] = None) -> np.ndarray:
     out = np.zeros(len(m) * frame_len, dtype=np.int16)
     lib = _load()
     n = lib.kasa_render(m.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(m), frame_len, v.sample_rate,
-                        v.gain * T["gain"], T["bright"], out.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)))
+                        v.gain * T["gain"], T["bright"], v.jitter, v.shimmer, out.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)))
     return out[:n]
 
 

@@ -49,8 +49,13 @@ static inline double noise(void) {  /* uniform-ish, zero mean, then summed for a
 
 /* Renders nframes frames of frame_len samples each into out (nframes * frame_len samples).
  * Returns the number of samples written. gain scales the whole output. */
-int kasa_render(const double *frames, int nframes, int frame_len, int sr, double gain, double bright, int16_t *out) {
-    Reson r1 = {0}, r2 = {0}, r3 = {0}, r4 = {0}, r5 = {0}, rnp = {0}, rnz = {0};
+int kasa_render(const double *frames, int nframes, int frame_len, int sr, double gain, double bright,
+                double jitter, double shimmer, int16_t *out) {
+    Reson r1 = {0}, r2 = {0}, r3 = {0}, r4 = {0}, r5 = {0}, r6 = {0}, r7 = {0}, rnp = {0}, rnz = {0};
+    /* Higher vocal tract resonances. Five formants alone make 22 kHz speech dull: real voices have a
+     * resonance about every 1000 Hz, and without them nothing is left above 4 kHz. */
+    reson_set(&r6, 4950.0, 600.0, sr); reson_set(&r7, 5900.0, 900.0, sr);
+    int hi = sr > 16000;
     Reson p1 = {0}, p2 = {0}, p3 = {0}, p4 = {0}, p5 = {0}, p6 = {0};
     double tilt_y = 0.0, last_noise = 0.0, prev_out = 0.0, dc_x = 0.0, dc_y = 0.0;
     double phase = 0.0;          /* position in the current glottal period, 0..1 */
@@ -77,7 +82,13 @@ int kasa_render(const double *frames, int nframes, int frame_len, int sr, double
             /* Voicing: KLGLOTT88 flow derivative, u'(t) = 2at - 3bt^2 in the open phase. */
             double voice = 0.0;
             if (f0 > 20.0) {
-                if (phase == 0.0 || t0 <= 0.0) { t0 = sr / f0; oq = cur[2]; av_period = db_amp(cur[1]); }
+                if (phase == 0.0 || t0 <= 0.0) {
+                    /* A human voice is never perfectly periodic: small random changes in each period's length
+                     * (jitter) and loudness (shimmer) are much of what makes it sound alive. */
+                    double j = noise() * 0.5, sh = noise() * 0.5;
+                    t0 = sr / (f0 * (1.0 + jitter * j)); oq = cur[2];
+                    av_period = db_amp(cur[1]) * (1.0 + shimmer * sh);
+                }
                 double t = phase * t0, te = oq * t0;
                 if (t < te) {
                     double x = t / te;
@@ -95,6 +106,7 @@ int kasa_render(const double *frames, int nframes, int frame_len, int sr, double
             double asp = 3.0 * flt_noise * db_amp(cur[4]) * ((f0 > 20.0 && phase > oq) ? 0.5 : 1.0);
             double cascade_in = voice + asp;
             double c = anti(&rnz, reson(&rnp, cascade_in));
+            if (hi) c = reson(&r7, reson(&r6, c));
             c = reson(&r1, reson(&r2, reson(&r3, reson(&r4, reson(&r5, c)))));
             /* Parallel branch: frication (and a little voicing for voiced fricatives), alternating signs. */
             double fr = flt_noise * db_amp(cur[5]);
@@ -111,7 +123,9 @@ int kasa_render(const double *frames, int nframes, int frame_len, int sr, double
             double rad = y - bright * prev_out; prev_out = y;  /* partial radiation: brightness */
             dc_y = rad - dc_x + 0.995 * dc_y; dc_x = rad;
             double s = dc_y * gain * 2500.0;
-            if (s > 32767.0) s = 32767.0; else if (s < -32768.0) s = -32768.0;
+            /* Soft limit above 24000 instead of hard clipping, which crackles. */
+            if (s > 24000.0) s = 24000.0 + 8767.0 * tanh((s - 24000.0) / 8767.0);
+            else if (s < -24000.0) s = -24000.0 - 8767.0 * tanh((-s - 24000.0) / 8767.0);
             out[n++] = (int16_t)s;
             for (int k = 0; k < NPARAM; k++) cur[k] += step[k];
         }

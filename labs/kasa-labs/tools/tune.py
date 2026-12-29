@@ -1,4 +1,5 @@
 """Coordinate search on engine.T (and phoneme values via hooks), objective = recognizer log probability."""
+import sys as _s, os as _o; _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), ".."))
 import json, sys, time, os
 from kasa_labs import engine
 from score import score
