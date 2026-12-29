@@ -1125,3 +1125,7 @@ Kasa now comes with Eloquence, in US and British English and eight other languag
 ## 0.57.32 (29 December 2026)
 
 Eloquent is the new name in Kasa for the third-party Eloquence engine. It handles hidden control characters and PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and recover failed audio outputs. Existing voice settings are preserved.
+
+## 0.57.33 (29 December 2026)
+
+Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.

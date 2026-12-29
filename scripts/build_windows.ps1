@@ -249,7 +249,7 @@ if (-not $SkipInstaller) {
                 $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
                 if ($smoke.ExitCode -ne 0) { throw "Silent installer test returned $($smoke.ExitCode)." }
                 $output = Get-Content -LiteralPath $updateLog -Raw
-                if ($output -notmatch 'Kasa update speech: Installing[.]' -or
+                if ($output -notmatch 'Kasa update speech: Installing Kasa update[.]' -or
                     $output -notmatch 'Kasa update progress: [1-9]0 percent' -or
                     $output -notmatch 'Kasa update progress: 100 percent' -or
                     $output -notmatch 'Kasa update speech: Kasa update installed[.]') {

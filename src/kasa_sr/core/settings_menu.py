@@ -6,20 +6,17 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-# Settings in categories, like NVDA's settings dialog (General, Speech, Keyboard, Browse mode ...). The window
-# shows the categories as a list on the left and each one's check boxes on the right (Ctrl+Tab moves between
-# them). (setting name, label) pairs; booleans are switched on and off.
+# Kasa's own categories: everyday settings first; application tools and help live in the menu bar.
+# (setting name, label) pairs; persisted keys stay unchanged when moving between pages.
 CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
     ("General", [
         ("start_at_sign_in", "Start Kasa when I sign in to Windows"),
         ("check_updates", "Look for updates (always asks before installing)"),
         ("beta_updates", "Get test versions (beta) before everyone else"),
-        ("payment_check", "Read the amount and number before Send or Pay"),
         ("sleep_for_other_readers", "Sleep while NVDA, JAWS or Narrator is running"),
         ("announce_admin_windows", "Say when a window runs as administrator and Kasa cannot read it"),
         ("startup_sound", "Play a sound when Kasa starts and stops"),
         ("speak_on_unlock", "Say Kasa is ready after you unlock the computer"),
-        ("share_diagnostics", "Share a health summary with the Kasa team"),
     ]),
     ("Speech", [
         ("say_cap_before_capitals", "Say cap before capital letters"),
@@ -27,26 +24,28 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("speak_emoji", "Read emoji by name"),
         ("speech_gaps", "Short pause between name, role and state"),
         ("interrupt_on_navigation", "Stop speech when you press a navigation key"),
+    ]),
+    ("Audio and headset", [
+        ("audio_device_alerts", "Announce audio output connections and disconnections"),
         ("keep_audio_awake", "Keep the sound device awake between phrases (silent audio; restart Kasa after changing)"),
     ]),
     ("Keyboard", [
         ("echo_characters", "Speak typed characters"),
         ("echo_words", "Speak typed words"),
-        ("password_letters", "In password boxes, say the letters I type instead of star"),
         ("classic_escape_feedback", "Classic: announce Escape"),
         ("navigator_command_feedback", "Navigator: speak command keys"),
         ("interrupt_on_typing", "Stop speech when you type"),
+        ("keep_reading_while_typing", "Typing does not stop Say all"),
+    ]),
+    ("Notifications", [
+        ("read_notifications", "Read notifications"),
+        ("battery_alerts", "Say when the charger or battery changes"),
+        ("network_alerts", "Say when the network, internet or mobile hotspot changes"),
+        ("classic_network_status", "Classic: include network and internet status in battery report"),
         ("notifications_wait_for_typing", "Notifications wait while I type, then are read whole"),
         ("notifications_summarize", "Several notifications while I type: one short summary"),
         ("notifications_history_only", "Never read notifications aloud, only keep them (Kasa plus Shift plus N)"),
         ("notification_summary_private", "Notification summaries do not read the message"),
-        ("keep_reading_while_typing", "Typing does not stop Say all"),
-        ("vdj_headphone_setup_confirmed", "VirtualDJ: I tested separate headphone and master outputs"),
-        ("vdj_two_deck_mode", "VirtualDJ: two-deck Enter and Shift Space workflow"),
-        ("vdj_guard_native_load_keys", "VirtualDJ: protect Control Left and Right when loading decks"),
-    ]),
-    ("Mouse", [
-        ("mouse_reading", "Read what is under the mouse"),
     ]),
     ("Browse mode", [
         ("focus_mode_on_focus", "Start typing when the cursor lands in a text box"),
@@ -62,22 +61,11 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("read_unlabelled_controls", "Read the words on buttons a program leaves unnamed"),
         ("progress_beeps", "Beep for progress bars (during installs too)"),
         ("progress_speak", "Say progress bar percentages"),
-        ("read_notifications", "Read notifications"),
-        ("battery_alerts", "Say when the charger or battery changes"),
-        ("network_alerts", "Say when the network, internet or mobile hotspot changes"),
-        ("classic_network_status", "Classic: include network and internet status in battery report"),
     ]),
-    ("Document formatting", [
+    ("Documents and Office", [
         ("report_formatting", "Report formatting while moving in documents"),
         ("report_table_coordinates", "Say row and column in real table focus announcements"),
         ("excel_column_headers", "Excel: say the column header before each cell"),
-    ]),
-    ("Pictures and AI", [
-        ("auto_describe_images", "Describe pictures automatically"),
-        ("ai_cloud_for_pictures", "Describe pictures with my AI key in every app"),
-        ("community_ai", "Describe pictures with Kasa's shared service when I have no key"),
-        ("ai_auto_labels", "Suggest names for unlabelled buttons"),
-        ("auto_read_no_text_terminals", "Read terminals that show no text with screen recognition"),
     ]),
     ("WhatsApp", [
         ("whatsapp_enter_replies", "Enter on a message replies"),
@@ -94,8 +82,30 @@ CATEGORIES: List[Tuple[str, List[Tuple[str, str]]]] = [
         ("assistant_wake_phrase", "Hands-free listening: Hey Kasa, Hi Kasa, or Hello Kasa"),
         ("natural_listening", "Accurate offline speech recognition (one-time download)"),
     ]),
-    ("Advanced", [
+    ("Privacy", [
+        ("payment_check", "Read the amount and number before Send or Pay"),
+        ("share_diagnostics", "Share a health summary with the Kasa team"),
+        ("password_letters", "In password boxes, say the letters I type instead of star"),
+        ("ai_cloud_for_pictures", "Describe pictures with my AI key in every app"),
+        ("community_ai", "Describe pictures with Kasa's shared service when I have no key"),
         ("clipboard_history", "Remember my last copies (in memory only)"),
+    ]),
+    ("Mouse", [
+        ("mouse_reading", "Read what is under the mouse"),
+    ]),
+    ("Pictures and AI", [
+        ("auto_describe_images", "Describe pictures automatically"),
+        ("ai_auto_labels", "Suggest names for unlabelled buttons"),
+        ("auto_read_no_text_terminals", "Read terminals that show no text with screen recognition"),
+    ]),
+    ("Voice tuning", [
+    ]),
+    ("Studio", [
+        ("vdj_headphone_setup_confirmed", "VirtualDJ: I tested separate headphone and master outputs"),
+        ("vdj_two_deck_mode", "VirtualDJ: two-deck Enter and Shift Space workflow"),
+        ("vdj_guard_native_load_keys", "VirtualDJ: protect Control Left and Right when loading decks"),
+    ]),
+    ("Advanced", [
     ]),
 ]
 

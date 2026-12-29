@@ -169,6 +169,39 @@ class OutputChangeTracker:
     def __init__(self):
         self.baseline = None
         self.candidate = None
+        self.last_message = ""
+
+    @staticmethod
+    def describe(before: str, after: str) -> str:
+        # The fingerprint contains local endpoint IDs, not display names. Do
+        # not claim a particular device type or log hardware identifiers.
+        from ast import literal_eval
+
+        def decode(value):
+            if value == "none":
+                return None
+            roles, active = literal_eval(value)
+            return tuple(roles), set(active)
+
+        try:
+            old, new = decode(before), decode(after)
+            if old is None or new is None:
+                return "Audio output changed."
+            removed = old[1] - new[1]
+            added = new[1] - old[1]
+            if removed and added:
+                return "Audio output devices changed."
+            if added:
+                return "Audio output connected."
+            if removed:
+                return "Audio output disconnected."
+            if old[0][:2] != new[0][:2]:
+                return "Windows default audio output changed."
+            # A communications-only default change may require recovery but
+            # is not a headset arrival/removal and need not interrupt a call.
+            return ""
+        except (TypeError, ValueError, SyntaxError):
+            return "Audio output changed."
 
     def update(self, current: str) -> bool:
         if self.baseline is None:
@@ -183,6 +216,7 @@ class OutputChangeTracker:
         if current != self.candidate:
             self.candidate = current
             return False
+        self.last_message = self.describe(self.baseline, current)
         self.baseline, self.candidate = current, None
         return True
 
@@ -302,10 +336,12 @@ class AudioThread:  # pragma: no cover - Windows only
     """Runs the mixer on its own COM thread, ten times a second."""
 
     def __init__(self, speaking: Callable[[], bool], log: Callable[[str], None],
-                 on_output_changed: Optional[Callable[[], None]] = None) -> None:
+                 on_output_changed: Optional[Callable[[], None]] = None,
+                 on_output_changed_detail: Optional[Callable[[str], None]] = None) -> None:
         self._speaking = speaking
         self._log = log
         self._on_output_changed = on_output_changed
+        self._on_output_changed_detail = on_output_changed_detail
         self._stop = threading.Event()
         self._own: Set[int] = {os.getpid()}
         self._own_at = 0.0
@@ -362,7 +398,7 @@ class AudioThread:  # pragma: no cover - Windows only
                         self._protect_own_sessions(kept)
                     except Exception:
                         pass
-                    if self._on_output_changed is not None:
+                    if self._on_output_changed is not None or self._on_output_changed_detail is not None:
                         # The output device can switch under the speech driver (a call, headphones, a default
                         # change) and leave it playing to nothing while it still reports it is speaking. When
                         # that happens, restart the voice so it binds to the new device, the way the user had
@@ -372,7 +408,10 @@ class AudioThread:  # pragma: no cover - Windows only
                             if output_change.update(current):
                                 self._log("audio: output device changed, restarting speech")
                                 try:
-                                    self._on_output_changed()
+                                    if self._on_output_changed_detail is not None:
+                                        self._on_output_changed_detail(output_change.last_message)
+                                    elif self._on_output_changed is not None:
+                                        self._on_output_changed()
                                 except Exception:
                                     pass
                         except Exception:

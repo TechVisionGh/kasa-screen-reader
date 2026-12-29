@@ -64,6 +64,7 @@ class TestSettingsMenu(unittest.TestCase):
             "categories": [{"name": "General", "items": []},
                            {"name": "Speech", "items": [{"label": "Speak emoji", "checked": True,
                                                          "key": "speak_emoji"}]},
+                           {"name": "Voice tuning", "items": []}, {"name": "Audio and headset", "items": []},
                            {"name": "Keyboard", "items": []}, {"name": "Browse mode", "items": []}],
             "punctuation_levels": ["none", "some", "most", "all"], "punctuation": "most", "line_length": 100,
             "category": "Speech",
@@ -100,7 +101,10 @@ class TestSettingsMenu(unittest.TestCase):
             input=json.dumps(data) + "\n", capture_output=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout.lstrip("\ufeff")), {
+        got = json.loads(result.stdout.lstrip("\ufeff"))
+        self.assertEqual(set(got.pop("edited")), {"driver", "voice", "rate", "volume", "elo_language", "elo_rate",
+                                                  "profile", "modifier", "switches"})
+        self.assertEqual(got, {
             "driver": "windows", "voice": "David", "rate": 120, "volume": 60, "boost": 250,
             "elo_language": 65537, "elo_rate": 11025, "elo_head_size": -1, "elo_inflection": -1,
             "elo_roughness": -1, "elo_breathiness": -1,

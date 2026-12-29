@@ -30,6 +30,7 @@ class UpdateInfo:
     url: str
     sha256: str
     notes: str = ""
+    channel: str = "stable"
 
 
 def parse_version(text: str) -> Tuple[int, ...]:
@@ -100,14 +101,18 @@ def check(current: str, timeout: float = 6.0, beta: bool = False) -> Optional[Up
     errors = []
     for url in ([BETA_URL, VERSION_URL] if beta else [VERSION_URL]):
         try:
-            found.append(_fetch(url, current, timeout))
+            info = _fetch(url, current, timeout)
+            if info:
+                info.channel = "beta" if url == BETA_URL else "stable"
+            found.append(info)
         except Exception as exc:
             errors.append(exc)
     if not found and errors:
         raise errors[0]  # preserve an actionable error if both channels are unavailable
     best = None
     for info in found:
-        if info and is_newer(info.version, current) and (best is None or is_newer(info.version, best.version)):
+        if info and is_newer(info.version, current) and (best is None or is_newer(info.version, best.version)
+                or (parse_version(info.version) == parse_version(best.version) and info.channel == "stable")):
             best = info
     return best
 

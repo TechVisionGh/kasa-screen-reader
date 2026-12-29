@@ -27,9 +27,14 @@ def sample_data():
 
 
 class TestCategories(unittest.TestCase):
-    def test_nvda_like_categories_in_order(self):
+    def test_kasa_categories_in_order(self):
         names = [n for n, _ in CATEGORIES]
-        self.assertEqual(names[:6], ["General", "Speech", "Keyboard", "Mouse", "Browse mode", "Object presentation"])
+        self.assertEqual(names[:8], ["General", "Speech", "Audio and headset", "Keyboard", "Notifications",
+                                    "Browse mode", "Object presentation", "Documents and Office"])
+        self.assertNotIn("Tools", names)
+        self.assertNotIn("Help", names)
+        self.assertIn("Voice tuning", names)
+        self.assertIn("Privacy", names)
 
     def test_every_setting_exists_once(self):
         keys = [k for k, _ in SWITCHES]
@@ -82,12 +87,17 @@ class TestTabOrder(unittest.TestCase):
         self.assertEqual([s.split("|")[1] for s in stops[-4:-1]], ["&OK", "&Cancel", "&Apply"])
         self.assertEqual(stops[-1], "back:&Cancel")
 
-    def test_tools_page_buttons(self):
-        stops = self.stops("Tools")
-        names = [s.split("|")[0] for s in stops]
-        self.assertIn("Restart speech", names)
-        self.assertIn("Exit Kasa", names)
-        self.assertIn("Download natural voices", names)
+    def test_tools_and_help_are_native_menu_actions(self):
+        from kasa_sr.core.kasa_menu import help_buttons, tool_buttons
+        from kasa_sr.platform_win.settings_dialog import open_settings
+        data = sample_data()
+        data["tool_buttons"] = [{"label": l, "action": a} for l, a in tool_buttons()]
+        data["help_buttons"] = [{"label": l, "action": a} for l, a in help_buttons()]
+        result = list(open_settings(data))[0]
+        actual = {item["action"] for item in result["menu"]}
+        self.assertEqual(actual, {a for _, a in tool_buttons() + help_buttons()} | {"virtualdj"})
+        self.assertNotIn("Tools", [p["category"] for p in result["selftest"]])
+        self.assertNotIn("Help", [p["category"] for p in result["selftest"]])
 
 
 class TestKeyboardPage(unittest.TestCase):
