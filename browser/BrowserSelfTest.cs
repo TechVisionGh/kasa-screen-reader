@@ -339,7 +339,7 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
         await VerifyOutline(core, directory);
         await VerifyReadingAndFind(core, environment, directory);
-        await VerifyVisualAids(core, directory);
+        await VerifyVisualAids(view, directory);
         await VerifyWebMedia(core, directory);
         await VerifyClearSiteData(core, directory);
         await VerifyExtensions(core, directory);
@@ -453,8 +453,9 @@ internal static class BrowserSelfTest
         if (prefs.Read() != 0) throw new InvalidOperationException("Invalid visual-aid preference was accepted.");
     }
 
-    private static async Task VerifyVisualAids(CoreWebView2 core, string directory)
+    private static async Task VerifyVisualAids(WebView2 view, string directory)
     {
+        var core = view.CoreWebView2;
         File.WriteAllText(Path.Combine(directory, "visual-aids.html"), """
             <!doctype html><title>Visual aids</title>
             <style>
@@ -470,10 +471,14 @@ internal static class BrowserSelfTest
         await Expect(core, "getComputedStyle(document.querySelector('#link')).textDecorationLine === 'none'");
         await Expect(core, "getComputedStyle(document.querySelector('#motion')).animationDuration === '5s'");
         if (!await PageVisualAids.ApplyAsync(core, 7)) throw new InvalidOperationException("Could not apply test visual aids.");
+        view.Focus();
         await core.ExecuteScriptAsync("document.querySelector('#field').focus()");
-        await Expect(core, "getComputedStyle(document.querySelector('#field')).outlineWidth === '3px'"
-            + " && getComputedStyle(document.querySelector('#link')).textDecorationLine.includes('underline')"
-            + " && parseFloat(getComputedStyle(document.querySelector('#motion')).animationDuration) < 0.01");
+        await Expect(core, "document.activeElement.id === 'field'");
+        await Expect(core, "getComputedStyle(document.querySelector('#field')).outlineStyle === 'solid' "
+            + "&& parseFloat(getComputedStyle(document.querySelector('#field')).outlineWidth) >= 3");
+        await Expect(core, "getComputedStyle(document.querySelector('#link')).textDecorationLine.includes('underline')");
+        await Expect(core, "(() => { const d = getComputedStyle(document.querySelector('#motion')).animationDuration;"
+            + " return (parseFloat(d) * (d.endsWith('ms') ? 1 : 1000)) < 1; })()");
         if (!await PageVisualAids.ApplyAsync(core, PageVisualAids.Underline))
             throw new InvalidOperationException("Could not change individual aid.");
         await Expect(core, "document.querySelectorAll('style[data-kasa-visual-aids]').length === 1"

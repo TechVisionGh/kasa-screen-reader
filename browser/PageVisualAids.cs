@@ -37,7 +37,7 @@ internal sealed class PageVisualAids
     {
         var css = new System.Text.StringBuilder();
         if ((value & Focus) != 0)
-            css.AppendLine(":focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px !important;"
+            css.AppendLine(":focus { outline: 3px solid Highlight !important; outline-offset: 2px !important;"
                 + " box-shadow: 0 0 0 5px Canvas !important; }");
         if ((value & Underline) != 0)
             css.AppendLine("a[href], [role='link'] { text-decoration-line: underline !important;"
