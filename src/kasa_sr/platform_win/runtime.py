@@ -4462,6 +4462,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._last_editor_change_key = self._last_key_time
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time
+        elif gesture or (action and action.startswith(("char:", "nav:", "edit:"))):
+            self._last_field_tab = None  # a prior Tab must not justify a later autonomous focus movement
         if action == "nav:38" and getattr(self, "_wa_active", False) and self.mode == "app":
             from ..apps.chat_rows import is_message_row
             node = getattr(self, "_loop_state", {}).get("last_node")
@@ -5587,6 +5589,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         hwnd = foreground_window()
         if req[0] in ("scroll", "activate", "hover_browse", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync"):
             hwnd = getattr(self, "_focused_hwnd", 0) or hwnd
+        if req[0] == "activate" and len(req) == 2:
+            req = (*req, getattr(self, "_key_event_sequence", 0))
         self._uia_requests.put((hwnd, req, getattr(self, "buffer", None)))
         self._wake.set()
 
@@ -9524,6 +9528,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             except queue.Empty:
                 break
             op = req[0]
+            if op == "activate" and len(req) > 2 and req[2] != getattr(self, "_key_event_sequence", 0):
+                continue  # another key superseded this activation
             page_ops = ("scroll", "activate", "hover_browse", "refresh", "refresh_more", "refresh_bg", "rebuild_move", "rebuild_sync", "sync")
             if hwnd != foreground_window() or (op in page_ops and (
                     source_buffer is not getattr(self, "buffer", None) or self._browser_transition_active())):
@@ -9536,7 +9542,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     why = "page re-read" if source_buffer is not getattr(self, "buffer", None) else "page loading"
                     if hasattr(self, "log"):
                         self.log(f"browse activate deferred: {why}")
-                    self._activate_again(req[1], hwnd)
+                    self._activate_again(req[1], hwnd, source_buffer)
                 continue
             try:
                 if op == "scroll":
@@ -9739,26 +9745,25 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 and scroll_item[2] is getattr(self, "buffer", None) and not self._browser_transition_active()):
             reader.scroll_into_view(scroll_item[1])
 
-    def _activate_again(self, item, hwnd) -> None:
-        """Enter arrived while the page copy changed: find that item in the new copy and press it."""
+    def _activate_again(self, item, hwnd, source=None) -> None:
+        """Only retry the same, uniquely identified control in the same document."""
         from .winevents import foreground_window
-        tries = getattr(self, "_activate_tries", 0)
         b = getattr(self, "buffer", None)
-        fresh = None
-        if item is not None and b is not None and b.items:
-            key = getattr(item, "key", None)
-            fresh = next((it for it in b.items if key and it.key == key), None)
-            if fresh is None:
-                fresh = next((it for it in b.items if it.kind == item.kind and it.name == item.name), None)
-        if fresh is not None and tries < 3:
-            self._activate_tries = tries + 1
-            timer = threading.Timer(0.25 * (tries + 1), lambda: self._request("activate", fresh))
-            timer.daemon = True
-            timer.start()
-            return
+        sequence = getattr(self, "_key_event_sequence", 0)
+        if (item is not None and b is not None and source is not None and source.doc_key
+                and b.doc_key == source.doc_key and self.mode == "browse"
+                and not self._browser_transition_active() and not item.protected and item.key
+                and getattr(self, "_activate_tries", 0) < 1):
+            matches = [it for it in b.items if it.key == item.key and it.kind == item.kind
+                       and it.name == item.name and not it.protected]
+            if len(matches) == 1:
+                # Enqueue now, with the original key epoch. A subsequent key cancels it.
+                self._activate_tries = 1
+                self._request("activate", matches[0], sequence)
+                return
         self._activate_tries = 0
-        if hwnd == foreground_window() or tries:
-            self.say("The page is still changing. Press Enter again.", SpeechPriority.KEYBOARD_NAV)
+        if hwnd == foreground_window():
+            self.say("The page changed. Press Enter again.", SpeechPriority.KEYBOARD_NAV)
 
     def _activate(self, reader, item) -> None:
         self._activate_tries = 0
@@ -9767,6 +9772,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if "disabled" in item.states:
             self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
             return
+        self._browse_focus_intent = (getattr(self, "_key_event_sequence", 0), time.monotonic(),
+                                     self.buffer.doc_key)
         if item.kind in FOCUS_MODE_KINDS:
             if reader.activate(item, focus_only=True) != "focused":
                 self.say("Could not enter this field. Still in browse mode.", SpeechPriority.KEYBOARD_NAV)
@@ -9779,15 +9786,25 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         before = None if checkable else self._button_state(item.handle)
         result = reader.activate(item)
         if result == "failed":
+            from .winevents import foreground_window
+            start_buffer, hwnd = self.buffer, foreground_window()
+            sequence = getattr(self, "_key_event_sequence", 0)
+            def current():
+                return (self.mode == "browse" and self.buffer is start_buffer
+                        and foreground_window() == hwnd and not self._browser_transition_active()
+                        and getattr(self, "_key_event_sequence", 0) == sequence)
             # Reading the page again and clicking can take seconds on a big page (owner's log, 20 December: 6 s).
             # Done on the side, so keys and focus keep being read meanwhile.
             def harder():
                 try:
-                    done = self._activate_harder(self.sr_reader(), item)
+                    if not current():
+                        return
+                    done = self._activate_harder(self.sr_reader(), item, guard=current)
                 except Exception:
                     self.log("activate harder:\n" + traceback.format_exc())
                     done = "failed"
-                self._after_activate(self.sr_reader(), item, done, before, checkable)
+                if current():
+                    self._after_activate(self.sr_reader(), item, done, before, checkable)
             threading.Thread(target=harder, name="kasa-activate", daemon=True).start()
             return
         self._after_activate(reader, item, result, before, checkable)
@@ -9818,7 +9835,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         elif result == "failed":
             self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
         if result != "failed" and item.kind in ("button", "link", "list item", "other"):
-            threading.Thread(target=self._report_what_appeared, args=(reader, self.buffer),
+            threading.Thread(target=self._report_what_appeared,
+                             args=(reader, self.buffer, getattr(self, "_key_event_sequence", 0)),
                              name="kasa-after-press", daemon=True).start()
 
     _CHECK_WORDS = {"checked", "not checked", "mixed selection", "half checked", "partially checked",
@@ -9846,13 +9864,17 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         item.states = [s for s in item.states if s not in self._CHECK_WORDS] + [label]
         self.say(label, SpeechPriority.KEYBOARD_NAV)
 
-    def _activate_harder(self, reader, item) -> str:
+    def _activate_harder(self, reader, item, guard=None) -> str:
         """The page refused the usual press (no Invoke, Toggle or Select, and no focus): text made clickable by
         script, or an item the page had replaced since Kasa read it ("Could not activate", 15 December). Like
         NVDA: read the page again and press the fresh copy, else click the middle of the item with the mouse."""
+        if guard is not None and not guard():
+            return "failed"
         name, kind = item.name, item.kind
         self.log(f"activate: usual press refused for a {kind}, trying harder")
         if self._rect_on_screen(item.handle) is None:
+            if guard is not None:
+                return "failed"  # do not rebuild-and-click from an asynchronous fallback
             try:  # the page replaced it: find the same thing in a fresh copy of the page
                 self._rebuild(reader, keep_position=True)
             except Exception:
@@ -9863,12 +9885,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 if result != "failed":
                     return result
                 item = fresh
+        if guard is not None and not guard():
+            return "failed"
         try:
             reader.scroll_into_view(item)
             time.sleep(0.15)
         except Exception:
             pass
-        if self._rect_on_screen(item.handle) is not None:
+        if self._rect_on_screen(item.handle) is not None and (guard is None or guard()):
             self._click_element(item.handle)
             return "clicked"
         return "failed"
@@ -9888,11 +9912,11 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
     AFTER_PRESS_CHECKS = (0.7, 1.6, 3.0)  # seconds after a press: pages answer at once, or after a server call
     AFTER_PRESS_MAX_ITEMS = 2500  # beyond this, reading the page again costs more than it tells
 
-    def _report_what_appeared(self, reader, before) -> None:
+    def _report_what_appeared(self, reader, before, sequence=None) -> None:
         """After you press a button, say what the page showed in answer: "API key created", the key itself, an
         error, a pop-up. Many sites show these without telling screen readers (no alert, no live region), so
         on 15 December a generated API key sat silently above the button and was found only with Up Arrow.
-        Kasa compares the page before and after, reads what is new, and puts you on it, so Down reads on."""
+        Kasa compares the page before and after and reads what is new without moving the reading cursor."""
         if before is None or len(before.items) > self.AFTER_PRESS_MAX_ITEMS:
             return
         try:
@@ -9905,9 +9929,12 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         hwnd = foreground_window()
         started = time.monotonic()
         pressed_at = before.index
+        sequence = getattr(self, "_key_event_sequence", 0) if sequence is None else sequence
         for at in self.AFTER_PRESS_CHECKS:
             time.sleep(max(0.0, started + at - time.monotonic()))
-            if (self.buffer is not before or foreground_window() != hwnd
+            if (self.buffer is not before or foreground_window() != hwnd or self.mode != "browse"
+                    or before.index != pressed_at or self._browser_transition_active()
+                    or getattr(self, "_key_event_sequence", 0) != sequence
                     or getattr(self, "_last_key_time", 0.0) > started):
                 return  # you moved on, or the page changed into another page: that is announced already
             try:
@@ -9929,18 +9956,20 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 if self.sr.settings.debug_log:
                     self.log(f"after press: {len(fresh)} new items far from the press, staying put")
                 return
-            if (self.buffer is not before or foreground_window() != hwnd
+            if (self.buffer is not before or foreground_window() != hwnd or self.mode != "browse"
+                    or before.index != pressed_at or self._browser_transition_active()
+                    or getattr(self, "_key_event_sequence", 0) != sequence
                     or getattr(self, "_last_key_time", 0.0) > started):
                 return
-            after.doc_key = after.doc_key or before.doc_key
-            after.single_letter_navigation = before.single_letter_navigation
-            after.manual_focus_profile = getattr(before, "manual_focus_profile", None)
-            after.index = fresh[0]
-            self.buffer = after
+            # Passive page differences are information, not navigation. In particular,
+            # a new chat reply can appear near the button without being its result.
+            # The ordinary anchored refresh will incorporate it without relocating the cursor.
+            self._page_changed = time.monotonic()
             text = news_speech([after.items[i] for i in fresh])
             if self.sr.settings.debug_log:
                 self.log(f"after press: {len(fresh)} new items, said {len(text)} chars")
-            self.sr.speech.speak(text, priority=SpeechPriority.KEYBOARD_NAV, defer_if_busy=True)
+            self.sr.speech.speak(text, priority=SpeechPriority.BACKGROUND, defer_if_busy=True,
+                                 hold_while_typing=True)
             return
 
     def _start_background_rebuild(self, reader, announce_new: bool = False) -> None:
@@ -10000,19 +10029,28 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         new = reader.build_browse_buffer(doc)
         if self.buffer is not old or foreground_window() != hwnd or self._browser_transition_active():
             return  # you moved to another page or window meanwhile
-        # Where you are now, not where you were when the rebuild began: keys move the old copy meanwhile.
-        keep = old.current.key if (old is not None and old.current is not None and keep_position) else None
+        # Recheck selection after the slow provider call as well as before it.
+        caret = getattr(self, "_caret", None)
+        if caret is not None and getattr(self, "_caret_buffer", None) is old and caret.selecting:
+            return
+        from ..reading.browse_position import same_document_root, restore_position
         old_key = getattr(old, "doc_key", None)
-        if old_key and new.doc_key and old_key != new.doc_key:
+        if old_key and new.doc_key and old_key != new.doc_key and not same_document_root(old_key, new.doc_key):
             return  # a different document is now focused in the same window
         new.doc_key = new.doc_key or old_key
         if old is not None:
             new.single_letter_navigation = old.single_letter_navigation
             new.manual_focus_profile = getattr(old, "manual_focus_profile", None)
         self.log(f"browse buffer rebuilt: {len(new.items)} items in {int((time.monotonic() - started) * 1000)} ms")
-        if keep and not new.sync_to_key(keep) and old is not None and new.items:
-            # The item you were on changed (live page, new posts): stay at the same place, never the top.
-            new.index = min(old.index, len(new.items) - 1)
+        if keep_position and old is not None and new.items:
+            # Use the newest position, with semantic and neighbouring anchors if a chat
+            # rerendered its UIA IDs. Never jump to the first duplicate message.
+            restore_position(old, new, allow_index_fallback=(old_key == new.doc_key))
+        if self.buffer is not old or foreground_window() != hwnd or self._browser_transition_active():
+            return
+        caret = getattr(self, "_caret", None)
+        if caret is not None and getattr(self, "_caret_buffer", None) is old and caret.selecting:
+            return
         self.buffer = new
         if announce_new and len(new.items) > old_len:
             self.say(f"{len(new.items) - old_len} more items", SpeechPriority.BACKGROUND)
@@ -10217,7 +10255,19 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         except Exception:
             pass
         doc_key = reader.runtime_key(doc) + "|" + title
-        if self.buffer is None or self.buffer.doc_key != doc_key:
+        from ..reading.browse_position import same_document_root
+        # Unread-count/title changes in a live tab are not new documents. Refresh
+        # the copy using the reading anchor instead of reopening it at focus/top.
+        title_only = (is_browser(app) and self.buffer is not None
+                      and self.buffer.doc_key != doc_key
+                      and same_document_root(self.buffer.doc_key, doc_key)
+                      and not self._browser_transition_active())
+        if title_only:
+            self._page_changed = time.monotonic()
+            if not getattr(self, "_rebuilding", False):
+                self._rebuilding = True
+                self._request("refresh_bg")
+        if self.buffer is None or (self.buffer.doc_key != doc_key and not title_only):
             from .winevents import foreground_window
             if (getattr(self, "_building_key", None) == doc_key
                     and getattr(self, "_building_hwnd", None) == foreground_window()):
@@ -10259,13 +10309,24 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                              kwargs={"token": self._building_token, "hwnd": self._building_hwnd},
                              name="kasa-browse-build", daemon=True).start()
             return
+        # Native focus and the virtual reading cursor are distinct. Tab and explicit
+        # activation may follow focus; background chat/status updates may not relocate reading.
+        browser = is_browser(app)
+        tab_intent = self._consume_field_tab() if browser else False
+        activation = getattr(self, "_browse_focus_intent", None)
+        activation_intent = bool(activation and activation[0] == getattr(self, "_key_event_sequence", 0)
+                                 and time.monotonic() - activation[1] < 0.8
+                                 and activation[2] == getattr(self.buffer, "doc_key", None))
+        if activation_intent:
+            self._browse_focus_intent = None
+        follow_focus = not browser or tab_intent or activation_intent
         self._buffer_focus_key = node.runtime_id
         # Number boxes (<input type="number">, the Amount on billbenprimehub.com's Add Funds) are spin buttons,
         # which Kasa calls sliders: typing digits there must go to the box, not to quick navigation.
         editing = node.role in (Role.EDIT, Role.PASSWORD_EDIT, Role.SLIDER) or (
             node.role == Role.COMBOBOX and node.value is not None)
         if self.mode == "browse" and editing and self.sr.settings.focus_mode_on_focus \
-                and self._consume_field_tab():
+                and (tab_intent if browser else self._consume_field_tab()):
             # Focus landed in a text box by itself (the page put it there, or Tab): start typing at once, as NVDA
             # does. Reading keys never do this: moving the browse cursor onto a box still needs Enter.
             self.mode = "focus"
@@ -10275,6 +10336,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 self._override_text = f"Focus mode. {node.to_summary()}"
             return
         if self.mode == "browse":
+            if not follow_focus:
+                self._page_changed = time.monotonic()
+                return
             # Focus moved (e.g. Tab) to something not in the copy yet: re-read the page, at most every 2 s.
             if not self.buffer.sync_to_key(node.runtime_id):
                 near = reader.nearest_buffer_index(self.buffer)
@@ -10285,7 +10349,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     self._request("refresh_bg")
         elif self.mode == "focus" and not self._manual_focus_mode() and node.role not in (Role.EDIT, Role.COMBOBOX, Role.PASSWORD_EDIT, Role.SLIDER) \
                 and self.sr.settings.auto_browse_when_leaving_field \
-                and not (getattr(self, "_typing_field", False) and getattr(self, "_last_nav_vk", 0) != 0x09):
+                and (not browser or tab_intent or activation_intent) \
+                and not (getattr(self, "_typing_field", False)
+                         and not (tab_intent if browser else getattr(self, "_last_nav_vk", 0) == 0x09)):
             # Tab leaves the editing interaction. App-driven arrow movements can
             # still reach suggestion lists and chat controls in focus mode.
             self.mode = "browse"
