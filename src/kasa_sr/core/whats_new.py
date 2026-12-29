@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.34": "WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message.",
     "0.57.33": "Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.",
     "0.57.32": "Eloquent is the new name in Kasa for the third-party Eloquence engine. It handles hidden control characters and PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and recover failed audio outputs. Existing voice settings are preserved.",
     "0.57.31": "Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings.",

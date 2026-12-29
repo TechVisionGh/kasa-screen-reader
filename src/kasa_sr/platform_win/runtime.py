@@ -3611,6 +3611,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if controller is not None:
             controller.cancel_all()  # nothing pending belongs to the new conversation
         self._wa_message_session = None  # Continue Reading never reads another chat's message
+        self._wa_idle_row_anchor = self._wa_wrapper_arrow_anchor = None
         self.__dict__.pop("_wa_full_texts", None)  # opened messages belong to their own conversation
         self.__dict__.pop("_wa_buffers", None)
         dropped = self.sr.speech.drop_from("WhatsApp chat announcements")  # never stop native focus speech
@@ -4529,10 +4530,22 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._last_field_tab = self._last_key_time
         elif gesture or (action and action.startswith(("char:", "nav:", "edit:"))):
             self._last_field_tab = None  # a prior Tab must not justify a later autonomous focus movement
+        self._wa_wrapper_arrow_anchor = None
+        if action in ("nav:38", "nav:40") and not gesture and getattr(self, "_wa_active", False) and self.mode == "app":
+            from ..apps.wa_idle_navigation import recover
+            from .winevents import foreground_window
+            current = getattr(self, "_loop_state", {}).get("last_node")
+            chat_generation = getattr(self, "_wa_chat_generation", 0)
+            row = recover(getattr(self, "_wa_idle_row_anchor", None), current, foreground_window(),
+                          chat_generation, same_wrapper=_same_message_wrapper)
+            if row is not None:
+                self._wa_wrapper_arrow_anchor = (self._last_key_time, chat_generation, row)
+        elif gesture or (action and action not in URGENT_ACTIONS):
+            self._wa_idle_row_anchor = None
         if action == "nav:38" and getattr(self, "_wa_active", False) and self.mode == "app":
             from ..apps.chat_rows import is_message_row
             node = getattr(self, "_loop_state", {}).get("last_node")
-            if (node is not None and node.runtime_id and
+            if (node is not None and node.runtime_id and (node.name or "").strip() and
                     is_message_row(node.class_name, node.role.value, node.name)):
                 self._wa_up_anchor = (self._last_key_time, getattr(self, "_wa_chat_generation", 0), node)
             else:
@@ -4986,7 +4999,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return  # an older queued arrow must not supersede a newer key
         reader = self.sr_reader()
         last = getattr(self, "_loop_state", {}).get("last_node")
-        anchor = getattr(self, "_wa_up_anchor", None) if up else None
+        wrapper_anchor = getattr(self, "_wa_wrapper_arrow_anchor", None)
+        anchor = wrapper_anchor or (getattr(self, "_wa_up_anchor", None) if up else None)
         # Use the snapshot taken in the hook before WhatsApp receives Up, never a newer queued focus.
         if anchor is not None and received is not None:
             if anchor[0] != received or anchor[1] != getattr(self, "_wa_chat_generation", 0):
@@ -5001,7 +5015,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             hold["done"].set()
         self._wa_refocus_quiet = None
         from ..apps.chat_rows import is_message_row
-        if reader is None or last is None or not is_message_row(last.class_name, last.role.value, last.name):
+        if reader is None or last is None or not (last.name or "").strip() or not is_message_row(last.class_name, last.role.value, last.name):
             return  # not on a message: an edit box, a menu, the chat list keep their own arrows
         from .winevents import foreground_window
         token = object()
@@ -5030,10 +5044,17 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     or self.mode != "app" or (anchor is None and not same_message())):
                 return  # newer key, another conversation, or ordinary native navigation succeeded
             if anchor is not None:
-                # A native Up can jump to the newest row after Read more rebuilds the list. Verify the
-                # adjacent older row from the original anchor, even when native focus did move.
-                self._wa_move_in_helper(True, token, probe_text=last.name or "",
-                                        anchor_key=last.runtime_id, verify_up=True)
+                if wrapper_anchor is not None:
+                    from ..apps.wa_idle_navigation import recover
+                    now = getattr(self, "_loop_state", {}).get("last_node")
+                    confirmed_row = (now is not None and (now.name or "").strip()
+                                     and is_message_row(now.class_name, now.role.value, now.name))
+                    if not confirmed_row and recover(getattr(self, "_wa_idle_row_anchor", None), now, hwnd,
+                                                     chat_at_start, same_wrapper=_same_message_wrapper) is None:
+                        return
+                # Verify the adjacent row in the requested direction from the actual pre-key message.
+                self._wa_move_in_helper(up, token, probe_text=last.name or "",
+                                         anchor_key=last.runtime_id, verify_up=True)
                 return
             self.log("whatsapp: arrow left you on the same message; moving on")
             if self._wa_move_in_helper(up, token):
@@ -12882,6 +12903,13 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 st["last_id"], st["last_value"], st["last_node"] = node.runtime_id, node.value, node
                 self.sr.place_tracker.set_cursor(CursorKind.FOCUS, node)
             if node is not None:
+                from ..apps.wa_idle_navigation import observe
+                from ..apps.chat_rows import is_message_row as _wa_is_row
+                from ..apps.whatsapp import is_whatsapp as _wa_is_app
+                self._wa_idle_row_anchor = observe(
+                    getattr(self, "_wa_idle_row_anchor", None), node, hwnd,
+                    getattr(self, "_wa_chat_generation", 0), self._last_any_key(),
+                    whatsapp=_wa_is_app(node.app_name), is_row=_wa_is_row, same_wrapper=_same_message_wrapper)
                 pending = getattr(self, "_browser_refresh_pending", None)
                 if pending and pending[0] == hwnd and time.monotonic() >= pending[1]:
                     self._browser_refresh_pending = None
@@ -15224,8 +15252,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     # later. It is not the end of the chat: saying "Top of loaded messages" there was a false
                     # edge in the middle of a chat (owner, 25 December). Stay quiet: the message was just read.
                     return
-                anchor = getattr(self, "_wa_up_anchor", None)
-                if (came_from_row and vk == 0x26 and anchor is not None
+                anchor = getattr(self, "_wa_wrapper_arrow_anchor", None) or getattr(self, "_wa_up_anchor", None)
+                if (came_from_row and vk in (0x26, 0x28) and anchor is not None
                         and anchor[0] == self._last_any_key()
                         and anchor[1] == getattr(self, "_wa_chat_generation", 0)):
                     return  # the pre-key anchored verification owns this Up, not a competing edge search
