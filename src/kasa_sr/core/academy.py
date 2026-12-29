@@ -591,6 +591,31 @@ _BROWSER = (
               Q("Does Clear browsing data automatically select saved passwords?", "No", "Yes", "Only if you press Enter twice",
                 why="This dialog only offers specific categories.", at=2))),
 
+    Unit("kb-14", "Making keyboard focus easier to see", (
+        "Press Control plus Alt plus V or choose Page visual aids on the toolbar. Check Highlight keyboard focus "
+        "and choose Apply. A stronger outline helps low-vision users see the item reached with the keyboard.",
+        "This is an optional visual change, not a replacement for spoken focus. Clear the checkbox to restore the "
+        "site's normal appearance. Some pages may override or block the style."
+    ), "Highlight keyboard focus only when it helps you.",
+        quiz=(Q("Does focus highlighting replace Kasa speech?", "No", "Yes", "Only on dark sites",
+                why="The visual outline is independent of screen-reader speech."),)),
+    Unit("kb-15", "Making links easier to recognize", (
+        "Open Page visual aids and check Underline page links, then Apply. Links receive a visible underline "
+        "without changing their destination or activating them.",
+        "You can turn this off independently of focus highlighting. Use the regular Kasa navigation keys to "
+        "read links regardless of their appearance."
+    ), "Underlined links are a visual cue, not a change to link behavior.",
+        quiz=(Q("Does underlining open a link?", "No", "Yes", "Only on the first page",
+                why="It changes appearance, not navigation."),)),
+    Unit("kb-16", "Reducing page motion", (
+        "In Page visual aids, check Reduce CSS animations, transitions and smooth scrolling, then Apply. "
+        "This can make moving page elements less distracting.",
+        "It does not pause videos, animated images or motion created by website scripts. Some sites may need "
+        "their animations to work correctly. Turn the option off if a page behaves incorrectly."
+    ), "Reduce motion is optional and can be switched off without changing the other aids.",
+        quiz=(Q("Does reduced CSS motion pause every video?", "No", "Yes", "Only in full screen",
+                why="Video playback and CSS motion are different."),)),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

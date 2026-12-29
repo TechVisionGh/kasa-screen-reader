@@ -85,6 +85,8 @@ internal sealed class BrowserWindow : Form
     private readonly BrowserBookmarks bookmarks = new(Data);
     private readonly BrowserHistory history = new(Data);
     private readonly BrowserSearchPreference searchPreference = new(Data);
+    private readonly PageVisualAids visualAids = new(Data);
+    private int visualAidEpoch;
     private bool clearingData;
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
@@ -166,6 +168,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Browsing history", 29, ShowHistory));
         toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
         toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
+        toolbar.Controls.Add(Button("Page visual aids", 32, () => _ = ShowVisualAids()));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -324,6 +327,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.Alt | Keys.M: _ = ShowMediaAccessibility(); return true;
             case Keys.Control | Keys.H: ShowHistory(); return true;
             case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
+            case Keys.Control | Keys.Alt | Keys.V: _ = ShowVisualAids(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -817,6 +821,29 @@ internal sealed class BrowserWindow : Form
         finally { reviewingMedia = false; }
     }
 
+    private async Task ShowVisualAids()
+    {
+        try
+        {
+            if (!visualAids.Show(this)) return;
+            int epoch = ++visualAidEpoch;
+            int preference = visualAids.Read();
+            bool success = true;
+            // Only already-created views; never initialize a background placeholder to apply cosmetic styles.
+            var views = tabs.TabPages.Cast<TabPage>().SelectMany(t => t.Controls.OfType<WebView2>()).ToArray();
+            foreach (var view in views)
+            {
+                if (IsDisposed || closing.IsCancellationRequested || epoch != visualAidEpoch) return;
+                if (view.IsDisposed || view.CoreWebView2 is not { } core) continue;
+                try { if (!await PageVisualAids.ApplyAsync(core, preference)) success = false; }
+                catch (Exception) { success = false; }
+            }
+            if (!IsDisposed && epoch == visualAidEpoch) Announce(success ? "Page visual aids saved." :
+                "Visual aids saved, but some page styles could not be applied.");
+        }
+        catch (Exception) { if (!IsDisposed) Announce("Could not save page visual aids."); }
+    }
+
     private void ShowAppearance()
     {
         if (ActiveView?.CoreWebView2 is not { } core) { Announce("Wait for the browser to start."); return; }
@@ -1048,6 +1075,12 @@ internal sealed class BrowserWindow : Form
                         if (tabs.SelectedTab == tab) history.QueueVisit(core.Source); }
                     await ApplySavedLabels(core, tab);
                 }
+            };
+            core.DOMContentLoaded += async (_, e) =>
+            {
+                if (!Alive() || navigationId != e.NavigationId) return;
+                try { await PageVisualAids.ApplyAsync(core, visualAids.Read()); }
+                catch (Exception) { } // a site, navigation or renderer may prevent cosmetic styles
             };
             core.NavigationCompleted += async (_, e) =>
             {
