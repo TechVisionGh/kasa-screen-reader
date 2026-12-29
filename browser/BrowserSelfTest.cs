@@ -41,6 +41,7 @@ internal static class BrowserSelfTest
                 Record("Optional browser status history verified: off by default, bounded, deduplicated, clearable and erased when disabled.");
                 Record("Browser command guide verified case-insensitive command and shortcut discovery.");
                 Record("Repair profile verified local persistence, restoration, and rejection of mismatched or unexpected data.");
+                Record("Dynamic label recovery verified focus-time repair, sensitive-field restoration and author-label preservation.");
                 Record("Form guidance verified required fields, error messages, step indicators, linked uploads, and date entry without submission.");
                 Record("Component form search, readonly state, protected field exclusion and stale element focus verified.");
                 Record("Downloads list verified a real download to completion, its spoken line, and history kept between sessions.");
@@ -381,6 +382,7 @@ internal static class BrowserSelfTest
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Disable'");
         await core.ExecuteScriptAsync("document.querySelector('#enable').setAttribute('aria-label','Author label')");
         await WaitUntil(core, "document.querySelector('#enable').getAttribute('aria-label') === 'Author label'");
+        await VerifyDynamicLabels(core);
         await VerifyOutline(core, directory);
         await VerifyReadingAndFind(core, environment, directory);
         await VerifyVisualAids(view, directory);
@@ -890,6 +892,61 @@ internal static class BrowserSelfTest
             Check(File.Exists(Path.Combine(tarOut, "Week 1", "braille notes.txt")), "tar.gz extraction with Windows' tar");
         }
         Check(FilesWindow.Kind("a.docx") == "Word document" && FilesWindow.Kind("b.MP3") == "audio" && FilesWindow.IsArchive("c.7z"), "kinds");
+    }
+
+    private static async Task VerifyDynamicLabels(CoreWebView2 core)
+    {
+        // Focus-time discovery does not wait for the next coalesced whole-document scan.
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const field = document.createElement('input'); field.id='dynamic-field';
+              field.type='text'; field.dataset.tooltip='Amount entry';
+              document.body.append(field); field.focus();
+            })()
+            """);
+        await Expect(core, "document.activeElement.id === 'dynamic-field' && document.activeElement.getAttribute('aria-label') === 'Amount entry'");
+        await core.ExecuteScriptAsync("document.querySelector('#dynamic-field').autocomplete='section-login one-time-code'");
+        await WaitUntil(core, "!document.querySelector('#dynamic-field').hasAttribute('aria-label')");
+        await core.ExecuteScriptAsync("document.querySelector('#dynamic-field').removeAttribute('autocomplete')");
+        await WaitUntil(core, "document.querySelector('#dynamic-field').getAttribute('aria-label') === 'Amount entry'");
+        await core.ExecuteScriptAsync("document.querySelector('#dynamic-field').type='password'");
+        await WaitUntil(core, "!document.querySelector('#dynamic-field').hasAttribute('aria-label')");
+        await core.ExecuteScriptAsync("document.querySelector('#dynamic-field').type='text'");
+        await WaitUntil(core, "document.querySelector('#dynamic-field').getAttribute('aria-label') === 'Amount entry'");
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const label = document.createElement('label'); label.id='dynamic-label';
+              label.textContent='Author amount'; document.body.append(label);
+              label.htmlFor='dynamic-field';
+            })()
+            """);
+        await WaitUntil(core, "!document.querySelector('#dynamic-field').hasAttribute('aria-label') && document.querySelector('#dynamic-field').labels.length === 1");
+        await core.ExecuteScriptAsync("document.querySelector('#dynamic-label').remove(); document.querySelector('#dynamic-field').remove()");
+
+
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const field = document.createElement('input'); field.id='profile-field'; field.type='text';
+              field.setAttribute('aria-label','Original');
+              document.body.append(field);
+            })()
+            """);
+        var profile = RepairProfile.Change(new RepairProfile.Profile(1,"https://kasa-test.invalid/controls.html",[]),
+            new RepairProfile.Rule("profile-field","INPUT","text","Saved amount label"));
+        await RepairProfile.Apply(core, profile);
+        await Expect(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Saved amount label'");
+        await core.ExecuteScriptAsync("document.querySelector('#profile-field').autocomplete='section-pay billing cc-number'");
+        await WaitUntil(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Original'");
+        await core.ExecuteScriptAsync("document.querySelector('#profile-field').removeAttribute('autocomplete')");
+        await WaitUntil(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Saved amount label'");
+        await core.ExecuteScriptAsync("document.querySelector('#profile-field').setAttribute('aria-label','Updated author label')");
+        await WaitUntil(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Updated author label'");
+        await core.ExecuteScriptAsync("document.querySelector('#profile-field').setAttribute('title','New website hint')");
+        await Task.Delay(300);
+        await Expect(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Updated author label'");
+        await RepairProfile.Apply(core, null);
+        await Expect(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Updated author label'");
+        await core.ExecuteScriptAsync("document.querySelector('#profile-field').remove()");
     }
 
     private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)
