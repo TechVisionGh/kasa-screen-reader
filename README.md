@@ -22,10 +22,10 @@ applying for free open-source code signing from SignPath Foundation; see
 Then press **Ctrl+Alt+K** to start Kasa. The Kasa key is **CapsLock** or **Insert**, and **Kasa+K** opens the
 Kasa menu. Kasa tells you when an update is ready and asks before installing it (your settings are kept).
 
-Eloquence is the preferred synthesizer for new Windows installations. Kasa uses a licensed engine already on the computer, and falls back to Windows voices if it is unavailable or cannot start. Existing voice choices are preserved. See [installation instructions](docs/INSTALL.md#eloquence-on-first-start).
+Eloquence is the default synthesizer for new Windows installations. The official installer includes the owner-authorized engine and supported dialect data; NVDA is not required. Windows voices remain a fallback if the engine cannot start. Existing choices of other synthesizers are preserved. See [installation instructions](docs/INSTALL.md#eloquence-on-first-start).
 
 ## What Kasa does
-- Speech with Windows voices (SAPI5 / OneCore) and Eloquence (your own licensed IBMTTS copy), with
+- Speech with Windows voices (SAPI5 / OneCore) and Eloquence (bundled with the official Windows installer), with
   Ghanaian names and places in the pronunciation dictionary, and the AltIBMTTSDictionaries word fixes by
   Mohamed00 built in
 - Focus reading in Windows, File Explorer, Office, Chrome, Edge and apps built on web views
@@ -91,7 +91,7 @@ the installer. Tests run anywhere: `python -m pytest tests`.
 
 ## Licence and authorship
 MIT. Kasa is free and open source: anyone may read the code, build their own add-ons and tools, and reuse the
-code as long as they keep the copyright notice. Eloquence is not included; Kasa uses your own installed copy.
+code as long as they keep the copyright notice. The bundled proprietary Eloquence runtime is not covered by Kasa's MIT code license; see packaging/eloquence_runtime/NOTICE.md.
 
 Kasa Screen Reader is made by Benjamin Ofori, [Tech Vision GH Digital Solution](https://techvisiongh.com),
 Accra, Ghana. Authorship is built into the program: **About Kasa** (Kasa menu, Help) and

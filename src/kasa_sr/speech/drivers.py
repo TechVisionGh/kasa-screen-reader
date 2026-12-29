@@ -81,7 +81,7 @@ def eloquence_startup_notice(settings, active: str) -> str:
         return ""
     if not find_eci_dll(getattr(settings, "eloquence_dll", None)):
         return ("Eloquence is Kasa's preferred voice, but its licensed engine was not found. "
-                "Using Windows voices until Eloquence is available.")
+                "Using Windows voices temporarily. Repair Kasa or reinstall the official package.")
     return ("Eloquence could not start. Using Windows voices temporarily. "
             "Your Eloquence preference is kept.")
 
