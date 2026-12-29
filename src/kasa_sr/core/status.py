@@ -192,6 +192,66 @@ def read_networks() -> Optional[list[Network]]:
 class NetworkSnapshot:
     profiles: tuple[Network, ...]
     hotspot: Optional[bool] = None
+    profiles_known: bool = True
+    connected: Optional[bool] = None
+    internet: Optional[bool] = None
+
+
+def snapshot_from_connectivity(flags: int) -> Optional[NetworkSnapshot]:
+    """NLM_CONNECTIVITY flags: zero is disconnected; either IP family may have Internet."""
+    if type(flags) is not int or flags < 0 or flags & ~0x773:
+        return None
+    return NetworkSnapshot((), profiles_known=False, connected=bool(flags),
+                           internet=bool(flags & 0x440))
+
+
+def read_native_network_snapshot() -> Optional[NetworkSnapshot]:
+    """Fast, localized-output-independent Windows Network List Manager query."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import pythoncom
+        from win32com.client import Dispatch
+        pythoncom.CoInitialize()
+        manager = None
+        try:
+            manager = Dispatch("{DCB00C01-570F-4A9B-8D69-199FDBA5723B}")
+            return snapshot_from_connectivity(manager.GetConnectivity())
+        finally:
+            manager = None
+            pythoncom.CoUninitialize()
+    except Exception:
+        return None
+
+
+def _snapshot_link(snapshot: NetworkSnapshot) -> Optional[bool]:
+    if snapshot.connected is not None:
+        return snapshot.connected
+    return bool(snapshot.profiles) if snapshot.profiles_known else None
+
+
+def _snapshot_internet(snapshot: NetworkSnapshot) -> Optional[bool]:
+    if snapshot.internet is not None:
+        return snapshot.internet
+    if not snapshot.profiles_known:
+        return None
+    values = [p.internet for p in snapshot.profiles]
+    return True if True in values else None if None in values else False
+
+
+def combine_network_snapshots(native: Optional[NetworkSnapshot],
+                              detail: Optional[NetworkSnapshot]) -> Optional[NetworkSnapshot]:
+    """Use native connectivity first; stale PowerShell profiles cannot undo a transition."""
+    if native is None:
+        return detail
+    if detail is None:
+        return native
+    link, internet = _snapshot_link(native), _snapshot_internet(native)
+    detail_link, detail_internet = _snapshot_link(detail), _snapshot_internet(detail)
+    coherent = (detail.profiles_known and (link is None or link == detail_link)
+                and (internet is None or detail_internet is None or internet == detail_internet))
+    return NetworkSnapshot(detail.profiles if coherent else (), detail.hotspot,
+                           profiles_known=coherent, connected=link, internet=internet)
 
 
 def read_network_snapshot() -> Optional[NetworkSnapshot]:
@@ -211,6 +271,7 @@ class NetworkWatcher:
     def __init__(self):
         self._profiles = None
         self._internet = None
+        self._connected = None
         self._hotspot = None
 
     @staticmethod
@@ -220,26 +281,37 @@ class NetworkWatcher:
     def update(self, snapshot: Optional[NetworkSnapshot]) -> Optional[str]:
         if snapshot is None:
             return None
-        current = {self._key(p): p for p in snapshot.profiles}
-        # Aggregate connectivity: disconnecting Wi-Fi while Ethernet still has
-        # internet must not be announced as total internet loss.
-        values = [p.internet for p in snapshot.profiles]
-        internet = True if True in values else None if None in values else False
+        current = ({self._key(p): p for p in snapshot.profiles}
+                   if snapshot.profiles_known else None)
+        connected = _snapshot_link(snapshot)
+        internet = _snapshot_internet(snapshot)
         words = []
-        if self._profiles is not None:
+        named_change = False
+        if current is not None and self._profiles is not None:
             for key in sorted(self._profiles.keys() - current.keys()):
                 p = self._profiles[key]
                 words.append(f"{p.kind} disconnected from {p.name}.")
             for key in sorted(current.keys() - self._profiles.keys()):
                 p = current[key]
                 words.append(f"{p.kind} connected to {p.name}.")
-            if internet is not None and self._internet is not None and internet != self._internet:
-                words.append("Internet connection restored." if internet else "Internet connection lost.")
+            named_change = bool(words)
+        link_changed = (connected is not None and self._connected is not None
+                        and connected != self._connected)
+        if link_changed and not named_change:
+            words.append("Network connected." if connected else "Network disconnected.")
+            # The native transition has already been reported. Establish a quiet
+            # profile baseline when the slower detail query catches up.
+            self._profiles = None
+        if internet is not None and self._internet is not None and internet != self._internet:
+            words.append("Internet connection restored." if internet else "Internet connection lost.")
         if snapshot.hotspot is not None:
             if self._hotspot is not None and snapshot.hotspot != self._hotspot:
                 words.append("Mobile hotspot on." if snapshot.hotspot else "Mobile hotspot off.")
             self._hotspot = snapshot.hotspot
-        self._profiles = current
+        if current is not None:
+            self._profiles = current
+        if connected is not None:
+            self._connected = connected
         if internet is not None:
             self._internet = internet
         return " ".join(words) or None
