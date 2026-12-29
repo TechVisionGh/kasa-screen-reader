@@ -1089,3 +1089,15 @@ Kasa Browser adds optional temporary status history and a searchable keyboard co
 ## 0.57.23 (29 December 2026)
 
 Kasa Browser adds searchable page controls and form fields, reports read-only and input types, and supports verified focus in visible open web components. Kasa Academy adds a lesson on dynamic forms.
+
+## 0.57.24 (29 December 2026)
+
+Kasa Browser checks missing labels when controls gain focus, removes obsolete labels when fields become protected or change type, and preserves newer website-provided names. Kasa Academy adds a dynamic control lesson.
+
+## 0.57.25 (29 December 2026)
+
+Kasa Browser follows the displayed toolbar Tab order and skips unavailable regions when moving with F6 or Shift F6. The Focus page command reports when the page cannot receive focus. The Academy adds a browser navigation lesson.
+
+## 0.57.26 (29 December 2026)
+
+Desktop Word announces verified formatting, document settings and editing results, including clipboard and undo or redo feedback when Word supplies evidence. Kasa Academy teaches the Word action feedback workflow.

@@ -659,6 +659,34 @@ _BROWSER = (
               Q("Does form search activate a payment button?", "No", "Yes", "Only on amount fields",
                 why="It only discovers controls and moves focus when requested."))),
 
+    Unit("kb-20", "When a website changes a control label", (
+        "Kasa can recover a missing name from a website's own tooltip or icon description. When an eligible "
+        "control gains focus, Kasa checks its label without waiting for the next full-page scan.",
+        "If a website changes a field into a password, card or one-time-code field, Kasa removes its own "
+        "recovered label and leaves the site's normal security and input behavior intact. A new author label "
+        "takes precedence over an automatically recovered label.",
+        "Saved page labels are checked again when the page changes. If the website supplies a different label "
+        "on the same control, Kasa preserves it. Reopen the control inspector if the new control needs an explicit label."
+    ), "Use the site's author label and reopen the inspector when a control changes.",
+        quiz=(Q("Does label recovery change the value of a form field?", "No", "Yes", "Only passwords",
+                why="Label recovery changes only eligible accessible names."),
+              Q("What happens when the website supplies a fresh label?", "Kasa preserves the website label",
+                "Kasa submits the form", "Kasa deletes the control", why="The author label takes precedence."))),
+
+    Unit("kb-21", "Moving between browser regions", (
+        "Press F6 to move forward between the address and toolbar, the tab strip and the selected web page. "
+        "Shift plus F6 goes in reverse. While a restored tab is still starting or a page is unavailable, "
+        "the browser skips the unavailable region rather than waiting for it to load.",
+        "Use Tab and Shift plus Tab within the toolbar. Controls now follow their displayed order. "
+        "Control plus L returns directly to the address bar; Focus tabs and Focus page are also on the toolbar.",
+        "Browser region keys are separate from screen reader browse and focus modes. If a page or a screen "
+        "reader intercepts F6, use the toolbar or Control plus L instead. Recheck your position before typing."
+    ), "F6 and Shift plus F6 move among available regions; Tab explores toolbar controls.",
+        quiz=(Q("Which key moves backward between browser regions?", "Shift plus F6", "Control plus F6",
+                "Alt plus F6", why="Shift reverses the region cycle."),
+              Q("What happens if the selected page is not ready?", "The unavailable region is skipped",
+                "The browser waits indefinitely", "All saved tabs load", why="Focus navigation never starts a dormant tab."))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

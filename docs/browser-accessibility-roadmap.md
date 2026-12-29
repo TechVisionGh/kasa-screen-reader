@@ -58,6 +58,16 @@ Each browser release must update the installed Academy course and user guide tog
 - Discover visible form controls inside bounded open shadow roots and same-origin frames; verify composed focus and reject disconnected, hidden, protected or changed targets. Exclude password, one-time-code and payment-card autocomplete tokens, including section-prefixed variants. Do not collect field values, override read-only states, change form behavior, bypass closed roots or activate payments.
 - Add a local WebView2 dynamic payment-form fixture, including protected inputs, read-only reporting, stale replacement, explicit focus and search; maintain Academy and guide. Real site and assistive-technology profile acceptance remains required.
 
+## Batch 12: dynamic naming and focus responsiveness (implementation, awaiting CI)
+- Revalidate automatic labels as field type, autocomplete tokens, native label association and content editability change; preserve author-supplied labels. Consider the focused eligible control immediately without waiting for the next coalesced scan; cap the number of candidates examined per scheduled scan and the number repaired.
+- Withdraw saved labels when a target becomes protected, hidden, ambiguous or changes identity/type. Preserve newer author names on the same element rather than reapplying stale labels. No form values or actions are accessed and no web security boundary is bypassed.
+- Add WebView2 tests for focus-time repair, native label changes, sensitive fields, and author label preservation; Academy kb-20 and guide updates. Measure latency and test real sites with each screen reader profile before claiming performance or accessibility parity.
+
+## Batch 13: browser focus order and release acceptance (implementation, awaiting CI)
+- Align toolbar Tab order with the displayed control insertion order; eliminate duplicate tab indices and keep status out of the Tab cycle. F6 and Shift+F6 traverse available address/toolbar, tab strip and selected-page regions with bounded fallback. The explicit Focus page command gives status feedback when unavailable.
+- Verify forward/reverse wrap, skipped unavailable regions and unique toolbar indices. Do not hook global keyboard commands, load dormant tabs or alter screen-reader keyboard profiles; physical F6 delivery inside WebView2 with each profile still requires live testing.
+- Academy kb-21 and guide updated. Before closing the browser milestone, exercise keyboard region cycling, Ctrl+L, Ctrl+Tab/Shift+Tab, F9/Ctrl+F9 form search, dynamic label changes, page reload/tab switch races, rapid typing and long-session speech on real Windows; verify low-vision scaling, bookmarks/history, site privacy, captions and downloads using authorized local test files. Record observed failures rather than declaring universal website accessibility.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
