@@ -85,6 +85,8 @@ internal sealed class BrowserWindow : Form
     private readonly BrowserBookmarks bookmarks = new(Data);
     private readonly BrowserHistory history = new(Data);
     private readonly BrowserSearchPreference searchPreference = new(Data);
+    private readonly PageVisualAids visualAids = new(Data);
+    private int visualAidEpoch;
     private bool clearingData;
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
@@ -103,6 +105,7 @@ internal sealed class BrowserWindow : Form
     private bool starting = true;
     private bool reopening;
     private readonly ClosedTabHistory closedTabs = new();
+    private long selectedTabEpoch;
     internal sealed class TabState(string? address)
     {
         internal string? Address = address;
@@ -112,6 +115,9 @@ internal sealed class BrowserWindow : Form
         internal bool Deferred;
         internal int ZoomPercent = 100;
         internal string? PendingAddress;
+        internal long PageEpoch;
+        internal bool PageLoading;
+        internal void InvalidatePage() => PageEpoch++;
         internal string? TakeInitialAddress(string? original)
         {
             string? target = PendingAddress ?? original;
@@ -166,6 +172,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Browsing history", 29, ShowHistory));
         toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
         toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
+        toolbar.Controls.Add(Button("Page visual aids", 32, () => _ = ShowVisualAids()));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -228,6 +235,7 @@ internal sealed class BrowserWindow : Form
         FormClosed += (_, _) => { closing.Cancel(); session.Dispose(); };
         tabs.SelectedIndexChanged += (_, _) =>
         {
+            selectedTabEpoch++;
             findWindow?.Close();
             var state = tabs.SelectedTab?.Tag as TabState;
             address.Text = state?.PendingAddress ?? state?.Address ?? "";
@@ -324,6 +332,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.Alt | Keys.M: _ = ShowMediaAccessibility(); return true;
             case Keys.Control | Keys.H: ShowHistory(); return true;
             case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
+            case Keys.Control | Keys.Alt | Keys.V: _ = ShowVisualAids(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -597,14 +606,39 @@ internal sealed class BrowserWindow : Form
         finally { openingPlayer = false; }
     }
 
+    // Same URL is not sufficient: a same-address reload or switching away and back can replace
+    // the document while an asynchronous accessibility operation is still running.
+    internal static bool PageRequestMatches(long page, long selection, string source,
+                                            long currentPage, long currentSelection, string currentSource)
+        => page == currentPage && selection == currentSelection
+           && string.Equals(source, currentSource, StringComparison.Ordinal);
+
+    private Func<bool> CapturePageRequest(WebView2 view)
+    {
+        if (tabs.SelectedTab?.Tag is not TabState state || state.PageLoading || view.CoreWebView2 is not { } core)
+            return () => false;
+        long page = state.PageEpoch, selection = selectedTabEpoch;
+        string source;
+        try { source = core.Source; }
+        catch (Exception) { return () => false; }
+        return () =>
+        {
+            if (IsDisposed || closing.IsCancellationRequested || view.IsDisposed || ActiveView != view
+                || state.PageLoading || !ReferenceEquals(tabs.SelectedTab?.Tag, state)) return false;
+            try { return PageRequestMatches(page, selection, source, state.PageEpoch, selectedTabEpoch, core.Source); }
+            catch (Exception) { return false; } // renderer or WebView closed while a request was pending
+        };
+    }
+
     private async Task ShowOutline()
     {
         if (outlining) return;
         if (ActiveView is not { CoreWebView2: not null } view)
         { Announce("Open a web page first."); return; }
         outlining = true;
-        bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
-        try { await PageOutline.ShowAsync(this, view, Current); }
+        var Current = CapturePageRequest(view);
+        try { if (Current()) await PageOutline.ShowAsync(this, view, Current);
+            else Announce("Wait until the page finishes loading."); }
         catch (Exception) { if (Current()) Announce("Could not read the page outline."); }
         finally { outlining = false; }
     }
@@ -633,8 +667,9 @@ internal sealed class BrowserWindow : Form
     {
         if (inspectingControls || ActiveView is not { CoreWebView2: not null } view) return;
         inspectingControls = true;
-        bool IsCurrent() => !IsDisposed && !view.IsDisposed && ActiveView == view;
-        try { await ControlInspector.InspectAsync(this, view, IsCurrent, RepairDirectory, formOnly); }
+        var IsCurrent = CapturePageRequest(view);
+        try { if (IsCurrent()) await ControlInspector.InspectAsync(this, view, IsCurrent, RepairDirectory, formOnly);
+            else Announce("Wait until the page finishes loading."); }
         catch (InvalidDataException error)
         {
             if (IsCurrent()) MessageBox.Show(this, error.Message, "Page controls");
@@ -776,7 +811,8 @@ internal sealed class BrowserWindow : Form
         { Announce("Open a web page before searching."); return; }
         try
         {
-            bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+            var Current = CapturePageRequest(view);
+            if (!Current()) { Announce("Wait until the page finishes loading."); return; }
             var window = new PageFindWindow(view.CoreWebView2, environment, Current, Announce);
             findWindow = window;
             window.FormClosed += (_, _) => { if (ReferenceEquals(findWindow, window)) findWindow = null; };
@@ -791,17 +827,18 @@ internal sealed class BrowserWindow : Form
         if (ActiveView is not { CoreWebView2: not null } view)
         { Announce("Open a web page before opening its reading view."); return; }
         readingPage = true;
+        var Current = CapturePageRequest(view);
         try
         {
+            if (!Current()) { Announce("Wait until the page finishes loading."); return; }
             var core = view.CoreWebView2;
-            string source = core.Source;
             var snapshot = ReadingView.Read(await core.ExecuteScriptAsync(ReadingView.SnapshotScript));
-            if (IsDisposed || view.IsDisposed || ActiveView != view || core.Source != source) return;
+            if (!Current()) return;
             if (string.IsNullOrWhiteSpace(snapshot.Text)) { Announce("No readable page text found."); return; }
             using var reader = new ReadingView(core.DocumentTitle, snapshot);
             reader.ShowDialog(this);
         }
-        catch (Exception) { if (!IsDisposed) Announce("Could not prepare reading view."); }
+        catch (Exception) { if (Current()) Announce("Could not prepare reading view."); }
         finally { readingPage = false; }
     }
 
@@ -811,10 +848,34 @@ internal sealed class BrowserWindow : Form
         if (ActiveView is not { CoreWebView2: not null } view)
         { Announce("Open a page with video or audio first."); return; }
         reviewingMedia = true;
-        bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
-        try { await WebMediaAccessibility.ShowAsync(this, view, Current); }
+        var Current = CapturePageRequest(view);
+        try { if (Current()) await WebMediaAccessibility.ShowAsync(this, view, Current);
+            else Announce("Wait until the page finishes loading."); }
         catch (Exception) { if (Current()) Announce("Could not access media on this page."); }
         finally { reviewingMedia = false; }
+    }
+
+    private async Task ShowVisualAids()
+    {
+        try
+        {
+            if (!visualAids.Show(this)) return;
+            int epoch = ++visualAidEpoch;
+            int preference = visualAids.Read();
+            bool success = true;
+            // Only already-created views; never initialize a background placeholder to apply cosmetic styles.
+            var views = tabs.TabPages.Cast<TabPage>().SelectMany(t => t.Controls.OfType<WebView2>()).ToArray();
+            foreach (var view in views)
+            {
+                if (IsDisposed || closing.IsCancellationRequested || epoch != visualAidEpoch) return;
+                if (view.IsDisposed || view.CoreWebView2 is not { } core) continue;
+                try { if (!await PageVisualAids.ApplyAsync(core, preference)) success = false; }
+                catch (Exception) { success = false; }
+            }
+            if (!IsDisposed && epoch == visualAidEpoch) Announce(success ? "Page visual aids saved." :
+                "Visual aids saved, but some page styles could not be applied.");
+        }
+        catch (Exception) { if (!IsDisposed) Announce("Could not save page visual aids."); }
     }
 
     private void ShowAppearance()
@@ -984,6 +1045,8 @@ internal sealed class BrowserWindow : Form
             ulong? navigationId = null;
             core.NavigationStarting += (_, e) =>
             {
+                state.InvalidatePage();
+                state.PageLoading = true;
                 opening = e.Uri; navigationId = e.NavigationId;
                 if (tabs.SelectedTab == tab) findWindow?.Close();
             };
@@ -1044,14 +1107,23 @@ internal sealed class BrowserWindow : Form
                     address.Text = view.Source?.AbsoluteUri ?? "";
                 if (!e.IsNewDocument)
                 {
+                    state.InvalidatePage();
+                    if (tabs.SelectedTab == tab) findWindow?.Close();
                     if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession();
                         if (tabs.SelectedTab == tab) history.QueueVisit(core.Source); }
                     await ApplySavedLabels(core, tab);
                 }
             };
+            core.DOMContentLoaded += async (_, e) =>
+            {
+                if (!Alive() || navigationId != e.NavigationId) return;
+                try { await PageVisualAids.ApplyAsync(core, visualAids.Read()); }
+                catch (Exception) { } // a site, navigation or renderer may prevent cosmetic styles
+            };
             core.NavigationCompleted += async (_, e) =>
             {
                 if (!Alive() || navigationId != e.NavigationId) return;
+                state.PageLoading = false;
                 if (e.IsSuccess && IsWebAddress(core.Source))
                 {
                     if (state.Address != core.Source) state.RetryUsed = false;
@@ -1065,6 +1137,9 @@ internal sealed class BrowserWindow : Form
             core.ProcessFailed += (_, e) =>
             {
                 if (!Alive()) return;
+                state.InvalidatePage();
+                state.PageLoading = false;
+                if (tabs.SelectedTab == tab) findWindow?.Close();
                 if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                     state.NeedsNewView = true;
                 if (!state.NeedsNewView && !state.RetryUsed

@@ -40,7 +40,7 @@ internal static class ControlInspector
                 if (action == DialogResult.Yes)
                 {
                     using var open = new OpenFileDialog { Title = "Import labels for this page", Filter = "Kasa JSON profile|*.json" };
-                    if (open.ShowDialog(owner) != DialogResult.OK) return;
+                    if (open.ShowDialog(owner) != DialogResult.OK || !isCurrent() || core.Source != page) return;
                     profile = RepairProfile.Import(open.FileName, pageKey);
                     if (MessageBox.Show(owner, $"Replace saved labels for this page with {profile.Rules.Length} imported labels?",
                                         "Import page labels", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
@@ -72,7 +72,8 @@ internal static class ControlInspector
                 if (!isCurrent() || core.Source != page) return;
                 RepairProfile.Save(profileDirectory, profile);
                 await RepairProfile.Apply(core, profile);
-                MessageBox.Show(owner, "Page labels saved.", "Kasa Browser");
+                if (isCurrent() && core.Source == page)
+                    MessageBox.Show(owner, "Page labels saved.", "Kasa Browser");
                 return;
             }
             if (index < 0) return;

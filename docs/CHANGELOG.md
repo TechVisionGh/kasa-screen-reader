@@ -1077,3 +1077,7 @@ WhatsApp upward navigation now verifies the previous message against the positio
 ## 0.57.20 (29 December 2026)
 
 Kasa Browser adds a local reading view, accessible page search, website appearance settings, authored media captions and timed transcripts, site-provided interpreter video synchronization, optional browsing history, search provider choice and selective browsing-data clearing. Kasa Academy includes thirteen dedicated browser lessons.
+
+## 0.57.21 (29 December 2026)
+
+Kasa Browser adds optional focus highlighting, underlined links and reduced CSS motion, and guards asynchronous accessibility tools against stale results after page reloads, navigation or tab switches. The Academy includes sixteen dedicated browser lessons.
