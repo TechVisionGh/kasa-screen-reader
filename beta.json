@@ -1,6 +1,6 @@
 {
-  "version": "0.57.20",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.20/KasaSetup-0.57.20-x64.exe",
-  "sha256": "ab869c2451a46926f780446e2c03888a6ee94bae85ed8762d003ebe4c7e41319",
-  "notes": "Kasa Browser adds a local reading view, accessible page search, website appearance settings, authored media captions and timed transcripts, site-provided interpreter video synchronization, optional browsing history, search provider choice and selective browsing-data clearing. Kasa Academy includes thirteen dedicated browser lessons."
+  "version": "0.57.21",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.21/KasaSetup-0.57.21-x64.exe",
+  "sha256": "c0b140a24fe541d78e005635912a485a9990a0d2e7926440bda04d2a15ed48a5",
+  "notes": "Kasa Browser adds optional focus highlighting, underlined links and reduced CSS motion, and guards asynchronous accessibility tools against stale results after page reloads, navigation or tab switches. The Academy includes sixteen dedicated browser lessons."
 }
