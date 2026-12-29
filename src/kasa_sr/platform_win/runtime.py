@@ -17462,18 +17462,67 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 break
 
     def _network_status_worker(self) -> None:
-        from ..core.status import NetworkWatcher, read_network_snapshot
-        def check():
-            if not getattr(self.sr.settings, "network_alerts", True):
-                self._network_watcher = NetworkWatcher()
-                return
-            news = self._network_watcher.update(read_network_snapshot())
-            self._system_status_speak(news, "network", getattr(self.sr.settings, "network_alerts", True))
-        # Windows can take seconds to enumerate profiles. One bounded query
-        # at a time, entirely outside the input, focus and watchdog threads.
+        from ..core.status import (NetworkWatcher, combine_network_snapshots,
+                                   read_native_network_snapshot, read_network_snapshot)
+        # Windows' fast aggregate connectivity is independent of a slow or
+        # failed connection-profile or tethering lookup. Each probe has exactly
+        # one daemon and one bounded mailbox; neither blocks the other.
+        native_box, detail_box = queue.Queue(maxsize=1), queue.Queue(maxsize=1)
+        def enabled():
+            return getattr(self.sr.settings, "network_alerts", True)
+        def probe(reader, mailbox, delay):
+            while not self._stop.is_set():
+                if enabled():
+                    started = time.monotonic()
+                    value = reader()
+                    sample = (started, time.monotonic(), value)
+                    try:
+                        mailbox.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        mailbox.put_nowait(sample)
+                    except queue.Full:
+                        pass
+                if self._stop.wait(delay):
+                    break
+        def take(mailbox):
+            try:
+                return mailbox.get_nowait()
+            except queue.Empty:
+                return None
+        enabled_since = time.monotonic()
+        for reader, mailbox, delay, name in (
+                (read_native_network_snapshot, native_box, 1.0, "kasa-network-native"),
+                (read_network_snapshot, detail_box, 4.0, "kasa-network-profiles")):
+            threading.Thread(target=probe, args=(reader, mailbox, delay), name=name, daemon=True).start()
+        native = None
+        native_at = 0.0
+        was_enabled = enabled()
         while not self._stop.is_set():
-            self._watch_health().guard("network_status", check)
-            if self._stop.wait(6.0):
+            is_enabled = enabled()
+            n, d = take(native_box), take(detail_box)
+            if not is_enabled or not was_enabled:
+                enabled_since = time.monotonic()
+                self._network_watcher = NetworkWatcher()
+                native, native_at = None, 0.0
+                n = d = None
+            was_enabled = is_enabled
+            if is_enabled:
+                n = n if n and n[0] >= enabled_since else None
+                d = d if d and d[0] >= enabled_since else None
+                if n and n[2] is not None:
+                    native_at, native = n[1], n[2]
+                if time.monotonic() - native_at > 4.0:
+                    native = None
+                # Never re-play old profile data on subsequent fast samples.
+                if (n and n[2] is not None) or (d and d[2] is not None):
+                    sample = combine_network_snapshots(native, d[2] if d else None)
+                    def check():
+                        news = self._network_watcher.update(sample)
+                        self._system_status_speak(news, "network", enabled())
+                    self._watch_health().guard("network_status", check)
+            if self._stop.wait(0.25):
                 break
 
     def _watch_places(self) -> None:

@@ -53,6 +53,10 @@ $env:PYTHONPATH = "src"
 & $py -m unittest discover -s tests
 if ($LASTEXITCODE -ne 0) { throw "Unit tests failed; aborting Windows build." }
 
+# Verify the actual native Windows API without disrupting the runner network.
+& $py -c "from kasa_sr.core.status import read_native_network_snapshot; s=read_native_network_snapshot(); assert s is not None and s.connected is not None and s.internet is not None, 'Windows connectivity query unavailable'; print('Windows network connectivity probe ready')"
+if ($LASTEXITCODE -ne 0) { throw "Native Windows network probe failed." }
+
 # Pre-generate the UI Automation COM wrapper so the frozen app does not need to write it at runtime
 & $py -c "import comtypes.client as c; c.GetModule('UIAutomationCore.dll'); print('UIA typelib wrapper ready')"
 if ($LASTEXITCODE -ne 0) { throw "Could not generate UI Automation wrapper." }

@@ -1133,3 +1133,7 @@ Kasa settings separate audio, notifications, privacy and voice tuning. Tools, St
 ## 0.57.34 (29 December 2026)
 
 WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message.
+
+## 0.57.35 (29 December 2026)
+
+Kasa checks Windows network connectivity independently of slower connection details, so it can announce network disconnection, reconnection and Internet loss or recovery even if the profile lookup fails. Wi-Fi names and mobile hotspot changes are still reported when available, without repeating the same transition. Charger alerts are unchanged.

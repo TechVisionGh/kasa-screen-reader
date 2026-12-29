@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from kasa_sr.core.calm import BatteryWatcher
 from kasa_sr.core.status import (
     Battery, Network, NetworkSnapshot, NetworkWatcher, read_network_snapshot,
+    snapshot_from_connectivity, combine_network_snapshots, read_native_network_snapshot,
 )
 from kasa_sr.core.settings import UserSettings
 from kasa_sr.speech.speech_engine import SpeechPriority
@@ -80,7 +81,117 @@ class NetworkTransitions(unittest.TestCase):
             self.assertEqual(read_network_snapshot(), NetworkSnapshot((), None))
 
 
+class NativeNetworkTransitions(unittest.TestCase):
+    def test_flags_are_explicit_and_dual_stack(self):
+        self.assertEqual(snapshot_from_connectivity(0),
+                         NetworkSnapshot((), profiles_known=False, connected=False, internet=False))
+        for flags in (0x01, 0x02, 0x20, 0x200):
+            s = snapshot_from_connectivity(flags)
+            self.assertTrue(s.connected)
+            self.assertFalse(s.internet)
+        for flags in (0x40, 0x400, 0x440, 0x773):
+            s = snapshot_from_connectivity(flags)
+            self.assertTrue(s.connected)
+            self.assertTrue(s.internet)
+        for flags in (None, True, -1, 0x800, "0"):
+            self.assertIsNone(snapshot_from_connectivity(flags))
+
+    def test_disconnect_reconnect_when_detailed_query_fails(self):
+        w = NetworkWatcher()
+        online = snapshot_from_connectivity(0x40)
+        offline = snapshot_from_connectivity(0)
+        wifi = NetworkSnapshot((Network("Home", "Wi-Fi", True),))
+        self.assertIsNone(w.update(combine_network_snapshots(online, wifi)))
+        self.assertIsNone(w.update(None))
+        self.assertEqual(w.update(combine_network_snapshots(offline, None)),
+                         "Network disconnected. Internet connection lost.")
+        self.assertIsNone(w.update(combine_network_snapshots(offline, wifi)))  # stale
+        self.assertIsNone(w.update(combine_network_snapshots(offline, NetworkSnapshot(()))))
+        self.assertEqual(w.update(combine_network_snapshots(online, None)),
+                         "Network connected. Internet connection restored.")
+        self.assertIsNone(w.update(combine_network_snapshots(online, NetworkSnapshot(()))))
+        self.assertIsNone(w.update(combine_network_snapshots(online, wifi)))
+        self.assertIsNone(w.update(combine_network_snapshots(online, wifi)))
+
+    def test_native_link_stays_connected_when_internet_fails(self):
+        w = NetworkWatcher()
+        wifi_online = NetworkSnapshot((Network("Home", "Wi-Fi", True),))
+        wifi_local = NetworkSnapshot((Network("Home", "Wi-Fi", False),))
+        online, local = snapshot_from_connectivity(0x40), snapshot_from_connectivity(0x20)
+        w.update(combine_network_snapshots(online, wifi_online))
+        self.assertEqual(w.update(combine_network_snapshots(local, wifi_online)), "Internet connection lost.")
+        self.assertIsNone(w.update(combine_network_snapshots(local, wifi_local)))
+        self.assertEqual(w.update(combine_network_snapshots(online, wifi_local)), "Internet connection restored.")
+        self.assertIsNone(w.update(combine_network_snapshots(online, wifi_online)))
+
+    def test_named_wifi_loss_with_ethernet_is_not_total_loss(self):
+        w = NetworkWatcher()
+        online = snapshot_from_connectivity(0x40)
+        eth, wifi = Network("LAN", "Ethernet", True), Network("Home", "Wi-Fi", True)
+        w.update(combine_network_snapshots(online, NetworkSnapshot((eth, wifi), False)))
+        self.assertIsNone(w.update(online))
+        self.assertEqual(w.update(combine_network_snapshots(online, NetworkSnapshot((eth,), True))),
+                         "Wi-Fi disconnected from Home. Mobile hotspot on.")
+
+    def test_unknown_native_falls_back_to_profiles_and_hotspot(self):
+        w = NetworkWatcher()
+        wifi = NetworkSnapshot((Network("Home", "Wi-Fi", True),), False)
+        self.assertIsNone(w.update(combine_network_snapshots(None, wifi)))
+        self.assertEqual(w.update(combine_network_snapshots(None, NetworkSnapshot((), True))),
+                         "Wi-Fi disconnected from Home. Internet connection lost. Mobile hotspot on.")
+        self.assertIsNone(w.update(combine_network_snapshots(None, None)))
+
+    def test_native_reader_calls_com_and_releases_even_on_failure(self):
+        import sys
+        com, client = Mock(), Mock()
+        client.Dispatch.return_value.GetConnectivity.return_value = 0x40
+        modules = {"pythoncom": com, "win32com": SimpleNamespace(client=client), "win32com.client": client}
+        with patch("kasa_sr.core.status.sys.platform", "win32"), patch.dict(sys.modules, modules):
+            self.assertTrue(read_native_network_snapshot().internet)
+            com.CoInitialize.assert_called_once()
+            com.CoUninitialize.assert_called_once()
+            client.Dispatch.return_value.GetConnectivity.side_effect = OSError("unavailable")
+            self.assertIsNone(read_native_network_snapshot())
+            self.assertEqual(com.CoUninitialize.call_count, 2)
+
+
 class RuntimeRouting(unittest.TestCase):
+    def test_fast_worker_announces_both_transitions_while_details_are_blocked(self):
+        from kasa_sr.platform_win.runtime import WindowsRuntime
+        sr = SimpleNamespace(settings=UserSettings(), speech=Mock())
+        rt = WindowsRuntime.__new__(WindowsRuntime)
+        rt.sr, rt._stop = sr, threading.Event()
+        rt._network_watcher = NetworkWatcher()
+        detail_entered, release_detail, announced = threading.Event(), threading.Event(), threading.Event()
+        spoken = []
+        rt._watch_health = lambda: SimpleNamespace(guard=lambda _name, check: check())
+        def slow_detail():
+            detail_entered.set()
+            release_detail.wait(8)
+            return None
+        def capture(text, **kwargs):
+            spoken.append(text)
+            if len(spoken) >= 2:
+                announced.set()
+        sr.speech.speak.side_effect = capture
+        values = iter([0x40, 0, 0x40])
+        def native():
+            return snapshot_from_connectivity(next(values, 0x40))
+        with patch("kasa_sr.core.status.read_native_network_snapshot", side_effect=native), \
+             patch("kasa_sr.core.status.read_network_snapshot", side_effect=slow_detail):
+            thread = threading.Thread(target=rt._network_status_worker, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(detail_entered.wait(2))
+                self.assertTrue(announced.wait(6), spoken)
+                self.assertEqual(spoken, ["Network disconnected. Internet connection lost.",
+                                          "Network connected. Internet connection restored."])
+            finally:
+                rt._stop.set()
+                release_detail.set()
+                thread.join(2)
+            self.assertFalse(thread.is_alive())
+
     def test_alerts_enabled_by_default_and_previous_lane_replaced(self):
         from kasa_sr.platform_win.runtime import WindowsRuntime
         sr = SimpleNamespace(settings=UserSettings(), speech=Mock())
