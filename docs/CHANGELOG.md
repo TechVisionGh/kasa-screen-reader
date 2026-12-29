@@ -1093,3 +1093,7 @@ Kasa Browser adds searchable page controls and form fields, reports read-only an
 ## 0.57.24 (29 December 2026)
 
 Kasa Browser checks missing labels when controls gain focus, removes obsolete labels when fields become protected or change type, and preserves newer website-provided names. Kasa Academy adds a dynamic control lesson.
+
+## 0.57.25 (29 December 2026)
+
+Kasa Browser follows the displayed toolbar Tab order and skips unavailable regions when moving with F6 or Shift F6. The Focus page command reports when the page cannot receive focus. The Academy adds a browser navigation lesson.
