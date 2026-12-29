@@ -4407,6 +4407,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         # 15.6 ms, too coarse to measure Kasa's own key handling (senior review, concern F).
         self._last_key_perf = time.perf_counter()
         self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
+        word_operation = None
+        if isinstance(action, str) and action.startswith("word_feedback:"):
+            marker, _, native = action.partition("|")
+            word_operation = marker.partition(":")[2]
+            action = native or None
+        previous_word_revision = getattr(self, "_word_revision", 0)
+        if gesture or word_operation or (action and action not in URGENT_ACTIONS and not action.startswith("lock_state:")):
+            self._word_revision = previous_word_revision + 1
         if action == "nav:27" or gesture in ("browse:escape", "escape", "drag:cancel"):
             self._drag_source = None
         office_move = bool(gesture and gesture.startswith("office_table:"))
@@ -4430,7 +4438,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 self._last_editor_change_key = self._last_key_time
         if action == "paste":
             self._pending_paste = None
-        if action == "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
+        if action == "paste" and word_operation != "paste" and self._keyboard_focus_is_current() and not self._focus_state()[0]:
             state = getattr(self, "_loop_state", None)
             node = state.get("last_node") if state is not None else self._focus_node()
             if node is not None and node.role in (Role.EDIT, Role.COMBOBOX) and clipboard_has_text():
@@ -4469,14 +4477,29 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             # Like NVDA: any Kasa command silences what is still being said, so its answer comes at once
             # instead of waiting for the last sentence to finish.
             self._urgent.put(("nav_stop", time.perf_counter()))
-        if action and action.startswith("word_feedback:"):
-            from .winevents import foreground_window
-            self._commands.put((None, ("word_feedback", action.partition(":")[2], foreground_window(),
-                                       self._key_event_sequence, self._focus_node(), profile_epoch)))
-            if self.sr.settings.interrupt_on_navigation:
-                self._urgent.put(("nav_stop", time.perf_counter()))
-            self._wake.set()
-            return
+        if word_operation:
+            if word_operation != "activity":
+                from .winevents import foreground_window
+                hwnd = foreground_window()
+                before = self._word_before(hwnd, previous_word_revision, profile_epoch)
+                if before is None and word_operation in ("ribbon", "dialog_apply"):
+                    origin = getattr(self, "_word_control_origin", None)
+                    if (origin and origin[0] == hwnd and origin[4] == profile_epoch
+                            and time.monotonic() - origin[2] <= 120):
+                        before = origin[3]
+                # This Win32 counter is read before the native key is delivered. No clipboard contents.
+                clip = clipboard_sequence() if word_operation in ("copy", "cut") else 0
+                self._word_last_action_at = self._last_key_time
+                if word_operation == "dialog_apply":
+                    self._word_dialog_apply = True
+                self._commands.put((None, ("word_feedback", word_operation, hwnd,
+                                           self._word_revision, profile_epoch, before, clip,
+                                           self._key_event_sequence, self._last_key_time)))
+                if self.sr.settings.interrupt_on_navigation and not (action and action.startswith("nav:")):
+                    self._urgent.put(("nav_stop", time.perf_counter()))
+                self._wake.set()
+            if not action and not gesture:
+                return
         if action == "native_shortcut":
             if self.sr.settings.interrupt_on_navigation:
                 self._urgent.put(("nav_stop", time.perf_counter()))
@@ -5459,10 +5482,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 shown_action = action if isinstance(action, str) and action.startswith("nav:") else bool(action)
                 shown_gesture = gesture if isinstance(gesture, str) and not gesture.startswith("char") else bool(gesture)
                 self.log(f"key dispatch: gesture={shown_gesture} action={shown_action} mode={self.mode}")
-            if getattr(self, "_lesson", None) is not None:
-                lesson_action = ("edit:mutation" if isinstance(action, tuple) and action[0] == "word_feedback"
-                                 and action[1] in ("undo", "redo") else action)
-                self._lesson_feed(gesture, lesson_action)
+            if getattr(self, "_lesson", None) is not None and not (
+                    isinstance(action, tuple) and action[0] == "word_feedback"):
+                self._lesson_feed(gesture, action)
             if action in ("nav:38", "nav:40") and self.mode == "app" and getattr(self, "_wa_active", False):
                 self._wa_arrow_watch(action == "nav:38", received=key_context[1] if key_context else None)
             try:
@@ -8639,73 +8661,218 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         words = {"browse": "browse mode", "focus": "focus mode", "app": "without browse mode"}
         return f"{app} will always start in {words[mode]}."
 
+    def _word_kind(self, node):
+        """Cached focus only: don't confuse Font dialog or ribbon edits with document text."""
+        if (node is None or node.app_name.casefold().removesuffix(".exe") != "winword"
+                or node.is_protected or node.role == Role.PASSWORD_EDIT
+                or getattr(self, "secure", False) or self.sr.speech.asleep
+                or self._focus_state()[0] or not self._keyboard_focus_is_current()
+                or self.mode not in ("app", "focus")):
+            return ""
+        if node.dialog_title or node.role == Role.DIALOG:
+            return "control"
+        if node.role in (Role.DOCUMENT, Role.CELL, Role.TEXT) or (
+                node.role == Role.EDIT and ("_ww" in (node.class_name or "").casefold()
+                                            or not (node.name or node.automation_id))):
+            return "document"
+        return "control"
+
     def _word_native_observer(self, gesture):
         # Hook-side: cached focus only; no COM or UIA here.
         from ..enterprise.word_feedback import SHORTCUTS
-        operation = SHORTCUTS.get(gesture)
-        if (not operation or getattr(self, "secure", False) or self.sr.speech.asleep
-                or not self._keyboard_focus_is_current()):
-            return None
         node = self._focus_node()
-        if self._office_cell_app(node) == "winword" and self.mode in ("app", "focus"):
-            return "word_feedback:" + operation
+        kind = self._word_kind(node)
+        if not kind:
+            return None
+        if kind == "document":
+            operation = SHORTCUTS.get(gesture)
+            if gesture in ("backspace", "shift+backspace"):
+                cache = getattr(self, "_word_cache", None)
+                # Simple Backspace is already announced by typing echo. A selected block is not.
+                if (cache and cache[1] == getattr(self, "_word_revision", 0)
+                        and cache[3].selected and time.monotonic() - cache[2] < 2.5):
+                    operation = "delete"
+            if operation:
+                return "word_feedback:" + operation
+        else:
+            if gesture in ("enter", "space") and node.dialog_title and node.role == Role.BUTTON:
+                label = (node.name or "").strip().casefold().replace("&", "")
+                if label in ("ok", "apply"):
+                    return "word_feedback:dialog_apply"
+            if gesture in ("enter", "space") or (gesture.startswith("alt+") and not node.dialog_title):
+                return "word_feedback:ribbon"
+        # Unhandled native shortcuts can change Word too. Invalidate the pre-key baseline,
+        # without announcing ordinary typing or swallowing any native key.
+        return "word_feedback:activity" if ("+" in gesture or kind == "control") else None
+
+    def _word_before(self, hwnd, revision, profile_epoch):
+        cache = getattr(self, "_word_cache", None)
+        if (cache and cache[0] == hwnd and cache[1] == revision and cache[4] == profile_epoch
+                and time.monotonic() - cache[2] <= 2.5):
+            return cache[3]
         return None
 
-    def _word_feedback_request(self, operation, hwnd, sequence, node, epoch):
+    def _word_worker(self):
+        from ..enterprise.word_feedback import LatestWork
+        # Only the focus or dispatcher thread requests this; setdefault shares one worker.
+        return self.__dict__.setdefault("_word_feedback_worker", LatestWork())
+
+    def _word_focus_tick(self, node, hwnd):
+        """Warm a bounded baseline off the UIA thread; observe dialog/ribbon return."""
+        if node is None:
+            if (getattr(self, "secure", False) or getattr(getattr(self.sr, "security", None), "private_mode", False)
+                    or getattr(getattr(self.sr, "speech", None), "asleep", False)):
+                self._word_cache = self._word_control_origin = None
+            return  # transient provider gap during modal transition
+        kind = self._word_kind(node)
+        old = getattr(self, "_word_focus_context", ("", 0))
+        self._word_focus_context = (kind, hwnd)
+        revision = getattr(self, "_word_revision", 0)
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        now = time.monotonic()
+        if not kind:
+            self._word_cache = self._word_control_origin = None
+            self._word_dialog_apply = False
+            return
+        if kind == "control":
+            if old[0] == "document":
+                cached = getattr(self, "_word_cache", None)
+                self._word_control_origin = (cached if cached and cached[0] == old[1]
+                                             and cached[4] == epoch and now - cached[2] <= 3 else None)
+            return
+        if old[0] == "control":
+            origin = getattr(self, "_word_control_origin", None)
+            self._word_control_origin = None
+            applied = getattr(self, "_word_dialog_apply", False)
+            self._word_dialog_apply = False
+            if (origin and origin[0] == hwnd and origin[4] == epoch
+                    and time.monotonic() - origin[2] <= 120):
+                # The same document returned from the ribbon/dialog, including mouse activation.
+                self._word_feedback_request("dialog_apply" if applied else "ribbon",
+                                            hwnd, revision, epoch, origin[3], 0)
+                return
+        if old[1] != hwnd:
+            self._word_cache = None
+        if now - getattr(self, "_last_key_time", 0.0) < 0.18:
+            return
+        cache = getattr(self, "_word_cache", None)
+        if cache and cache[0] == hwnd and cache[1] == revision and cache[4] == epoch and cache[3].complete and now - cache[2] < 1.8:
+            return
+        if now - getattr(self, "_word_refresh_at", 0.0) < 0.65:
+            return
+        self._word_refresh_at = now
+        self._word_feedback_request("baseline", hwnd, revision, epoch, None, 0)
+
+    def _word_invoke_event(self, pid):
+        """An actual UIA Invoke event (mouse or native keyboard ribbon action)."""
+        if not pid or not self._word_kind(self._focus_node()) or pid != self._foreground_pid():
+            return
+        if time.monotonic() - getattr(self, "_word_last_action_at", 0.0) < 0.55:
+            return  # observed keyboard action already owns this announcement
         from .winevents import foreground_window
-        from ..enterprise.word_feedback import word_feedback
-        deadline = time.monotonic() + 1.5
-        lock = self.__dict__.setdefault("_word_feedback_lock", threading.Lock())
+        hwnd = foreground_window()
+        revision = getattr(self, "_word_revision", 0)
+        epoch = getattr(self, "_keyboard_profile_epoch", 0)
+        before = self._word_before(hwnd, revision, epoch)
+        if before is None:
+            origin = getattr(self, "_word_control_origin", None)
+            if (origin and origin[0] == hwnd and origin[4] == epoch
+                    and time.monotonic() - origin[2] <= 120):
+                before = origin[3]
+        if before is not None:
+            self._commands.put((None, ("word_feedback", "ribbon", hwnd, revision, epoch, before, 0,
+                                       getattr(self, "_key_event_sequence", 0), time.monotonic())))
+            self._wake.set()
+
+    def _word_feedback_request(self, operation, hwnd, revision, epoch, before, clip_before,
+                               key_sequence=None, received=None):
+        from .winevents import foreground_window
+        from ..enterprise.word_feedback import (read_word_snapshot, confirmation, FACT_GROUPS,
+                                               FONT_FACTS, PARAGRAPH_FACTS, STYLE_FACTS)
+        # Native commands are observed after delivery. Single flight + latest pending job
+        # handles rapid repeated keys without a backlog, or blocking typing/speech/UIA.
+        deadline = (received if received is not None else time.monotonic()) + (3.0 if operation in ("ribbon", "dialog_apply") else 2.4)
 
         def valid():
             try:
-                focused = self._focus_node()
+                kind = self._word_kind(self._focus_node())
                 return (time.monotonic() < deadline and not self._stop.is_set()
-                        and hwnd and hwnd == foreground_window() and focused is not None
-                        and node is not None and focused.runtime_id == node.runtime_id
-                        and focused.window_title == node.window_title
-                        and self._office_cell_app(focused) == "winword"
-                        and self.mode in ("app", "focus") and not getattr(self, "secure", False)
-                        and not self.sr.speech.asleep
-                        and sequence == getattr(self, "_key_event_sequence", 0)
+                        and hwnd and hwnd == foreground_window()
+                        and (kind == "document" or (kind == "control" and operation in ("ribbon", "dialog_apply")))
+                        and revision == getattr(self, "_word_revision", 0)
+                        and (key_sequence is None or key_sequence == getattr(self, "_key_event_sequence", 0))
                         and epoch == getattr(self, "_keyboard_profile_epoch", 0))
             except Exception:
                 return False
 
-        if not valid() or not lock.acquire(blocking=False):
+        if not valid():
             return
-        if operation in ("undo", "redo"):
-            self.echo.reset()
-            self._last_edit_selection = None
-            self._char_before_caret = self._text_before_caret = None
-            self._pending_paste = None
-            self._last_editor_change_key = self._last_key_time
 
         def run():
             initialized = False
             try:
-                time.sleep(0.18)
+                if operation != "baseline":
+                    time.sleep(0.16)
                 if not valid():
+                    return
+                cached = getattr(self, "_word_cache", None)
+                if (operation == "baseline" and cached and cached[0] == hwnd
+                        and cached[1] == revision and cached[4] == epoch
+                        and cached[3].complete and time.monotonic() - cached[2] < 0.5):
                     return
                 import pythoncom
                 pythoncom.CoInitialize()
                 initialized = True
-                words = word_feedback(operation, hwnd, valid=valid)
-                if words and valid():
+                # Direct format commands need only their requested facts. Full baselines
+                # are refreshed off-thread after the action, not before speaking it.
+                only = ({operation} if operation in FACT_GROUPS else
+                        FONT_FACTS if operation == "character_format" else
+                        PARAGRAPH_FACTS if operation == "paragraph_format" else
+                        STYLE_FACTS if operation == "style" else
+                        () if operation in ("copy", "save") else None)
+                after = read_word_snapshot(hwnd, valid=valid, before=before, only=only)
+                if not valid():
+                    return
+                if after is None:
+                    if operation not in ("baseline", "ribbon", "dialog_apply"):
+                        self.say(operation.replace("_", " ").capitalize() + " result not confirmed.",
+                                 SpeechPriority.KEYBOARD_NAV, app="winword")
+                    return
+                if before is not None and operation not in ("baseline", "save"):
+                    if before.document != after.document:
+                        return
+                    if (operation in FACT_GROUPS or operation in ("character_format", "paragraph_format")) and (
+                            before.selection is not None and after.selection is not None
+                            and before.selection != after.selection):
+                        return  # selection moved before the response; avoid reporting another location's format
+                words = confirmation(operation, after, before=before, clipboard_before=clip_before,
+                                     clipboard_after=clipboard_sequence() if clip_before else 0)
+                if not valid():
+                    return
+                self._word_cache = (hwnd, revision, time.monotonic(), after, epoch)
+                # Keep a dialog/ribbon origin current after a verified activation to avoid
+                # announcing the same setting again when returning to document text.
+                if operation in ("ribbon", "dialog_apply") and words and self._word_kind(self._focus_node()) == "control":
+                    self._word_control_origin = self._word_cache
+                    self._word_dialog_apply = False
+                if operation == "baseline" or not words:
+                    return
+                previous_words = getattr(self, "_word_last_spoken", ("", 0, -1))
+                note = getattr(self, "_last_note", ("", 0.0))
+                normalize = lambda value: value.strip().rstrip(".").casefold()
+                if (previous_words[2] == revision and previous_words[0] == words
+                        or (normalize(note[0]) == normalize(words) and time.monotonic() - note[1] < 0.8)):
+                    return
+                if valid():
+                    self._word_last_spoken = (words, time.monotonic(), revision)
                     self.say(words, SpeechPriority.KEYBOARD_NAV, app="winword")
             except Exception:
                 pass
             finally:
-                try:
-                    if initialized:
-                        pythoncom.CoUninitialize()
-                finally:
-                    lock.release()
+                if initialized:
+                    pythoncom.CoUninitialize()
 
-        try:
-            threading.Thread(target=run, name="kasa-word-feedback", daemon=True).start()
-        except Exception:
-            lock.release()
+        self._word_worker().offer(run, priority=0 if operation == "baseline" else 1)
 
     def _office_context_request(self) -> str:
         node = self._focus_node()
@@ -10074,7 +10241,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                                                 active_callback(self._on_uia_notification),
                                                 active_callback(self._on_live_region),
                                                 active_callback(self._on_item_selected),
-                                                active_callback(self._on_progress))
+                                                active_callback(self._on_progress),
+                                                on_invoked=active_callback(self._word_invoke_event))
                 self.log(f"UIA events registered: {', '.join(events) or 'none'}"
                          + (f" (attempt {attempt + 1})" if attempt else ""))
                 break
@@ -12496,6 +12664,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             # Terminals (Windows Terminal and the classic console): compare the visible text for new output and
             # read it, like NVDA. Windows Terminal's own announcements are then skipped to avoid hearing it twice.
             self._check_pending_autofill(reader, node, hwnd)
+            self._word_focus_tick(node, hwnd)
             self._drain_live_regions(reader)
             now = time.monotonic()
             pending_paste = getattr(self, "_pending_paste", None)
@@ -12546,6 +12715,12 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return
         self._page_changed = time.monotonic()
         last_node = getattr(self, "_loop_state", {}).get("last_node")
+        previous_word = getattr(self, "_word_last_spoken", ("", 0.0, -1))
+        if (last_node is not None and last_node.app_name.casefold().removesuffix(".exe") == "winword"
+                and previous_word[2] == getattr(self, "_word_revision", 0)
+                and time.monotonic() - previous_word[1] < 0.8
+                and previous_word[0].strip().rstrip(".").casefold() == text.strip().rstrip(".").casefold()):
+            return
         if self.sr.settings.debug_log:
             self.log(f"app notice: kind={kind} chars={len(text)}")
         if last_node is not None and last_node.app_name.upper() == "WINWORD" \
@@ -17098,6 +17273,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
 
         im = sr.input_manager
         keys = self._apply_keyboard_profile()
+        # Warm the Word observer module before installing the low-level keyboard hook.
+        from ..enterprise import word_feedback as _word_feedback  # noqa: F401
         tracker = ChordTracker(im.is_bound, lambda: im.keyboard_help_mode, lambda: im.pass_through_next, keys,
                                mode=self._hook_keyboard_mode, intercept=self._intercept_key,
                                app_intercept=self._app_key,

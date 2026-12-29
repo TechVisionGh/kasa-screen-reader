@@ -698,10 +698,23 @@ _WRITING = (
         "new document, Control plus S saves it, and Control plus O opens one you saved.",
         "Control plus B makes the selected text bold and Control plus I italic. Kasa plus F says how the text at "
         "the cursor is formatted. F7 checks the spelling; Kasa reads each mistake and the suggestions.",
-        "In desktop Word, try Control plus B, I or U. Listen for the actual format: bold on or off, italic on or off, "
-        "underline on or off, or mixed formatting. Control plus L, E, R and J report paragraph alignment. "
-        "Control plus 1, 2 or 5 reports line spacing. Word commands remain native. If Undo or Redo cannot be "
-        "verified, Kasa says the result was not confirmed; check the document rather than assuming success.",
+        "Word action feedback is automatic in desktop Word. Open a blank practice document and enter a short sentence. "
+        "Select some text with Shift and the arrows. Control plus B, I or U announces whether bold, italic or underline "
+        "is on, off or mixed. Control plus L, E, R or J announces alignment. Control plus 1, 2 or 5 announces line spacing.",
+        "Control plus Shift and F opens the font selection, and Control plus Shift and P opens font size selection. "
+        "Choose a font or a size and press Enter. You can also use the Home ribbon to change font color, highlight, "
+        "paragraph spacing, bullets, numbering or styles. Kasa reports the new settings when Word exposes them.",
+        "Control plus Alt and 1, 2 or 3 applies a heading level. Use the Insert ribbon to insert a table. "
+        "Kasa can report table insertion or removal, and the number of rows and columns when Word exposes them. "
+        "Use the Layout ribbon for margins, paper size, page orientation or columns. After applying a dialog, "
+        "listen for the actual changed settings rather than assuming a setting was applied.",
+        "Practise copying, cutting, pasting and deleting selected text with Control plus C, X, V or Delete. "
+        "Control plus Z undoes a change; Control plus Y redoes or repeats a change. If a change is verified, "
+        "Kasa confirms it. If Word reports no available undo, listen for Nothing to undo. If Kasa says "
+        "Result not confirmed, the key was still sent to Word normally; check the document before repeating it.",
+        "Use Control plus S to save and listen for Document is saved when Word confirms it. Normal typing and "
+        "navigation stay quiet about unrelated formatting. Rapid typing, protected controls and unavailable "
+        "Word information can suppress action feedback; the native commands still work.",
         "Save often. The first time, Word asks for a name and a folder: type the name, press Enter, and your work is "
         "in Documents.",
     ), "Control plus S saves; save often.",

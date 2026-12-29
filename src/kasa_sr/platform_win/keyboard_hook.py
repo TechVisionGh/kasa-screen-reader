@@ -469,25 +469,26 @@ class ChordTracker:
         elif current_mode == "focus" and vk == VK_ESCAPE and not mods:
             self._swallowed_down.add(vk)
             return True, "browse:escape", None
-        if current_mode in ("app", "focus", "focus_locked"):
-            observed = self.native_observer(gesture)
-            if observed:
-                return False, None, observed  # native key reaches Word; Kasa only observes
-        # A normal paste stays with the app. Kasa only observes the result.
+        # Observe only native presses after all Kasa consumption/help rules.
+        observed = self.native_observer(gesture) if current_mode in ("app", "focus", "focus_locked") else None
+        native_action = None
         if (vk == 0x56 and mods == {"Ctrl"}) or (vk == VK_INSERT and mods == {"Shift"}):
-            return False, None, "paste"
-        if vk == 0x41 and mods == {"Ctrl"}:
-            return False, None, "edit:select_all"
-        if ((vk in (0x58, 0x59, 0x5A) and mods == {"Ctrl"})
+            native_action = "paste"
+        elif vk == 0x41 and mods == {"Ctrl"}:
+            native_action = "edit:select_all"
+        elif ((vk in (0x58, 0x59, 0x5A) and mods == {"Ctrl"})
                 or (vk == 0x5A and mods == {"Ctrl", "Shift"})):
-            return False, None, "edit:mutation"
-        # Ordinary key: always reaches the app; report it for typing echo and caret reading.
-        if vk in NAV_VKS and "Alt" not in mods:
+            native_action = "edit:mutation"
+        elif vk in NAV_VKS and "Alt" not in mods:
             modifiers = "".join(f":{mod.lower()}" for mod in ("Ctrl", "Shift") if mod in mods)
-            return False, None, f"key:{vk}{modifiers}"
-        if not ({"Ctrl", "Alt"} & mods):
-            return False, None, f"key:{vk}"
-        return False, None, None
+            native_action = f"key:{vk}{modifiers}"
+        elif not ({"Ctrl", "Alt"} & mods):
+            native_action = f"key:{vk}"
+        if observed:
+            # Preserve existing paste/selection/caret/typing handling alongside observation.
+            return False, None, observed + "|" + (native_action or "")
+        return False, None, native_action
+
 
 
     @staticmethod
@@ -646,7 +647,12 @@ class Win32KeyboardHook:  # pragma: no cover - Windows only
                 swallow, gesture, action = self.tracker.on_key(
                     int(kb.vkCode), down, injected, extended=bool(kb.flags & 0x01), from_kasa=from_kasa,
                     injected_mods=mods)
-                if action and action.startswith("key:"):
+                if action and action.startswith("word_feedback:"):
+                    observation, _, native_action = action.partition("|")
+                    if native_action.startswith("key:"):
+                        native_action = self._translate(int(kb.vkCode), int(kb.scanCode), native_action)
+                    action = observation + "|" + (native_action or "")
+                elif action and action.startswith("key:"):
                     action = self._translate(int(kb.vkCode), int(kb.scanCode), action)
                 if self.tracker.mask_menu:
                     self.tracker.mask_menu = False
