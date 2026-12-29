@@ -123,6 +123,12 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller (windowed) failed." }
 & $py -m PyInstaller @common --console --name "KasaConsole" --distpath "build\console-dist" "packaging\kasa_launcher.py"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller (console) failed." }
 Copy-Item "build\console-dist\KasaConsole\KasaConsole.exe" "dist\KasaScreenReader\" -Force
+# ECI is x86; do not let x64 PyInstaller treat it as a native Python dependency.
+& $py scripts/stage_eloquence.py "dist/KasaScreenReader/Eloquence"
+if ($LASTEXITCODE -ne 0) { throw "Bundled Eloquence runtime integrity or staging failed." }
+# Full synthesis into a non-audible PCM buffer, independent of the CI machine's sound card or NVDA.
+& "dist\KasaScreenReader\KasaConsole.exe" --eloquence-self-test
+if ($LASTEXITCODE -ne 0) { throw "Bundled Eloquence did not synthesize valid 22 kHz US and UK speech." }
 $env:PYTHONPATH = "src"
 & "dist\KasaScreenReader\KasaConsole.exe" --protection-self-test
 if ($LASTEXITCODE -ne 0) { throw "Native release modules failed the frozen self-test." }
@@ -249,7 +255,9 @@ if (-not $SkipInstaller) {
                     $output -notmatch 'Kasa update speech: Kasa update installed[.]') {
                     throw "Silent installer test did not record start, progress and completion."
                 }
-                Write-Host "Silent installer verified the update speech events."
+                & (Join-Path $updateSmoke "KasaConsole.exe") --eloquence-self-test
+                if ($LASTEXITCODE -ne 0) { throw "Installed Eloquence engine failed its independent PCM smoke test." }
+                Write-Host "Silent installer verified the update speech and bundled Eloquence."
             } finally {
                 Remove-Item -LiteralPath $updateSmoke -Recurse -Force
             }
