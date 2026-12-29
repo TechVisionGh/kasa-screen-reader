@@ -644,6 +644,21 @@ _BROWSER = (
                 why="The guide is read-only; it helps you learn the key."),
               Q("What can you use if a website intercepts a shortcut?", "The browser toolbar",
                 "Close Windows", "Turn off speech", why="The toolbar provides accessible controls."))),
+    Unit("kb-19", "Finding fields in dynamic website forms", (
+        "Press Control plus F9 or choose the form fields toolbar command. Type a field name or type of control, "
+        "such as amount or number field. Press Down to move to the matching list, then Enter to move keyboard "
+        "focus to the selected field. Kasa reports read-only fields and does not turn them into editable fields.",
+        "Some modern sites put fields inside open web components. The form list can discover those and verify "
+        "focus inside the component. If a field changes or is replaced, reopen the form list rather than using "
+        "an old entry. Passwords, card and one-time-code fields remain excluded; use the site's normal controls.",
+        "The search does not submit forms, activate payment buttons or reveal field values. Closed components "
+        "and cross-origin frames may not be available through this list."
+    ), "Search for the field, review its type, and move focus explicitly.",
+        quiz=(Q("What should you do if the chosen field changes?", "Open the form list again", "Submit the form",
+                "Disable site security", why="A fresh list avoids acting on replaced controls."),
+              Q("Does form search activate a payment button?", "No", "Yes", "Only on amount fields",
+                why="It only discovers controls and moves focus when requested."))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

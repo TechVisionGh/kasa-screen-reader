@@ -53,6 +53,11 @@ Each browser release must update the installed Academy course and user guide tog
 - Searchable keyboard-first read-only guide of browser-specific shortcuts, with plain-language explanations and a toolbar fallback. No command activation or profile remapping from the guide.
 - Use Ctrl+Shift+F8 for activity rather than Ctrl+Alt+N, which can be NVDA startup. Test exact search, multiple terms, empty results and uniqueness; add Academy lesson and update keymap. Test keyboard delivery with each screen reader and page focus on Windows.
 
+## Batch 11: searchable dynamic form controls (implementation, awaiting CI)
+- Search the native F9/Control+F9 inspector by names, roles, context and error guidance. Move focus only after explicit selection; distinguish editable and read-only fields and report more precise native input types.
+- Discover visible form controls inside bounded open shadow roots and same-origin frames; verify composed focus and reject disconnected, hidden, protected or changed targets. Exclude password, one-time-code and payment-card autocomplete tokens, including section-prefixed variants. Do not collect field values, override read-only states, change form behavior, bypass closed roots or activate payments.
+- Add a local WebView2 dynamic payment-form fixture, including protected inputs, read-only reporting, stale replacement, explicit focus and search; maintain Academy and guide. Real site and assistive-technology profile acceptance remains required.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
