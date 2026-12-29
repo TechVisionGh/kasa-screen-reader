@@ -266,7 +266,8 @@ if (-not $SkipInstaller) {
                 $check = $checkOutput | Select-Object -Last 1 | ConvertFrom-Json
                 if (-not $check.fresh_profile -or -not $check.setup_choices_present -or
                     $check.preferred_driver -ne "eloquence" -or $check.active_driver -ne "eloquence" -or
-                    $check.preferred_voice -ne "Reed") {
+                    $check.preferred_voice -ne "Reed" -or $check.eloquence_runtime.source -ne "bundled" -or
+                    -not $check.eloquence_runtime.available -or @($check.eloquence_runtime.missing_bundled_files).Count -ne 0) {
                     throw "Fresh installation did not start with Eloquent Reed: $checkOutput"
                 }
                 Write-Host "Fresh installed profile actually started Eloquent Reed: $checkOutput"

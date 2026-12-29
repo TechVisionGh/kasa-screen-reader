@@ -569,6 +569,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(json.dumps({"fresh_profile": fresh, "preferred_driver": sr.settings.speech_driver,
                               "active_driver": active, "preferred_voice": sr.settings.system_voice,
                               "setup_choices_present": applied is not None,
+                              "eloquence_runtime": drivers.eloquence_installation_status(sr.settings),
                               "recovery": list(sr.speech.recovery_events)[-3:]}))
             worker = sr.speech.worker
             good = active == sr.settings.speech_driver and active not in ("none", "console")
@@ -624,6 +625,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "settings_file": str(default_config_dir() / "settings.json"),
                 "voice_presets": len(sr.speech.studio.list_voices()),
                 "active_voice": sr.speech.studio.get_active_voice().display_name,
+                "preferred_synthesizer": sr.settings.speech_driver,
+                "eloquence_runtime": drivers.eloquence_installation_status(sr.settings),
             }, indent=2))
             return 0
 

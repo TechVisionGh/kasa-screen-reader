@@ -1140,4 +1140,4 @@ Kasa checks Windows network connectivity independently of slower connection deta
 
 ## 0.57.36 (29 December 2026)
 
-New Windows installations explicitly choose Eloquent with Reed. Kasa waits for the bundled engine's bounded first startup instead of falling back to Windows speech too early. Existing voice preferences are retained, and installer checks now verify the actual selected synthesizer on a clean profile.
+New Windows installations choose Eloquent (Eloquence) with Reed and wait for the bundled engine to initialize. Existing voice preferences are retained. Speech settings show Eloquent even if its files are missing, explain how to repair the installation, and keep the current voice. Clean-install checks verify the actual bundled synthesizer.

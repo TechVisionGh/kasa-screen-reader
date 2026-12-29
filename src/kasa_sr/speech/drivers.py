@@ -18,9 +18,11 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from .backends import ConsoleBackend, EspeakBackend, Sapi5Backend, SpeechBackend
-from .eloquence import EloquenceBackend, ELOQUENCE_WORKER_STARTUP_S, find_eci_dll
+from .eloquence import (EloquenceBackend, ELOQUENCE_WORKER_STARTUP_S, ELOQUENCE_VOICES,
+                        bundled_eci_dll, find_eci_dll, missing_bundled_runtime_files)
 
 ELOQUENT_LABEL = "Eloquent"
+ELOQUENT_SETTINGS_LABEL = "Eloquent (Eloquence)"
 ELOQUENT_CREDIT = "Eloquent uses the third-party ETI Eloquence speech engine; its rights remain with the respective owners."
 NATURAL_LABEL = "Natural voices (on this computer)"
 
@@ -67,6 +69,32 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
     if sys.platform != "win32":
         names.append("console")  # text only, no sound: for test machines, never offered on Windows
     return names
+
+
+def eloquence_installation_status(settings) -> dict:
+    """Actual installed runtime availability, independent of the chosen/active voice."""
+    missing = missing_bundled_runtime_files()
+    bundled = bundled_eci_dll()
+    found = bundled or find_eci_dll(getattr(settings, "eloquence_dll", None))
+    return {"available": bool(found), "source": "bundled" if bundled else "external" if found else "missing",
+            "missing_bundled_files": list(missing) if missing is not None else None}
+
+
+def eloquence_repair_notice(settings) -> str:
+    status = eloquence_installation_status(settings)
+    if status["available"]:
+        return ""
+    return ("Eloquent (Eloquence) engine files are missing or inaccessible. "
+            "Repair Kasa with the official installer. If Windows Security blocked a file, report the warning. "
+            "Your current voice is unchanged.")
+
+
+def eloquence_settings_entry(settings) -> dict:
+    available = eloquence_installation_status(settings)["available"]
+    return {"id": "eloquence", "label": ELOQUENT_SETTINGS_LABEL +
+            ("" if available else " - repair required"),
+            "voices": list(ELOQUENCE_VOICES) if available else [],
+            "selected": settings.system_voice if available and settings.speech_driver == "eloquence" else ""}
 
 
 def audible_driver(name: Optional[str], settings) -> str:
