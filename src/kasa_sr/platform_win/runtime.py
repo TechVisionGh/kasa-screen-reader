@@ -4479,6 +4479,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._urgent.put(("nav_stop", time.perf_counter()))
         if word_operation:
             if word_operation != "activity":
+                feedback = None  # speak the actual Word result instead of the shortcut name
                 from .winevents import foreground_window
                 hwnd = foreground_window()
                 before = self._word_before(hwnd, previous_word_revision, profile_epoch)
@@ -4498,7 +4499,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 if self.sr.settings.interrupt_on_navigation and not (action and action.startswith("nav:")):
                     self._urgent.put(("nav_stop", time.perf_counter()))
                 self._wake.set()
-            if not action and not gesture:
+            if not action and not gesture and not feedback:
                 return
         if action == "native_shortcut":
             if self.sr.settings.interrupt_on_navigation:
@@ -8825,10 +8826,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 initialized = True
                 # Direct format commands need only their requested facts. Full baselines
                 # are refreshed off-thread after the action, not before speaking it.
-                only = ({operation} if operation in FACT_GROUPS else
-                        FONT_FACTS if operation == "character_format" else
+                only = (FONT_FACTS if operation == "character_format" else
                         PARAGRAPH_FACTS if operation == "paragraph_format" else
                         STYLE_FACTS if operation == "style" else
+                        {operation} if operation in FACT_GROUPS else
                         () if operation in ("copy", "save") else None)
                 after = read_word_snapshot(hwnd, valid=valid, before=before, only=only)
                 if not valid():
@@ -8866,6 +8867,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 if valid():
                     self._word_last_spoken = (words, time.monotonic(), revision)
                     self.say(words, SpeechPriority.KEYBOARD_NAV, app="winword")
+                if not after.complete and valid() and self._word_kind(self._focus_node()) == "document":
+                    # The spoken result did not wait for a full snapshot. Warm one now,
+                    # unless a newer native action has already claimed the pending slot.
+                    self._word_feedback_request("baseline", hwnd, revision, epoch, None, 0)
             except Exception:
                 pass
             finally:
