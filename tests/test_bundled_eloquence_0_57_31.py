@@ -48,7 +48,7 @@ class RuntimePackaging(unittest.TestCase):
             older.touch()
             with patch.object(eloquence.sys, "frozen", True, create=True), \
                  patch.object(eloquence.sys, "executable", str(root / "KasaScreenReader.exe")):
-                self.assertEqual(eloquence.find_eci_dll(str(older)), str(own / "ECI.DLL"))
+                self.assertEqual(Path(eloquence.find_eci_dll(str(older))).resolve(), (own / "ECI.DLL").resolve())
                 (own / "ENG.SYN").unlink()
                 self.assertEqual(eloquence.find_eci_dll(str(older)), str(older))
 
