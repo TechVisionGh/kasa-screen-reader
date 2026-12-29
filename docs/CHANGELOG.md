@@ -1073,3 +1073,7 @@ Kasa improves navigation in WhatsApp groups when long messages are expanded: mov
 ## 0.57.19 (29 December 2026)
 
 WhatsApp upward navigation now verifies the previous message against the position before the key press, so a jump to the newest message can be corrected when the earlier row is still identifiable. Ordinary chat boundaries stay quiet.
+
+## 0.57.20 (29 December 2026)
+
+Kasa Browser adds a local reading view, accessible page search, website appearance settings, authored media captions and timed transcripts, site-provided interpreter video synchronization, optional browsing history, search provider choice and selective browsing-data clearing. Kasa Academy includes thirteen dedicated browser lessons.
