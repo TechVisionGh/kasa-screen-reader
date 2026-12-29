@@ -1,6 +1,6 @@
 {
-  "version": "0.57.18",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.18/KasaSetup-0.57.18-x64.exe",
-  "sha256": "28fea52f230b9d32943156863ddd5ec206bf82889c05c656c64a3130d569b854",
-  "notes": "Kasa improves navigation in WhatsApp groups when long messages are expanded: moving with the arrow keys cancels old reading and focus recovery, and chat boundaries stay quiet. Kasa Academy adds guidance on long group messages."
+  "version": "0.57.19",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.19/KasaSetup-0.57.19-x64.exe",
+  "sha256": "8a7171099181eeb27eed881ff6451d48c1265803871d5a522642149d6e927dc8",
+  "notes": "WhatsApp upward navigation now verifies the previous message against the position before the key press, so a jump to the newest message can be corrected when the earlier row is still identifiable. Ordinary chat boundaries stay quiet."
 }
