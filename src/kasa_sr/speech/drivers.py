@@ -20,6 +20,8 @@ from typing import Callable, Dict, List, Optional
 from .backends import ConsoleBackend, EspeakBackend, Sapi5Backend, SpeechBackend
 from .eloquence import EloquenceBackend, find_eci_dll
 
+ELOQUENT_LABEL = "Eloquent"
+ELOQUENT_CREDIT = "Eloquent uses the third-party ETI Eloquence speech engine; its rights remain with the respective owners."
 NATURAL_LABEL = "Natural voices (on this computer)"
 
 Factory = Callable[[], SpeechBackend]
@@ -80,10 +82,10 @@ def eloquence_startup_notice(settings, active: str) -> str:
     if sys.platform != "win32" or getattr(settings, "speech_driver", "") != "eloquence" or active != "sapi5":
         return ""
     if not find_eci_dll(getattr(settings, "eloquence_dll", None)):
-        return ("Eloquence is Kasa's preferred voice, but its licensed engine was not found. "
+        return ("Eloquent is Kasa's preferred voice, but its licensed engine was not found. "
                 "Using Windows voices temporarily. Repair Kasa or reinstall the official package.")
-    return ("Eloquence could not start. Using Windows voices temporarily. "
-            "Your Eloquence preference is kept.")
+    return ("Eloquent could not start. Using Windows voices temporarily. "
+            "Your Eloquent preference is kept.")
 
 
 def eloquence_shape(settings) -> dict:

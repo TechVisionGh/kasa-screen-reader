@@ -1124,7 +1124,7 @@ Kasa now comes with Eloquence, in US and British English and eight other languag
 
 ## 0.57.32 (29 December 2026)
 
-Eloquence keeps reading past hidden control characters and handles common PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and reopen a failed audio output for the next command. Existing voices and settings are preserved.
+Eloquent is the new name in Kasa for the third-party Eloquence engine. It handles hidden control characters and PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and recover failed audio outputs. Existing voice settings are preserved.
 
 ## 0.57.33 (29 December 2026)
 

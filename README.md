@@ -22,10 +22,10 @@ applying for free open-source code signing from SignPath Foundation; see
 Then press **Ctrl+Alt+K** to start Kasa. The Kasa key is **CapsLock** or **Insert**, and **Kasa+K** opens the
 Kasa menu. Kasa tells you when an update is ready and asks before installing it (your settings are kept).
 
-Eloquence is the default synthesizer for new Windows installations. The official installer includes the owner-authorized engine and supported dialect data; NVDA is not required. Windows voices remain a fallback if the engine cannot start. Existing choices of other synthesizers are preserved. See [installation instructions](docs/INSTALL.md#eloquence-on-first-start).
+Eloquent (powered by the third-party ETI Eloquence engine) is the default synthesizer for new Windows installations. The official installer includes the owner-authorized engine and supported dialect data; NVDA is not required. Windows voices remain a fallback if the engine cannot start. Existing choices of other synthesizers are preserved. See [installation instructions](docs/INSTALL.md#eloquence-on-first-start).
 
 ## What Kasa does
-- Speech with Windows voices (SAPI5 / OneCore) and Eloquence (bundled with the official Windows installer), with
+- Speech with Windows voices (SAPI5 / OneCore) and Eloquent (bundled with the official Windows installer), with
   Ghanaian names and places in the pronunciation dictionary, and the AltIBMTTSDictionaries word fixes by
   Mohamed00 built in
 - Focus reading in Windows, File Explorer, Office, Chrome, Edge and apps built on web views
@@ -59,7 +59,7 @@ your permission, and checked against fixed fingerprints:
 - **Natural voices** (offline neural voices that run on your computer, nothing is sent anywhere):
   - *Reading voice* (about 86 MB): "Natural Linda", a clear US English female voice, fast enough for everyday
     screen reading. Choose **Natural voices** as the synthesizer in Kasa settings (Kasa+K); Kasa then
-    offers the download. Eloquence and Windows voices stay available.
+    offers the download. Eloquent and Windows voices stay available.
   - *Assistant voices* (about 122 MB): Bella, Sarah, Nicole and Sky (US) and Emma and Isabella (British), plus
     four male voices. Turn on "Kasa Assistant speaks with a natural female voice" in Kasa settings and pick one.
   - *Accurate listening* (about 125 MB, shared engine counted once): Kasa Assistant recognizes your requests
