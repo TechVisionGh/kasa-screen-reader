@@ -1,0 +1,26 @@
+{
+ "T": {
+  "av_unstressed": 59.0,
+  "av_liquid": 57.0,
+  "av_nasal": 58.0,
+  "ah_h": 56.0,
+  "av_vfric": 47,
+  "closure_max": 70.0,
+  "av_bar": 42,
+  "burst_db": 0,
+  "burst_ms": 14.0,
+  "velar_burst": 2.0,
+  "ah_asp": 54,
+  "asp_ms": 45,
+  "share": 1.0,
+  "trans": 0.75,
+  "amp_smooth": 2,
+  "fric_db": -3.0,
+  "dur": 1.0,
+  "bright": 0.0,
+  "gain": 1.0
+ },
+ "best": -0.7018279720499006,
+ "i": 28,
+ "scale": 1.0
+}
