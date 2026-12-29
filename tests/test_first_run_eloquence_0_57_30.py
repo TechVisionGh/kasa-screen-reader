@@ -15,6 +15,15 @@ class FirstRunVoice(unittest.TestCase):
             self.assertEqual(st.speech_driver, "eloquence")
             self.assertIsNone(st.system_voice)
 
+    def test_legacy_profile_without_speech_driver_keeps_windows_voice(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(settings.sys, "platform", "win32"):
+            file = Path(folder) / "settings.json"
+            file.write_text('{"version": 2, "filipika_keys": "insert", "pitch": 3}', encoding="utf-8")
+            loaded = settings.load_settings(file)
+            self.assertEqual(loaded.speech_driver, "sapi5")
+            self.assertEqual(loaded.pitch, 3)
+            self.assertEqual(loaded.kasa_keys, "insert")
+
     def test_saved_choices_are_not_replaced_by_new_default(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(settings.sys, "platform", "win32"):
             file = Path(folder) / "settings.json"

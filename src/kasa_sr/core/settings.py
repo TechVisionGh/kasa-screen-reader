@@ -190,6 +190,10 @@ class UserSettings:
 
 
 def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
+    # Existing profiles predating the synthesizer field used Windows voices. Keep that
+    # implicit choice; only a genuinely new, missing settings file uses the new default.
+    if data and "speech_driver" not in data:
+        data["speech_driver"] = "sapi5"
     v = int(data.get("version", 1))
     if v < 2:
         # v1 used "nvda_key"; v2 renames it to the product's own Kasa key.
