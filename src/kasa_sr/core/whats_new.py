@@ -2,7 +2,8 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
-    "0.57.32": "Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.",
+    "0.57.33": "Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.",
+    "0.57.32": "Eloquence keeps reading past hidden control characters and handles common PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and reopen a failed audio output for the next command. Existing voices and settings are preserved.",
     "0.57.31": "Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings.",
     "0.57.30": "New Windows installations prefer Eloquence from the first Kasa announcement. If the separately licensed engine is missing or cannot start, Kasa explains the temporary Windows voice fallback and keeps the preference. Previously selected synthesizers are preserved.",
     "0.57.29": "WhatsApp copies the focused message body without the sender when the app exposes it separately or identifies the sender. Ordinary notifications wait for typed-key feedback, including immediate-notification mode. Kasa verifies real editor focus after shell notifications so typing can continue without weakening password protection.",

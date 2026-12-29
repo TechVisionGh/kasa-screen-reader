@@ -188,16 +188,22 @@ class NaturalSpeaker:
     CACHE_MAX_ENTRIES = 512
     MAX_AUDIO_AHEAD_S = 4.0
 
-    def _build(self, voice: nv.Voice, piece: str, rate: int):
+    def _build(self, voice: nv.Voice, piece: str, rate: int, *, first: bool = False):
         """16 bit audio for one sentence: from the cache when this exact phrase was built before."""
-        key = (voice.name, rate, self.volume, piece)
+        volume = self.volume  # snapshot: a concurrent slider move must not poison a cache entry
+        trim = first and voice.model not in ("nanotwi", "afritts")
+        key = (voice.name, rate, volume, piece, trim)
         hit = self._cache.get(key)
         if hit is not None:
             self._cache.move_to_end(key)
             return hit
         started = time.monotonic()
         samples, sample_rate = self._synthesize(voice, piece, nv.rate_to_speed(rate))
-        pcm = nv.to_pcm16(samples, self.volume)
+        if not isinstance(sample_rate, int) or sample_rate <= 0:
+            raise ValueError("Invalid speech sample rate")
+        if trim:
+            samples = nv.trim_initial_silence(samples, sample_rate)
+        pcm = nv.to_pcm16(samples, volume)
         took = time.monotonic() - started
         if took > 0.6 and time.monotonic() - self._last_slow_note > 30:
             self._last_slow_note = time.monotonic()
@@ -241,14 +247,23 @@ class NaturalSpeaker:
                 for index, piece in enumerate(pieces):
                     if not self._wait_for_capacity(generation):
                         break
-                    pcm, sample_rate = self._build(voice, piece, rate)
+                    pcm, sample_rate = self._build(voice, piece, rate, first=index == 0)
                     if not pcm:
                         raise RuntimeError("Natural voice returned empty audio")
                     if generation != self._generation:
                         break  # stopped while this sentence was being made: never play it late
                     with self._lock:
                         if generation == self._generation:
-                            self._output(sample_rate).play(pcm)
+                            out = self._output(sample_rate)
+                            try:
+                                out.play(pcm)
+                            except Exception:
+                                # Do not replay a partially submitted phrase. Dispose of this
+                                # endpoint so the next key can open the newly available device.
+                                self._outputs.pop(sample_rate, None)
+                                _call(out, "stop")
+                                _call(out, "close")
+                                raise
                             onset = time.perf_counter() if index == 0 else None
                         else:
                             onset = None
