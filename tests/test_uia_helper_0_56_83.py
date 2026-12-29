@@ -221,6 +221,59 @@ class QuickSearch(unittest.TestCase):
 class FindThenFocus(unittest.TestCase):
     """0.56.87 (concern B): the helper's search only finds; focus moves on a separate, checked request."""
 
+    def test_up_recovers_from_native_jump_to_newest(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=12)
+        uia.focus = rows[11]  # WhatsApp rebuilt the list and jumped to the newest message
+        r = wa_find(uia, True, "42.6", rows[6].name, (), time.monotonic() + 2,
+                    lambda: False, is_row, verify_up=True)
+        self.assertTrue(r["found"], r)
+        self.assertIs(r["_el"], rows[5])
+        self.assertIs(uia.focus, rows[11])  # the find phase must not move focus
+
+    def test_up_that_already_worked_needs_no_focus_restore(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=12)
+        uia.focus = rows[5]
+        r = wa_find(uia, True, "42.6", rows[6].name, (), time.monotonic() + 2,
+                    lambda: False, is_row, verify_up=True)
+        self.assertTrue(r["found"], r)
+        self.assertIs(r["_el"], rows[5])
+        self.assertEqual(uia.searches, 0)
+
+    def test_up_at_loaded_top_recovers_anchor_after_jump(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=12)
+        uia.focus = rows[-1]
+        r = wa_find(uia, True, "42.0", rows[0].name, (), time.monotonic() + 2,
+                    lambda: False, is_row, verify_up=True)
+        self.assertTrue(r["found"], r)
+        self.assertIs(r["_el"], rows[0])
+        self.assertEqual(r["steps_done"], 0)
+
+    def test_up_does_not_guess_when_anchor_missing(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=12)
+        uia.focus = rows[-1]
+        r = wa_find(uia, True, "missing", "A different group message that is no longer loaded", (),
+                    time.monotonic() + 2, lambda: False, is_row, verify_up=True)
+        self.assertFalse(r["found"], r)
+
+    def test_up_does_not_guess_ambiguous_text_anchor(self):
+        from kasa_sr.platform_win.uia_helper import wa_find
+        uia = FakeUia()
+        _, _, rows = chat(uia, n=12)
+        rows[6].name = rows[4].name
+        uia.focus = rows[11]
+        r = wa_find(uia, True, "missing", rows[4].name, (), time.monotonic() + 2,
+                    lambda: False, is_row, verify_up=True)
+        self.assertFalse(r["found"], r)
+        self.assertEqual(r["reason"], "ambiguous anchor")
+
     def test_steps_and_separate_focus(self):
         from kasa_sr.platform_win.uia_helper import wa_find
         uia = FakeUia()

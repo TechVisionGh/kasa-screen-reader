@@ -4445,6 +4445,16 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._last_editor_change_key = self._last_key_time
         if action in ("nav:9", "nav:9:shift"):
             self._last_field_tab = self._last_key_time
+        if action == "nav:38" and getattr(self, "_wa_active", False) and self.mode == "app":
+            from ..apps.chat_rows import is_message_row
+            node = getattr(self, "_loop_state", {}).get("last_node")
+            if (node is not None and node.runtime_id and
+                    is_message_row(node.class_name, node.role.value, node.name)):
+                self._wa_up_anchor = (self._last_key_time, getattr(self, "_wa_chat_generation", 0), node)
+            else:
+                self._wa_up_anchor = None
+        else:
+            self._wa_up_anchor = None
         if action and action.startswith("nav:"):
             self._last_nav_key = self._last_key_time  # lets the reader look for focus hidden inside a host window
             try:
@@ -4831,12 +4841,22 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if text:
             self.say(text, SpeechPriority.KEYBOARD_NAV)
 
-    def _wa_arrow_watch(self, up: bool) -> None:
+    def _wa_arrow_watch(self, up: bool, received=None) -> None:
         """Up or Down on a WhatsApp message must always move. After Read more, WhatsApp sometimes kept keyboard
         focus nowhere and a dozen arrows did nothing until the chat was closed and opened again (owner, 26
         December). If focus has not moved half a second after the key, Kasa moves it to the next message."""
+        if received is not None and received != getattr(self, "_last_key_time", 0.0):
+            return  # an older queued arrow must not supersede a newer key
         reader = self.sr_reader()
         last = getattr(self, "_loop_state", {}).get("last_node")
+        anchor = getattr(self, "_wa_up_anchor", None) if up else None
+        # Use the snapshot taken in the hook before WhatsApp receives Up, never a newer queued focus.
+        if anchor is not None and received is not None:
+            if anchor[0] != received or anchor[1] != getattr(self, "_wa_chat_generation", 0):
+                return
+            last = anchor[2]
+        else:
+            anchor = None
         # Navigation supersedes a held long read and any automatic refocus transaction.
         hold = getattr(self, "_wa_hold", None)
         self._wa_hold = None
@@ -4870,8 +4890,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
                     or self._last_any_key() > keys_at_start
                     or getattr(self, "_wa_chat_generation", 0) != chat_at_start
-                    or self.mode != "app" or not same_message()):
-                return  # you reached another message, another key came, or you left WhatsApp
+                    or self.mode != "app" or (anchor is None and not same_message())):
+                return  # newer key, another conversation, or ordinary native navigation succeeded
+            if anchor is not None:
+                # A native Up can jump to the newest row after Read more rebuilds the list. Verify the
+                # adjacent older row from the original anchor, even when native focus did move.
+                self._wa_move_in_helper(True, token, probe_text=last.name or "",
+                                        anchor_key=last.runtime_id, verify_up=True)
+                return
             self.log("whatsapp: arrow left you on the same message; moving on")
             if self._wa_move_in_helper(up, token):
                 return
@@ -4957,7 +4983,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         words = boundary_words(boundary_for(up, "edge")) + "."
         return self._wa_move_in_helper(up, None, edge_words=words, probe_text=getattr(prev, "name", "") or "")
 
-    def _wa_move_in_helper(self, up: bool, token=None, edge_words: str = "", probe_text: str = "") -> bool:
+    def _wa_move_in_helper(self, up: bool, token=None, edge_words: str = "", probe_text: str = "",
+                           anchor_key: str = "", verify_up: bool = False) -> bool:
         """The WhatsApp safety net, in two steps run by the helper process so a slow WhatsApp never freezes Kasa
         (senior engineering decisions, 26 December):
 
@@ -4981,7 +5008,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         # never move you twice.
         pending = getattr(self, "_wa_pending_steps", (0, 0))
         in_flight = getattr(self, "_wa_helper_request", None) is not None
-        net = (pending[0] * pending[1] if in_flight else 0) + direction
+        net = direction if verify_up else (pending[0] * pending[1] if in_flight else 0) + direction
         previous = getattr(self, "_wa_helper_request", None)
         if net == 0:
             if previous is not None:
@@ -4995,8 +5022,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if (-1 if up else 1) != direction:
             edge_words = ""  # the total goes the other way: this key's edge words do not apply
         self._wa_pending_steps = (-1 if up else 1, steps)
-        payload = {"up": bool(up), "steps": steps, "last_key": getattr(self, "_wa_last_row_key", "") or "",
-                   "probe": probe,
+        payload = {"up": bool(up), "steps": steps,
+                   "last_key": anchor_key or getattr(self, "_wa_last_row_key", "") or "",
+                   "probe": probe, "verify_up": verify_up,
                    "kinds": sorted(int(k) for k in getattr(self, "_wa_row_kinds", set()) if isinstance(k, int))}
         sent_at = time.monotonic()
         keys_at_send = self._last_any_key()
@@ -5065,6 +5093,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             if why:
                 self.log(f"whatsapp: found the message but did not move: {why} ({took} ms)")
                 return
+            if verify_up and answer.get("target_key") == answer.get("start_key"):
+                return  # native Up reached the verified older row; never refocus or repeat its speech
             answer_steps[0] = answer.get("steps_done", 1)
             client.request("wa_focus", {"target_key": answer.get("target_key"),
                                         "expect_key": answer.get("start_key", ""), "hwnd": int(hwnd or 0)},
@@ -5424,7 +5454,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             if getattr(self, "_lesson", None) is not None:
                 self._lesson_feed(gesture, action)
             if action in ("nav:38", "nav:40") and self.mode == "app" and getattr(self, "_wa_active", False):
-                self._wa_arrow_watch(action == "nav:38")
+                self._wa_arrow_watch(action == "nav:38", received=key_context[1] if key_context else None)
             try:
                 if isinstance(action, tuple) and action[0] == "command_feedback":
                     self._speak_current_key_feedback(action[1], action[2])
@@ -14550,6 +14580,11 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     # later. It is not the end of the chat: saying "Top of loaded messages" there was a false
                     # edge in the middle of a chat (owner, 25 December). Stay quiet: the message was just read.
                     return
+                anchor = getattr(self, "_wa_up_anchor", None)
+                if (came_from_row and vk == 0x26 and anchor is not None
+                        and anchor[0] == self._last_any_key()
+                        and anchor[1] == getattr(self, "_wa_chat_generation", 0)):
+                    return  # the pre-key anchored verification owns this Up, not a competing edge search
                 if came_from_row and vk in (0x26, 0x28) and self._wa_verify_edge(vk == 0x26, prev):
                     # Focus slipped off the message onto the chat itself. That is not proof of an edge (a failed
                     # query, a rebuilt or virtualised row looks the same): the helper checks silently and moves

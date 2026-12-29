@@ -463,7 +463,7 @@ _MESSAGES = (
     Unit("msg-03", "Moving through long group messages", (
         "Use Up and Down Arrow to move between group messages. You do not have to wait for a long message "
         "to finish before moving to the next one. If you want to hear a long message, stay on it while "
-        "Kasa checks for Read more.",
+        "Kasa checks for Read more. Up Arrow should move to the previous message, not the newest one.",
         "If an arrow reaches the end of the chat, there may be no new speech. If navigation repeatedly stops "
         "on a long message, note whether Read more was present and report the problem with your Kasa version.",
     ), recap="Arrow keys move between messages; stay on a long message to hear it."),

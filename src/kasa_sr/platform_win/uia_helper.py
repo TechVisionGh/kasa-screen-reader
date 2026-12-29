@@ -60,7 +60,7 @@ def _row_info(el):
 
 
 def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, deadline: float,
-                 cancelled) -> Optional[dict]:
+                 cancelled, last_key: str = "", strict_anchor: bool = False) -> Optional[dict]:
     """The quick way: from the message you are stuck on, step to the message beside it ``steps`` times, asking
     WhatsApp only for neighbours: a handful of calls instead of a search of the whole chat (5 to 14 seconds on
     26 December). None when it cannot tell (focus is not inside a message): then the full search runs."""
@@ -81,6 +81,18 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
             row = None
     if not row or not is_row(row):
         return None
+    # A different focused message is not the requested anchor. The cached search below must
+    # locate the original row first; otherwise a native jump to the newest row is reinforced.
+    if last_key:
+        try:
+            info = _row_info(row)
+            if _key(row.GetRuntimeId()) != last_key:
+                if strict_anchor or len(probe) < 20 or not info or not info[1].startswith(probe):
+                    return None
+            elif strict_anchor and len(probe) >= 20 and (not info or not info[1].startswith(probe)):
+                return None  # the provider reused the id for a different message
+        except Exception:
+            return None
 
     def target_in(el):
         if is_row(el):
@@ -142,7 +154,8 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
 
 
 def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], deadline: float,
-            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool], steps: int = 1) -> dict:
+            cancelled: Callable[[], bool], is_message_row: Callable[[str, str, str], bool], steps: int = 1,
+            verify_up: bool = False) -> dict:
     """Find the WhatsApp message ``steps`` above or below the one focus is stuck on. Nothing is focused here."""
     started = time.monotonic()
     kinds = set(kinds or ())
@@ -157,7 +170,21 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         start_key = _key(start.GetRuntimeId())
     except Exception:
         return {"found": False, "reason": "no focus", "ms": ms()}
-    quick = sibling_find(uia, start, up, steps, probe, is_message_row, deadline, cancelled)
+    if verify_up and up and last_key and start_key != last_key:
+        # Most native Up presses already worked. One reverse-neighbour check avoids searching
+        # the whole conversation when the row immediately below the current focus is the anchor.
+        reverse = sibling_find(uia, start, False, 1, "", is_message_row, deadline, cancelled)
+        if reverse and reverse.get("found"):
+            try:
+                neighbour = reverse["_el"]
+                if (_key(neighbour.GetRuntimeId()) == last_key and
+                        (not probe or _text(neighbour.CurrentName).startswith(probe))):
+                    return {"found": True, "quick": True, "steps_done": 1, "start_key": start_key,
+                            "_el": start, "ms": ms()}
+            except Exception:
+                pass
+    quick = sibling_find(uia, start, up, steps, probe, is_message_row, deadline, cancelled,
+                         last_key=last_key, strict_anchor=verify_up)
     if quick is not None and (quick["found"] or quick["reason"] in ("edge", "cancelled")):
         quick.update(ms=ms(), start_key=start_key)
         return quick
@@ -175,6 +202,7 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
             return default
 
     edge = None
+    edge_anchor = None
     cur = start
     for _ in range(20):
         if cur is None or cancelled():
@@ -205,8 +233,14 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
             keys = [_key(cached(r, RUNTIME_ID)) for r in rows]
             names = [_text(cached(r, NAME, "")) for r in rows]
             here = keys.index(last_key) if last_key and last_key in keys else None
+            if here is not None and len(probe) >= 20 and not names[here].startswith(probe):
+                here = None  # recycled runtime id, do not trust an unrelated row
             if here is None and len(probe) >= 20:
-                here = next((i for i, n in enumerate(names) if n.startswith(probe)), None)
+                matches = [i for i, n in enumerate(names) if n.startswith(probe)]
+                if len(matches) == 1:
+                    here = matches[0]
+                elif len(matches) > 1:
+                    return {"found": False, "reason": "ambiguous anchor", "ms": ms(), "levels": seen["levels"]}
             if here is not None:
                 step = -1 if up else 1
                 at, moved = here, 0
@@ -221,6 +255,7 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
                     return {"found": True, "row": at + 1, "of": len(rows), "ms": ms(), "levels": seen["levels"],
                             "steps_done": moved, "start_key": start_key, "_el": rows[at]}
                 edge = (here + 1, len(rows))
+                edge_anchor = rows[here]
         if found.Length > 1500:
             break
         try:
@@ -228,6 +263,10 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         except Exception:
             break
     if edge:
+        if verify_up and up and edge_anchor is not None and last_key and start_key != last_key:
+            # Native Up jumped away at the first loaded row. Keep the verified anchor, not the newest row.
+            return {"found": True, "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"],
+                    "steps_done": 0, "start_key": start_key, "_el": edge_anchor}
         return {"found": False, "reason": "edge", "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"]}
     return {"found": False, "reason": "no list", "ms": ms(), **seen}
 
@@ -377,7 +416,7 @@ class Server:
             if request.get("op") == "wa_move":
                 result = wa_move(*args)
             else:
-                result = wa_find(*args)
+                result = wa_find(*args, verify_up=bool(request.get("verify_up")))
                 target = result.pop("_el", None)
                 if target is not None:
                     try:
