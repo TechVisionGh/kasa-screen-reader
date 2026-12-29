@@ -83,6 +83,9 @@ internal sealed class BrowserWindow : Form
     private static readonly string RepairPreference = Path.Combine(Data, "disable-label-repair");
     private static readonly string LargeControlsPreference = Path.Combine(Data, "large-controls");
     private readonly BrowserBookmarks bookmarks = new(Data);
+    private readonly BrowserHistory history = new(Data);
+    private readonly BrowserSearchPreference searchPreference = new(Data);
+    private bool clearingData;
 
     private readonly TextBox address = new() { AccessibleName = "Address or search", Width = 420, TabIndex = 0 };
     private readonly TabControl tabs = new() { AccessibleName = "Browser tabs", Dock = DockStyle.Fill, TabIndex = 6 };
@@ -156,6 +159,13 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Bookmark page", 21, SaveBookmark));
         toolbar.Controls.Add(Button("Bookmarks", 22, ShowBookmarks));
         toolbar.Controls.Add(Button("Search tabs", 23, SearchTabs));
+        toolbar.Controls.Add(Button("Find on page", 25, ShowFind));
+        toolbar.Controls.Add(Button("Reading view", 26, () => _ = ShowReadingView()));
+        toolbar.Controls.Add(Button("Website appearance", 27, ShowAppearance));
+        toolbar.Controls.Add(Button("Media accessibility", 28, () => _ = ShowMediaAccessibility()));
+        toolbar.Controls.Add(Button("Browsing history", 29, ShowHistory));
+        toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
+        toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -218,6 +228,7 @@ internal sealed class BrowserWindow : Form
         FormClosed += (_, _) => { closing.Cancel(); session.Dispose(); };
         tabs.SelectedIndexChanged += (_, _) =>
         {
+            findWindow?.Close();
             var state = tabs.SelectedTab?.Tag as TabState;
             address.Text = state?.PendingAddress ?? state?.Address ?? "";
             address.Modified = false;
@@ -306,6 +317,13 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.D: SaveBookmark(); return true;
             case Keys.Control | Keys.Shift | Keys.B: ShowBookmarks(); return true;
             case Keys.Control | Keys.Shift | Keys.A: SearchTabs(); return true;
+            case Keys.Control | Keys.F: ShowFind(); return true;
+            case Keys.F3 when findWindow is { IsDisposed: false }: findWindow.Step(true); return true;
+            case Keys.Shift | Keys.F3 when findWindow is { IsDisposed: false }: findWindow.Step(false); return true;
+            case Keys.Control | Keys.Alt | Keys.R: _ = ShowReadingView(); return true;
+            case Keys.Control | Keys.Alt | Keys.M: _ = ShowMediaAccessibility(); return true;
+            case Keys.Control | Keys.H: ShowHistory(); return true;
+            case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -524,6 +542,9 @@ internal sealed class BrowserWindow : Form
     private MediaPlayerWindow? player;
     private bool openingPlayer;
     private bool outlining;
+    private bool readingPage;
+    private bool reviewingMedia;
+    private PageFindWindow? findWindow;
     private volatile AdFilters? adFilters;  // AdGuard's and EasyList's rules, once loaded
 
     private async Task LoadAdFilters()
@@ -709,6 +730,34 @@ internal sealed class BrowserWindow : Form
         catch (Exception) { Announce("Could not save the bookmark. Check available space and try again."); }
     }
 
+    private void ShowHistory()
+    {
+        try
+        {
+            using var window = new BrowserHistoryWindow(history);
+            if (window.ShowDialog(this) == DialogResult.OK && window.OpenAddress is { } url)
+                _ = AddTab(url);
+        }
+        catch (Exception) { Announce("Could not open the local browsing history."); }
+    }
+
+    private void ShowSearchPreference()
+    {
+        try { searchPreference.Show(this); }
+        catch (Exception) { Announce("Could not save the search engine preference."); }
+    }
+
+    private async Task ClearBrowsingData()
+    {
+        if (clearingData) return;
+        if (ActiveView?.CoreWebView2 is not { } core)
+        { Announce("Wait for the browser to start."); return; }
+        clearingData = true;
+        try { await BrowserPrivacy.ShowAsync(this, core.Profile, history, Announce); }
+        catch (Exception) { if (!IsDisposed) Announce("Could not clear selected browsing data."); }
+        finally { clearingData = false; }
+    }
+
     private void ShowBookmarks()
     {
         try
@@ -718,6 +767,61 @@ internal sealed class BrowserWindow : Form
                 _ = AddTab(url);
         }
         catch (Exception) { Announce("Could not open the bookmarks list."); }
+    }
+
+    private void ShowFind()
+    {
+        if (findWindow is { IsDisposed: false }) { findWindow.FocusSearch(); return; }
+        if (ActiveView is not { CoreWebView2: not null } view || environment is null)
+        { Announce("Open a web page before searching."); return; }
+        try
+        {
+            bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+            var window = new PageFindWindow(view.CoreWebView2, environment, Current, Announce);
+            findWindow = window;
+            window.FormClosed += (_, _) => { if (ReferenceEquals(findWindow, window)) findWindow = null; };
+            window.Show(this);
+        }
+        catch (Exception) { Announce("Find on page needs a compatible Microsoft Edge WebView2 Runtime."); }
+    }
+
+    private async Task ShowReadingView()
+    {
+        if (readingPage) return;
+        if (ActiveView is not { CoreWebView2: not null } view)
+        { Announce("Open a web page before opening its reading view."); return; }
+        readingPage = true;
+        try
+        {
+            var core = view.CoreWebView2;
+            string source = core.Source;
+            var snapshot = ReadingView.Read(await core.ExecuteScriptAsync(ReadingView.SnapshotScript));
+            if (IsDisposed || view.IsDisposed || ActiveView != view || core.Source != source) return;
+            if (string.IsNullOrWhiteSpace(snapshot.Text)) { Announce("No readable page text found."); return; }
+            using var reader = new ReadingView(core.DocumentTitle, snapshot);
+            reader.ShowDialog(this);
+        }
+        catch (Exception) { if (!IsDisposed) Announce("Could not prepare reading view."); }
+        finally { readingPage = false; }
+    }
+
+    private async Task ShowMediaAccessibility()
+    {
+        if (reviewingMedia) return;
+        if (ActiveView is not { CoreWebView2: not null } view)
+        { Announce("Open a page with video or audio first."); return; }
+        reviewingMedia = true;
+        bool Current() => !IsDisposed && !view.IsDisposed && ActiveView == view;
+        try { await WebMediaAccessibility.ShowAsync(this, view, Current); }
+        catch (Exception) { if (Current()) Announce("Could not access media on this page."); }
+        finally { reviewingMedia = false; }
+    }
+
+    private void ShowAppearance()
+    {
+        if (ActiveView?.CoreWebView2 is not { } core) { Announce("Wait for the browser to start."); return; }
+        try { WebsiteAppearance.Show(this, core.Profile); }
+        catch (Exception) { Announce("Could not change website appearance on this WebView2 Runtime."); }
     }
 
     private void SearchTabs()
@@ -878,7 +982,11 @@ internal sealed class BrowserWindow : Form
             core.SetVirtualHostNameToFolderMapping(DocumentsHost, DocumentFolder, CoreWebView2HostResourceAccessKind.Deny);
             string? opening = null;  // the page this tab is opening (never blocked, even on a listed host)
             ulong? navigationId = null;
-            core.NavigationStarting += (_, e) => { opening = e.Uri; navigationId = e.NavigationId; };
+            core.NavigationStarting += (_, e) =>
+            {
+                opening = e.Uri; navigationId = e.NavigationId;
+                if (tabs.SelectedTab == tab) findWindow?.Close();
+            };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) =>
             {
@@ -936,7 +1044,8 @@ internal sealed class BrowserWindow : Form
                     address.Text = view.Source?.AbsoluteUri ?? "";
                 if (!e.IsNewDocument)
                 {
-                    if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession(); }
+                    if (IsWebAddress(core.Source)) { state.Address = core.Source; SaveSession();
+                        if (tabs.SelectedTab == tab) history.QueueVisit(core.Source); }
                     await ApplySavedLabels(core, tab);
                 }
             };
@@ -948,6 +1057,7 @@ internal sealed class BrowserWindow : Form
                     if (state.Address != core.Source) state.RetryUsed = false;
                     state.Address = core.Source;
                     SaveSession();
+                    if (tabs.SelectedTab == tab) history.QueueVisit(core.Source);
                 }
                 if (tabs.SelectedTab == tab) status.Text = e.IsSuccess ? "Page loaded" : $"Page could not load: {e.WebErrorStatus}";
                 if (e.IsSuccess) await ApplySavedLabels(core, tab);
@@ -1184,7 +1294,7 @@ internal sealed class BrowserWindow : Form
         if (!IsWebAddress(input))
             input = !input.Any(char.IsWhiteSpace) && input.Contains(".") && !input.Contains(":")
                 ? "https://" + input
-                : "https://www.bing.com/search?q=" + Uri.EscapeDataString(input);
+                : BrowserSearchPreference.SearchUrl(searchPreference.Read(), input);
         state.RetryUsed = false;
         if (state.NeedsNewView)
         {
