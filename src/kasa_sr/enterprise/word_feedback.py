@@ -30,6 +30,10 @@ SHORTCUTS = {
     "ctrl+t": "paragraph_format", "ctrl+shift+t": "paragraph_format",
     "ctrl+=": "subscript", "ctrl+shift+=": "superscript",
     "ctrl+s": "save", "ctrl+z": "undo", "ctrl+y": "redo",
+    "ctrl+enter": "page_break", "shift+enter": "line_break", "ctrl+shift+enter": "column_break",
+    "ctrl+shift+8": "marks", "alt+f9": "field_codes",
+    "ctrl+shift+e": "tracking", "ctrl+k": "ribbon",
+    "ctrl+alt+f": "ribbon", "ctrl+alt+d": "ribbon", "ctrl+alt+m": "ribbon",
     "ctrl+shift+z": "character_format", "f4": "repeat",
     "ctrl+c": "copy", "ctrl+insert": "copy", "ctrl+x": "cut",
     "shift+delete": "cut", "ctrl+v": "paste", "shift+insert": "paste",
@@ -60,6 +64,15 @@ def _toggle(value, name):
     if isinstance(value, bool):
         return ""
     return {-1: name + " on.", 0: name + " off.", MIXED: name + " mixed."}.get(value, "")
+
+
+def _flag(value, name):
+    # Word options/view properties are Booleans, unlike font tristates.
+    if value in (True, -1):
+        return name + " on."
+    if value in (False, 0):
+        return name + " off."
+    return ""
 
 
 def _underline(value):
@@ -189,10 +202,17 @@ class WordSnapshot:
     facts: dict = field(default_factory=dict)
     table_anchor: Optional[tuple] = None
     complete: bool = True
+    selection_type: Optional[int] = None
+    extras: dict = field(default_factory=dict)
 
     @property
     def selected(self):
-        return self.selection is not None and self.selection[1] != self.selection[2]
+        return (self.selection_type in (2, 3, 4, 5, 6, 7, 8)
+                or self.selection is not None and self.selection[1] != self.selection[2])
+
+    @property
+    def no_selection(self):
+        return self.selection_type in (0, 1) and not self.selected
 
 
 PAGE_FACTS = ("orientation", "paper", "width", "height", "top", "bottom", "left", "right",
@@ -202,7 +222,12 @@ FONT_FACTS = ("font_name", "font_size", "bold", "italic", "underline", "color", 
               "strike", "double_strike", "superscript", "subscript", "all_caps", "small_caps")
 STYLE_FACTS = ("style", "outline", "list")
 TABLE_FACTS = ("table",)
-GLOBAL_FACTS = ("tracking", "zoom")
+GLOBAL_FACTS = ("tracking", "zoom", "marks", "field_codes", "hidden_text",
+                "spellcheck", "grammar", "autobullets", "autonumbering", "smart_quotes")
+VIEW_FACTS = ("zoom", "marks", "field_codes", "hidden_text", "spellcheck", "grammar",
+              "autobullets", "autonumbering", "smart_quotes")
+EXTRA_COUNTS = (("Hyperlinks", "Hyperlink"), ("Comments", "Comment"),
+                ("Footnotes", "Footnote"), ("Endnotes", "Endnote"))
 FACT_GROUPS = FONT_FACTS + PARAGRAPH_FACTS + STYLE_FACTS + PAGE_FACTS + TABLE_FACTS + GLOBAL_FACTS
 
 
@@ -223,6 +248,7 @@ def read_word_snapshot(hwnd, *, valid=lambda: True, get_app=None, before=None, o
                 if result:
                     facts[key] = result
         selection = _try(lambda: (int(sel.StoryType), int(sel.Start), int(sel.End)))
+        selection_type = _try(lambda: int(sel.Type))
         section = _try(lambda: int(sel.Information(2)))
         length = _try(lambda: int(doc.Content.End))
         sample_start = sample = None
@@ -280,15 +306,35 @@ def read_word_snapshot(hwnd, *, valid=lambda: True, get_app=None, before=None, o
                 facts["table"] = "In a table."
         elif (only is None or "table" in only) and _try(lambda: sel.Information(12)) in (False, 0):
             facts["table"] = "Not in a table."
-        fact("tracking", lambda: doc.TrackRevisions, lambda v: "Track changes on." if v in (True, -1) else "Track changes off." if v in (False, 0) else "")
-        fact("zoom", lambda: app.ActiveWindow.View.Zoom.Percentage, lambda v: f"Zoom {v} percent." if 0 < v <= 500 else "")
+        fact("tracking", lambda: doc.TrackRevisions, lambda v: _flag(v, "Track changes"))
+        view = _try(lambda: app.ActiveWindow.View) if only is None or set(only).intersection(VIEW_FACTS) else None
+        fact("zoom", lambda: view.Zoom.Percentage, lambda v: f"Zoom {v} percent." if 0 < v <= 500 else "")
+        for key, prop, label in (("marks", "ShowAll", "Formatting marks"), ("field_codes", "ShowFieldCodes", "Field codes"),
+                                 ("hidden_text", "ShowHiddenText", "Hidden text display")):
+            fact(key, lambda: getattr(view, prop), lambda v: _flag(v, label))
+        options = _try(lambda: app.Options) if only is None or set(only).intersection(VIEW_FACTS) else None
+        for key, prop, label in (("spellcheck", "CheckSpellingAsYouType", "Check spelling as you type"),
+                                 ("grammar", "CheckGrammarAsYouType", "Check grammar as you type"),
+                                 ("autobullets", "AutoFormatAsYouTypeApplyBulletedLists", "Automatic bulleted lists"),
+                                 ("autonumbering", "AutoFormatAsYouTypeApplyNumberedLists", "Automatic numbered lists"),
+                                 ("smart_quotes", "AutoFormatAsYouTypeReplaceQuotes", "Smart quotes")):
+            fact(key, lambda: getattr(options, prop), lambda v: _flag(v, label))
+        extras = {}
+        if only is None:
+            for prop, label in EXTRA_COUNTS:
+                if not valid():
+                    return None
+                count = _try(lambda: int(getattr(doc, prop).Count))
+                if count is not None:
+                    extras[label] = count
         if not valid():
             return None
         snapshot = WordSnapshot(doc_id, selection, section, length, sample_start, sample,
                                 _enabled(app, "Undo"), _enabled(app, "Redo"),
                                 _try(lambda: bool(doc.Saved) and bool(doc.Path)),
                                 _try(lambda: int(doc.Tables.Count)), _try(lambda: int(doc.Sections.Count)),
-                                _try(lambda: int(doc.Shapes.Count) + int(doc.InlineShapes.Count)), facts, table_anchor, only is None)
+                                _try(lambda: int(doc.Shapes.Count) + int(doc.InlineShapes.Count)), facts, table_anchor,
+                                only is None, selection_type, extras)
         # Focus, document and selection may have changed while COM was answering.
         if (not valid() or not office_window_matches(app, hwnd)
                 or _digest(str(app.ActiveDocument.FullName)) != doc_id
@@ -329,6 +375,8 @@ def edit_changed(before, after):
     if any(_known_change(getattr(before, k), getattr(after, k))
            for k in ("length", "tables", "sections", "shapes")):
         return True
+    if any(_known_change(before.extras.get(label), after.extras.get(label)) for _, label in EXTRA_COUNTS):
+        return True
     return (before.sample_start == after.sample_start and _known_change(before.sample, after.sample))
 
 
@@ -348,9 +396,14 @@ def confirmation(operation, after, *, before=None, clipboard_before=0, clipboard
                 structure.append(label + (" inserted." if new > old else " removed."))
                 if field_name == "tables" and new > old and facts.get("table", "").startswith("Table,"):
                     structure.append(facts["table"])
+    if before:
+        for _, label in EXTRA_COUNTS:
+            old, new = before.extras.get(label), after.extras.get(label)
+            if _known_change(old, new):
+                structure.append(label + (" inserted." if new > old else " removed."))
     if operation in ("undo", "redo", "repeat"):
         if before:
-            document_settings_changed = any(value != facts.get("zoom") for value in changed)
+            document_settings_changed = any(value not in [facts.get(k) for k in VIEW_FACTS] for value in changed)
             if operation == "undo":
                 if edit or document_settings_changed or (before.redo is False and after.redo is True and before.undo is True):
                     return "Change undone."
@@ -367,14 +420,14 @@ def confirmation(operation, after, *, before=None, clipboard_before=0, clipboard
     if operation == "copy":
         if clipboard_before and clipboard_after and clipboard_before != clipboard_after:
             return "Copied to clipboard." if after.selected or (before and before.selected) else "Clipboard updated."
-        if before and before.selection and after.selection and not before.selected and not after.selected:
+        if before and before.no_selection and after.no_selection:
             return "Nothing selected to copy."
         return "Copy not confirmed."
     if operation == "cut":
         copied = bool(clipboard_before and clipboard_after and clipboard_before != clipboard_after)
         if edit and copied:
             return "Cut to clipboard."
-        if not copied and before and before.selection and after.selection and not before.selected and not after.selected:
+        if not copied and before and before.no_selection and after.no_selection:
             return "Nothing selected to cut."
         return "Clipboard updated. Cut not confirmed." if copied else "Cut not confirmed."
     if operation == "paste":
@@ -383,6 +436,9 @@ def confirmation(operation, after, *, before=None, clipboard_before=0, clipboard
         return "Deleted." if edit else "Delete requested. Document change not confirmed."
     if operation == "save":
         return "Document is saved." if after.saved is True else "Save not confirmed."
+    if operation in ("page_break", "line_break", "column_break"):
+        label = operation.replace("_", " ").capitalize()
+        return label + " inserted." if edit else label + " insertion not confirmed."
     if operation in ("ribbon", "dialog_apply"):
         if structure or changed:
             # Do not claim that settings were applied solely from opening a menu.

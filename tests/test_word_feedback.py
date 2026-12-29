@@ -16,7 +16,7 @@ def sample(**changes):
                          "align": "Aligned left.", "paper": "Paper size A4.",
                          "orientation": "Portrait orientation.", "top": "Top margin 2.54 centimeters.",
                          "table": "Table, 2 rows, 3 columns.", "zoom": "Zoom 100 percent."},
-                  table_anchor=(1, 0))
+                  table_anchor=(1, 0), selection_type=2)
     values.update(changes)
     return WordSnapshot(**values)
 
@@ -28,7 +28,7 @@ def word(**font):
              Content=NS(End=len(content)), Range=lambda start, end: NS(Text=content[start:end]),
              Tables=NS(Count=1), Sections=NS(Count=1), Shapes=NS(Count=0),
              InlineShapes=NS(Count=0), TrackRevisions=False)
-    sel = NS(StoryType=1, Start=4, End=8,
+    sel = NS(StoryType=1, Start=4, End=8, Type=2,
              Font=NS(**font), ParagraphFormat=NS(Alignment=3, LineSpacingRule=2, OutlineLevel=1),
              PageSetup=NS(Orientation=1, PaperSize=7, TopMargin=72, LeftMargin=36,
                           PageWidth=842, PageHeight=595, TextColumns=NS(Count=2)),
@@ -36,8 +36,11 @@ def word(**font):
              Range=NS(ListFormat=NS(ListType=2), HighlightColorIndex=7),
              Information=lambda item: 1 if item == 2 else True if item == 12 else None,
              Tables=lambda index: table)
-    return NS(ActiveWindow=NS(Hwnd=41, View=NS(Zoom=NS(Percentage=120))),
-              ActiveDocument=doc, Selection=sel, Options=NS(MeasurementUnit=1),
+    return NS(ActiveWindow=NS(Hwnd=41, View=NS(Zoom=NS(Percentage=120), ShowAll=True,
+                                              ShowFieldCodes=False, ShowHiddenText=False)),
+              ActiveDocument=doc, Selection=sel, Options=NS(MeasurementUnit=1,
+                    CheckSpellingAsYouType=True, CheckGrammarAsYouType=False,
+                    AutoFormatAsYouTypeApplyBulletedLists=True),
               CommandBars=NS(GetEnabledMso=lambda name: name == "Undo"))
 
 
@@ -139,7 +142,7 @@ def test_native_snapshot_format_change_counts_as_undo():
 
 def test_copy_cut_paste_delete():
     before = sample()
-    after = replace(before, length=11, selection=(1, 4, 4))
+    after = replace(before, length=11, selection=(1, 4, 4), selection_type=1)
     assert confirmation("copy", before, before=before, clipboard_before=4, clipboard_after=5) == "Copied to clipboard."
     assert confirmation("copy", before, before=before, clipboard_before=4, clipboard_after=4) == "Copy not confirmed."
     assert confirmation("cut", after, before=before, clipboard_before=4, clipboard_after=5) == "Cut to clipboard."
@@ -241,3 +244,23 @@ def test_fast_direct_snapshot_reads_only_requested_format_facts():
     assert state.sample is not None
     assert confirmation("bold", state) == "Bold on."
     assert read(word(), only=()).facts == {}
+
+
+def test_word_options_changes_and_extra_insertions():
+    state = read(word())
+    assert state.facts["spellcheck"] == "Check spelling as you type on."
+    assert state.facts["grammar"] == "Check grammar as you type off."
+    assert state.facts["marks"] == "Formatting marks on."
+    before = replace(state, facts={**state.facts, "spellcheck": "Check spelling as you type off."},
+                     extras={"Footnote": 0})
+    after = replace(state, extras={"Footnote": 1})
+    assert "Check spelling as you type on." in confirmation("dialog_apply", state, before=before)
+    assert confirmation("ribbon", after, before=before).startswith("Footnote inserted.")
+    assert confirmation("page_break", replace(before, length=before.length + 1), before=before) == "Page break inserted."
+
+
+def test_shape_selection_is_not_no_selection():
+    state = sample(selection=(1, 4, 4), selection_type=8)
+    assert state.selected and not state.no_selection
+    assert confirmation("copy", state, before=state, clipboard_before=3, clipboard_after=4) == "Copied to clipboard."
+    assert confirmation("copy", state, before=state) == "Copy not confirmed."

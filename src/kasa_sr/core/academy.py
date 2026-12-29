@@ -707,7 +707,8 @@ _WRITING = (
         "Control plus Alt and 1, 2 or 3 applies a heading level. Use the Insert ribbon to insert a table. "
         "Kasa can report table insertion or removal, and the number of rows and columns when Word exposes them. "
         "Use the Layout ribbon for margins, paper size, page orientation or columns. After applying a dialog, "
-        "listen for the actual changed settings rather than assuming a setting was applied.",
+        "listen for the actual changed settings rather than assuming a setting was applied. Word Options and "
+        "View changes such as automatic spelling and grammar, formatting marks and field codes can also be reported.",
         "Practise copying, cutting, pasting and deleting selected text with Control plus C, X, V or Delete. "
         "Control plus Z undoes a change; Control plus Y redoes or repeats a change. If a change is verified, "
         "Kasa confirms it. If Word reports no available undo, listen for Nothing to undo. If Kasa says "

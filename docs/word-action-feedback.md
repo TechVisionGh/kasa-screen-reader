@@ -19,6 +19,7 @@ unconfirmed response is expected; no fabricated confirmation is acceptable.
 | Apply heading 1/2/3 with Ctrl+Alt+1/2/3; use Home ribbon for bullets and numbering | Style/heading/list change |
 | Insert a table using Insert ribbon; add/remove rows or columns; remove table | Table insert/remove or verified dimensions |
 | Layout ribbon: size A4/Letter, portrait/landscape, margins, columns; open and apply Page Setup dialog | Changed settings only, with units |
+| Word Options proofing, automatic bullet/number lists; View formatting marks/field codes; Ctrl+Enter | Verified option, view or break change |
 | Apply a dialog without changing a monitored setting | No monitored setting change confirmed, not a false success |
 | Copy, cut, paste, replace equal-length text, delete selection | Clipboard sequence or verified body/format/structure change |
 | Ctrl+Z after a verified edit; Ctrl+Y; F4; new empty document Ctrl+Z | Change undone/redone/applied; nothing to undo when observed |
