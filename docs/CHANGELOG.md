@@ -1089,3 +1089,7 @@ Kasa Browser adds optional temporary status history and a searchable keyboard co
 ## 0.57.23 (29 December 2026)
 
 Kasa Browser adds searchable page controls and form fields, reports read-only and input types, and supports verified focus in visible open web components. Kasa Academy adds a lesson on dynamic forms.
+
+## 0.57.24 (29 December 2026)
+
+Kasa Browser checks missing labels when controls gain focus, removes obsolete labels when fields become protected or change type, and preserves newer website-provided names. Kasa Academy adds a dynamic control lesson.
