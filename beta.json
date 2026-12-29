@@ -1,6 +1,6 @@
 {
-  "version": "0.57.32",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.32/KasaSetup-0.57.32-x64.exe",
-  "sha256": "5bd6f16eae661febaec9da46c97553fa393f01d63e9b5239abdc1e1351b59b75",
-  "notes": "Eloquent is the new name in Kasa for the third-party Eloquence engine. It handles hidden control characters and PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and recover failed audio outputs. Existing voice settings are preserved."
+  "version": "0.57.33",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.33/KasaSetup-0.57.33-x64.exe",
+  "sha256": "8b248bd18ce8c142f62617a3e8abbef025a940078e09e7afb0768cdcd2c6a1cf",
+  "notes": "Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device."
 }
