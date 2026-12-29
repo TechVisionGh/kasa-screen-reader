@@ -39,6 +39,11 @@ Each browser release must update the installed Academy course and user guide tog
 - Three independent off-by-default preferences: system-color keyboard focus indicator, visible link underlines, and shorter CSS motion with smooth scrolling disabled. Native keyboard-accessible settings, reversible application and only three local preference bits.
 - Apply only to regular browser top documents and existing initialized tabs; no activation, form changes, page-content storage or Player styling. CSS may be ignored by sites; no promise of stopping video or JavaScript motion. Test persistence, independent toggles and restoration with a locally served WebView2 fixture. Three stable Academy units and updated user guide.
 
+## Batch 8: page-operation stability (implementation, awaiting CI)
+- Stamp asynchronous page access by navigation generation, selected-tab generation and source; a same-address reload, within-document navigation, tab switch, or renderer failure invalidates stale requests.
+- Page outline and control/form inspector recheck the stamped page before focus, date entry, label import or save feedback. Native Find, reading view and media tools refuse stale results and avoid opening during page loading.
+- Preserve native tab behavior and no automatic activation. Add same-address reload, tab-away/back and changed URL regression checks; update Academy and user guide.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.

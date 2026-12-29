@@ -432,7 +432,8 @@ _BROWSER = (
         "F9 opens the searchable page outline of visible headings and landmarks.",
         "In the outline, type a heading or landmark name. Press Down Arrow to enter the matching list, choose an "
         "item, and press Enter to focus it. The outline does not click it. If the website changes while you "
-        "search, open the outline again. It covers the main document, not every embedded frame.",
+        "search, reloads, or you switch tabs, wait for the page to finish loading and open the outline again. "
+        "It covers the main document, not every embedded frame.",
         "For native page search, press Control plus F, enter a word, and press Find. Listen for the match count. "
         "F3 and Shift plus F3 move between matches while Find is open. The Previous and Next buttons are also "
         "available. Escape or Close ends the search. The screen reader's own find is a separate command."

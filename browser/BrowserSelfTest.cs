@@ -74,6 +74,15 @@ internal static class BrowserSelfTest
         if (state.CanUpdateAddress(true, true) || state.CanUpdateAddress(false, false)
             || !state.CanUpdateAddress(true, false))
             throw new InvalidOperationException("A background tab or load could overwrite the address draft.");
+        long page = state.PageEpoch;
+        const string source = "https://initial.invalid/";
+        if (!BrowserWindow.PageRequestMatches(page, 3, source, page, 3, source))
+            throw new InvalidOperationException("Current document request was rejected.");
+        state.InvalidatePage();
+        if (BrowserWindow.PageRequestMatches(page, 3, source, state.PageEpoch, 3, source)
+            || BrowserWindow.PageRequestMatches(page, 3, source, page, 5, source)
+            || BrowserWindow.PageRequestMatches(page, 3, source, page, 3, source + "#changed"))
+            throw new InvalidOperationException("A same-address reload, tab switch or changed URL left a stale request valid.");
     }
 
     private static void VerifyBrowserAccessibilityControls()
