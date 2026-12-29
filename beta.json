@@ -1,6 +1,6 @@
 {
-  "version": "0.57.19",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.19/KasaSetup-0.57.19-x64.exe",
-  "sha256": "8a7171099181eeb27eed881ff6451d48c1265803871d5a522642149d6e927dc8",
-  "notes": "WhatsApp upward navigation now verifies the previous message against the position before the key press, so a jump to the newest message can be corrected when the earlier row is still identifiable. Ordinary chat boundaries stay quiet."
+  "version": "0.57.20",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.20/KasaSetup-0.57.20-x64.exe",
+  "sha256": "ab869c2451a46926f780446e2c03888a6ee94bae85ed8762d003ebe4c7e41319",
+  "notes": "Kasa Browser adds a local reading view, accessible page search, website appearance settings, authored media captions and timed transcripts, site-provided interpreter video synchronization, optional browsing history, search provider choice and selective browsing-data clearing. Kasa Academy includes thirteen dedicated browser lessons."
 }
