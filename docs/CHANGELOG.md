@@ -1097,3 +1097,7 @@ Kasa Browser checks missing labels when controls gain focus, removes obsolete la
 ## 0.57.25 (29 December 2026)
 
 Kasa Browser follows the displayed toolbar Tab order and skips unavailable regions when moving with F6 or Shift F6. The Focus page command reports when the page cannot receive focus. The Academy adds a browser navigation lesson.
+
+## 0.57.26 (29 December 2026)
+
+Office announces verified formatting, commands and editing results, including undo and redo. Browser and Player use compact accessible Alt menus. Player adds optional stereo equalization, balance and mono. Notifications yield to typed key echo, and live chat refreshes preserve reading position. Academy and help cover the new features.

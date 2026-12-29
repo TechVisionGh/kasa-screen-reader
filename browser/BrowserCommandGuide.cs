@@ -9,6 +9,7 @@ internal static class BrowserCommandGuide
     private static readonly Entry[] Commands =
     {
         new("Browser command guide", "F1", "Open this help."),
+        new("Application menus", "Alt or F10", "Open File, Navigate, View, Accessibility, Bookmarks, Media, Settings and Help. Use arrow keys, Enter and Escape."),
         new("Address bar", "Ctrl+L", "Focus and select the address."),
         new("New tab", "Ctrl+T", "Open a tab."),
         new("Close tab", "Ctrl+W", "Close the selected tab."),
@@ -67,7 +68,7 @@ internal static class BrowserCommandGuide
         var hint = new Label { AutoSize = true, MaximumSize = new Size(730, 0),
             Text = "Search by command or key. Press Down to move into results; Escape closes. "
                 + "This guide does not run commands. These are browser keys, not screen-reader profile commands. "
-                + "If a website or screen reader intercepts a key, use the browser toolbar instead." };
+                + "If a website or screen reader intercepts a key, press Control+L to focus browser chrome, then use the application menu." };
         var query = new TextBox { AccessibleName = "Search browser commands", Dock = DockStyle.Top, TabIndex = 0 };
         var count = new Label { AutoSize = true };
         var list = new ListBox { AccessibleName = "Matching browser commands", Dock = DockStyle.Fill,

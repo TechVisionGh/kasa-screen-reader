@@ -55,20 +55,23 @@ if __name__ == "__main__":
 
 
 class ToastWhileTyping(unittest.TestCase):
-    def _rt(self, in_front, last_key):
+    def _rt(self, in_front, last_key, *, opened=False):
         import time
         from types import SimpleNamespace
         from kasa_sr.platform_win.runtime import WindowsRuntime
         rt = SimpleNamespace(_notifications_in_front=lambda: in_front,
-                             _last_any_key=lambda: time.monotonic() - last_key)
+                             _last_any_key=lambda: time.monotonic() - last_key,
+                             hook=SimpleNamespace(tracker=SimpleNamespace(
+                                 last_notification_key=time.monotonic() - last_key if opened else 0.0)))
         return WindowsRuntime._browsing_notifications(rt)
 
     def test_toast_that_shows_by_itself_is_a_popup(self):
         self.assertFalse(self._rt(True, 20.0))
 
     def test_moving_in_the_notification_area_is_normal_focus(self):
-        self.assertTrue(self._rt(True, 0.5))
-        self.assertFalse(self._rt(False, 0.5))
+        self.assertFalse(self._rt(True, 0.5))  # ordinary typing does not open the centre
+        self.assertTrue(self._rt(True, 0.5, opened=True))
+        self.assertFalse(self._rt(False, 0.5, opened=True))
 
 
 class AltWinK(unittest.TestCase):
