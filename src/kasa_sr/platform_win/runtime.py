@@ -2197,7 +2197,7 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------------------ settings (Kasa+K)
     def _settings_menu(self, focus: str = "") -> None:
         from ..core.settings_menu import CATEGORIES, LAYOUTS, PUNCTUATION_LEVELS, layout_of
-        from ..speech.drivers import NATURAL_LABEL, available_driver_names
+        from ..speech.drivers import ELOQUENT_LABEL, NATURAL_LABEL, available_driver_names
         from ..speech.eloquence import ELOQUENCE_VOICES
         from .settings_dialog import open_settings
 
@@ -2219,13 +2219,13 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             if name == "abena":
                 from ..speech.abena_backend import VOICES as ABENA_VOICES
                 voices = [n for _, n in ABENA_VOICES]
-            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": "Eloquence", "natural": NATURAL_LABEL,
+            drivers.append({"id": name, "label": {"sapi5": "Windows voices", "eloquence": ELOQUENT_LABEL, "natural": NATURAL_LABEL,
                                                   "abena": "Abena AI (online Twi, uses credits)",
                                                   "africa_tts": "Africa-TTS Server program (separate AfriSpeech app; "
                                                                 "the downloaded Africa voices are under natural voices)"}.get(name, name),
                             "voices": list(voices), "selected": settings.system_voice if name == settings.speech_driver else ""})
         if not any(d["id"] == settings.speech_driver for d in drivers):
-            drivers.insert(0, {"id": settings.speech_driver, "label": f"{settings.speech_driver} (unavailable)",
+            drivers.insert(0, {"id": settings.speech_driver, "label": f"{ELOQUENT_LABEL if settings.speech_driver == 'eloquence' else settings.speech_driver} (unavailable)",
                                "voices": [], "selected": ""})
         choices = tuple(LAYOUTS)
         rate = round((settings.rate_multiplier or engine.studio.get_active_voice().default_rate) * 100)
@@ -2749,7 +2749,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
 
     def _use_twi_voice(self, name: str = "Natural Twi, Asante Twi, fast") -> None:
         """Switch Kasa to a Twi voice now, after asking: no need to find it in the settings lists."""
-        answer = self._ask_user("The Twi voice is downloaded. Use it for Kasa now? You can go back to Eloquence in "
+        answer = self._ask_user("The Twi voice is downloaded. Use it for Kasa now? You can go back to Eloquent in "
                                 "Kasa settings, Speech, Synthesizer.", "Twi voice",
                                 choices=["Yes, speak in Twi now", "Not now"])
         if not answer or not answer.startswith("Yes"):
@@ -2892,9 +2892,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     for key, value in previous_eloquence.items():
                         setattr(settings, key, value)
                     restored = self.sr.switch_driver("eloquence")
-                    result = ("Those Eloquence settings could not start. The previous settings were restored."
+                    result = ("Those Eloquent settings could not start. The previous settings were restored."
                               if restored == "eloquence" else
-                              "Those Eloquence settings could not start. Using fallback speech.")
+                              "Those Eloquent settings could not start. Using fallback speech.")
                 elif started != driver:
                     result = {
                         "africa_tts": "Africa-TTS could not start: it needs the Africa-TTS Server program from AfriSpeech "
@@ -16248,22 +16248,23 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 "split": self.SPLIT_LABELS[SPLIT_MODES.index(split) if split in SPLIT_MODES else 0],
                 "output_labels": output_labels, "output_names": output_names, "output": output}
 
-    ELO_RATE_LABELS = ("22 kHz, clearest", "11 kHz, Eloquence's classic sound", "8 kHz, telephone sound")
+    ELO_RATE_LABELS = ("22 kHz, when supported", "11 kHz, Eloquent classic sound", "8 kHz, telephone sound")
     ELO_RATE_IDS = (22050, 11025, 8000)
 
     def _eloquence_choices(self, settings) -> dict:
         hz = int(getattr(settings, "eloquence_sample_rate", 22050) or 22050)
         at = self.ELO_RATE_IDS.index(hz) if hz in self.ELO_RATE_IDS else 0
         from ..speech.eloquence import DIALECTS
+        from ..speech.drivers import ELOQUENT_CREDIT
         languages = dict(DIALECTS)
         selected = getattr(settings, "eloquence_language", 65536)
         labels = list(self.ELO_RATE_LABELS)
         worker = getattr(getattr(getattr(self, "sr", None), "speech", None), "worker", None)
         actual = getattr(worker, "actual_sample_rate", None)
-        if isinstance(actual, int) and actual < 22050:
+        if hz == 22050 and actual in (8000, 11025):
             # Say so instead of offering a choice that changes nothing (ETI-Eloquence 6.1 may refuse 22 kHz).
-            labels[0] = f"22 kHz, not available in this Eloquence: it plays at {actual // 1000} kHz"
-        return {"elo_language_labels": list(languages.values()), "elo_language_ids": list(languages),
+            labels[0] = f"22 kHz, not available in this Eloquent runtime: it plays at {actual // 1000} kHz"
+        return {"elo_credit": ELOQUENT_CREDIT, "elo_language_labels": list(languages.values()), "elo_language_ids": list(languages),
                 "elo_language": languages.get(selected, languages[65536]),
                 "elo_rate_labels": labels, "elo_rate_ids": list(self.ELO_RATE_IDS),
                 "elo_rate": labels[at],

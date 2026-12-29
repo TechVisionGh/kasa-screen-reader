@@ -149,8 +149,8 @@ foreach ($cat in $d.categories) {
         $voice = Add-Combo $flow '&Voice' @('Default') 'Default'
         $rate = Add-Number $flow '&Rate, percent' $d.rate 33 300
         $volume = Add-Number $flow 'V&olume, percent' $d.volume 0 100
-        $eloLanguage = Add-Combo $flow 'Eloquence &language and accent' $d.elo_language_labels $d.elo_language
-        $eloRate = Add-Combo $flow 'Eloquence sample r&ate (sound quality)' $d.elo_rate_labels $d.elo_rate
+        $eloLanguage = Add-Combo $flow 'Eloquent &language and accent' $d.elo_language_labels $d.elo_language
+        $eloRate = Add-Combo $flow 'Eloquent sample r&ate (sound quality)' $d.elo_rate_labels $d.elo_rate
         $punct = Add-Combo $flow '&Punctuation level' $d.punctuation_levels $d.punctuation
         $nv = New-Object Windows.Forms.Button
         $nv.Text = 'Download &natural voices...'
@@ -161,11 +161,19 @@ foreach ($cat in $d.categories) {
         $flow.Controls.Add($nv)
     }
     if ($cat.name -eq 'Voice tuning') {
-        $boost = Add-Number $flow 'Eloquence lou&dness boost, percent (100 = none)' $d.boost 100 600
-        $eloHead = Add-Number $flow 'Eloquence &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
-        $eloInfl = Add-Number $flow 'Eloquence in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
-        $eloRough = Add-Number $flow 'Eloquence rou&ghness (-1 = the voice''s own)' $d.elo_roughness -1 100
-        $eloBreath = Add-Number $flow 'Eloquence &breathiness (-1 = the voice''s own)' $d.elo_breathiness -1 100
+        $boost = Add-Number $flow 'Eloquent lou&dness boost, percent (100 = none)' $d.boost 100 600
+        $eloHead = Add-Number $flow 'Eloquent &head size (-1 = the voice''s own)' $d.elo_head_size -1 100
+        $eloInfl = Add-Number $flow 'Eloquent in&flection (-1 = the voice''s own)' $d.elo_inflection -1 100
+        $eloRough = Add-Number $flow 'Eloquent rou&ghness (-1 = the voice''s own)' $d.elo_roughness -1 100
+        $eloBreath = Add-Number $flow 'Eloquent &breathiness (-1 = the voice''s own)' $d.elo_breathiness -1 100
+        if ($d.drivers.id -contains 'eloquence') {
+            $credit = New-Object Windows.Forms.Label
+            $credit.Text = [string] $d.elo_credit
+            $credit.AccessibleName = $credit.Text
+            $credit.AutoSize = $true
+            $credit.MaximumSize = New-Object Drawing.Size(500, 0)
+            $flow.Controls.Add($credit)
+        }
     }
     if ($cat.name -eq 'Audio and headset') {
         $duck = Add-Combo $flow 'Audio &ducking: lower other sounds' $d.duck_labels $d.duck

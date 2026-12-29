@@ -1,3 +1,5 @@
 # Proprietary speech runtime
 
 These unchanged ECI binary and language data files were supplied by the Kasa project owner, who expressly confirmed permission to redistribute them with the public Kasa installer on 29 December 2026. They are not licensed under Kasa's MIT source-code license; the engine and language resources retain their respective rights holders' terms. The original supplied archive is IBMTTS-V26.6.2-by-BHP(Downloaded-from-BlindHelp.net).zip (SHA-256: 9aa61498befee7f39be9a1395187ecc66eca4cd5774298b36fe6833bff560b67). This folder is restricted to the engine and Kasa's ten supported dialect data files; no NVDA addon Python code, helper plugins or updater are included. See manifest.json for exact SHA-256 and byte sizes. The binary is x86 and unsigned; the owner must retain the actual redistribution-rights record and validate provenance before production distribution.
+
+Eloquent is Kasa's interface label for the third-party ETI Eloquence engine, not an assertion of ownership. Kasa Voice Lab evaluates Kasa's settings and speech output; it does not retrain or modify the proprietary engine.

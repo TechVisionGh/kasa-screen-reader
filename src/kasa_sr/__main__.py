@@ -205,7 +205,7 @@ class KasaScreenReader:
         if self.speech.backend_name == "eloquence":
             from .speech.eloquence_dict import ensure_user_files
             path, _ = ensure_user_files(self.eloquence_dictionary_folder())
-            label = "Eloquence dictionary"
+            label = "Eloquent dictionary"
         else:
             path = self.generic_dictionary_path()
             if not path.exists():
@@ -389,6 +389,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--natural-voice-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--eloquence-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--eloquent-lab", metavar="NEW_FOLDER", help="Export offline Eloquent comparison WAVs and a report (Windows)")
     parser.add_argument("--natural-listen-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-vision-pack", action="store_true",
                         help="Download the optional camera and handwriting pack, then exit")
@@ -412,6 +413,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("WARNING: the source was changed after this build; this is not the genuine Kasa.")
         return 0
 
+    if args.eloquent_lab:
+        from pathlib import Path
+        from .speech.voice_lab import run
+        return run(Path(args.eloquent_lab))
+
     if args.eloquence_self_test:
         # Verify the packaged engine itself, not a user's NVDA copy or a Windows voice.
         import time as _time
@@ -424,7 +430,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
         with tempfile.TemporaryDirectory(prefix="kasa-eci-test-") as folder:
             for dialect in (65536, 65537):
-                voice = EloquenceBackend(dll, dialect, Path(folder), sample_rate=22050, test_pcm=True)
+                voice = EloquenceBackend(dll, dialect, Path(folder), sample_rate=22050, test_pcm=True, capture_pcm=True)
                 try:
                     voice.select_voice(("Reed",))
                     voice.speak("Kasa speech quality check. The keyboard is ready.", 0, 0)
@@ -432,14 +438,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                     while voice.is_speaking() and _time.monotonic() < deadline:
                         _time.sleep(0.02)
                     result = voice.test_pcm_result
-                    if voice.is_speaking() or not result or len(result) != 3:
+                    if voice.is_speaking() or not result or len(result) != 3 or not voice.captured_pcm:
                         print(f"Eloquence did not finish a PCM phrase for dialect {dialect}.")
                         return 1
                     samples, peak, hz = result
                     # The engine decides its rate (ETI-Eloquence 6.1 may refuse 22 kHz); what must hold is real,
                     # audible speech of a plausible length at the rate the engine reports, which is the rate the
                     # sound card is opened at. The phrase is about 3 seconds long.
-                    if hz not in (8000, 11025, 22050) or not (hz * 1.5 <= samples <= hz * 12) or peak < 500:
+                    if hz not in (8000, 11025, 22050) or not (hz * 1.5 <= samples <= hz * 12) or peak < 500 or len(voice.captured_pcm) != samples * 2:
                         print(f"Invalid PCM: {result} for dialect {dialect}.")
                         return 1
                     note = "" if hz == 22050 else " (22 kHz refused by this engine; played at its own rate)"
