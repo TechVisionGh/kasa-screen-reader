@@ -49,6 +49,10 @@ Each browser release must update the installed Academy course and user guide tog
 - Newest-first history refresh, duplicate suppression, message and list limits, explicit clearing and automatic erase on opt-out or close. Warn that notices may contain file names or addresses.
 - Keep the existing speech and visual status bar; no new modal interruptions or focus changes for incoming notices. Test history limits and opt-in/privacy behavior. Add an Academy unit and user guide.
 
+## Batch 10: browser command discovery (implementation, awaiting CI)
+- Searchable keyboard-first read-only guide of browser-specific shortcuts, with plain-language explanations and a toolbar fallback. No command activation or profile remapping from the guide.
+- Use Ctrl+Shift+F8 for activity rather than Ctrl+Alt+N, which can be NVDA startup. Test exact search, multiple terms, empty results and uniqueness; add Academy lesson and update keymap. Test keyboard delivery with each screen reader and page focus on Windows.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.

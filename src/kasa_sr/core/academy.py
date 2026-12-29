@@ -618,7 +618,7 @@ _BROWSER = (
                 why="Video playback and CSS motion are different."),)),
 
     Unit("kb-17", "Reviewing browser status and notifications", (
-        "Press Control plus Alt plus N or choose Browser status and activity on the toolbar. The current status "
+        "Press Control plus Shift plus F8 or choose Browser status and activity on the toolbar. The current status "
         "is shown in a read-only text box, so you can review it without relying on a sound announcement.",
         "If you want to review previous browser notices, check Remember status messages in this window. "
         "Recording is off by default and keeps at most fifty messages while this window is open. Refresh the "
@@ -631,6 +631,19 @@ _BROWSER = (
               Q("How do you review a missed status announcement?", "Open Browser status and activity",
                 "Delete your cookies", "Close the current tab", why="The activity dialog shows the current status and optional recent notices."))),
 
+    Unit("kb-18", "Finding browser commands without memorizing keys", (
+        "When the browser controls have focus, press F1 or choose Browser command guide on the toolbar. "
+        "Type a command name or key, such as bookmark or F9, then press Down to review the matching commands.",
+        "The guide is read-only: choosing a result does not run it. Press Escape to return to browsing. "
+        "Browser keys are separate from the Kasa Classic, Navigator and Standard screen reader profiles. "
+        "If the page or your screen reader intercepts a key, use the browser toolbar instead.",
+        "Browser status and activity uses Control plus Shift plus F8, leaving Control plus Alt plus N available "
+        "for NVDA startup when configured on Windows."
+    ), "F1 opens the browser command guide; type to search, Down to review, Escape to close.",
+        quiz=(Q("Does selecting a command in the guide activate it?", "No", "Yes", "Only on websites",
+                why="The guide is read-only; it helps you learn the key."),
+              Q("What can you use if a website intercepts a shortcut?", "The browser toolbar",
+                "Close Windows", "Turn off speech", why="The toolbar provides accessible controls."))),
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

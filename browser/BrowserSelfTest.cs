@@ -24,6 +24,7 @@ internal static class BrowserSelfTest
                 VerifyHistoryAndSearch(directory);
                 VerifyVisualAidPreferences(directory);
                 VerifyBrowserActivity();
+                VerifyBrowserCommandGuide();
                 VerifySafety();
                 VerifyAdFilters(directory);
                 VerifyFiles(directory);
@@ -64,6 +65,19 @@ internal static class BrowserSelfTest
         {
             if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, message + Environment.NewLine);
         }
+    }
+
+    private static void VerifyBrowserCommandGuide()
+    {
+        var all = BrowserCommandGuide.Search(null);
+        if (all.Length < 30 || all.Select(x => x.Shortcut).Distinct(StringComparer.OrdinalIgnoreCase).Count() != all.Length)
+            throw new InvalidOperationException("Missing or duplicate browser shortcut.");
+        if (BrowserCommandGuide.Search("STATUS f8").Single().Shortcut != "Ctrl+Shift+F8"
+            || BrowserCommandGuide.Search("page outline").Single().Shortcut != "Ctrl+Shift+F9"
+            || BrowserCommandGuide.Search("does-not-exist").Length != 0
+            || BrowserCommandGuide.Search("  ").Length != all.Length
+            || all.Any(x => x.Shortcut == "Ctrl+Alt+N"))
+            throw new InvalidOperationException("Browser shortcut search or NVDA startup shortcut isolation failed.");
     }
 
     private static void VerifyBrowserActivity()

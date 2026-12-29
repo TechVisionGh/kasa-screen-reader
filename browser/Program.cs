@@ -175,6 +175,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
         toolbar.Controls.Add(Button("Page visual aids", 32, () => _ = ShowVisualAids()));
         toolbar.Controls.Add(Button("Browser status and activity", 33, ShowActivity));
+        toolbar.Controls.Add(Button("Browser command guide", 34, () => BrowserCommandGuide.Show(this)));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -336,7 +337,8 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.H: ShowHistory(); return true;
             case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
             case Keys.Control | Keys.Alt | Keys.V: _ = ShowVisualAids(); return true;
-            case Keys.Control | Keys.Alt | Keys.N: ShowActivity(); return true;
+            case Keys.Control | Keys.Shift | Keys.F8: ShowActivity(); return true;
+            case Keys.F1: BrowserCommandGuide.Show(this); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
