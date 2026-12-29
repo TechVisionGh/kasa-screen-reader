@@ -1,6 +1,6 @@
 {
-  "version": "0.57.24",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.24/KasaSetup-0.57.24-x64.exe",
-  "sha256": "a5495b78e7d1f0d6743db348877c4b2f20f1ef2f43acc1cf6de0d847de3fc4de",
-  "notes": "Kasa Browser checks missing labels when controls gain focus, removes obsolete labels when fields become protected or change type, and preserves newer website-provided names. Kasa Academy adds a dynamic control lesson."
+  "version": "0.57.25",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.25/KasaSetup-0.57.25-x64.exe",
+  "sha256": "ea4002bee5b578fc9c48dde001c6baae478eb3c5e0e0f47b047fc2598b0424c8",
+  "notes": "Kasa Browser follows the displayed toolbar Tab order and skips unavailable regions when moving with F6 or Shift F6. The Focus page command reports when the page cannot receive focus. The Academy adds a browser navigation lesson."
 }
