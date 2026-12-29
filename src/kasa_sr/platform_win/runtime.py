@@ -10247,7 +10247,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                                                 active_callback(self._on_live_region),
                                                 active_callback(self._on_item_selected),
                                                 active_callback(self._on_progress),
-                                                on_invoked=active_callback(self._word_invoke_event))
+                                                active_callback(self._word_invoke_event))
                 self.log(f"UIA events registered: {', '.join(events) or 'none'}"
                          + (f" (attempt {attempt + 1})" if attempt else ""))
                 break

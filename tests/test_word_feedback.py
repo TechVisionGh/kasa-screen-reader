@@ -264,3 +264,13 @@ def test_shape_selection_is_not_no_selection():
     assert state.selected and not state.no_selection
     assert confirmation("copy", state, before=state, clipboard_before=3, clipboard_after=4) == "Copied to clipboard."
     assert confirmation("copy", state, before=state) == "Copy not confirmed."
+
+
+
+def load_tests(loader, suite, pattern):
+    """Kasa CI uses unittest discovery; include these independent test functions."""
+    import unittest
+    for name, function in sorted(globals().items()):
+        if name.startswith("test_") and callable(function):
+            suite.addTest(unittest.FunctionTestCase(function, description=name))
+    return suite

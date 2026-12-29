@@ -140,6 +140,7 @@ class FocusRecoveryHealthTests(unittest.TestCase):
         rt._on_live_region = Mock()
         rt._on_item_selected = Mock()
         rt._on_selection_winevent = Mock()
+        rt._word_invoke_event = Mock()
         reader = Mock()
         def register(*args):
             order.append("register")
@@ -157,6 +158,8 @@ class FocusRecoveryHealthTests(unittest.TestCase):
         rt._focus_gen = 2
         callbacks[1](1, 2, 3, "old notification")
         rt._on_uia_notification.assert_not_called()
+        callbacks[5](1234)  # retired Word ribbon event is also ignored
+        rt._word_invoke_event.assert_not_called()
 
     def test_iteration_failure_is_not_scheduler_success(self):
         rt = self.runtime()
