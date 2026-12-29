@@ -617,6 +617,20 @@ _BROWSER = (
         quiz=(Q("Does reduced CSS motion pause every video?", "No", "Yes", "Only in full screen",
                 why="Video playback and CSS motion are different."),)),
 
+    Unit("kb-17", "Reviewing browser status and notifications", (
+        "Press Control plus Alt plus N or choose Browser status and activity on the toolbar. The current status "
+        "is shown in a read-only text box, so you can review it without relying on a sound announcement.",
+        "If you want to review previous browser notices, check Remember status messages in this window. "
+        "Recording is off by default and keeps at most fifty messages while this window is open. Refresh the "
+        "list to review the newest notices. This is not website browsing history.",
+        "Some notices may mention a file name or web address. Choose Clear status history to remove the saved "
+        "notices, or clear the checkbox to stop remembering and erase the list. Closing the window erases everything."
+    ), "Review the current status any time; remembering notices is optional and temporary.",
+        quiz=(Q("Does status history store notices after you close the browser window?", "No", "Yes", "Only downloads",
+                why="It stays in memory for the open window only."),
+              Q("How do you review a missed status announcement?", "Open Browser status and activity",
+                "Delete your cookies", "Close the current tab", why="The activity dialog shows the current status and optional recent notices."))),
+
 )
 
 # --------------------------------------------------------------------------------------- Writing and editing

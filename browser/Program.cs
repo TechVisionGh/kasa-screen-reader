@@ -86,6 +86,7 @@ internal sealed class BrowserWindow : Form
     private readonly BrowserHistory history = new(Data);
     private readonly BrowserSearchPreference searchPreference = new(Data);
     private readonly PageVisualAids visualAids = new(Data);
+    private readonly BrowserActivity activity = new();
     private int visualAidEpoch;
     private bool clearingData;
 
@@ -173,6 +174,7 @@ internal sealed class BrowserWindow : Form
         toolbar.Controls.Add(Button("Search engine", 30, ShowSearchPreference));
         toolbar.Controls.Add(Button("Clear browsing data", 31, () => _ = ClearBrowsingData()));
         toolbar.Controls.Add(Button("Page visual aids", 32, () => _ = ShowVisualAids()));
+        toolbar.Controls.Add(Button("Browser status and activity", 33, ShowActivity));
         var largeControls = new CheckBox { Text = "Large browser controls", AutoSize = true, TabIndex = 24,
             Checked = File.Exists(LargeControlsPreference) };
         toolbar.Controls.Add(largeControls);
@@ -213,6 +215,7 @@ internal sealed class BrowserWindow : Form
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
+        status.TextChanged += (_, _) => activity.Record(status.Text);
         MediaDownloads.Completed = path => downloads.Record(path, "");
         downloads.Changed += (_, say) =>
         {
@@ -232,7 +235,7 @@ internal sealed class BrowserWindow : Form
             catch (InvalidOperationException) { }
         };
         FormClosing += (_, _) => SaveSession();
-        FormClosed += (_, _) => { closing.Cancel(); session.Dispose(); };
+        FormClosed += (_, _) => { activity.SetEnabled(false); closing.Cancel(); session.Dispose(); };
         tabs.SelectedIndexChanged += (_, _) =>
         {
             selectedTabEpoch++;
@@ -333,6 +336,7 @@ internal sealed class BrowserWindow : Form
             case Keys.Control | Keys.H: ShowHistory(); return true;
             case Keys.Control | Keys.Shift | Keys.Delete: _ = ClearBrowsingData(); return true;
             case Keys.Control | Keys.Alt | Keys.V: _ = ShowVisualAids(); return true;
+            case Keys.Control | Keys.Alt | Keys.N: ShowActivity(); return true;
             case Keys.Control | Keys.Tab: MoveTab(1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: MoveTab(-1); return true;
             case Keys.Alt | Keys.Left: if (ActiveView?.CanGoBack == true) ActiveView.GoBack(); return true;
@@ -345,6 +349,8 @@ internal sealed class BrowserWindow : Form
     }
 
     private readonly HashSet<string> trustedAnyway = new(StringComparer.OrdinalIgnoreCase);
+
+    private void ShowActivity() => activity.Show(this, () => status.Text);
 
     /// <summary>Say something without moving focus (UI Automation notification, read by Kasa).</summary>
     private void Announce(string text)

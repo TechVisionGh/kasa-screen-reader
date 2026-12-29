@@ -44,6 +44,11 @@ Each browser release must update the installed Academy course and user guide tog
 - Page outline and control/form inspector recheck the stamped page before focus, date entry, label import or save feedback. Native Find, reading view and media tools refuse stale results and avoid opening during page loading.
 - Preserve native tab behavior and no automatic activation. Add same-address reload, tab-away/back and changed URL regression checks; update Academy and user guide.
 
+## Batch 9: accessible status and notification review (implementation, awaiting CI)
+- Native, keyboard-accessible review of the current browser status without needing to hear speech. Optional bounded window-local history of app notices only, off by default; no persistence, upload, or page-text collection.
+- Newest-first history refresh, duplicate suppression, message and list limits, explicit clearing and automatic erase on opt-out or close. Warn that notices may contain file names or addresses.
+- Keep the existing speech and visual status bar; no new modal interruptions or focus changes for incoming notices. Test history limits and opt-in/privacy behavior. Add an Academy unit and user guide.
+
 ## Next batches
 1. Accessible browser navigation, bookmarks and history; test shortcuts both in the browser chrome and inside WebView2. Improve incremental label repair and stale-navigation cancellation. Test with Kasa Classic, Standard and native profiles, NVDA, JAWS and Windows accessibility settings.
 2. Low-vision essentials: high contrast/system themes, scalable browser UI, focus visibility and reduced motion without breaking websites; offer reversible per-site preferences.
