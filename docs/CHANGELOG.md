@@ -1069,3 +1069,7 @@ Kasa Browser adds keyboard-accessible bookmarks with local HTML import and expor
 ## 0.57.18 (28 December 2026)
 
 Kasa improves navigation in WhatsApp groups when long messages are expanded: moving with the arrow keys cancels old reading and focus recovery, and chat boundaries stay quiet. Kasa Academy adds guidance on long group messages.
+
+## 0.57.19 (29 December 2026)
+
+WhatsApp upward navigation now verifies the previous message against the position before the key press, so a jump to the newest message can be corrected when the earlier row is still identifiable. Ordinary chat boundaries stay quiet.
