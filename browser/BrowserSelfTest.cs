@@ -20,6 +20,7 @@ internal static class BrowserSelfTest
                 VerifySession(directory);
                 VerifyTabNavigation();
                 VerifyBrowserAccessibilityControls();
+                VerifyBrowserChrome();
                 VerifyBrowserFocusOrder();
                 VerifyBookmarks(directory);
                 VerifyHistoryAndSearch(directory);
@@ -147,6 +148,75 @@ internal static class BrowserSelfTest
             || !BrowserFocusOrder.NextRegions(0, -1, true, false).SequenceEqual(new[]{1,0})
             || !BrowserFocusOrder.NextRegions(0, 1, false, false).SequenceEqual(new[]{0}))
             throw new InvalidOperationException("Focus region cycling did not wrap or skip unavailable regions.");
+    }
+
+    private static string MenuText(ToolStripItem item) => item.Text.Replace("&","").TrimEnd('.');
+
+    private static void VerifyMenu(Form form, params string[] names)
+    {
+        if(form.MainMenuStrip is not { } menu || menu.AccessibleName.Length==0 ||
+           !menu.Items.Cast<ToolStripItem>().Select(MenuText).SequenceEqual(names))
+            throw new InvalidOperationException("Native application menu hierarchy or accessible name is missing.");
+        foreach(var group in menu.Items.OfType<ToolStripMenuItem>())
+            if(group.DropDownItems.Count==0 ||
+               group.DropDownItems.OfType<ToolStripMenuItem>().Any(x=>string.IsNullOrWhiteSpace(MenuText(x))))
+                throw new InvalidOperationException("A native menu group contains an inaccessible command.");
+    }
+
+    private static void VerifyBrowserChrome()
+    {
+        using(var browser=new BrowserWindow(null))
+        {
+            VerifyMenu(browser,"File","Navigate","View","Accessibility","Bookmarks","Media","Settings","Help");
+            var toolbar=browser.Controls.Find("NavigationToolbar",true).SingleOrDefault();
+            if(toolbar is not TableLayoutPanel || toolbar.Controls.Count!=6 ||
+                !toolbar.Controls.Cast<Control>().Select(c=>c.AccessibleName).SequenceEqual(
+                    new[]{"Back","Forward","Reload","Address or search","Go","New tab"}) ||
+                !toolbar.Controls.Cast<Control>().Select(c=>c.TabIndex).SequenceEqual(Enumerable.Range(0,6)))
+                throw new InvalidOperationException("Browser compact toolbar or keyboard order regressed.");
+            var all=browser.MainMenuStrip!.Items.OfType<ToolStripMenuItem>()
+                .SelectMany(x=>x.DropDownItems.OfType<ToolStripMenuItem>()).ToArray();
+            foreach(string command in new[]{"Open document","Files","Save accessible copy","Export text","Focus page",
+                "Focus tabs","Page controls","Form fields","Page outline","Download media","Downloads","Open Kasa Player",
+                "Convert media","Extensions","Manage bookmarks","Search tabs","Find on page","Reading view","Website appearance",
+                "Media accessibility","Browsing history","Search engine","Clear browsing data","Page visual aids",
+                "Browser status and activity","Browser command guide","Large browser controls"})
+                if(!all.Any(x=>MenuText(x)==command))throw new InvalidOperationException("Menu command missing: "+command);
+            foreach(string command in new[]{"Block ads and unwanted pop-ups","Mute detected YouTube ads",
+                "Recover missing control labels","Restore tabs at startup","Large browser controls"})
+                if(!all.Any(x=>MenuText(x)==command && x.CheckOnClick))throw new InvalidOperationException("Native checked setting missing: "+command);
+        }
+        using var window=new Form {Text="Menu interaction test"};
+        var menu=KasaChrome.Menu(window,"Test application menu");
+        int invoked=0;
+        var check=KasaChrome.Toggle("Toggle");
+        KasaChrome.Group(menu,"&File",KasaChrome.Command("Command",()=>invoked++),check);
+        window.Controls.Add(menu);
+        window.Show(); Application.DoEvents();
+        if(!KasaChrome.OpenFirst(menu) || menu.Items[0] is not ToolStripMenuItem root || !root.DropDown.Visible || invoked!=0)
+            throw new InvalidOperationException("Opening a menu did not expose its commands without invoking them.");
+        root.HideDropDown();
+        check.PerformClick();
+        if(!check.Checked || invoked!=0)throw new InvalidOperationException("Native checkable menu command did not toggle.");
+        window.Close();
+    }
+
+    private static void VerifyPlayerChrome(MediaPlayerWindow player)
+    {
+        VerifyMenu(player,"File","Playback","Sound","Captions","Bookmarks","Help");
+        var transport=player.Controls.Find("PlaybackToolbar",true).SingleOrDefault();
+        if(transport is not FlowLayoutPanel || !transport.Controls.OfType<Button>().Select(c=>c.AccessibleName)
+           .SequenceEqual(new[]{"Previous","Play / pause","Next","Stop"}))
+            throw new InvalidOperationException("Player transport row contains missing or excessive controls.");
+        var all=player.MainMenuStrip!.Items.OfType<ToolStripMenuItem>()
+            .SelectMany(x=>x.DropDownItems.OfType<ToolStripMenuItem>()).ToArray();
+        foreach(string command in new[]{"Add files","Remove selected file","Convert media","Go to time","Sound settings",
+            "Volume up","Volume down","Transcript","Load caption or description file","Read embedded captions",
+            "Generate speech captions","Cancel caption task","Save captions or descriptions","Save current video frame for description",
+            "Add bookmark","Review bookmarks","Keyboard help"})
+            if(!all.Any(x=>MenuText(x)==command))throw new InvalidOperationException("Player menu command missing: "+command);
+        foreach(string command in new[]{"Repeat","Shuffle","Read subtitles aloud","Lower volume for speech and keys"})
+            if(!all.Any(x=>MenuText(x)==command && x.CheckOnClick))throw new InvalidOperationException("Player native checkable command missing: "+command);
     }
 
     private static void VerifyBrowserAccessibilityControls()
@@ -738,6 +808,7 @@ internal static class BrowserSelfTest
         using (var player = new MediaPlayerWindow(environment, data, [wav]))
         {
             player.Show();
+            VerifyPlayerChrome(player);
             for (int i = 0; i < 150 && !player.Ready; i++) await Task.Delay(100);
             if (!player.Ready || Math.Abs(player.Duration - 4) > 0.3)
                 throw new InvalidOperationException($"The media player did not open the file (duration {player.Duration:0.00}): {player.Diagnostic}");
@@ -755,6 +826,32 @@ internal static class BrowserSelfTest
         if (saved is null || saved["Position"] is not double where || where < 2.0
             || marks.Count != 1 || Json.Str(Json.Object(marks[0])!["Label"]) != "key point")
             throw new InvalidDataException("The media player did not keep the position and bookmark.");
+        if (!PlayerMediaSource.TryRange("bytes=100-199", 1000, out long first, out long last) ||
+            first != 100 || last != 199 ||
+            !PlayerMediaSource.TryRange("bytes=-10",1000,out first,out last) || first!=990 || last!=999 ||
+            PlayerMediaSource.TryRange("bytes=1000-",1000,out _,out _) ||
+            PlayerMediaSource.TryRange("bytes=0-3,5-6",1000,out _,out _))
+            throw new InvalidDataException("Player media range validation failed.");
+        string stereoFile = Path.Combine(media, "stereo check.wav");
+        WriteStereoTone(stereoFile);
+        using(var player=new MediaPlayerWindow(environment,data,[stereoFile]))
+        {
+            player.Show();
+            for(int i=0;i<150 && !player.Ready;i++) await Task.Delay(100);
+            if(!player.Ready || !await player.AudioGraphSelfTest())
+                throw new InvalidDataException("Stereo, mono and balance DSP measurement failed.");
+            await player.EnableEnhancedForTest();
+            for(int i=0;i<100 && !player.EnhancedVerified;i++) await Task.Delay(100);
+            if(!player.EnhancedVerified)
+                throw new InvalidDataException("Enhanced media source or audio graph did not start: " + player.Diagnostic);
+            if(!await player.StereoSignalSelfTest())
+                throw new InvalidDataException("Live same-origin stereo signal did not reach both audio channels.");
+            player.SeekTo(4);
+            await Task.Delay(500);
+            if(player.Position<3.5 || !player.EnhancedVerified)
+                throw new InvalidDataException("Enhanced stereo playback seek failed.");
+            player.Close();
+        }
         var cues = MediaPlayerWindow.ParseCues("WEBVTT\n\n00:01.000 --> 00:02.500\n<i>Hello</i> there\n\n1\n00:00:03,000 --> 00:00:04,000\nBye\n");
         if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001
             || MediaPlayerWindow.CueAt(cues, 1.5) != "Hello there" || MediaPlayerWindow.CueAt(cues, 2.7) != "")
@@ -764,6 +861,22 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("Caption sorting, entity handling or timing failed.");
         var roundTrip = MediaPlayerWindow.ParseCues(CaptionRecognition.FormatSrt(more));
         if (!roundTrip.SequenceEqual(more)) throw new InvalidDataException("SRT export round trip failed.");
+    }
+
+    private static void WriteStereoTone(string path)
+    {
+        const int rate=48000, samples=rate*10;
+        using var file=new BinaryWriter(File.Create(path));
+        file.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); file.Write(36+samples*4);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+        file.Write(16); file.Write((short)1); file.Write((short)2); file.Write(rate); file.Write(rate*4);
+        file.Write((short)4); file.Write((short)16);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("data")); file.Write(samples*4);
+        for(int i=0;i<samples;i++)
+        {
+            file.Write((short)(Math.Sin(2*Math.PI*440*i/rate)*6000));
+            file.Write((short)(Math.Sin(2*Math.PI*880*i/rate)*2000));
+        }
     }
 
     private static void WriteTone(string path, int seconds)

@@ -2106,13 +2106,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
 
     # ---------------------------------------------------------------- events
     def register_events(self, on_focus, on_notification, on_live_region, on_selected=None,
-                        on_progress=None) -> List[str]:
+                        on_progress=None, on_invoked=None) -> List[str]:
         """Subscribe to UIA events. Handlers run on UIA's threads and must only queue work.
 
         on_focus()                                   -> focus moved (Kasa re-reads focus at once)
         on_notification(pid, kind, processing, text) -> an app asked screen readers to announce text
         on_live_region(pid, text, alert, sender)     -> a live region changed
         on_progress(pid, percent, bar_id)            -> a progress bar's value changed (install, download)
+        on_invoked(pid)                             -> native control activation, no content
         Returns the list of event types registered (some need newer Windows versions).
         """
         import comtypes  # type: ignore
@@ -2156,6 +2157,13 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             _com_interfaces_ = [UIA.IUIAutomationEventHandler]
 
             def HandleAutomationEvent(self, sender, event_id):  # noqa: N802
+                if event_id == 20009:  # UIA_Invoke_InvokedEventId
+                    try:
+                        if sender and on_invoked is not None:
+                            on_invoked(sender.CurrentProcessId)
+                    except Exception:
+                        pass
+                    return
                 if event_id == 20012:  # an item was selected (search suggestions): queue only, read later
                     try:
                         if sender and on_selected is not None:
@@ -2244,6 +2252,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             try:
                 self._uia.AddAutomationEventHandler(20012, root, 7, None, self._sinks[2])
                 registered.append("selection")
+            except Exception:
+                pass
+        if on_invoked is not None:
+            try:
+                self._uia.AddAutomationEventHandler(20009, root, 7, None, self._sinks[2])
+                registered.append("invoke")
             except Exception:
                 pass
         if on_progress is not None:

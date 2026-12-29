@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.26": "Word and other Office apps announce verified editing, formatting and command results, including undo and redo where the application provides evidence. Kasa Browser and Player have compact native menus available with Alt, while Player adds optional professional stereo equalization, balance and mono controls. Ordinary notifications wait for typing to pause and yield to key echo. Browser and live-chat reading positions are protected against unsolicited focus changes and page refreshes. Kasa Academy and help cover the new workflows.",
     "0.57.25": "Kasa Browser follows the displayed toolbar Tab order and skips unavailable regions when moving with F6 or Shift F6. The Focus page command reports when the page cannot receive focus. The Academy adds a browser navigation lesson.",
     "0.57.24": "Kasa Browser checks missing labels when controls gain focus, removes obsolete labels when fields become protected or change type, and preserves newer website-provided names. Kasa Academy adds a dynamic control lesson.",
     "0.57.23": "Kasa Browser adds searchable page controls and form fields, reports read-only and input types, and supports verified focus in visible open web components. Kasa Academy adds a lesson on dynamic forms.",
