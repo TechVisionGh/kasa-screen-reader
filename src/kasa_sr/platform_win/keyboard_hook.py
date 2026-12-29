@@ -329,6 +329,8 @@ class ChordTracker:
 
         if self.win_down:
             self.last_win_key = time.monotonic()  # Windows+M, Windows+D...: Kasa must not undo what they did
+            if vk in (ord("N"), ord("A")) and not self.mods and self.kasa_down is None:
+                self.last_notification_key = self.last_win_key
             # Only the foreground REAPER dialog can reserve its explicit bookmark chords.
             if (vk == VK_TAB and self.mods in (set(), {"Ctrl"}) and self.kasa_down is None
                     and not self.pass_through_armed() and not self.help_mode() and not self.layer_pending()):

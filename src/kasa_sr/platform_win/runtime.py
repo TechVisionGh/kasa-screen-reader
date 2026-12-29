@@ -4406,6 +4406,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         # High-resolution time of the key (QueryPerformanceCounter): monotonic() on Windows ticks only every
         # 15.6 ms, too coarse to measure Kasa's own key handling (senior review, concern F).
         self._last_key_perf = time.perf_counter()
+        # A toast can arrive before the keyboard dispatcher runs.
+        mark_activity = getattr(getattr(getattr(self, "sr", None), "speech", None), "mark_input_activity", None)
+        if mark_activity is not None:
+            mark_activity()
         self._key_event_sequence = getattr(self, "_key_event_sequence", 0) + 1
         word_operation = None
         if isinstance(action, str) and action.startswith("word_feedback:"):
@@ -8570,7 +8574,16 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         its place in the text box). Without a key from you it is a pop-up: read when you pause, place kept."""
         if not self._notifications_in_front():
             return False
-        return time.monotonic() - self._last_any_key() < 3.0
+        from ..core.calm import is_notification_popup
+        tracker = getattr(getattr(self, "hook", None), "tracker", None)
+        opened = getattr(tracker, "last_notification_key", 0.0)
+        if opened and time.monotonic() - opened < 3.0:
+            return True
+        previous = getattr(self, "_loop_state", {}).get("last_node")
+        return bool(previous is not None and previous.app_name.casefold().removesuffix(".exe")
+                    in ("shellexperiencehost", "shellhost")
+                    and not is_notification_popup(previous.class_name, previous.role.value,
+                                                  previous.app_name, previous.window_title))
 
     PAGE_SETTLE_SECONDS = 6.0
 
@@ -12952,7 +12965,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return
         self._last_note = (text, time.monotonic())
         important = processing in (0, 1)  # ImportantAll / ImportantMostRecent
-        self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=not important)
+        wait = bool(getattr(self.sr.settings, "notifications_wait_for_typing", True))
+        self.sr.speech.speak(text, priority=SpeechPriority.DIRECT_REQUEST, defer_if_busy=not important or wait,
+                             hold_while_typing=wait, notice_source="app")
         # Notifications from editor helper processes lack a verified terminal-pane
         # identity. Announce them, but do not mix them into scoped terminal history.
 
@@ -12997,13 +13012,11 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 continue  # filtered with Kasa's live region key (JAWS: Windows+Ctrl+Dash)
             source = f"Browser live region: {document}" if document else ""
             priority = SpeechPriority.DIRECT_REQUEST if alert else SpeechPriority.KEYBOARD_NAV
-            # A live region that changes by itself (a chat, a ticker) waits while you type or work. One that answers
-            # the key you just pressed (search suggestions, "Saved") is said at once.
-            unasked = created - getattr(self, "_last_key_time", 0.0) > 0.6
-            self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert,
-                                 hold_while_typing=unasked and not alert and bool(getattr(
-                                     getattr(self.sr, "settings", None), "notifications_wait_for_typing", True)),
-                                 notice_source="live" if unasked else "")
+            # Proximity to a key does not prove that a live region is a response to it.
+            # Even ARIA alerts may be ordinary chat announcements.
+            wait = bool(getattr(getattr(self.sr, "settings", None), "notifications_wait_for_typing", True))
+            self.sr.speech.speak(text, priority=priority, app_name=source, defer_if_busy=not alert or wait,
+                                 hold_while_typing=wait, notice_source="live")
 
     @staticmethod
     def _from_foreground_program(pid: int) -> bool:

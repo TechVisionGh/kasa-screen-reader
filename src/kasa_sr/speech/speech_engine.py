@@ -196,6 +196,10 @@ class SpeechEngine:
         last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
         return self.typing_quiet_s > 0 and time.perf_counter() - last < self.typing_quiet_s
 
+    def mark_input_activity(self) -> None:
+        """Hook-side timestamp only: no speech lock, timers or driver work."""
+        self._last_activity = time.perf_counter()
+
     def note_activity(self) -> None:
         """Any key you press (navigation, commands): notices keep waiting while you work."""
         with self._lock:
@@ -357,8 +361,9 @@ class SpeechEngine:
             if self._typing_held and reading and not any(r.force for r in self._typing_held):
                 self._schedule_release(1.0)  # Say all is protected: notices wait until it ends
                 return
-            if self._typing_held and (now - self._last_user_speech < self.AFTER_USER_SPEECH_S or any(
-                    r.priority >= SpeechPriority.KEYBOARD_NAV for r in self.deferred_queue)):
+            if self._typing_held and (now - self._last_user_speech < self.AFTER_USER_SPEECH_S
+                    or (self.current_utterance is not None and self.current_utterance.key_feedback) or any(
+                    r.priority >= SpeechPriority.KEYBOARD_NAV and not r.hold_while_typing for r in self.deferred_queue)):
                 self._schedule_release(self.AFTER_USER_SPEECH_S)  # let what you asked for be heard first
                 return
             held, self._typing_held = self._typing_held, []
@@ -379,6 +384,7 @@ class SpeechEngine:
                 summary = self._record(self._normalize(self.notice_summary(notices), ""),
                                        SpeechPriority.DIRECT_REQUEST, UtteranceStatus.DEFERRED, "")
                 summary.pitch_delta = notices[-1].pitch_delta
+                summary.hold_while_typing = True
                 fresh.insert(0, summary)
                 self._count("summarized", len(notices))
             for rec in fresh:
@@ -730,6 +736,12 @@ class SpeechEngine:
         queue.append(rec)
 
     def _pop_deferred(self) -> Optional[UtteranceRecord]:
+        # Completion can race ahead of the keyboard dispatcher.
+        if self._typing_recent():
+            for rec in list(self.deferred_queue):
+                if rec.hold_while_typing and not rec.force:
+                    self.deferred_queue.remove(rec)
+                    self._hold(rec)
         if not self.deferred_queue:
             return None
         best = max(self.deferred_queue, key=lambda r: (r.priority, -r.utterance_id))
@@ -927,7 +939,9 @@ class SpeechEngine:
             self._next_progress = progress
             if not hold_while_typing and priority >= SpeechPriority.DIRECT_REQUEST:
                 self._last_user_speech = time.perf_counter()
-            if hold_while_typing and not force and self._typing_recent():
+            if hold_while_typing and not force and self.typing_quiet_s > 0 and (
+                    self._typing_recent() or (self.current_utterance is not None
+                                             and self.current_utterance.key_feedback)):
                 if self.silenced(priority):
                     return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED,
                                         app_name)
@@ -936,6 +950,9 @@ class SpeechEngine:
                 rec.notice_source, rec.conversation = notice_source, conversation
                 self._hold(rec)
                 return rec
+            if (key_feedback and self.typing_quiet_s > 0 and self.current_utterance is not None
+                    and self.current_utterance.hold_while_typing and not self.current_utterance.force):
+                self._rehold_current_notice()
             self._recording_secret = secret
             try:
                 rec = self._speak_locked(text, priority, app_name, defer_if_busy, pitch_delta, after, force,
@@ -1060,6 +1077,28 @@ class SpeechEngine:
             self._stop_current("stop command" if clear_pending else "stop",
                                cancel_worker=not already_cancelled)
 
+    def _rehold_current_notice(self) -> None:
+        """Retry interrupted passive speech once after quiet."""
+        cur = self.current_utterance
+        if cur is None:
+            return
+        self.continuity.phrase_cut(cur, "typing (notice kept for later)")
+        self.current_utterance = None
+        self._unsent = None
+        self.paused = False
+        if self.worker is not None:
+            self._count("cancels")
+            self.worker.cancel()
+        if cur.reheld < 1:
+            cur.reheld += 1
+            self._count("rehold")
+            self._hold(cur)  # said again from the start, whole, when you pause
+        else:
+            # Cut off twice: not restarted again and again (senior review); it stays in the history.
+            cur.status = UtteranceStatus.HELD_FOR_REVIEW
+            self._count("left to history")
+        self._completion_changed.notify_all()
+
     def stop_for_typing(self, *, resume_pending: bool = False) -> bool:
         """Cancel existing audio and old navigation/reading queued before typing.
 
@@ -1076,7 +1115,8 @@ class SpeechEngine:
                     self.deferred_queue.remove(rec)
                     self._hold(rec)
             cur = self.current_utterance
-            if cur is not None and cur.priority >= SpeechPriority.URGENT_ALERT:
+            if (cur is not None and cur.priority >= SpeechPriority.URGENT_ALERT
+                    and not (self.typing_quiet_s > 0 and cur.hold_while_typing and not cur.force)):
                 # An urgent alert finishes; the newest typed letter waits behind it (older ones are dropped, so
                 # speech never runs seconds behind your typing).
                 self._discard_deferred(source="typing", records=[r for r in self.deferred_queue if r.key_feedback or r.priority in (
@@ -1093,21 +1133,9 @@ class SpeechEngine:
                      if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
             self._discard_deferred(stale, "typing")
             cur = self.current_utterance
-            if cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0:
-                self.continuity.phrase_cut(cur, "typing (notice kept for later)")
-                self.current_utterance = None
-                if self.worker is not None:
-                    self._count("cancels")
-                    self.worker.cancel()
-                if cur.reheld < 1:
-                    cur.reheld += 1
-                    self._count("rehold")
-                    self._hold(cur)  # said again from the start, whole, when you pause
-                else:
-                    # Cut off twice: not restarted again and again (senior review); it stays in the history.
-                    cur.status = UtteranceStatus.HELD_FOR_REVIEW
-                    self._count("left to history")
-                self._completion_changed.notify_all()
+            if (cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0
+                    and not cur.force):
+                self._rehold_current_notice()
             elif cur is not None or self.paused:
                 if cur is not None and not cur.key_feedback:
                     self._count("cut")
@@ -1158,6 +1186,11 @@ class SpeechEngine:
         always silences what was being read, even at the top or bottom where focus cannot move. Speech that
         began after the key (the new item's announcement) is kept."""
         with self._lock:
+            if self.typing_quiet_s > 0:
+                for rec in list(self.deferred_queue):
+                    if rec.hold_while_typing and not rec.force:
+                        self.deferred_queue.remove(rec)
+                        self._hold(rec)
             # An arrow at a boundary is still navigation: old queued focus readings should not
             # reappear after the user has already moved on. Keep alerts and newer focus speech.
             stale = [rec for rec in self.deferred_queue
@@ -1165,6 +1198,9 @@ class SpeechEngine:
                      and rec.started < cutoff and not rec.force]
             self._discard_deferred(stale, "navigation key")
             cur = self.current_utterance
+            if cur is not None and cur.hold_while_typing and not cur.force and self.typing_quiet_s > 0:
+                self._rehold_current_notice()
+                cur = None
             if cur is not None and (cur.started >= cutoff or cur.force):
                 return False
             # On an idle voice a navigation key needs no driver reset.
