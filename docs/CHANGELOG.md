@@ -1121,3 +1121,7 @@ New Windows installations prefer Eloquence from the first Kasa announcement. If 
 ## 0.57.31 (29 December 2026)
 
 Kasa now comes with Eloquence, in US and British English and eight other languages, so a new installation speaks with Eloquence without NVDA. Your own voice choices are kept. If this Eloquence cannot play at 22 kHz, Kasa uses its own rate and says so in Speech settings.
+
+## 0.57.32 (29 December 2026)
+
+Eloquence keeps reading past hidden control characters and handles common PDF ligatures. Natural voices reduce excess initial silence, reject invalid audio, keep volume changes consistent and reopen a failed audio output for the next command. Existing voices and settings are preserved.

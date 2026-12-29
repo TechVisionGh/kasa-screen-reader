@@ -429,11 +429,33 @@ def louder(samples, peak: float = 0.9, most: float = 6.0):
     return [x * gain for x in samples]
 
 
+def trim_initial_silence(samples, sample_rate: int):
+    """Remove excess model padding, not speech; retain 40 ms before the first quiet phoneme.
+
+    Only used for the first English neural segment. A whole-silent or already
+    short-leading segment is left untouched, as are later sentence pauses.
+    """
+    if sample_rate <= 0:
+        raise ValueError("Invalid speech sample rate")
+    # Inspect at most half a second; never scan through an ambiguous long pause.
+    guard = round(sample_rate * 0.04)
+    minimum = round(sample_rate * 0.12)
+    for index in range(min(len(samples), round(sample_rate * 0.5))):
+        if abs(samples[index]) > 0.0001:
+            return samples[index - guard:] if index >= minimum and index > guard else samples
+    return samples
+
+
 def to_pcm16(samples, volume: int = 100) -> bytes:
     """Float samples (-1..1) to 16-bit little-endian PCM, scaled by Kasa's volume (0..100)."""
     import array
+    import math
     scale = 32767 * max(0, min(100, int(volume))) / 100
-    pcm = array.array("h", (int(max(-1.0, min(1.0, s)) * scale) for s in samples))
+    def encode(sample):
+        if not math.isfinite(sample):
+            raise ValueError("Natural voice returned invalid PCM")
+        return int(max(-1.0, min(1.0, sample)) * scale)
+    pcm = array.array("h", (encode(s) for s in samples))
     if sys.byteorder != "little":
         pcm.byteswap()
     return pcm.tobytes()

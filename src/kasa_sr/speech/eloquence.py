@@ -91,7 +91,15 @@ def pitch_to_eci_baseline(pitch: int, base: int = 65) -> int:
 
 def sanitize_for_eci(text: str) -> str:
     """ECI treats backquote as the start of an inline annotation; keep text plain and on one line."""
-    return text.replace("`", "'").replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    # A NUL truncates ECI's byte string; other control characters can enter the
+    # line/mark protocol. PDF ligatures and discretionary hyphens are visual
+    # formatting, not words. Preserve supported accented letters and punctuation.
+    text = text.translate(str.maketrans({
+        "`": "'", "\u00ad": "", "\ufeff": "", "\u200b": " ",
+        "\u2028": " ", "\u2029": " ", "\ufb00": "ff", "\ufb01": "fi",
+        "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl", "\ufb05": "st", "\ufb06": "st",
+    }))
+    return "".join(" " if unicodedata.category(char) == "Cc" else char for char in text)
 
 
 def prepare_for_eci(text: str, rate: int) -> str:
@@ -250,6 +258,8 @@ public static class KasaEciHost {
             return;
         }
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
+        // An invalid callback length must never read beyond the pinned PCM buffer.
+        if (eciBuf == null || nSamples > eciBuf.Length) { audioFailed = true; return; }
         lock (waveLock) {
             Reclaim();
             // Protect both a newly opened endpoint and a long-silent endpoint with
