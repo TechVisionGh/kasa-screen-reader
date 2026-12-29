@@ -1109,3 +1109,7 @@ WhatsApp finds visible message menus and verifies Reply focus before announcing 
 ## 0.57.28 (29 December 2026)
 
 Kasa recovers valid preferences from damaged settings and saves them safely during concurrent changes. Natural speech isolates observer failures and recovers from a broken audio output. Player accepts relative file paths, and Browser limits old download history without dropping active transfers. The UI Automation helper tolerates malformed replies.
+
+## 0.57.29 (29 December 2026)
+
+WhatsApp copies the focused message body without the sender when the app exposes it separately or identifies the sender. Ordinary notifications wait for typed-key feedback, including immediate-notification mode. Kasa verifies real editor focus after shell notifications so typing can continue without weakening password protection.

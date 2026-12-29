@@ -2096,7 +2096,10 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             node = self._focus_node()
             if op == "copy":
                 if node is not None and self._is_wa_message(node, self._wa_in_conversation(node)) and not self._focus_state()[0]:
-                    self._copy_text(wa.message_text(node.name))
+                    reader = self.sr_reader()
+                    raw, sender_control, body = reader.wa_copy_label(node.runtime_id)
+                    if still_here():
+                        self._copy_text(body or wa.message_text(raw or node.name, sender_control=sender_control))
                 return
             reader = self.sr_reader()
             if op in ("home", "row_end"):
@@ -4651,6 +4654,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if action.startswith("char:"):
             reader = getattr(self, "_uia_reader", None)
             observed = getattr(self, "_focus_observed_event_count", None)
+            events = getattr(reader, "focus_event_count", 0)
+            if (observed is not None and observed != events and reader is not None
+                    and node is not None and editable and not protected
+                    and callable(getattr(reader, "editor_still_focused_after_toast", None))
+                    and reader.editor_still_focused_after_toast(
+                        node.runtime_id, getattr(self, "_focused_hwnd", 0), events)):
+                # A shell toast is not a new editor. The provider confirmed the same non-password field.
+                self._focus_observed_event_count = observed = events
             if (observed is not None and reader is not None
                     and observed != getattr(reader, "focus_event_count", 0)
                     and not (node is not None and not node.is_protected

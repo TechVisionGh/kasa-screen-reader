@@ -463,6 +463,60 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             return False
         return self.runtime_key(el) == runtime_id
 
+    def editor_still_focused_after_toast(self, runtime_id: str, hwnd: int, event_count: int) -> bool:
+        """Confirm real editor focus after an unrelated shell notification event; fail closed on uncertainty."""
+        from .winevents import foreground_window
+        from ..core.calm import TOAST_HOSTS, is_notification_popup
+        try:
+            event = getattr(self, "_latest_event_el", None)
+            if not event or not runtime_id or not hwnd or foreground_window() != hwnd:
+                return False
+            owner = process_name(int(event.CurrentProcessId)).lower().removesuffix(".exe")
+            if owner not in TOAST_HOSTS or not (is_notification_popup(event.CurrentClassName or "")
+                    or (event.CurrentFrameworkId in ("XAML", "DirectUI")
+                        and int(event.CurrentProcessId) != foreground_process_id())):
+                return False
+            actual = self._uia.GetFocusedElement()
+            return bool(actual and not actual.CurrentIsPassword and actual.CurrentHasKeyboardFocus
+                        and self.runtime_key(actual) == runtime_id and self._event_belongs_to_foreground(actual)
+                        and foreground_window() == hwnd and self.focus_event_count == event_count)
+        except Exception:
+            return False
+
+    def wa_copy_label(self, runtime_id: str):
+        """Use only the exact focused message's raw label and its own sender metadata, not speech formatting."""
+        try:
+            row = getattr(self, "last_focus_el", None)
+            if not row or not runtime_id or self.runtime_key(row) != runtime_id or row.CurrentIsPassword:
+                return "", "", ""
+            label = row.CurrentName or ""
+        except Exception:
+            return "", "", ""
+        body = ""
+        # Some versions expose the text separately from sender and time. Use only an unambiguous
+        # body belonging to this row, never a quoted message or truncated Read more preview.
+        try:
+            from ..apps.chat_rows import has_read_more
+            if not has_read_more(label) and "quoted message" not in label.casefold():
+                found = row.FindAll(4, self._uia.CreatePropertyCondition(30003, 50020))
+                candidates = set()
+                for i in range(min(found.Length if found else 0, 80)):
+                    item = found.GetElement(i)
+                    classes = set((item.CurrentClassName or "").split())
+                    value = item.CurrentName or ""
+                    if {"selectable-text", "copyable-text"} <= classes and value.strip() and value in label:
+                        candidates.add(value)
+                if len(candidates) == 1:
+                    body = candidates.pop()
+        except Exception:
+            pass
+        button, _ = self.wa_message_menu_button(row)
+        try:
+            sender = (button.CurrentName or "") if button is not None else ""
+        except Exception:
+            sender = ""
+        return label, sender, body
+
     def _take_focus_event(self, max_age: float = 3.0) -> Any:
         import time as _time
         lock = self.__dict__.get("_fe_lock")

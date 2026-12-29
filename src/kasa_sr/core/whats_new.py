@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.29": "WhatsApp copies the focused message body without the sender when the app exposes it separately or identifies the sender. Ordinary notifications wait for typed-key feedback, including immediate-notification mode. Kasa verifies real editor focus after shell notifications so typing can continue without weakening password protection.",
     "0.57.28": "Kasa recovers valid preferences from damaged settings and saves them safely during concurrent changes. Natural speech isolates observer failures and recovers from a broken audio output. Player accepts relative file paths, and Browser limits old download history without dropping active transfers. The UI Automation helper tolerates malformed replies.",
     "0.57.27": "WhatsApp finds visible message menus and verifies Reply focus before announcing it. Browser and object navigation distinguish focus from activation, check native click targets, and avoid sending duplicate actions when a control opens a menu or responds slowly.",
     "0.57.26": "Office announces verified formatting, commands and editing results, including undo and redo. Browser and Player use compact accessible Alt menus. Player adds optional stereo equalization, balance and mono. Notifications yield to typed key echo, and live chat refreshes preserve reading position. Academy and help cover the new features.",
