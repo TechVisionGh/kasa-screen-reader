@@ -1,0 +1,50 @@
+{
+  "ECI.DLL": {
+    "size": 180224,
+    "sha256": "9e87b16d1ddb448c12cf395fa823ef18395f1f14b50b2fb3538f38375f24832f"
+  },
+  "ECI.INI": {
+    "size": 30144,
+    "sha256": "1f24e7ee9b052cf5196b088a18bfa428be8850aafe944b2d1934cf47bac3977e"
+  },
+  "ENU.SYN": {
+    "size": 1744896,
+    "sha256": "1a5f225f2d7c6fe1deff7df57eb285600430ac98dc3509e613051d20715996e9"
+  },
+  "ENG.SYN": {
+    "size": 1785856,
+    "sha256": "4437a8b089b6205b21b255e21ddd62e8149400f5a0bc6dc696100ead5b0723ef"
+  },
+  "DEU.SYN": {
+    "size": 1134592,
+    "sha256": "97c2069b4c782b0f52d72bd9f5be7120945b1cec1eff0104e2b97ee8d56f448d"
+  },
+  "ESP.SYN": {
+    "size": 798720,
+    "sha256": "76d831d967ccf3061c2aba3921215875433bcb7457d0c75452e9998e01ff1815"
+  },
+  "ESM.SYN": {
+    "size": 794624,
+    "sha256": "5975b13dcca5a5fbe957279142e88c28a7bc26e9907696cccaaa9db73ffa919e"
+  },
+  "FIN.SYN": {
+    "size": 1085440,
+    "sha256": "87e8356f25166f2186d2bc745df4888e25c0846e05e1ac0b684630f09d921955"
+  },
+  "FRA.SYN": {
+    "size": 1146880,
+    "sha256": "b57739398fc8bf80c3de2ca2f9c5b1e5d0287700b6411acc92aec674c1c8d60c"
+  },
+  "FRC.SYN": {
+    "size": 1224704,
+    "sha256": "a61603551d3493bed9f79f7b8677ea2a5edea20c0d1ca28a9f0b63a367c29da7"
+  },
+  "ITA.SYN": {
+    "size": 827392,
+    "sha256": "6965a5704dc42c215a9c3e3a2a82096d3d555cd685d28366c6c140a38ac4f7bf"
+  },
+  "PTB.SYN": {
+    "size": 794624,
+    "sha256": "7c9e2cf86a5aa684372cf9d294233d13d906fafd690aa83dad49ff0493f8a23b"
+  }
+}

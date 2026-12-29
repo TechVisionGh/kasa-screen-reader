@@ -5,9 +5,9 @@ in-process. Kasa starts a small 32-bit helper using the 32-bit Windows PowerShel
 with every 64-bit Windows (SysWOW64). The helper loads ECI.DLL, speaks straight to the default
 audio device, and takes one-line commands on stdin. Nothing extra has to be installed.
 
-Kasa does not include Eloquence or any ECI files. It uses a copy the user already has, for
-example the one installed by the IBMTTS add-on for NVDA. Eloquence is commercial software:
-the user is responsible for holding a licence for it.
+Official Windows installers include the owner-authorized ECI runtime, staged as data outside
+the 64-bit executable. The bundled engine takes precedence over older external copies.
+The proprietary engine is separate from Kasa's open-source code.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import re
 import unicodedata
 import struct
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -31,8 +32,25 @@ DIALECTS = {65536: "English (United States) - American English", 65537: "English
             262144: "German", 327680: "Italian", 458752: "Brazilian Portuguese", 589824: "Finnish"}
 
 
+def bundled_eci_dll() -> Optional[str]:
+    """The official runtime is separate from the x64 executable and takes priority."""
+    if not getattr(sys, "frozen", False):
+        return None
+    root = Path(sys.executable).resolve().parent / "Eloquence"
+    names = ["ECI.DLL","ECI.INI","ENU.SYN","ENG.SYN","DEU.SYN","ESP.SYN","ESM.SYN","FIN.SYN","FRA.SYN","FRC.SYN","ITA.SYN","PTB.SYN"]
+    try:
+        if all((root / name).is_file() for name in names):
+            return str(root / "ECI.DLL")
+    except OSError:
+        pass
+    return None
+
+
 def find_eci_dll(explicit: Optional[str] = None) -> Optional[str]:
-    """Find a user-supplied, licensed ECI runtime; never download or bundle one."""
+    """Use Kasa's own packaged engine, then fall back to an earlier licensed installation."""
+    bundled = bundled_eci_dll()
+    if bundled:
+        return bundled
     if explicit and os.path.isfile(explicit):
         return explicit
     appdata = os.environ.get("APPDATA")
@@ -146,6 +164,9 @@ public static class KasaEciHost {
     static IntPtr waveOut = IntPtr.Zero;
     static bool buffered = false;
     static short[] eciBuf;
+    static bool testPcm = false;
+    static long testSamples = 0;
+    static int testPeak = 0;
     static GCHandle eciBufPin;
     static readonly object waveLock = new object();
     static readonly System.Collections.Generic.List<IntPtr[]> pending = new System.Collections.Generic.List<IntPtr[]>();
@@ -220,6 +241,13 @@ public static class KasaEciHost {
     static double commandAt;
     static int onsetMs;
     static void Feed(int nSamples) {  // one waveform chunk from Eloquence, queued to the chosen card
+        if (testPcm) {
+            if (eciBuf != null && nSamples > 0 && nSamples <= eciBuf.Length) {
+                testSamples += nSamples;
+                for (int n = 0; n < nSamples; n++) testPeak = Math.Max(testPeak, Math.Abs((int)eciBuf[n]));
+            }
+            return;
+        }
         if (!buffered || waveOut == IntPtr.Zero || nSamples <= 0) return;
         lock (waveLock) {
             Reclaim();
@@ -324,7 +352,12 @@ public static class KasaEciHost {
         // A named device that disappeared must use the default buffered route,
         // rather than silently bypassing Kasa's waveOut clarity and progress features.
         bool mapper = device == "default" || (devIndex < 0 && !string.IsNullOrEmpty(device));
-        if (devIndex >= 0 || mapper) {
+        testPcm = device == "__kasa_test_pcm__";  // build diagnostic, no physical audio endpoint needed
+        if (testPcm) {
+            eciBuf = new short[4096];
+            eciBufPin = GCHandle.Alloc(eciBuf, GCHandleType.Pinned);
+            sob = eciSetOutputBuffer(h, eciBuf.Length, eciBufPin.AddrOfPinnedObject());
+        } else if (devIndex >= 0 || mapper) {
             try {
                 WaveFormatEx fmt = new WaveFormatEx();
                 fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = (uint)sampleHz;  // Eloquence's output rate
@@ -349,7 +382,8 @@ public static class KasaEciHost {
         var q = new BlockingCollection<string>();
         var reader = new Thread(() => { string l; while ((l = Console.In.ReadLine()) != null) q.Add(l); q.Add("Q"); });
         reader.IsBackground = true; reader.Start();
-        Say("READY " + eciGetVoiceParam(h, 0, 2));
+        int voiceBase = eciGetVoiceParam(h, 0, 2);
+        Say("READY " + voiceBase);
         bool speaking = false;
         int phrase = 0;
         long request = 0;
@@ -406,6 +440,7 @@ public static class KasaEciHost {
                 }
                 else if (op == "R") eciSetVoiceParam(h, 0, 6, int.Parse(arg));
                 else if (op == "P") eciSetVoiceParam(h, 0, 2, int.Parse(arg));
+                else if (op == "PO") eciSetVoiceParam(h, 0, 2, Math.Max(0, Math.Min(100, voiceBase + 3 * int.Parse(arg))));
                 else if (op == "V") eciSetVoiceParam(h, 0, 7, int.Parse(arg));
                 else if (op == "VP") {  // a voice shape value: "1 50" = head size 50 (1 head size, 3 inflection,
                     // 4 roughness, 5 breathiness), as NVDA's IBMTTS driver offers
@@ -414,7 +449,7 @@ public static class KasaEciHost {
                     if (which == 1 || which == 3 || which == 4 || which == 5) eciSetVoiceParam(h, 0, which, Math.Max(0, Math.Min(100, val)));
                 }
                 else if (op == "G") SetBoost(int.Parse(arg));
-                else if (op == "C") { eciCopyVoice(h, int.Parse(arg), 0); Say("BASE " + eciGetVoiceParam(h, 0, 2)); }
+                else if (op == "C") { eciCopyVoice(h, int.Parse(arg), 0); voiceBase = eciGetVoiceParam(h, 0, 2); Say("BASE " + voiceBase); }
                 else if (op == "U") { int on = int.Parse(arg); eciPause(h, on);
                     if (buffered && waveOut != IntPtr.Zero) { if (on != 0) waveOutPause(waveOut); else waveOutRestart(waveOut); } }
                 else if (op == "DICT") {
@@ -450,6 +485,7 @@ public static class KasaEciHost {
                 }
                 if (synthDone && !(buffered && Draining())) {  // in buffered mode, wait for the card to finish playing
                     speaking = false;
+                    if (testPcm) Say("TEST " + testSamples + " " + testPeak + " " + sampleHz);
                     Say("E " + request + " D " + ((marks && reachedIndex == phrase) ? "mark " : "check ") + (int)(DateTime.UtcNow - started).TotalMilliseconds);
                 }
             }
@@ -492,14 +528,13 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
     reports_first_audio = False  # set from the helper's DEV line: only through Kasa's own sound stream
 
     def __init__(self, dll_path: Optional[str] = None, dialect: int = 65536, cache_dir: Optional[Path] = None,
-                 sample_rate: int = 22050, shape: Optional[dict] = None) -> None:
+                 sample_rate: int = 22050, shape: Optional[dict] = None, test_pcm: bool = False) -> None:
         import sys
         if sys.platform != "win32":
             raise RuntimeError("Eloquence needs Windows")
         dll = find_eci_dll(dll_path)
         if not dll:
-            raise RuntimeError("Licensed ECI.DLL not found. Use a licensed Eloquence runtime in the Kasa Eloquence folder, "
-                               "an existing licensed NVDA installation, or set eloquence_dll.")
+            raise RuntimeError("Eloquence runtime not found. Repair or reinstall Kasa, or specify a licensed ECI runtime.")
         arch = pe_machine(dll)
         from ..core.arch import windows_folder
         ps = os.path.join(windows_folder("x86" if arch == "x86" else "x64"), "WindowsPowerShell", "v1.0",
@@ -525,7 +560,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self.output_device = device
         # No card chosen: one steady stream on the Windows default device ("default"), unless a tester turns it
         # off with KASA_ELOQUENCE_DIRECT=1 (then Eloquence plays by itself, as before 0.56.46).
-        host_device = device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
+        host_device = "__kasa_test_pcm__" if test_pcm else device or ("" if os.environ.get("KASA_ELOQUENCE_DIRECT") == "1" else "default")
+        self.test_pcm_result = None
         self.sample_rate = int(sample_rate)
         self._shape = dict(shape or {})
         self._cmd = [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
@@ -533,7 +569,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                      "-Rate", str(rate_code(self.sample_rate))]
         self.dict_status = "not loaded"
         self.restarts = 0
-        self._voice_index: Optional[int] = None
+        self._voice_index: Optional[int] = 1  # Reed is the neutral default; user selection still overrides
         self._volume: Optional[int] = None
         self._request_lock = threading.Lock()
         self._request_id = 0
@@ -557,7 +593,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._dict_reply = threading.Event()
         self._error: Optional[str] = None
         self._base_pitch = 65
-        self._last = {"R": None, "P": None, "V": None}
+        self._last = {"R": None, "PO": None, "V": None}
+        self.test_pcm_result = None
         threading.Thread(target=self._read_loop, args=(self._proc,), name="kasa-eci-reader", daemon=True).start()
         try:  # the voice must answer at once after idle: keep its helper out of Windows 11's efficiency mode
             from ..platform_win.awake import stay_responsive
@@ -576,16 +613,28 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         self._send_shape()
         if self._volume is not None:
             self._param("V", self._volume)
-        self.set_boost(BOOST)
+        self.set_boost(getattr(self, "boost", BOOST))
 
     def set_shape(self, shape: dict) -> None:
         """Head size, inflection, roughness and breathiness (0 to 100; -1 or absent = the voice's own), as in
         NVDA's IBMTTS driver, so each user can make Eloquence clearer for their ear."""
         self._shape = dict(shape or {})
         if self._voice_index:
-            self._send("C", str(self._voice_index))  # back to the voice's own shape, then the user's values
-            self._last["P"] = None
+            self._select_voice_index(self._voice_index)
+        else:
+            self._send_shape()
+
+    def _select_voice_index(self, index: int) -> None:
+        # ECI copies *all* voice parameters, not just the name. Reapply the user's
+        # rate and volume after the copy; the next phrase sets its relative pitch.
+        speed = self._last.get("R")
+        self._send("C", str(index))
+        self._last["R"] = self._last["V"] = self._last["PO"] = None
         self._send_shape()
+        if speed is not None:
+            self._param("R", speed)
+        if getattr(self, "_volume", None) is not None:
+            self._param("V", self._volume)
 
     def _send_shape(self) -> None:
         for name, param in SHAPE_PARAMS.items():
@@ -658,6 +707,11 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
                     _trace("eloquence output device: " + line + " (requested '" + getattr(self, "output_device", "") + "')")
                 except Exception:
                     pass
+            elif line.startswith("TEST "):
+                try:
+                    self.test_pcm_result = tuple(map(int, line.split()[1:4]))
+                except (ValueError, IndexError):
+                    self.test_pcm_result = None
             elif line.startswith("BASE"):
                 try:
                     self._base_pitch = int(line.split()[1])
@@ -754,7 +808,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
     def speak(self, text: str, rate: int, pitch: int) -> None:
         self._ensure_alive()
         self._param("R", rate_to_eci_speed(rate))
-        self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+        self._param("PO", pitch)
         # Mark "speaking" BEFORE sending: a short phrase can finish, and its "D" (done) reach the reader thread,
         # before this line would run after the send. Kasa then believed Eloquence spoke for ever, and everything
         # queued after it ("Kasa ready", where focus is) waited in silence until a key was pressed.
@@ -764,7 +818,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
-            self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))  # keep the chosen pitch after a restart
+            self._param("PO", pitch)  # keep the chosen pitch after a restart
             self._send_request("S", prepare_for_eci(text, rate))
 
     def speak_progress(self, text: str, rate: int, pitch: int) -> None:
@@ -776,14 +830,14 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             return
         self._ensure_alive()
         self._param("R", rate_to_eci_speed(rate))
-        self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+        self._param("PO", pitch)
         try:
             self._send_request("M", "\x1f".join(parts))
         except (OSError, RuntimeError):
             self.restarts += 1
             self._spawn()
             self._param("R", rate_to_eci_speed(rate))
-            self._param("P", pitch_to_eci_baseline(pitch, self._base_pitch))
+            self._param("PO", pitch)
             self._send_request("M", "\x1f".join(parts))
 
     def speak_after(self, text: str, rate: int, pitch: int) -> None:
@@ -842,10 +896,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             for i, name in enumerate(ELOQUENCE_VOICES, start=1):
                 if hint.lower() in name.lower():
                     self._voice_index = i
-                    self._send("C", str(i))
-                    self._last["P"] = None  # new voice has its own base pitch
-                    self._send_shape()  # the user's head size, roughness... stay with the new voice
-                    time.sleep(0.05)
+                    self._select_voice_index(i)
+                    # The helper processes C, PO and S in order; no stale pitch or blind sleep.
                     return name
         return None
 

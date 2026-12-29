@@ -8,8 +8,7 @@ Kasa is free and open source (MIT licence). Everything below can be done with th
   To check: press Windows+Pause, or open Settings, System, About, and read "System type".
 - About 60 MB of free space. Voices and other extras are downloaded later, only if you choose them.
 - No administrator rights. Kasa installs for your own Windows account.
-- Optional: a braille display that follows the USB HID braille standard, and a licensed copy of Eloquence
-  (IBMTTS) if you want that voice. Windows voices work without anything extra.
+- Optional: a braille display that follows the USB HID braille standard. The official Kasa installer includes the Eloquence engine.
 
 ## Download
 
@@ -52,16 +51,15 @@ Silent install for schools and offices: `KasaSetup-<version>-x64.exe /VERYSILENT
 
 ## Eloquence on first start
 
-The setup wizard speaks with Windows voices, because it runs before Kasa. After installation,
-Kasa prefers Eloquence automatically. The installer does not include the commercial Eloquence engine.
-If your licensed runtime is already available through an existing NVDA installation, Kasa detects it.
-If you have a separately licensed ECI runtime for use with Kasa, put its `eci.dll` and required companion
-files in `%APPDATA%\KasaScreenReader\eloquence`. Use only the files provided under your licence.
-Restart Kasa. It will also use the path in the `eloquence_dll` setting if you provided one.
+The setup wizard speaks with Windows voices, because it runs before Kasa. Once Kasa starts,
+the official Windows installer includes Eloquence as its default voice, with the ten supported
+language dialects. NVDA and separate engine installation are not required. The bundled runtime
+supersedes older Eloquence copies while retaining voice, language, rate and volume preferences.
+Other explicitly selected synthesizers are preserved.
 
-If the engine cannot start or is missing, Kasa announces the reason and speaks with Windows voices,
-without replacing the preferred synthesizer. You can choose another voice in Kasa settings.
-Updates keep your existing choice; they do not force Eloquence on people who selected a different voice.
+If Eloquence cannot start, Kasa explains the temporary Windows voice fallback and keeps
+the preferred synthesizer. Repair or reinstall the official Kasa package if its engine files
+are missing. You can select a different synthesizer in Kasa settings.
 
 ## First steps
 

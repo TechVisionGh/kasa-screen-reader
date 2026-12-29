@@ -1117,3 +1117,7 @@ WhatsApp copies the focused message body without the sender when the app exposes
 ## 0.57.30 (29 December 2026)
 
 New Windows installations prefer Eloquence from the first Kasa announcement. If the separately licensed engine is missing or cannot start, Kasa explains the temporary Windows voice fallback and keeps the preference. Previously selected synthesizers are preserved.
+
+## 0.57.31 (29 December 2026)
+
+The official Windows installer includes the owner-authorized Eloquence runtime and its ten supported dialects, so fresh Kasa installations speak with Eloquence independently of NVDA. The bundled copy takes precedence. Reed pitch follows the selected voice, and helper restarts retain loudness. Build checks verify 22 kHz PCM synthesis for US and British English.

@@ -9,8 +9,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-INSTALLER_BUDGET = 20_000_000
-PROGRAM_BUDGET = 50_000_000
+# Measured prior build: 16.19 MB installer, 40.97 MB program. Bundled ECI adds ~5 MB / 11.55 MB.
+INSTALLER_BUDGET = 23_000_000
+PROGRAM_BUDGET = 54_000_000
 
 
 def check_package(path: Path, budget: int, *, directory: bool) -> tuple[bool, int, list]:

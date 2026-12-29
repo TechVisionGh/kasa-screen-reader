@@ -388,6 +388,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--list-voices", action="store_true", help="List voice presets and installed system voices")
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--natural-voice-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--eloquence-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--natural-listen-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-vision-pack", action="store_true",
                         help="Download the optional camera and handwriting pack, then exit")
@@ -409,6 +410,38 @@ def main(argv: Optional[list[str]] = None) -> int:
         state = verify_source()
         if state == "modified":
             print("WARNING: the source was changed after this build; this is not the genuine Kasa.")
+        return 0
+
+    if args.eloquence_self_test:
+        # Verify the packaged engine itself, not a user's NVDA copy or a Windows voice.
+        import time as _time
+        import tempfile
+        from pathlib import Path
+        from .speech.eloquence import bundled_eci_dll, EloquenceBackend
+        dll = bundled_eci_dll()
+        if not dll:
+            print("Bundled Eloquence runtime missing.")
+            return 1
+        with tempfile.TemporaryDirectory(prefix="kasa-eci-test-") as folder:
+            for dialect in (65536, 65537):
+                voice = EloquenceBackend(dll, dialect, Path(folder), sample_rate=22050, test_pcm=True)
+                try:
+                    voice.select_voice(("Reed",))
+                    voice.speak("Kasa speech quality check. The keyboard is ready.", 0, 0)
+                    deadline = _time.monotonic() + 20
+                    while voice.is_speaking() and _time.monotonic() < deadline:
+                        _time.sleep(0.02)
+                    result = voice.test_pcm_result
+                    if voice.is_speaking() or not result or len(result) != 3:
+                        print(f"Eloquence did not finish a PCM phrase for dialect {dialect}.")
+                        return 1
+                    samples, peak, hz = result
+                    if hz != 22050 or samples < hz // 5 or peak == 0:
+                        print(f"Invalid PCM: {result} for dialect {dialect}.")
+                        return 1
+                    print(f"Eloquence {dialect}: {samples} samples at {hz} Hz, peak {peak}.")
+                finally:
+                    voice.close()
         return 0
 
     if args.natural_voice_self_test:
