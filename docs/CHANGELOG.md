@@ -1081,3 +1081,7 @@ Kasa Browser adds a local reading view, accessible page search, website appearan
 ## 0.57.21 (29 December 2026)
 
 Kasa Browser adds optional focus highlighting, underlined links and reduced CSS motion, and guards asynchronous accessibility tools against stale results after page reloads, navigation or tab switches. The Academy includes sixteen dedicated browser lessons.
+
+## 0.57.22 (29 December 2026)
+
+Kasa Browser adds optional temporary status history and a searchable keyboard command guide. Browser status uses Control Shift F8 to avoid the NVDA startup shortcut; Kasa Academy includes eighteen dedicated browser lessons.

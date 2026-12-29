@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.22": "Kasa Browser adds optional temporary status history and a searchable keyboard command guide. Browser status uses Control Shift F8 to avoid the NVDA startup shortcut; Kasa Academy includes eighteen dedicated browser lessons.",
     "0.57.21": "Kasa Browser adds optional focus highlighting, underlined links and reduced CSS motion, and guards asynchronous accessibility tools against stale results after page reloads, navigation or tab switches. The Academy includes sixteen dedicated browser lessons.",
     "0.57.20": "Kasa Browser adds a local reading view, accessible page search, website appearance settings, authored media captions and timed transcripts, site-provided interpreter video synchronization, optional browsing history, search provider choice and selective browsing-data clearing. Kasa Academy includes thirteen dedicated browser lessons.",
     "0.57.19": "WhatsApp upward navigation now verifies the previous message against the position before the key press, so a jump to the newest message can be corrected when the earlier row is still identifiable. Ordinary chat boundaries stay quiet.",
