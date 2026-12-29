@@ -35,6 +35,15 @@ internal sealed class MediaPlayerWindow : Form
     private CancellationTokenSource? captionWork;
     private ConvertWindow? converter;
     private bool polling, loading;
+    private PlayerMediaSource? mediaSource;
+    private bool enhanced, enhancedPage;
+    private int bass, mid, treble, balance;
+    private bool mono, fallbackRunning, requestedPlay, enhancedVerified;
+    private string loadedUrl = "", directPage = "";
+    private DateTime loadStarted;
+    private double graphLevel = 1;
+    private string SoundOptions(double level) => Json.Write(Json.Obj(("bass", bass), ("mid", mid),
+        ("treble", treble), ("balance", balance), ("mono", mono), ("level", level)));
     private double appliedVolume = -1;
     private int loadVersion;
     private int lastCueIndex = -1;
@@ -81,6 +90,7 @@ internal sealed class MediaPlayerWindow : Form
                      ("Save captions or descriptions", SaveCaptions),
                      ("Save current video frame for description", () => _ = SaveVideoFrame()),
                      ("Convert media (Ctrl+Shift+M)", ShowConverter),
+                     ("Sound settings (Ctrl+Shift+E)", () => _ = ShowSoundSettings()),
                      ("Keyboard help (F1)", ShowHelp),
                  })
         {
@@ -99,7 +109,7 @@ internal sealed class MediaPlayerWindow : Form
         };
         playlist.DoubleClick += (_, _) => { if (playlist.SelectedIndex >= 0) _ = Load(playlist.SelectedIndex, true); };
         clock.Tick += async (_, _) => await Poll();
-        FormClosing += (_, _) => { Remember(); clock.Stop(); loadVersion++; lifetime.Cancel(); captionWork?.Cancel(); };
+        FormClosing += (_, _) => { Remember(); clock.Stop(); loadVersion++; lifetime.Cancel(); captionWork?.Cancel(); mediaSource?.Dispose(); };
         FormClosed += (_, _) => { clock.Dispose(); lifetime.Dispose(); };
         LoadState();
         foreach (string file in open ?? []) AddPath(file);
@@ -116,9 +126,13 @@ internal sealed class MediaPlayerWindow : Form
             Directory.CreateDirectory(subtitleFolder);
             string page = Path.Combine(subtitleFolder, "player.html");
             File.WriteAllText(page, Page);
-            core.Navigate(new Uri(page).AbsoluteUri);
+            directPage = new Uri(page).AbsoluteUri;
+            try { mediaSource = new PlayerMediaSource(core, environment,
+                Page.Replace("</script></body>", "</script><script>" + AudioScript() + "</script></body>")); }
+            catch (Exception) { mediaSource = null; } // original playback must still start
+            core.Navigate(directPage);
             Diagnostic = "page loading";
-            await WaitForPage(core);
+            await WaitForPage(core, directPage);
             if (IsDisposed) return;
             Diagnostic = "page ready";
             ready = true;
@@ -149,17 +163,25 @@ internal sealed class MediaPlayerWindow : Form
           state() {
             return JSON.stringify({ generation: this.generation, t: m.currentTime || 0, d: isFinite(m.duration) ? m.duration : 0, p: m.paused,
                                     e: m.ended, err: m.error ? m.error.code : 0, msg: m.error ? (m.error.message || '') : '',
-                                    rs: m.readyState, ns: m.networkState, src: m.currentSrc });
+                                    rs: m.readyState, ns: m.networkState, src: m.currentSrc, audioReady: this.audioReady === true });
           }
         };
         </script></body></html>
         """;
 
-    private static async Task WaitForPage(CoreWebView2 core)
+    private static string AudioScript()
+    {
+        using var resource = typeof(MediaPlayerWindow).Assembly.GetManifestResourceStream("KasaBrowser.PlayerAudio.js")
+            ?? throw new InvalidOperationException("Audio processor is unavailable.");
+        using var reader = new StreamReader(resource);
+        return reader.ReadToEnd();
+    }
+
+    private static async Task WaitForPage(CoreWebView2 core, string url)
     {
         for (int i = 0; i < 100; i++)
         {
-            if (await core.ExecuteScriptAsync("typeof window.kasa === 'object'") == "true") return;
+            if (await core.ExecuteScriptAsync("typeof window.kasa === 'object' && location.href === " + Json.Quote(url)) == "true") return;
             await Task.Delay(50);
         }
         throw new TimeoutException("Kasa Player page did not load.");
@@ -206,20 +228,21 @@ internal sealed class MediaPlayerWindow : Form
     {
         int i = playlist.SelectedIndex;
         if (i < 0) return;
-        if (i == current) { Stop(); current = -1; loadVersion++; loading = false; captionWork?.Cancel(); caption.Text = ""; }
+        if (i == current) { Stop(); current = -1; loadVersion++; loading = false; captionWork?.Cancel(); caption.Text = ""; _ = Js("m.pause(); m.removeAttribute(\"src\"); m.load()"); mediaSource?.Clear(); }
         else if (i < current) current--;
         files.RemoveAt(i);
         playlist.Items.RemoveAt(i);
         if (playlist.Items.Count > 0) playlist.SelectedIndex = Math.Min(i, playlist.Items.Count - 1);
     }
 
-    private async Task Load(int index, bool play)
+    private async Task Load(int index, bool play, double? resumeOverride = null)
     {
-        if (!ready || index < 0 || index >= files.Count || view.CoreWebView2 is null || IsDisposed) return;
+        if (!ready || loading || index < 0 || index >= files.Count || view.CoreWebView2 is null || IsDisposed) return;
         if (!loading) Remember();
         captionWork?.Cancel();
         int version = ++loadVersion;
         loading = true;
+        requestedPlay = play; enhancedVerified = false;
         current = index;
         playlist.SelectedIndex = index;
         string path = files[index];
@@ -229,19 +252,60 @@ internal sealed class MediaPlayerWindow : Form
         position = duration = 0;
         paused = true;
         appliedVolume = -1;
-        double resume = saved.TryGetValue(path, out var s) ? s.Position : 0;
+        double resume = resumeOverride ?? (saved.TryGetValue(path, out var s) ? s.Position : 0);
         try
         {
+        if (enhanced && mediaSource is null) { enhanced = false; Say("Enhanced engine unavailable. Using original playback."); }
+        if (enhanced != enhancedPage)
+        {
+            string pageUrl = enhanced ? PlayerMediaSource.PageUrl : directPage;
+            view.CoreWebView2.Navigate(pageUrl);
+            try { await WaitForPage(view.CoreWebView2, pageUrl); }
+            catch when (enhanced && version == loadVersion && !IsDisposed)
+            {
+                enhanced = false;
+                Say("Enhanced audio could not start. Using original playback.");
+                view.CoreWebView2.Navigate(directPage);
+                await WaitForPage(view.CoreWebView2, directPage);
+            }
+            if (IsDisposed || version != loadVersion) return;
+            enhancedPage = enhanced;
+        }
+        if (enhancedPage && mediaSource is not null) url = mediaSource.Select(path);
+        else mediaSource?.Clear();
+        loadedUrl = url;
+        loadStarted = DateTime.UtcNow;
         await Js($"window.kasa.load({Json.Quote(url)}, {resume.ToString(CultureInfo.InvariantCulture)}, {version})");
         if (IsDisposed || version != loadVersion) return;
-        await Js($"m.playbackRate = {Speeds[speedIndex].ToString(CultureInfo.InvariantCulture)}; m.volume = {volume.ToString(CultureInfo.InvariantCulture)}");
+        if (enhancedPage)
+        {
+            graphLevel = volume;
+            await Js("m.volume=1; window.kasa.audioReady=false; playerAudio.start(m," + SoundOptions(volume) +
+                     ").then(ok=>{if(window.kasa.generation===" + version + ")window.kasa.audioReady=ok;}); true");
+        }
+        if (IsDisposed || version != loadVersion) return;
+        await Js($"m.playbackRate = {Speeds[speedIndex].ToString(CultureInfo.InvariantCulture)}; m.volume = {(enhancedPage ? 1 : volume).ToString(CultureInfo.InvariantCulture)}");
         if (IsDisposed || version != loadVersion) return;
         string where = resume > 2 ? $", from {Speak(resume)} where you stopped" : "";
         string subtitles = cues.Count > 0 ? ", with subtitles" : "";
         Say($"{Path.GetFileName(path)}{subtitles}{where}.");
         if (play) await Js("m.play()");
         }
-        catch (Exception) { if (!IsDisposed && version == loadVersion) Say("This media could not be opened."); }
+        catch (Exception)
+        {
+            if (!IsDisposed && version == loadVersion)
+            {
+                if ((enhanced || enhancedPage) && !fallbackRunning)
+                {
+                    enhanced = false; enhancedPage = true; // force original page navigation
+                    loading = false;
+                    Say("Enhanced audio failed. Returning to original playback.");
+                    fallbackRunning=true;
+                    try { await Load(index,play,resume); } finally { fallbackRunning=false; }
+                }
+                else Say("This media could not be opened.");
+            }
+        }
         finally { if (version == loadVersion) loading = false; }
     }
 
@@ -336,13 +400,23 @@ internal sealed class MediaPlayerWindow : Form
         position = s["t"] is double t ? t : 0;
         duration = s["d"] is double d ? d : 0;
         paused = Json.Bool(s["p"]);
+        if (enhancedPage && ((s["err"] is double enhancedError && enhancedError > 0) ||
+                (DateTime.UtcNow - loadStarted > TimeSpan.FromSeconds(8) && (duration <= 0 || !Json.Bool(s["audioReady"])))))
+        {
+            await FallbackAudio(); return;
+        }
         if (s["err"] is double err && err > 0)
         {
             Say($"{Path.GetFileName(files[current])} could not be played. Convert it to MP4 or MP3 with Convert media.");
             current = -1; caption.Clear();
             return;
         }
-        if (!Uri.TryCreate(Json.StrOrNull(s["src"]), UriKind.Absolute, out var source) || !source.IsFile ||
+        if (enhancedPage)
+        {
+            enhancedVerified = Json.Bool(s["audioReady"]) && duration > 0;
+            if (!string.Equals(Json.StrOrNull(s["src"]), loadedUrl, StringComparison.Ordinal)) return;
+        }
+        else if (!Uri.TryCreate(Json.StrOrNull(s["src"]), UriKind.Absolute, out var source) || !source.IsFile ||
             !string.Equals(source.LocalPath, Path.GetFullPath(files[current]), StringComparison.OrdinalIgnoreCase)) return;
         string state = paused ? "paused" : "playing";
         string speed = speedIndex == 2 ? "" : $", speed {Speeds[speedIndex]:0.##}";
@@ -350,7 +424,7 @@ internal sealed class MediaPlayerWindow : Form
         double effectiveVolume = duck.Checked && DateTime.Now < duckUntil ? volume * 0.3 : volume;
         if (Math.Abs(effectiveVolume - appliedVolume) > 0.001)
         {
-            await Js($"m.volume = {effectiveVolume.ToString("0.###", CultureInfo.InvariantCulture)}");
+            await SetOutput(effectiveVolume);
             if (version == loadVersion) appliedVolume = effectiveVolume;
         }
         if (IsDisposed || version != loadVersion || current < 0 || current >= files.Count) return;
@@ -386,8 +460,20 @@ internal sealed class MediaPlayerWindow : Form
     private void PlayPause()
     {
         if (current < 0) { if (playlist.SelectedIndex >= 0) _ = Load(playlist.SelectedIndex, true); return; }
-        _ = Js(paused ? "m.play()" : "m.pause()");
-        Say(paused ? "Play." : $"Paused at {Speak(position)}.");
+        _ = TogglePlayback();
+    }
+
+    private async Task TogglePlayback()
+    {
+        int version=loadVersion;
+        try
+        {
+            string state = await Js("if(m.paused){m.play().catch(()=>{}); true}else{m.pause(); false}");
+            if(IsDisposed || version!=loadVersion) return;
+            if(state=="false") { paused=true; requestedPlay=false; Say($"Paused at {Speak(position)}."); }
+            else if(state=="true") { requestedPlay=true; Say("Play requested."); }
+        }
+        catch(Exception) { if(!IsDisposed && version==loadVersion) Say("Playback command not confirmed."); }
     }
 
     private void Stop()
@@ -420,7 +506,7 @@ internal sealed class MediaPlayerWindow : Form
     {
         volume = Math.Round(Math.Max(0, Math.Min(1, volume + step)), 2);
         appliedVolume = -1;
-        _ = Js($"m.volume = {volume.ToString(CultureInfo.InvariantCulture)}");
+        _ = SetOutput(duck.Checked && DateTime.Now < duckUntil ? volume * 0.3 : volume);
         Say($"Volume {(int)Math.Round(volume * 100)} percent.");
     }
 
@@ -494,7 +580,114 @@ internal sealed class MediaPlayerWindow : Form
             "Control Shift S extracts the first embedded text subtitle track. Control T reviews or seeks through captions. " +
             "Generate speech captions uses installed Windows speech recognition locally; it does not describe visual scenes. " +
             "Save current video frame creates a local PNG you can describe with Kasa from File Explorer. " +
+            "Control Shift E opens sound settings: original or enhanced stereo, equalizer, balance and mono. " +
             "Control Shift M opens the converter. Tab moves between controls, Escape closes.", "Kasa Player keyboard help");
+    }
+
+    private Task<string> SetOutput(double level)
+    {
+        graphLevel = level;
+        return enhancedPage ? Js("window.playerAudio && playerAudio.apply(" + SoundOptions(level) + ")")
+                            : Js("m.volume = " + level.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private async Task FallbackAudio()
+    {
+        if (fallbackRunning || current < 0) return;
+        fallbackRunning = true;
+        int index = current;
+        bool play = duration > 0 ? !paused : requestedPlay;
+        double resume = duration > 0 ? position : (saved.TryGetValue(files[index], out var state) ? state.Position : 0);
+        enhanced = false;
+        Say("Enhanced audio is unavailable for this file. Returning to original playback.");
+        try { await Load(index, play, resume); }
+        finally { fallbackRunning = false; }
+    }
+
+    private async Task ShowSoundSettings()
+    {
+        if (loading || !ready) { Say("Wait for the media player to finish starting."); return; }
+        if (mediaSource is null) { Say("Enhanced sound is unavailable. Original playback is active."); return; }
+        using var dialog = new Form { Text = "Kasa Player sound settings", ClientSize = new Size(460,405),
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false };
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(10) };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        var enabled = new CheckBox { Text = "Enhanced stereo processing", Checked = enhanced, AutoSize = true };
+        panel.Controls.Add(enabled); panel.SetColumnSpan(enabled,2);
+        NumericUpDown Knob(string label, int value, int lo, int hi)
+        {
+            var box = new NumericUpDown { Minimum=lo, Maximum=hi, Value=value, AccessibleName=label, Width=100 };
+            panel.Controls.Add(new Label { Text=label, AutoSize=true }); panel.Controls.Add(box); return box;
+        }
+        var low=Knob("Bass, decibels",bass,-6,6); var middle=Knob("Midrange, decibels",mid,-6,6);
+        var high=Knob("Treble, decibels",treble,-6,6); var pan=Knob("Balance: left minus, right plus",balance,-100,100);
+        var monoBox=new CheckBox { Text="Mono, both channels", Checked=mono, AutoSize=true };
+        panel.Controls.Add(monoBox); panel.SetColumnSpan(monoBox,2);
+        var presets=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Equalizer preset", Width=155 };
+        presets.Items.AddRange(new object[] {"Custom", "Flat", "Music", "Speech", "Bass"});
+        presets.SelectedIndex=0;
+        panel.Controls.Add(new Label { Text="Preset", AutoSize=true }); panel.Controls.Add(presets);
+        presets.SelectedIndexChanged += (_,_) =>
+        {
+            switch(presets.SelectedIndex)
+            {
+                case 1: low.Value=middle.Value=high.Value=0; break;
+                case 2: low.Value=2; middle.Value=-1; high.Value=2; break;
+                case 3: low.Value=-3; middle.Value=3; high.Value=1; break;
+                case 4: low.Value=4; middle.Value=0; high.Value=-1; break;
+            }
+        };
+        var note=new Label { Text="Original playback is unprocessed. Enhanced mode preserves stereo and reserves headroom; it may sound quieter. Default Windows output device.", AutoSize=true, MaximumSize=new Size(410,0) };
+        panel.Controls.Add(note); panel.SetColumnSpan(note,2);
+        var ok=new Button {Text="Apply",DialogResult=DialogResult.OK,AutoSize=true};
+        var cancel=new Button {Text="Cancel",DialogResult=DialogResult.Cancel,AutoSize=true};
+        panel.Controls.Add(ok); panel.Controls.Add(cancel); dialog.AcceptButton=ok; dialog.CancelButton=cancel;
+        dialog.Controls.Add(panel);
+        if(dialog.ShowDialog(this)!=DialogResult.OK || IsDisposed) return;
+        bool modeChanged=enhanced!=enabled.Checked;
+        enhanced=enabled.Checked; bass=(int)low.Value; mid=(int)middle.Value; treble=(int)high.Value;
+        balance=(int)pan.Value; mono=monoBox.Checked;
+        if(modeChanged && current>=0) { await Load(current,!paused); }
+        else if(enhancedPage) await SetOutput(graphLevel);
+        if(!IsDisposed)
+            Say(enhanced ? $"Enhanced audio selected. Bass {bass}, midrange {mid}, treble {treble} decibels. Balance {balance}. {(mono?"Mono":"Stereo")}." :
+                          "Original audio selected. Equalizer and balance are bypassed.");
+    }
+
+    internal bool EnhancedVerified => enhancedPage && enhancedVerified;
+    internal async Task EnableEnhancedForTest()
+    {
+        enhanced=true;
+        if(current>=0) await Load(current,true,0);
+    }
+
+    internal async Task<bool> StereoSignalSelfTest()
+    {
+        for(int i=0;i<30;i++)
+        {
+            var values=Json.Array(Json.Parse(await Js("playerAudio.signal()")));
+            if(values is {Count:2} && values[0] is double l && values[1] is double r && l>.01 && r>.003 && l>2*r)
+                return true;
+            await Task.Delay(100);
+        }
+        return false;
+    }
+
+    internal async Task<bool> AudioGraphSelfTest()
+    {
+        if (view.CoreWebView2 is null || !ready) return false;
+        await Js("window.audioTestResult=null; " + AudioScript() +
+                  "; playerAudio.selfTest().then(ok=>window.audioTestResult=ok,()=>window.audioTestResult=false); true");
+        for(int i=0;i<100;i++)
+        {
+            string result=await Js("window.audioTestResult");
+            if(result=="true") return true;
+            if(result=="false") return false;
+            await Task.Delay(50);
+        }
+        return false;
     }
 
     private void ShowConverter()
@@ -710,6 +903,7 @@ internal sealed class MediaPlayerWindow : Form
             case Keys.Control | Keys.Shift | Keys.C: LoadCaptionFile(); return true;
             case Keys.Control | Keys.Shift | Keys.S: _ = ReadOrGenerateCaptions(false); return true;
             case Keys.Control | Keys.Shift | Keys.M: ShowConverter(); return true;
+            case Keys.Control | Keys.Shift | Keys.E: _ = ShowSoundSettings(); return true;
             case Keys.F1: ShowHelp(); return true;
             case Keys.T: Say(current < 0 ? "Nothing is playing." : $"{Speak(position)} of {Speak(duration)}."); return true;
             case Keys.N: _ = Next(); return true;

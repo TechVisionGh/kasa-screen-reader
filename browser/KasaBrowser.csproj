@@ -17,6 +17,7 @@
     <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="PlayerAudio.js" LogicalName="KasaBrowser.PlayerAudio.js" />
     <EmbeddedResource Include="ApplyRepairProfile.js" LogicalName="KasaBrowser.ApplyRepairProfile.js" />
     <EmbeddedResource Include="InspectControls.js" LogicalName="KasaBrowser.InspectControls.js" />
     <EmbeddedResource Include="RepairLabels.js" LogicalName="KasaBrowser.RepairLabels.js" />

@@ -755,6 +755,32 @@ internal static class BrowserSelfTest
         if (saved is null || saved["Position"] is not double where || where < 2.0
             || marks.Count != 1 || Json.Str(Json.Object(marks[0])!["Label"]) != "key point")
             throw new InvalidDataException("The media player did not keep the position and bookmark.");
+        if (!PlayerMediaSource.TryRange("bytes=100-199", 1000, out long first, out long last) ||
+            first != 100 || last != 199 ||
+            !PlayerMediaSource.TryRange("bytes=-10",1000,out first,out last) || first!=990 || last!=999 ||
+            PlayerMediaSource.TryRange("bytes=1000-",1000,out _,out _) ||
+            PlayerMediaSource.TryRange("bytes=0-3,5-6",1000,out _,out _))
+            throw new InvalidDataException("Player media range validation failed.");
+        string stereoFile = Path.Combine(media, "stereo check.wav");
+        WriteStereoTone(stereoFile);
+        using(var player=new MediaPlayerWindow(environment,data,[stereoFile]))
+        {
+            player.Show();
+            for(int i=0;i<150 && !player.Ready;i++) await Task.Delay(100);
+            if(!player.Ready || !await player.AudioGraphSelfTest())
+                throw new InvalidDataException("Stereo, mono and balance DSP measurement failed.");
+            await player.EnableEnhancedForTest();
+            for(int i=0;i<100 && !player.EnhancedVerified;i++) await Task.Delay(100);
+            if(!player.EnhancedVerified)
+                throw new InvalidDataException("Enhanced media source or audio graph did not start: " + player.Diagnostic);
+            if(!await player.StereoSignalSelfTest())
+                throw new InvalidDataException("Live same-origin stereo signal did not reach both audio channels.");
+            player.SeekTo(4);
+            await Task.Delay(500);
+            if(player.Position<3.5 || !player.EnhancedVerified)
+                throw new InvalidDataException("Enhanced stereo playback seek failed.");
+            player.Close();
+        }
         var cues = MediaPlayerWindow.ParseCues("WEBVTT\n\n00:01.000 --> 00:02.500\n<i>Hello</i> there\n\n1\n00:00:03,000 --> 00:00:04,000\nBye\n");
         if (cues.Count != 2 || cues[0].Text != "Hello there" || Math.Abs(cues[1].Start - 3) > 0.001
             || MediaPlayerWindow.CueAt(cues, 1.5) != "Hello there" || MediaPlayerWindow.CueAt(cues, 2.7) != "")
@@ -764,6 +790,22 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("Caption sorting, entity handling or timing failed.");
         var roundTrip = MediaPlayerWindow.ParseCues(CaptionRecognition.FormatSrt(more));
         if (!roundTrip.SequenceEqual(more)) throw new InvalidDataException("SRT export round trip failed.");
+    }
+
+    private static void WriteStereoTone(string path)
+    {
+        const int rate=48000, samples=rate*10;
+        using var file=new BinaryWriter(File.Create(path));
+        file.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); file.Write(36+samples*4);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+        file.Write(16); file.Write((short)1); file.Write((short)2); file.Write(rate); file.Write(rate*4);
+        file.Write((short)4); file.Write((short)16);
+        file.Write(System.Text.Encoding.ASCII.GetBytes("data")); file.Write(samples*4);
+        for(int i=0;i<samples;i++)
+        {
+            file.Write((short)(Math.Sin(2*Math.PI*440*i/rate)*6000));
+            file.Write((short)(Math.Sin(2*Math.PI*880*i/rate)*2000));
+        }
     }
 
     private static void WriteTone(string path, int seconds)
