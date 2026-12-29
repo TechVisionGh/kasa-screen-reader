@@ -1129,3 +1129,7 @@ Eloquence keeps reading past hidden control characters and handles common PDF li
 ## 0.57.33 (29 December 2026)
 
 Kasa settings separate audio, notifications, privacy and voice tuning. Tools, Studio and Help use the native menu. Updates open for deliberate review with readable release notes and safe defaults. Setup announces installation progress, and confirmed audio output changes are reported without changing your saved device.
+
+## 0.57.34 (29 December 2026)
+
+WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message.

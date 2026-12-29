@@ -170,10 +170,13 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         start_key = _key(start.GetRuntimeId())
     except Exception:
         return {"found": False, "reason": "no focus", "ms": ms()}
-    if verify_up and up and last_key and start_key != last_key:
-        # Most native Up presses already worked. One reverse-neighbour check avoids searching
+    start_info = _row_info(start)
+    if (verify_up and last_key and start_key != last_key and start_info and start_info[1]
+            and is_message_row(start_info[0], "region", start_info[1])
+            and not (probe and start_info[1].startswith(probe))):
+        # Most native arrows already worked. One reverse-neighbour check avoids searching
         # the whole conversation when the row immediately below the current focus is the anchor.
-        reverse = sibling_find(uia, start, False, 1, "", is_message_row, deadline, cancelled)
+        reverse = sibling_find(uia, start, not up, 1, "", is_message_row, deadline, cancelled)
         if reverse and reverse.get("found"):
             try:
                 neighbour = reverse["_el"]
@@ -185,7 +188,8 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
                 pass
     quick = sibling_find(uia, start, up, steps, probe, is_message_row, deadline, cancelled,
                          last_key=last_key, strict_anchor=verify_up)
-    if quick is not None and (quick["found"] or quick["reason"] in ("edge", "cancelled")):
+    if quick is not None and (quick["found"] or quick["reason"] == "cancelled" or
+                              (quick["reason"] == "edge" and not (verify_up and start_key != last_key))):
         quick.update(ms=ms(), start_key=start_key)
         return quick
     condition = uia.CreatePropertyCondition(KEYBOARD_FOCUSABLE, True)
@@ -263,7 +267,7 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         except Exception:
             break
     if edge:
-        if verify_up and up and edge_anchor is not None and last_key and start_key != last_key:
+        if verify_up and edge_anchor is not None and last_key and start_key != last_key:
             # Native Up jumped away at the first loaded row. Keep the verified anchor, not the newest row.
             return {"found": True, "row": edge[0], "of": edge[1], "ms": ms(), "levels": seen["levels"],
                     "steps_done": 0, "start_key": start_key, "_el": edge_anchor}
@@ -315,7 +319,8 @@ def apply_focus(uia, target, expect_key: str, hwnd: int = 0, foreground=foregrou
         if expect_key and _key(uia.GetFocusedElement().GetRuntimeId()) != expect_key:
             return {"moved": False, "reason": "focus moved"}  # never pull you back
     except Exception:
-        pass
+        if expect_key:
+            return {"moved": False, "reason": "focus could not be verified"}
     front = foreground() if hwnd else 0
     if hwnd and front not in (0, hwnd) and not same_app(front, hwnd):
         return {"moved": False, "reason": "window changed"}  # never restore a window you left or minimised
