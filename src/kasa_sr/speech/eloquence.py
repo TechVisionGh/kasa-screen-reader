@@ -32,13 +32,19 @@ DIALECTS = {65536: "English (United States) - American English", 65537: "English
 
 
 def find_eci_dll(explicit: Optional[str] = None) -> Optional[str]:
-    """ECI.DLL from settings, or from an NVDA add-on (IBMTTS / Eloquence) of the current user."""
+    """Find a user-supplied, licensed ECI runtime; never download or bundle one."""
     if explicit and os.path.isfile(explicit):
         return explicit
-    appdata = os.environ.get("APPDATA", "")
-    patterns = [os.path.join(appdata, "nvda", "addons", "*", "synthDrivers", "**", "[eE][cC][iI].[dD][lL][lL]")]
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return None  # do not search relative to an arbitrary working directory
+    # Kasa's own optional licensed-engine location, independent of NVDA.
+    own = os.path.join(appdata, "KasaScreenReader", "eloquence")
+    dll_name = "[eE][cC][iI].[dD][lL][lL]"
+    patterns = [os.path.join(own, dll_name),
+                os.path.join(appdata, "nvda", "addons", "*", "synthDrivers", "**", dll_name)]
     for pat in patterns:
-        hits = sorted(glob.glob(pat, recursive=True))
+        hits = sorted(path for path in glob.glob(pat, recursive=True) if os.path.isfile(path))
         if hits:
             return hits[0]
     return None
@@ -492,7 +498,8 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             raise RuntimeError("Eloquence needs Windows")
         dll = find_eci_dll(dll_path)
         if not dll:
-            raise RuntimeError("ECI.DLL not found. Install the IBMTTS/Eloquence add-on for NVDA or set eloquence_dll.")
+            raise RuntimeError("Licensed ECI.DLL not found. Use a licensed Eloquence runtime in the Kasa Eloquence folder, "
+                               "an existing licensed NVDA installation, or set eloquence_dll.")
         arch = pe_machine(dll)
         from ..core.arch import windows_folder
         ps = os.path.join(windows_folder("x86" if arch == "x86" else "x64"), "WindowsPowerShell", "v1.0",

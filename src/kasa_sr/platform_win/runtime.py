@@ -2818,7 +2818,6 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         from dataclasses import fields
         from ..core import models
         from ..core.settings import restored_defaults
-        from ..speech.drivers import audible_driver
         if not self._wait_for_boxes():
             return
         yes, no = "Restore defaults", "Cancel"
@@ -2829,7 +2828,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._say_after_box("Nothing changed.")
             return
         st = self.sr.settings
-        fresh = restored_defaults(st, audible_driver(None, st))
+        fresh = restored_defaults(st)
         for f in fields(fresh):
             setattr(st, f.name, getattr(fresh, f.name))
         self.sr._apply_settings()
@@ -17676,6 +17675,13 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
 
         boundary = sr.platform.check_security_boundary()
         sr.speech.speak(self._welcome_line(), priority=SpeechPriority.URGENT_ALERT, defer_if_busy=True)
+        if not secure:
+            from ..speech.drivers import eloquence_startup_notice
+            voice_notice = eloquence_startup_notice(sr.settings, backend)
+            if voice_notice:
+                self.log(voice_notice)
+                sr.speech.speak(voice_notice, priority=SpeechPriority.BACKGROUND, defer_if_busy=True,
+                                 hold_while_typing=True, notice_source="speech")
         if getattr(self, "startup_notice", ""):
             self.say(self.startup_notice, SpeechPriority.DIRECT_REQUEST)
         self._ready_on_time()

@@ -22,6 +22,8 @@ applying for free open-source code signing from SignPath Foundation; see
 Then press **Ctrl+Alt+K** to start Kasa. The Kasa key is **CapsLock** or **Insert**, and **Kasa+K** opens the
 Kasa menu. Kasa tells you when an update is ready and asks before installing it (your settings are kept).
 
+Eloquence is the preferred synthesizer for new Windows installations. Kasa uses a licensed engine already on the computer, and falls back to Windows voices if it is unavailable or cannot start. Existing voice choices are preserved. See [installation instructions](docs/INSTALL.md#eloquence-on-first-start).
+
 ## What Kasa does
 - Speech with Windows voices (SAPI5 / OneCore) and Eloquence (your own licensed IBMTTS copy), with
   Ghanaian names and places in the pronunciation dictionary, and the AltIBMTTSDictionaries word fixes by

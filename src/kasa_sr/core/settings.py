@@ -30,6 +30,11 @@ def default_config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "kasa-screen-reader"
 
 
+def default_speech_driver() -> str:
+    """Eloquence is Kasa's preferred first-run Windows synthesizer, not a bundled engine."""
+    return "eloquence" if sys.platform == "win32" else "sapi5"
+
+
 @dataclass
 class UserSettings:
     version: int = SETTINGS_VERSION
@@ -67,7 +72,7 @@ class UserSettings:
     # Eloquence is much quieter than NVDA and Narrator at the same volume (owner, 25 December): it is made louder
     # by this much, with a soft limit, 100 = as Eloquence makes it.
     speech_boost: int = 250
-    speech_driver: str = "sapi5"  # "sapi5", "eloquence", "natural", "africa_tts", or a plug-in driver name
+    speech_driver: str = field(default_factory=default_speech_driver)  # preferred; fallbacks never replace it
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
     africa_tts_url: str = ""  # Africa-TTS Server HTTP API; empty means http://127.0.0.1:8766
     africa_tts_token: str = ""  # bearer token when the server's API auth mode is "token"
@@ -243,13 +248,14 @@ KEEP_ON_RESTORE = ("eloquence_dll", "setup_applied", "welcomed", "last_run_versi
                    "start_at_sign_in", "share_diagnostics", "skip_update_version")
 
 
-def restored_defaults(current: UserSettings, speech_driver: str = "sapi5") -> UserSettings:
+def restored_defaults(current: UserSettings, speech_driver: Optional[str] = None) -> UserSettings:
     """Default settings, keeping your own labels, favourites and the facts about this installation."""
     fresh = UserSettings()
     for name in KEEP_ON_RESTORE:
         if hasattr(current, name):
             setattr(fresh, name, copy.deepcopy(getattr(current, name)))
-    fresh.speech_driver = speech_driver
+    if speech_driver is not None:
+        fresh.speech_driver = speech_driver
     return fresh
 
 

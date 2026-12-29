@@ -1113,3 +1113,7 @@ Kasa recovers valid preferences from damaged settings and saves them safely duri
 ## 0.57.29 (29 December 2026)
 
 WhatsApp copies the focused message body without the sender when the app exposes it separately or identifies the sender. Ordinary notifications wait for typed-key feedback, including immediate-notification mode. Kasa verifies real editor focus after shell notifications so typing can continue without weakening password protection.
+
+## 0.57.30 (29 December 2026)
+
+New Windows installations prefer Eloquence from the first Kasa announcement. If the separately licensed engine is missing or cannot start, Kasa explains the temporary Windows voice fallback and keeps the preference. Previously selected synthesizers are preserved.
