@@ -71,6 +71,27 @@ class Courses(unittest.TestCase):
                     self.assertEqual(len(set(q.choices)), len(q.choices), q.ask)
                 self.assertTrue(unit.teach, unit.id)
 
+    def test_whatsapp_long_group_lesson_preserved(self):
+        course = next(c for c in a.COURSES if c.id == "messages")
+        lesson = next(u for u in course.units if u.id == "msg-03")
+        spoken = lesson.speech()
+        self.assertIn("Up and Down Arrow", spoken)
+        self.assertIn("Read more", spoken)
+
+    def test_kasa_browser_course_is_up_to_date(self):
+        course = next(c for c in a.COURSES if c.id == "kasa-browser")
+        self.assertEqual([u.id for u in course.units[:16]], [f"kb-{i:02d}" for i in range(1, 17)])
+        self.assertTrue(all(u.quiz for u in course.units))
+        spoken = " ".join(u.speech() for u in course.units)
+        for command in ("Control plus Shift plus T", "Control plus Shift plus F9",
+                        "Control plus Shift plus B", "Control plus Shift plus A",
+                        "Control plus Shift plus X", "Control plus Alt plus R", "Control plus F",
+                        "Control plus Shift plus C", "Control plus Shift plus S", "Control plus Alt plus M", "Control plus H",
+                        "Control plus Shift plus Delete", "Control plus Alt plus V"):
+            self.assertIn(command, spoken)
+        self.assertIn("not every Chrome, Edge or Firefox extension", spoken)
+        self.assertIn("does not automatically describe", spoken)
+
     def test_most_lessons_are_more_than_reading(self):
         units = [u for _, u in a.all_units()]
         self.assertGreater(sum(1 for u in units if u.parts()) / len(units), 0.8)

@@ -141,6 +141,8 @@ _TEACH = (
         "When you just want an overview, press Kasa plus F7 for the elements list: all the page's headings, links, "
         "landmarks and form fields together. Arrow through it, type a letter to choose the kind, press Enter to go "
         "there, and Escape to close. To move between the tabs open in your browser window, press Kasa plus F11.",
+        "Kasa Browser has additional tools for page controls, bookmarks, reading view, extensions and accessible media. "
+        "In Kasa Academy, select the Kasa Browser and accessible media course for these dedicated lessons.",
     )),
     ("Finding, selecting and copying", (
         "To find words on a page, press Kasa plus Control plus F and type what you are looking for. Press Kasa plus "
