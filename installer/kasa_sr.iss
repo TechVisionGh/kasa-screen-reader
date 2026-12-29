@@ -324,7 +324,8 @@ end;
 
 procedure HearPreview(Sender: TObject);
 begin
-  SpeakSetup('Kasa audio check. You can change the voice after installation. The default Kasa keys ' +
+  SpeakSetup('Kasa setup uses Windows speech. Kasa prefers Eloquence after installation if a licensed engine is available. ' +
+    'You can change the voice in Kasa settings. The default Kasa keys ' +
     'are Caps Lock and Insert. Hold either one and press F1 after Kasa starts to hear the keyboard commands.');
 end;
 
@@ -417,7 +418,8 @@ begin
   if (CurPageID = ListenPage.ID) and not WizardSilent() and not PlayedIntroduction then
   begin
     PlayedIntroduction := True;
-    SpeakSetup('Welcome to Kasa. Your sound is working. Choose recommended settings for a quick install, ' +
+    SpeakSetup('Welcome to Kasa. This setup uses Windows speech. Kasa prefers Eloquence when its licensed engine is available. ' +
+      'Choose recommended settings for a quick install, ' +
       'or choose your keyboard and preferences. Press Alt H to hear the preview. Press Alt T to stop speech.');
   end
   else if (CurPageID = ProfilePage.ID) and not WizardSilent() and not SpokeProfileQuestion then

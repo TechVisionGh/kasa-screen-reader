@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import copy
+import math
+import tempfile
+import time
 
 import json
 import os
@@ -26,6 +29,11 @@ def default_config_dir() -> Path:
                 pass
         return new
     return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "kasa-screen-reader"
+
+
+def default_speech_driver() -> str:
+    """Eloquence is Kasa's preferred first-run Windows synthesizer, not a bundled engine."""
+    return "eloquence" if sys.platform == "win32" else "sapi5"
 
 
 @dataclass
@@ -65,7 +73,7 @@ class UserSettings:
     # Eloquence is much quieter than NVDA and Narrator at the same volume (owner, 25 December): it is made louder
     # by this much, with a soft limit, 100 = as Eloquence makes it.
     speech_boost: int = 250
-    speech_driver: str = "sapi5"  # "sapi5", "eloquence", "natural", "africa_tts", or a plug-in driver name
+    speech_driver: str = field(default_factory=default_speech_driver)  # preferred; fallbacks never replace it
     eloquence_dll: Optional[str] = None  # path to ECI.DLL; found automatically when empty
     africa_tts_url: str = ""  # Africa-TTS Server HTTP API; empty means http://127.0.0.1:8766
     africa_tts_token: str = ""  # bearer token when the server's API auth mode is "token"
@@ -183,6 +191,10 @@ class UserSettings:
 
 
 def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
+    # Existing profiles predating the synthesizer field used Windows voices. Keep that
+    # implicit choice; only a genuinely new, missing settings file uses the new default.
+    if data and "speech_driver" not in data:
+        data["speech_driver"] = "sapi5"
     v = int(data.get("version", 1))
     if v < 2:
         # v1 used "nvda_key"; v2 renames it to the product's own Kasa key.
@@ -241,30 +253,85 @@ KEEP_ON_RESTORE = ("eloquence_dll", "setup_applied", "welcomed", "last_run_versi
                    "start_at_sign_in", "share_diagnostics", "skip_update_version")
 
 
-def restored_defaults(current: UserSettings, speech_driver: str = "sapi5") -> UserSettings:
+def restored_defaults(current: UserSettings, speech_driver: Optional[str] = None) -> UserSettings:
     """Default settings, keeping your own labels, favourites and the facts about this installation."""
     fresh = UserSettings()
     for name in KEEP_ON_RESTORE:
         if hasattr(current, name):
             setattr(fresh, name, copy.deepcopy(getattr(current, name)))
-    fresh.speech_driver = speech_driver
+    if speech_driver is not None:
+        fresh.speech_driver = speech_driver
     return fresh
+
+
+def _safe_settings_values(data: dict) -> dict:
+    """Keep well-formed preferences even if one saved field is damaged."""
+    defaults = UserSettings()
+    clean = {}
+    for f in fields(defaults):
+        if f.name not in data:
+            continue
+        value, default = data[f.name], getattr(defaults, f.name)
+        if default is None:
+            if f.name == "rate_multiplier":
+                valid = value is None or (type(value) in (int, float) and
+                                          0.1 <= value <= 10 and math.isfinite(value))
+            else:
+                valid = value is None or isinstance(value, str)
+        else:
+            valid = type(value) is type(default)
+        if not valid:
+            continue
+        # These lists are used as strings (application names and copied text).
+        if isinstance(value, list):
+            value = [entry for entry in value if isinstance(entry, str)]
+        clean[f.name] = value
+    return clean
 
 
 def load_settings(path: Optional[Path] = None) -> UserSettings:
     path = path or default_config_dir() / "settings.json"
     try:
-        data = migrate(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return UserSettings()
+        # Validate fields before migration, but retain old modifier aliases for legacy installations.
+        data = _safe_settings_values(raw)
+        for alias in ("nvda_key", "filipika_keys"):
+            if isinstance(raw.get(alias), str):
+                data[alias] = raw[alias]
+        if "version" in raw:
+            try:
+                data["version"] = int(raw["version"])
+            except (TypeError, ValueError, OverflowError):
+                data["version"] = SETTINGS_VERSION  # don't reset good preferences on a damaged version
+        data = migrate(data)
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError):
         return UserSettings()
-    known = {f.name for f in fields(UserSettings)}
-    return UserSettings(**{k: v for k, v in data.items() if k in known})
+    return UserSettings(**_safe_settings_values(data))
 
 
 def save_settings(settings: UserSettings, path: Optional[Path] = None) -> Path:
     path = path or default_config_dir() / "settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
-    os.replace(tmp, path)  # atomic: a crash never leaves half-written settings
+    # A different temp file for each writer: settings dialog, profile changes and background saves
+    # may overlap. A fixed settings.tmp could be replaced while a second writer was still using it.
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    tmp = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(asdict(settings), stream, indent=2, allow_nan=False)
+        # Windows can transiently deny an atomic replacement while another writer,
+        # reader or antivirus has the destination open. Keep the old file intact and
+        # retry briefly; persistent permission failures still propagate to the caller.
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.015 * (2 ** attempt))
+    finally:
+        tmp.unlink(missing_ok=True)
     return path

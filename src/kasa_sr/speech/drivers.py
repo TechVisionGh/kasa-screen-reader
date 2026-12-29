@@ -75,6 +75,17 @@ def audible_driver(name: Optional[str], settings) -> str:
     return name or "sapi5"
 
 
+def eloquence_startup_notice(settings, active: str) -> str:
+    """Explain a Windows fallback without changing the user's preferred synthesizer."""
+    if sys.platform != "win32" or getattr(settings, "speech_driver", "") != "eloquence" or active != "sapi5":
+        return ""
+    if not find_eci_dll(getattr(settings, "eloquence_dll", None)):
+        return ("Eloquence is Kasa's preferred voice, but its licensed engine was not found. "
+                "Using Windows voices until Eloquence is available.")
+    return ("Eloquence could not start. Using Windows voices temporarily. "
+            "Your Eloquence preference is kept.")
+
+
 def eloquence_shape(settings) -> dict:
     return {name: int(getattr(settings, f"eloquence_{name}", -1)) for name in
             ("head_size", "inflection", "roughness", "breathiness")}
@@ -122,7 +133,8 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
 
 def factories_for(settings, name: Optional[str] = None, plugins: Optional[Dict[str, type]] = None) -> List[Factory]:
     """The chosen driver first, then safe fallbacks, ending with the console driver."""
-    chosen = audible_driver(name or getattr(settings, "speech_driver", "sapi5"), settings)
+    from ..core.settings import default_speech_driver
+    chosen = audible_driver(name or getattr(settings, "speech_driver", None) or default_speech_driver(), settings)
     order = [chosen]
     if chosen in ("abena", "africa_tts") and sys.platform == "win32" and find_eci_dll(getattr(settings, "eloquence_dll", None)):
         order.append("eloquence")  # an online or server voice that cannot start falls back to Eloquence first

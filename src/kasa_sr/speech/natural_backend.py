@@ -75,10 +75,7 @@ class NaturalSpeaker:
             if self._closed:
                 raise RuntimeError("Natural speaker is closed")
             if not after:
-                self._generation += 1
-                self._drain()
-                for out in self._outputs.values():
-                    out.stop()
+                self._stop_locked()
                 self._resume_outputs()  # new speech is never left silent by an earlier pause
             generation = self._generation
             self._pending += 1
@@ -89,8 +86,12 @@ class NaturalSpeaker:
     def _stop_locked(self) -> None:
         self._generation += 1
         self._drain()
-        for out in self._outputs.values():
-            out.stop()
+        for rate, out in list(self._outputs.items()):
+            try:
+                out.stop()
+            except Exception:
+                _call(out, "close")
+                self._outputs.pop(rate, None)
         self._capacity_wake.set()
 
     def stop(self) -> None:
@@ -153,10 +154,8 @@ class NaturalSpeaker:
             self._stop_locked()
             self._jobs.put(None)
             for out in self._outputs.values():
-                try:
-                    out.close()
-                except Exception:
-                    pass
+                _call(out, "close")
+            self._outputs.clear()
 
     # ----------------------------------------------------------------- worker
     def _drain(self) -> None:  # called with the lock held
@@ -250,8 +249,14 @@ class NaturalSpeaker:
                     with self._lock:
                         if generation == self._generation:
                             self._output(sample_rate).play(pcm)
-                            if index == 0 and event_sink is not None:
-                                event_sink("onset", time.perf_counter())
+                            onset = time.perf_counter() if index == 0 else None
+                        else:
+                            onset = None
+                    if onset is not None and event_sink is not None:
+                        try:
+                            event_sink("onset", onset)
+                        except Exception:
+                            pass  # an observer must not break the voice worker
             except Exception as exc:  # a voice problem must never stop Kasa
                 from .backends import _trace
                 _trace(f"natural voice: could not speak ({type(exc).__name__})")
@@ -259,7 +264,10 @@ class NaturalSpeaker:
                     if generation == self._generation:
                         self._failed_generation = generation
                 if event_sink is not None:
-                    event_sink("failure")
+                    try:
+                        event_sink("failure")
+                    except Exception:
+                        pass
             finally:
                 with self._lock:
                     self._pending = max(0, self._pending - 1)
@@ -279,9 +287,9 @@ class NaturalVoiceBackend(SpeechBackend):
         if not voices:
             raise RuntimeError("No natural voice is installed.")
         self._voices = voices
-        self._speaker = NaturalSpeaker(voices[0])
-        # Load the model now, not on the first key press.
+        # Do not start a second worker until the model has loaded successfully.
         nv.engine(voices[0].model)
+        self._speaker = NaturalSpeaker(voices[0])
 
     @property
     def build_seconds_per_char(self) -> float:
@@ -332,6 +340,7 @@ class NaturalVoiceBackend(SpeechBackend):
 
 # ------------------------------------------------------------------ the assistant's own voice
 _assistant: Optional[NaturalSpeaker] = None
+_auxiliary_lock = threading.Lock()
 
 
 def assistant_speaker(voice_name: str = nv.DEFAULT_ASSISTANT) -> Optional[NaturalSpeaker]:
@@ -342,11 +351,14 @@ def assistant_speaker(voice_name: str = nv.DEFAULT_ASSISTANT) -> Optional[Natura
     voice = nv.find_voice(voice_name) or nv.find_voice(nv.DEFAULT_ASSISTANT)
     if voice is None or voice.model != "kokoro":
         voice = nv.find_voice(nv.DEFAULT_ASSISTANT)
-    if _assistant is None:
-        _assistant = NaturalSpeaker(voice)
-    else:
-        _assistant.voice = voice
-    return _assistant
+    if voice is None:
+        return None
+    with _auxiliary_lock:
+        if _assistant is None:
+            _assistant = NaturalSpeaker(voice)
+        else:
+            _assistant.voice = voice
+        return _assistant
 
 
 def say_and_wait(text: str, canceled: Callable[[], bool] = lambda: False, voice_name: str = nv.DEFAULT_ASSISTANT,
@@ -375,10 +387,11 @@ def twi_speaker() -> Optional[NaturalSpeaker]:
     global _twi
     if not nv.installed("twi_voice"):
         return None
-    if _twi is None:
-        voice = nv.find_voice("Natural Twi, Asante Twi, fast")
-        if voice is None:
-            return None
-        _twi = NaturalSpeaker(voice)
-    return _twi
+    with _auxiliary_lock:
+        if _twi is None:
+            voice = nv.find_voice("Natural Twi, Asante Twi, fast")
+            if voice is None:
+                return None
+            _twi = NaturalSpeaker(voice)
+        return _twi
 

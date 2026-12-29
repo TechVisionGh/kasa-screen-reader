@@ -9,7 +9,7 @@ import time
 from typing import Optional, Sequence
 from urllib.parse import urlsplit
 
-from .chat_rows import READ_MORE_TAIL, SENT_ROW_LABEL, USAGE_HINT
+from .chat_rows import READ_MORE_TAIL, SENT_ROW_LABEL, USAGE_HINT, strip_ui_tail
 
 # Most specific words first: "Accept" before "Join", "End call" before "Decline".
 # Only ever searched in call windows and call notifications (never the chat window, where "Leave group" or an
@@ -139,22 +139,37 @@ EXPLICIT_SENDER = re.compile(r"^(?:message )?(?:sent by|from)[ \t]+[^:\r\n]{1,80
 QUOTED_REPLY = re.compile(r"[\s,;.]*\b(?:reply )?to quoted message from\b.*$", re.IGNORECASE | re.DOTALL)
 
 
-def message_text(label: str) -> str:
+SENDER_CONTROL = re.compile(r"(?:context menu|message options) for message from[ \t]+(?P<sender>[^\r\n]+)", re.I)
+
+
+def message_text(label: str, *, sender_control: str = "") -> str:
     """Copy the body from a WhatsApp accessibility label, preserving line breaks and punctuation."""
     text = (label or "").strip()
     hint = COPY_HINT.search(text)
     if hint:
         text = text[:hint.start()].rstrip()
+    # The menu button exposes the sender independently of the combined row, even when the
+    # name has no colon separator. Never guess a name from the first words of the message.
+    named = SENDER_CONTROL.fullmatch(sender_control.strip())
+    if not named:
+        named = re.search(r"\b(?:context menu|message options) for message from[ \t]+"
+                          r"(?P<sender>[^\r\n]{1,80}?)(?:[ \t]+react)?\s*$", text, re.I)
+    text = strip_ui_tail(text)
     sent = SENT_ROW_LABEL.fullmatch(text)
     if sent:
         text = sent["body"]
     stamp = COPY_TIME.search(text)
     explicit = EXPLICIT_SENDER.match(text)
     sender = (COPY_SENDER.match(text) or UNSAVED_SENDER.match(text)) if hint else None
-    if explicit or sender or sent or hint:
+    verified = None
+    if named and (hint or stamp):
+        # Accept the exact independently exposed sender only, not arbitrary leading text.
+        verified = re.match(r"^" + re.escape(named["sender"].strip()) + r"(?:[ \t]*[:,][ \t]*|\r?\n|[ \t]+)",
+                            text, re.I)
+    if explicit or sender or sent or hint or verified:
         if stamp:
             text = text[:stamp.start()].rstrip()
-        prefix = explicit or sender
+        prefix = verified or explicit or sender
         if prefix:
             text = text[prefix.end():]
         text = READ_MORE_TAIL.sub("", text)

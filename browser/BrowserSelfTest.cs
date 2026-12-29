@@ -790,6 +790,14 @@ internal static class BrowserSelfTest
             throw new InvalidDataException("The downloads history was not kept between sessions.");
         if (reopened.ClearFinished() != 1 || new DownloadManager(history).Entries.Count != 0)
             throw new InvalidDataException("Clear finished did not remove the finished download.");
+        // A long session keeps active downloads while bounding finished entries in memory.
+        for (int i = 0; i < 250; i++)
+            reopened.Entries.Add(new DownloadManager.Entry { State = DownloadManager.Status.Done });
+        var active = new DownloadManager.Entry { State = DownloadManager.Status.Downloading };
+        reopened.Entries.Add(active);
+        reopened.TrimHistory();
+        if (reopened.Entries.Count != 201 || !reopened.Entries.Contains(active))
+            throw new InvalidDataException("Long-session download history lost an active transfer or grew without bound.");
     }
 
     private static async Task VerifyPlayer(CoreWebView2Environment environment, string directory)
@@ -805,7 +813,18 @@ internal static class BrowserSelfTest
         File.WriteAllText(Path.Combine(media, "lesson with spaces.srt"), "1\r\n00:00:00,500 --> 00:00:03,000\r\nWelcome to the lesson\r\n");
         string data = Path.Combine(directory, "player-data");
         Directory.CreateDirectory(data);
-        using (var player = new MediaPlayerWindow(environment, data, [wav]))
+        // Use a relative path when it can be represented from the process working directory.
+        // Shell commands and command-line users can supply relative paths.
+        string relative = Path.GetFullPath(wav);
+        string cwd = Path.GetFullPath(Environment.CurrentDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (relative.StartsWith(cwd, StringComparison.OrdinalIgnoreCase))
+            relative = relative.Substring(cwd.Length);
+        else if (string.Equals(Path.GetPathRoot(relative), Path.GetPathRoot(cwd), StringComparison.OrdinalIgnoreCase))
+        {
+            var from = new Uri(cwd);
+            relative = Uri.UnescapeDataString(from.MakeRelativeUri(new Uri(relative)).ToString()).Replace('/', Path.DirectorySeparatorChar);
+        }
+        using (var player = new MediaPlayerWindow(environment, data, [relative]))
         {
             player.Show();
             VerifyPlayerChrome(player);

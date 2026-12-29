@@ -50,6 +50,19 @@ then **Run anyway**.
 
 Silent install for schools and offices: `KasaSetup-<version>-x64.exe /VERYSILENT /NORESTART`.
 
+## Eloquence on first start
+
+The setup wizard speaks with Windows voices, because it runs before Kasa. After installation,
+Kasa prefers Eloquence automatically. The installer does not include the commercial Eloquence engine.
+If your licensed runtime is already available through an existing NVDA installation, Kasa detects it.
+If you have a separately licensed ECI runtime for use with Kasa, put its `eci.dll` and required companion
+files in `%APPDATA%\KasaScreenReader\eloquence`. Use only the files provided under your licence.
+Restart Kasa. It will also use the path in the `eloquence_dll` setting if you provided one.
+
+If the engine cannot start or is missing, Kasa announces the reason and speaks with Windows voices,
+without replacing the preferred synthesizer. You can choose another voice in Kasa settings.
+Updates keep your existing choice; they do not force Eloquence on people who selected a different voice.
+
 ## First steps
 
 - **Ctrl+Alt+K** starts Kasa from anywhere.

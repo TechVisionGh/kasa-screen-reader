@@ -190,11 +190,20 @@ class SpeechEngine:
         self.on_typing_report: Optional[Callable[[str], None]] = None
 
     # ------------------------------------------------------------- typing
-    def _typing_recent(self) -> bool:
+    def _typing_recent(self, *, notice: bool = False) -> bool:
         """You are typing or using the computer: any key in the last pause (owner, 26 December: like NVDA and JAWS,
         a notification waits until you stop typing or using the PC, not the other way round)."""
         last = max(self._last_typing, getattr(self, "_last_activity", 0.0))
-        return self.typing_quiet_s > 0 and time.perf_counter() - last < self.typing_quiet_s
+        window = self.typing_quiet_s or (self.REPORT_PAUSE_S if notice else 0.0)
+        return window > 0 and time.perf_counter() - last < window
+
+    @staticmethod
+    def _ordinary_notice(source: str, priority: SpeechPriority, force: bool = False) -> bool:
+        return bool(source) and priority < SpeechPriority.URGENT_ALERT and not force
+
+    def _waits_for_keys(self, rec: UtteranceRecord) -> bool:
+        return rec.hold_while_typing and not rec.force and (self.typing_quiet_s > 0 or
+            self._ordinary_notice(rec.notice_source, rec.priority, rec.force))
 
     def mark_input_activity(self) -> None:
         """Hook-side timestamp only: no speech lock, timers or driver work."""
@@ -385,6 +394,8 @@ class SpeechEngine:
                                        SpeechPriority.DIRECT_REQUEST, UtteranceStatus.DEFERRED, "")
                 summary.pitch_delta = notices[-1].pitch_delta
                 summary.hold_while_typing = True
+                if any(r.notice_source for r in notices):
+                    summary.notice_source = "summary"
                 fresh.insert(0, summary)
                 self._count("summarized", len(notices))
             for rec in fresh:
@@ -737,11 +748,11 @@ class SpeechEngine:
 
     def _pop_deferred(self) -> Optional[UtteranceRecord]:
         # Completion can race ahead of the keyboard dispatcher.
-        if self._typing_recent():
-            for rec in list(self.deferred_queue):
-                if rec.hold_while_typing and not rec.force:
-                    self.deferred_queue.remove(rec)
-                    self._hold(rec)
+        for rec in list(self.deferred_queue):
+            if self._waits_for_keys(rec) and self._typing_recent(notice=self._ordinary_notice(
+                    rec.notice_source, rec.priority, rec.force)):
+                self.deferred_queue.remove(rec)
+                self._hold(rec)
         if not self.deferred_queue:
             return None
         best = max(self.deferred_queue, key=lambda r: (r.priority, -r.utterance_id))
@@ -935,12 +946,16 @@ class SpeechEngine:
         ``hold_while_typing``: a notification: while you are typing it waits, and is said whole when you pause."""
         # Background speech (update progress, tips, what is new) always waits for a pause in typing.
         hold_while_typing = hold_while_typing or (priority == SpeechPriority.BACKGROUND and not key_feedback)
+        ordinary = self._ordinary_notice(notice_source, priority, force)
+        # Even immediate-notice mode must not cut off typing or keyboard feedback.
+        hold_while_typing = hold_while_typing or ordinary
+        after = after or ordinary
         with self._lock:
             self._next_progress = progress
             if not hold_while_typing and priority >= SpeechPriority.DIRECT_REQUEST:
                 self._last_user_speech = time.perf_counter()
-            if hold_while_typing and not force and self.typing_quiet_s > 0 and (
-                    self._typing_recent() or (self.current_utterance is not None
+            if hold_while_typing and not force and (self.typing_quiet_s > 0 or ordinary) and (
+                    self._typing_recent(notice=ordinary) or (self.current_utterance is not None
                                              and self.current_utterance.key_feedback)):
                 if self.silenced(priority):
                     return self._record(NormalizedSpeech(text, text, []), priority, UtteranceStatus.SILENCED,
@@ -950,8 +965,8 @@ class SpeechEngine:
                 rec.notice_source, rec.conversation = notice_source, conversation
                 self._hold(rec)
                 return rec
-            if (key_feedback and self.typing_quiet_s > 0 and self.current_utterance is not None
-                    and self.current_utterance.hold_while_typing and not self.current_utterance.force):
+            if (key_feedback and self.current_utterance is not None
+                    and self._waits_for_keys(self.current_utterance)):
                 self._rehold_current_notice()
             self._recording_secret = secret
             try:
@@ -1110,13 +1125,12 @@ class SpeechEngine:
         with self._lock:
             self._last_typing = time.perf_counter()
             self._count("keys")
-            if self.typing_quiet_s > 0:
-                for rec in [r for r in self.deferred_queue if r.hold_while_typing]:
-                    self.deferred_queue.remove(rec)
-                    self._hold(rec)
+            for rec in [r for r in self.deferred_queue if self._waits_for_keys(r)]:
+                self.deferred_queue.remove(rec)
+                self._hold(rec)
             cur = self.current_utterance
             if (cur is not None and cur.priority >= SpeechPriority.URGENT_ALERT
-                    and not (self.typing_quiet_s > 0 and cur.hold_while_typing and not cur.force)):
+                    and not self._waits_for_keys(cur)):
                 # An urgent alert finishes; the newest typed letter waits behind it (older ones are dropped, so
                 # speech never runs seconds behind your typing).
                 self._discard_deferred(source="typing", records=[r for r in self.deferred_queue if r.key_feedback or r.priority in (
@@ -1133,8 +1147,7 @@ class SpeechEngine:
                      if r.priority in (SpeechPriority.KEYBOARD_NAV, SpeechPriority.CONTINUOUS_READING)]
             self._discard_deferred(stale, "typing")
             cur = self.current_utterance
-            if (cur is not None and cur.hold_while_typing and self.typing_quiet_s > 0
-                    and not cur.force):
+            if cur is not None and self._waits_for_keys(cur):
                 self._rehold_current_notice()
             elif cur is not None or self.paused:
                 if cur is not None and not cur.key_feedback:
@@ -1186,11 +1199,11 @@ class SpeechEngine:
         always silences what was being read, even at the top or bottom where focus cannot move. Speech that
         began after the key (the new item's announcement) is kept."""
         with self._lock:
-            if self._typing_recent():
-                for rec in list(self.deferred_queue):
-                    if rec.hold_while_typing and not rec.force:
-                        self.deferred_queue.remove(rec)
-                        self._hold(rec)
+            for rec in list(self.deferred_queue):
+                if self._waits_for_keys(rec) and self._typing_recent(notice=self._ordinary_notice(
+                        rec.notice_source, rec.priority, rec.force)):
+                    self.deferred_queue.remove(rec)
+                    self._hold(rec)
             # An arrow at a boundary is still navigation: old queued focus readings should not
             # reappear after the user has already moved on. Keep alerts and newer focus speech.
             stale = [rec for rec in self.deferred_queue
@@ -1198,7 +1211,8 @@ class SpeechEngine:
                      and rec.started < cutoff and not rec.force]
             self._discard_deferred(stale, "navigation key")
             cur = self.current_utterance
-            if cur is not None and cur.hold_while_typing and not cur.force and self._typing_recent():
+            if cur is not None and self._waits_for_keys(cur) and self._typing_recent(notice=self._ordinary_notice(
+                    cur.notice_source, cur.priority, cur.force)):
                 self._rehold_current_notice()
                 cur = None
             if cur is not None and (cur.started >= cutoff or cur.force):

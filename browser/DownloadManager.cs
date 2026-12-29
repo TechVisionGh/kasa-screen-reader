@@ -207,8 +207,17 @@ internal sealed class DownloadManager
         long.TryParse(value as string, System.Globalization.NumberStyles.None,
                       System.Globalization.CultureInfo.InvariantCulture, out long n) ? n : 0;
 
+    // Keep all active/resumable transfers. Bound completed history during long browser sessions, not just on disk.
+    internal void TrimHistory()
+    {
+        int finished = 0;
+        Entries.RemoveAll(e => e.Operation is null && e.State is not (Status.Downloading or Status.Paused)
+            && ++finished > HistoryLimit);
+    }
+
     private void Save()
     {
+        TrimHistory();
         try
         {
             var items = Entries.Take(HistoryLimit).Select(e => (object?)Json.Obj(
