@@ -1,6 +1,6 @@
 {
-  "version": "0.57.26",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.26/KasaSetup-0.57.26-x64.exe",
-  "sha256": "db529592a202534fcff80bd08ec42b8518736f4e023a705a1909011d387f034b",
-  "notes": "Office announces verified formatting, commands and editing results, including undo and redo. Browser and Player use compact accessible Alt menus. Player adds optional stereo equalization, balance and mono. Notifications yield to typed key echo, and live chat refreshes preserve reading position. Academy and help cover the new features."
+  "version": "0.57.34",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.34/KasaSetup-0.57.34-x64.exe",
+  "sha256": "333c94d4c93c8d2268c22808c195269222abd56583e209d572fbaf9da1d0b091",
+  "notes": "WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message."
 }
