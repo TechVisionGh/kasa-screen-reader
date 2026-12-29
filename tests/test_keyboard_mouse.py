@@ -49,10 +49,19 @@ class TestExplorerClicks(unittest.TestCase):
     def test_enter_falls_back_to_a_click_when_activate_fails(self):
         rt, reader = self.make()
         reader.activate.return_value = "failed"
-        with patch.object(mouse, "on_screen", return_value=True), patch.object(mouse, "click") as click:
-            rt._explore_key(reader, "enter")
-        click.assert_called_once()
+        rt._safe_activation_click = Mock(return_value="clicked")
+        rt._explore_key(reader, "enter")
+        rt._safe_activation_click.assert_called_once()
+        self.assertIs(rt._safe_activation_click.call_args.args[1], rt._explore_el)
         self.assertEqual(rt.say.call_args.args[0], "Clicked.")
+
+    def test_uncertain_dispatch_does_not_click_or_refocus(self):
+        rt, reader = self.make()
+        reader.activate.return_value = "unconfirmed"
+        rt._safe_activation_click = Mock()
+        rt._explore_key(reader, "enter")
+        rt._safe_activation_click.assert_not_called()
+        reader.activate.assert_called_once()
 
     def test_off_screen_object_is_not_clicked(self):
         rt, reader = self.make()

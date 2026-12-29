@@ -1101,3 +1101,7 @@ Kasa Browser follows the displayed toolbar Tab order and skips unavailable regio
 ## 0.57.26 (29 December 2026)
 
 Office announces verified formatting, commands and editing results, including undo and redo. Browser and Player use compact accessible Alt menus. Player adds optional stereo equalization, balance and mono. Notifications yield to typed key echo, and live chat refreshes preserve reading position. Academy and help cover the new features.
+
+## 0.57.27 (29 December 2026)
+
+WhatsApp finds visible message menus and verifies Reply focus before announcing it. Browser and object navigation distinguish focus from activation, check native click targets, and avoid sending duplicate actions when a control opens a menu or responds slowly.

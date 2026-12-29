@@ -2065,28 +2065,45 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         return BrowseBuffer(items, title=title, doc_key=self.runtime_key(doc) + "|" + title)
 
     def activate(self, item: Any, focus_only: bool = False) -> str:
-        """Press a link/button, toggle a checkbox, select an item, or move focus into a field."""
+        """Dispatch at most one action. A provider can raise after changing the screen."""
         el = item.handle
         if el is None:
             return "none"
-        if focus_only:
-            try:
-                el.SetFocus()
-                return "focused"
-            except Exception:
-                return "failed"
-        from comtypes.gen.UIAutomationClient import (IUIAutomationInvokePattern,  # type: ignore
-                                                     IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern)
-        for pid, iface, method in ((10015, IUIAutomationTogglePattern, "Toggle"),
-                                   (10000, IUIAutomationInvokePattern, "Invoke"),
-                                   (10010, IUIAutomationSelectionItemPattern, "Select")):
-            try:
-                pat = el.GetCurrentPattern(pid)
-                if pat:
-                    getattr(pat.QueryInterface(iface), method)()
-                    return method.lower()
-            except Exception:
-                continue
+        try:
+            if el.CurrentIsEnabled is False or el.CurrentIsEnabled == 0:
+                return "disabled"
+        except Exception:
+            pass
+        if not focus_only:
+            from comtypes.gen import UIAutomationClient as UIA  # type: ignore
+            patterns = []
+            # An explicitly expandable control can use its state-specific action as the first dispatch.
+            states = getattr(item, "states", ()) or ()
+            if "collapsed" in states or "expanded" in states:
+                patterns.append((10005, "IUIAutomationExpandCollapsePattern",
+                                 "Expand" if "collapsed" in states else "Collapse", "invoke"))
+            patterns.extend((
+                    (10015, "IUIAutomationTogglePattern", "Toggle", "toggle"),
+                    (10000, "IUIAutomationInvokePattern", "Invoke", "invoke"),
+                    (10010, "IUIAutomationSelectionItemPattern", "Select", "select"),
+                    (10018, "IUIAutomationLegacyIAccessiblePattern", "DoDefaultAction", "invoke")))
+            for pid, iface_name, method, result in patterns:
+                try:
+                    iface = getattr(UIA, iface_name)
+                    pat = el.GetCurrentPattern(pid)
+                    if not pat:
+                        continue
+                    action = pat.QueryInterface(iface)
+                    if pid == 10018 and not action.CurrentDefaultAction:
+                        continue
+                    dispatch = getattr(action, method)
+                except Exception:
+                    continue  # no action was sent; safe to try another pattern
+                try:
+                    dispatch()
+                    return result
+                except Exception:
+                    return "unconfirmed"  # may have opened a popup before reporting an error
         try:
             el.SetFocus()
             return "focused"
@@ -2343,21 +2360,40 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         return None, names
 
     def press_element(self, el: Any) -> bool:
-        """Invoke a control; failing that, its default action."""
+        """Invoke or default-action a control once; uncertain dispatch must not be repeated."""
+        from types import SimpleNamespace
+        return self.activate(SimpleNamespace(handle=el)) in ("invoke", "select", "toggle", "unconfirmed")
+
+    @staticmethod
+    def _visible_enabled(el: Any) -> bool:
         try:
-            from comtypes.gen.UIAutomationClient import IUIAutomationInvokePattern  # type: ignore
-            pat = el.GetCurrentPattern(10000)
-            if pat:
-                pat.QueryInterface(IUIAutomationInvokePattern).Invoke()
-                return True
-        except Exception:
-            pass
-        try:
-            from comtypes.gen.UIAutomationClient import IUIAutomationLegacyIAccessiblePattern  # type: ignore
-            el.GetCurrentPattern(10018).QueryInterface(IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
-            return True
+            return not el.CurrentIsOffscreen and bool(el.CurrentIsEnabled)
         except Exception:
             return False
+
+    def wa_menu_items(self, menu: Any) -> list:
+        try:
+            cond = self._uia.CreateOrCondition(
+                self._uia.CreatePropertyCondition(30003, 50011),
+                self._uia.CreatePropertyCondition(30003, 50000))
+            items = menu.FindAll(4, cond)
+            return [el for i in range(min(items.Length, 80))
+                    if (el := items.GetElement(i)) and self._visible_enabled(el)]
+        except Exception:
+            return []
+
+    def same_or_descendant(self, element: Any, ancestor: Any) -> bool:
+        """Verify an actual UIA ancestry path, never names alone."""
+        try:
+            for _ in range(32):
+                if not element:
+                    break
+                if self._uia.CompareElements(element, ancestor):
+                    return True
+                element = self._uia.RawViewWalker.GetParentElement(element)
+        except Exception:
+            pass
+        return False
 
     def wa_open_menus(self) -> list:
         """The WhatsApp menus on screen now (by type or ARIA role) that hold at least one item: where Kasa looks
@@ -2370,17 +2406,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             uia = self._uia
             menus = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50009),
                                                           uia.CreatePropertyCondition(UIA_ARIA_ROLE, "menu")))
-            for i in range(menus.Length if menus else 0):
+            for i in range(min(menus.Length if menus else 0, 40)):
                 m = menus.GetElement(i)
-                try:
-                    if m.CurrentIsOffscreen:
-                        continue
-                    items = m.FindFirst(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50011),
-                                                                 uia.CreatePropertyCondition(30003, 50000)))
-                    if items:
-                        out.append(m)
-                except Exception:
-                    continue
+                if self._visible_enabled(m) and self.wa_menu_items(m):
+                    out.append(m)
         except Exception:
             return []
         return out
@@ -2393,15 +2422,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if root is None:
                 return None
             uia = self._uia
-            menus = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(30003, 50009),  # menu
-                                                          uia.CreatePropertyCondition(UIA_ARIA_ROLE, "menu")))
-            for i in range(menus.Length if menus else 0):
-                m = menus.GetElement(i)
-                if m.CurrentIsOffscreen:
-                    continue
-                items = m.FindAll(4, uia.CreatePropertyCondition(30003, 50011))  # menu items
-                if items and items.Length:
-                    return "Menu", items.GetElement(0)
+            for menu in self.wa_open_menus():
+                items = self.wa_menu_items(menu)
+                if items:
+                    return "Menu", items[0]
             dialogs = root.FindAll(4, uia.CreateOrCondition(uia.CreatePropertyCondition(UIA_ARIA_ROLE, "dialog"),
                                                             uia.CreatePropertyCondition(30003, 50033)))  # pane
             for i in range(dialogs.Length if dialogs else 0):
@@ -2412,7 +2436,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                 buttons = d.FindAll(4, uia.CreateAndCondition(uia.CreatePropertyCondition(30003, 50000),
                                                               uia.CreatePropertyCondition(30009, True)))
                 n = buttons.Length if buttons else 0
-                if 3 <= n <= 60 and ("react" in name or "emoji" in name or n <= 12):
+                if 3 <= n <= 60 and ("react" in name or "emoji" in name):
                     return ("Reactions" if "react" in name or "emoji" in name else "Menu"), buttons.GetElement(0)
         except Exception:
             return None

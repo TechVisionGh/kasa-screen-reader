@@ -1911,7 +1911,8 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 found = scope.FindAll(4, cond)
                 for i in range(min(found.Length, 300)):
                     el = found.GetElement(i)
-                    out.append((el.CurrentName or "", el))
+                    if not el.CurrentIsOffscreen and el.CurrentIsEnabled:
+                        out.append((el.CurrentName or "", el))
             except Exception:
                 continue
         return out
@@ -1936,21 +1937,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
             self.log("whatsapp: could not list windows:\n" + traceback.format_exc())
         return out
 
-    def _wa_press(self, reader, scopes, wanted, label: str, guard=None) -> bool:
+    def _wa_press(self, reader, scopes, wanted, label: str, guard=None, details=False):
         from ..apps.wa_actions import best_match
         controls = self._wa_controls(reader, scopes)
         i = best_match([n for n, _ in controls], wanted)
-        if i is None:
-            if self.sr.settings.debug_log:
-                self.log(f"whatsapp: no {label} button among {len(controls)} controls")
-            return False
-        if guard is not None and not guard():
-            return False
+        if i is None or (guard is not None and not guard()):
+            return "failed" if details else False
         el = controls[i][1]
         from types import SimpleNamespace
         result = reader.activate(SimpleNamespace(handle=el))
+        if result in ("focused", "failed", "none") and guard is not None and guard():
+            result = self._safe_activation_click(reader, el, guard)
         self.log(f"whatsapp: pressed {label} ({result})")
-        return result != "failed"
+        # Uncertain dispatch is never followed by a second press on another control.
+        return result if details else result in ("invoke", "toggle", "select", "clicked", "unconfirmed")
 
     def _wa_close_context(self):
         node = self._focus_node()
@@ -2113,13 +2113,16 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                 if not still_here():
                     return
                 if not self._wa_open_options(node, context):
-                    self.say("This message's options did not open.", SpeechPriority.DIRECT_REQUEST)
+                    # A provider or focus transition may be late; do not announce a false failure.
+                    if still_here():
+                        self.say("Could not confirm the message options. Try Shift Enter.", SpeechPriority.DIRECT_REQUEST)
                     return
                 if op == "menu":
                     here = self._focus_node()
                     if here is None or here.role not in (Role.MENU, Role.MENU_ITEM):
                         found = reader.wa_open_popup()  # open but without focus: go into it, so arrows choose
-                        if found is not None:
+                        if found is not None and (not context or (context[0] == foreground_window()
+                                and getattr(self, "_last_move_key", 0.0) <= context[2])):
                             try:
                                 found[1].SetFocus()
                             except Exception:
@@ -2136,22 +2139,26 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
                     if hwnd != foreground_window() or (context and getattr(self, "_last_move_key", 0.0) > context[2]):
                         return
                     menus = reader.wa_open_menus()
-                    if not menus and not wa_options_open(self._focus_node()):
-                        continue  # the options are not open (yet): never press a Reply elsewhere in the chat
-                    # Inside the open menu when there is one: quick, and never a Reply elsewhere in the chat.
-                    root = None if menus else reader.foreground_root()
-                    scopes = menus or ([root] if root is not None else [])
-                    if scopes and self._wa_press(reader, scopes, wa.REPLY, "reply",
-                            guard=lambda: hwnd == foreground_window() and
-                            (not context or getattr(self, "_last_move_key", 0.0) <= context[2])):
-                        self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
+                    if not menus:
+                        continue  # never search the whole chat for an unrelated Reply
+                    guard = lambda: hwnd == foreground_window() and (
+                        not context or getattr(self, "_last_move_key", 0.0) <= context[2])
+                    result = self._wa_press(reader, menus, wa.REPLY, "reply", guard=guard, details=True)
+                    if result in ("invoke", "toggle", "select", "clicked", "unconfirmed"):
+                        from ..apps.whatsapp import is_composer
+                        for _ in range(12):
+                            if not guard():
+                                return
+                            here = self._focus_node()
+                            if here is not None and here.role == Role.EDIT and is_composer(here.name, here.automation_id):
+                                self.say("Replying. Type your message and press Enter to send.", SpeechPriority.DIRECT_REQUEST)
+                                return
+                            time.sleep(0.06)
+                        if guard() and reader.wa_open_menus():
+                            self.say("The message menu is open. Use Arrow keys to choose Reply.", SpeechPriority.DIRECT_REQUEST)
                         return
-                # Only when the message's options really opened. Enter on a chat or group in the list opens it
-                # instead, and "Reply was not found" two seconds later, while you sat in the group, made no sense
-                # (owner, 20 December): then Kasa says nothing, and the focus announcement says where you are.
-                if wa_options_open(self._focus_node()):
-                    self.say("Reply was not found in this message's options. They are open: arrow to choose.",
-                             SpeechPriority.DIRECT_REQUEST)
+                if hwnd == foreground_window() and (reader.wa_open_menus() or wa_options_open(self._focus_node())):
+                    self.say("The message options are open. Use Arrow keys to choose Reply.", SpeechPriority.DIRECT_REQUEST)
                 return
             windows = self._wa_windows(reader)
             if not windows:
@@ -3786,10 +3793,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 return  # the menu really closed: what has focus now is right
             target = found[1]
             try:
-                if item is not None and not item.CurrentIsOffscreen and item.CurrentName:
+                if (item is not None and not item.CurrentIsOffscreen and item.CurrentName
+                        and any(reader.same_or_descendant(item, menu) and
+                                reader.same_or_descendant(target, menu) for menu in reader.wa_open_menus())):
                     target = item
             except Exception:
                 pass
+            if hwnd != foreground_window() or getattr(self, "_last_key_time", 0.0) > seen_at:
+                return
             target.SetFocus()
             self._wa_menu_open = True
             self.log("whatsapp: focus slipped behind an open menu; put back on the menu")
@@ -3857,7 +3868,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 if outcome == "open":
                     return True
                 looks += 1
-                if popup and looks % 3 == 0:
+                if popup and (looks == 1 or looks % 3 == 0 or outcome == "elsewhere"):
                     # The menu often opens without taking focus (25 December: "options opened=False" though the
                     # menu was there, and Reply took over 3 s). Found on screen counts as open.
                     try:
@@ -3883,11 +3894,15 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             reader = self.sr_reader()
             button, names = reader.wa_message_menu_button(getattr(reader, "last_focus_el", None))
             if button is not None:
-                reader.press_element(button)
-                opened = wait(0.7, popup=True)
+                from types import SimpleNamespace
+                result = reader.activate(SimpleNamespace(handle=button))
+                if result in ("focused", "failed", "none"):
+                    result = self._safe_activation_click(reader, button, lambda: hwnd == foreground_window()
+                        and not (context and getattr(self, "_last_move_key", 0.0) > context[2]))
+                opened = wait(0.9, popup=True)
                 self.log(f"whatsapp: message menu button pressed directly, options opened={bool(opened)}")
-                if opened is not False:
-                    return bool(opened)
+                if opened is not False or result in ("invoke", "toggle", "select", "unconfirmed"):
+                    return bool(opened)  # never press again after a possibly successful dispatch
             else:
                 self.log(f"whatsapp: no menu button inside the message; controls={len(names)}")
         except Exception:
@@ -3933,7 +3948,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         x, y = b.left + min(b.width // 2, 200), b.top + b.height // 2  # inside the bubble, away from links at its end
         self._mouse_quiet_until = time.monotonic() + 2.0  # the pointer passing over the message is not read
         mouse.click(x, y, button="right")
-        opened = wait(1.2)
+        opened = wait(1.2, popup=True)
         if opened is False:
             # The menu may open without taking focus: find it and go into it.
             try:
@@ -9769,9 +9784,14 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         self._activate_tries = 0
         if item is None or self.buffer is None:
             return
-        if "disabled" in item.states:
-            self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
-            return
+        try:
+            if not item.handle.CurrentIsEnabled:
+                self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
+                return
+        except Exception:
+            if "disabled" in item.states:
+                self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
+                return
         self._browse_focus_intent = (getattr(self, "_key_event_sequence", 0), time.monotonic(),
                                      self.buffer.doc_key)
         if item.kind in FOCUS_MODE_KINDS:
@@ -9784,11 +9804,11 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return
         checkable = item.kind in ("checkbox", "radio button")
         before = None if checkable else self._button_state(item.handle)
+        from .winevents import foreground_window
+        start_buffer, hwnd = self.buffer, foreground_window()
+        sequence = getattr(self, "_key_event_sequence", 0)
         result = reader.activate(item)
-        if result == "failed":
-            from .winevents import foreground_window
-            start_buffer, hwnd = self.buffer, foreground_window()
-            sequence = getattr(self, "_key_event_sequence", 0)
+        if result in ("failed", "none") or (result == "focused" and item.kind in ("button", "link", "list item")):
             def current():
                 return (self.mode == "browse" and self.buffer is start_buffer
                         and foreground_window() == hwnd and not self._browser_transition_active()
@@ -9811,7 +9831,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
 
     def _after_activate(self, reader, item, result, before, checkable) -> None:
         self._page_changed = time.monotonic()  # pressing things changes pages: read them fresh next key
-        if item.kind not in ("checkbox", "radio button") and before is not None:
+        if result in ("toggle", "select", "invoke", "clicked", "unconfirmed") and item.kind not in ("checkbox", "radio button") and before is not None:
             threading.Thread(target=self._say_button_change, args=(item.handle, before, item),
                              name="kasa-pressed", daemon=True).start()
         if result in ("toggle", "select", "invoke", "clicked") and checkable:
@@ -9832,9 +9852,11 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             self._typing_field = True
             self._announce_input_mode(True, explicit=True)
             self.say("Press Space to change the selection.", SpeechPriority.KEYBOARD_NAV)
-        elif result == "failed":
-            self.say("Could not activate.", SpeechPriority.KEYBOARD_NAV)
-        if result != "failed" and item.kind in ("button", "link", "list item", "other"):
+        elif result in ("failed", "none"):
+            self.say("Could not activate. Try Tab and Enter.", SpeechPriority.KEYBOARD_NAV)
+        elif result == "disabled":
+            self.say("Unavailable.", SpeechPriority.KEYBOARD_NAV)
+        if result in ("toggle", "select", "invoke", "clicked", "unconfirmed") and item.kind in ("button", "link", "list item", "other"):
             threading.Thread(target=self._report_what_appeared,
                              args=(reader, self.buffer, getattr(self, "_key_event_sequence", 0)),
                              name="kasa-after-press", daemon=True).start()
@@ -9893,9 +9915,35 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         except Exception:
             pass
         if self._rect_on_screen(item.handle) is not None and (guard is None or guard()):
-            self._click_element(item.handle)
-            return "clicked"
+            return self._safe_activation_click(reader, item.handle, guard)
         return "failed"
+
+    def _safe_activation_click(self, reader, el, guard=None) -> str:
+        """A single native click, only if the same visible control owns the hit-tested point."""
+        from . import mouse
+        from .winevents import foreground_window
+        try:
+            hwnd = foreground_window()
+            point = self._rect_on_screen(el)
+            if (not hwnd or point is None or el.CurrentIsOffscreen or not el.CurrentIsEnabled
+                    or not reader.element_in_window(el, hwnd)
+                    or not mouse.pointer_target_is_safe(hwnd, point)
+                    or getattr(self, "_mouse_held", set())):
+                return "failed"
+            hit = reader.element_at_point(*point)
+            if not reader.same_or_descendant(hit, el):
+                return "failed"
+            if foreground_window() != hwnd or (guard is not None and not guard()):
+                return "failed"
+            here = mouse.position()
+            self._mouse_quiet_until = time.monotonic() + 0.5
+            try:
+                return "clicked" if mouse.click(*point) else "failed"
+            finally:
+                if foreground_window() == hwnd and (guard is None or guard()):
+                    mouse.move(*here)
+        except Exception:
+            return "failed"
 
     @staticmethod
     def _rect_on_screen(el):
@@ -10428,31 +10476,20 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return None
 
     def _say_button_change(self, el, before, item=None) -> None:
-        """After you press a button on a page (Like, a reaction, Follow): say what changed, as NVDA does. A button
-        that shows collapsed or expanded but ignored the press (Claude Desktop's 'Ran command' details, 15 December)
-        is expanded through its expand pattern, then clicked with the mouse, as NVDA falls back to a click."""
+        """Observe the actual button state after a press, without sending any further action."""
         try:
             import comtypes
             comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
         except Exception:
             pass
-        expandable = item is not None and any(s in item.states for s in ("collapsed", "expanded"))
-        tries = [None, None]
-        if expandable:
-            tries += ["expand", "click"]
+        # This is observation only. A delayed popup or slow provider must not be clicked again.
         from .winevents import foreground_window
-        window, focus = foreground_window(), self._focus_key()
-        for step in tries:
-            if step is not None and (foreground_window() != window
-                                     or (focus is not None and self._focus_key() not in (None, focus))):
-                return  # the press opened a menu, dialog or page: pressing again would close or repeat it
-            if step == "expand":
-                self._try_expand_pattern(el, before[2] if before else None)
-            elif step == "click":
-                self._click_element(el)
-            if step is not None:
-                self.log(f"browse activate fallback: {step}")
-            time.sleep(0.35 if step is None else 0.5)
+        window = foreground_window()
+        sequence = getattr(self, "_key_event_sequence", 0)
+        for delay in (0.35, 0.65):
+            time.sleep(delay)
+            if foreground_window() != window or getattr(self, "_key_event_sequence", 0) != sequence:
+                return
             after = self._button_state(el)
             if after is None or after == before:
                 continue
@@ -10466,9 +10503,6 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             elif name and name != before[0]:
                 self.say(name, SpeechPriority.KEYBOARD_NAV)  # "Like" became "Unlike", "Remove Love"
             return
-        if expandable:
-            self.log("browse activate: the collapsed or expanded button did not change")
-            self.say("The button did not respond.", SpeechPriority.KEYBOARD_NAV)
 
     def _speak_result(self, result: Optional[str]) -> None:
         if not result or result.startswith(("PASS_THROUGH:", "UNBOUND:")):
@@ -13787,12 +13821,12 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         if key in ("enter", "space"):
             from types import SimpleNamespace
             result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]))
-            if result in ("failed", "none"):
-                # Many drawn controls ignore Invoke but answer a real click: click its middle, like a sighted user.
+            if result in ("failed", "none", "focused"):
+                # A focused control is not necessarily activated. Verify the native click target.
                 if not allowed(el):
                     return
-                said = self._click_object(reader, el, "left", 1)
-                if said.startswith("Clicked"):
+                clicked = self._safe_activation_click(reader, el, lambda: allowed(el))
+                if clicked == "clicked":
                     self.say("Clicked.", SpeechPriority.KEYBOARD_NAV)
                     return
                 if not allowed(el):
@@ -13800,6 +13834,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 result = reader.activate(SimpleNamespace(handle=el, kind="button", states=[]), focus_only=True)
             words = ("Activated." if result in ("toggle", "select", "invoke", "clicked") else
                      "Focused. Use the application keys to interact." if result == "focused" else
+                     "Action sent. Check the current control." if result == "unconfirmed" else
                      "This object cannot be activated.")
             self.say(words, SpeechPriority.KEYBOARD_NAV)
             return

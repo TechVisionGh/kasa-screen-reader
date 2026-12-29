@@ -96,10 +96,41 @@ class TestActivateHarder(unittest.TestCase):
         item = BrowseItem("text", "Open chat", handle=object())
         reader = Mock()
         rt._rect_on_screen = lambda el: (10, 10)
-        rt._click_element = Mock()
+        rt._safe_activation_click = Mock(return_value="clicked")
         with patch.object(time, "sleep"):
             self.assertEqual(rt._activate_harder(reader, item), "clicked")
-        rt._click_element.assert_called_once_with(item.handle)
+        rt._safe_activation_click.assert_called_once_with(reader, item.handle, None)
+
+    def test_click_rejects_wrong_hit_target(self):
+        from unittest.mock import patch
+        from kasa_sr.platform_win import mouse, winevents
+        rt = bare()
+        rt._rect_on_screen = lambda el: (10, 10)
+        target = Mock(CurrentIsOffscreen=False, CurrentIsEnabled=True)
+        reader = Mock()
+        reader.element_in_window.return_value = True
+        reader.same_or_descendant.return_value = False
+        with patch.object(winevents, "foreground_window", return_value=1), \
+                patch.object(mouse, "pointer_target_is_safe", return_value=True), \
+                patch.object(mouse, "click") as click:
+            self.assertEqual(rt._safe_activation_click(reader, target), "failed")
+            click.assert_not_called()
+
+    def test_click_requires_native_success(self):
+        from unittest.mock import patch
+        from kasa_sr.platform_win import mouse, winevents
+        rt = bare()
+        rt._rect_on_screen = lambda el: (10, 10)
+        target = Mock(CurrentIsOffscreen=False, CurrentIsEnabled=True)
+        reader = Mock()
+        reader.element_in_window.return_value = True
+        reader.same_or_descendant.return_value = True
+        with patch.object(winevents, "foreground_window", return_value=1), \
+                patch.object(mouse, "pointer_target_is_safe", return_value=True), \
+                patch.object(mouse, "position", return_value=(5, 5)), \
+                patch.object(mouse, "move"), patch.object(mouse, "click", return_value=False) as click:
+            self.assertEqual(rt._safe_activation_click(reader, target), "failed")
+            click.assert_called_once()
 
     def test_replaced_item_is_pressed_in_a_fresh_copy(self):
         from types import SimpleNamespace

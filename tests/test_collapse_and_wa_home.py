@@ -18,14 +18,14 @@ class TestCollapseFallback(unittest.TestCase):
         rt._click_element = Mock()
         return rt
 
-    def test_ignored_press_is_retried_with_expand_then_a_click(self):
+    def test_slow_press_is_observed_without_a_second_action(self):
         before = ("Ran command", None, 0)
-        rt = self.make([before, before, before, ("Ran command", None, 1)])
+        rt = self.make([before, ("Ran command", None, 1)])
         item = BrowseItem(BUTTON, "Ran command", states=["collapsed"])
         with patch.object(rtmod.time, "sleep"):
             rt._say_button_change(object(), before, item)
-        rt._try_expand_pattern.assert_called_once()
-        rt._click_element.assert_called_once()
+        rt._try_expand_pattern.assert_not_called()
+        rt._click_element.assert_not_called()
         rt.say.assert_called_with("expanded", rtmod.SpeechPriority.KEYBOARD_NAV)
 
     def test_a_button_that_works_is_not_clicked(self):
@@ -44,12 +44,14 @@ class TestCollapseFallback(unittest.TestCase):
         rt._click_element.assert_not_called()
         rt.say.assert_not_called()
 
-    def test_says_when_nothing_worked(self):
+    def test_unchanged_state_does_not_prove_failure(self):
         before = ("Ran command", None, 0)
         rt = self.make([before] * 4)
         with patch.object(rtmod.time, "sleep"):
             rt._say_button_change(object(), before, BrowseItem(BUTTON, "Ran command", states=["collapsed"]))
-        rt.say.assert_called_with("The button did not respond.", rtmod.SpeechPriority.KEYBOARD_NAV)
+        rt.say.assert_not_called()
+        rt._try_expand_pattern.assert_not_called()
+        rt._click_element.assert_not_called()
 
 
 class TestWhatsAppHomeEnd(unittest.TestCase):
