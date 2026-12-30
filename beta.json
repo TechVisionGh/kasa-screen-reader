@@ -1,6 +1,6 @@
 {
-  "version": "0.57.46",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.46/KasaSetup-0.57.46-x64.exe",
-  "sha256": "2ee04f58ec067102c594a738c5ce7210006b85f1bf1601e53b71e4a18933f332",
-  "notes": "Kasa browse mode keeps separate website links, login options, buttons and other controls on individually navigable lines, even when a site displays them horizontally. Genuine inline links can still be read with their surrounding text, and Enter targets only the single control on the selected line."
+  "version": "0.57.47",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.47/KasaSetup-0.57.47-x64.exe",
+  "sha256": "6d3900edf190904311ffa6dabf5701fe4df7ddc9c565931b822a7a72a248b892",
+  "notes": "Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy automatic restart after administrator prompts. Kasa never closes NVDA, changes its sign-in or secure-screen preferences, or weakens Windows permission prompts."
 }
