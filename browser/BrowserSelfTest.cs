@@ -1098,6 +1098,51 @@ internal static class BrowserSelfTest
         await RepairProfile.Apply(core, null);
         await Expect(core, "document.querySelector('#profile-field').getAttribute('aria-label') === 'Updated author label'");
         await core.ExecuteScriptAsync("document.querySelector('#profile-field').remove()");
+
+        // A large page can fill the automatic label pool before the user tabs
+        // to a later control. Focused control recovery must still work.
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const container = document.createElement('div');
+              container.id = 'repair-cap-fixture';
+              for (let i = 0; i < 255; i++) {
+                const button = document.createElement('button');
+                button.id = 'cap-control-' + i;
+                button.dataset.tooltip = 'Control ' + i;
+                container.append(button);
+              }
+              document.body.append(container);
+            })()
+            """);
+        await WaitUntil(core, "document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        await Expect(core, "!document.querySelector('#cap-control-254').hasAttribute('aria-label')");
+        await core.ExecuteScriptAsync("document.querySelector('#cap-control-254').focus()");
+        await Expect(core, "document.activeElement.id === 'cap-control-254' && document.activeElement.getAttribute('aria-label') === 'Control 254' && document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        // An asynchronously updated tooltip must retain the focused slot.
+        await core.ExecuteScriptAsync("document.querySelector('#cap-control-254').dataset.tooltip = 'Updated control 254'");
+        await WaitUntil(core, "document.activeElement.id === 'cap-control-254' && document.activeElement.getAttribute('aria-label') === 'Updated control 254'");
+        await Expect(core, "document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        await core.ExecuteScriptAsync("document.querySelector('#cap-control-0').focus()");
+        await Expect(core, "document.activeElement.id === 'cap-control-0' && document.activeElement.getAttribute('aria-label') === 'Control 0' && document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        // The focused button may not have its hint yet when it first appears.
+        await core.ExecuteScriptAsync("document.querySelector('#cap-control-253').removeAttribute('data-tooltip'); document.querySelector('#cap-control-253').focus()");
+        await Expect(core, "document.activeElement.id === 'cap-control-253' && !document.activeElement.hasAttribute('aria-label')");
+        await core.ExecuteScriptAsync("document.activeElement.dataset.tooltip = 'Late control 253'");
+        await WaitUntil(core, "document.activeElement.id === 'cap-control-253' && document.activeElement.getAttribute('aria-label') === 'Late control 253'");
+        await Expect(core, "document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        await core.ExecuteScriptAsync("""
+            (() => {
+              const protectedField = document.createElement('input');
+              protectedField.id = 'cap-protected-field'; protectedField.autocomplete = 'one-time-code';
+              protectedField.dataset.tooltip = 'Protected code';
+              document.querySelector('#repair-cap-fixture').append(protectedField);
+              protectedField.focus();
+            })()
+            """);
+        await Expect(core, "document.activeElement.id === 'cap-protected-field' && !document.activeElement.hasAttribute('aria-label') && document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        await core.ExecuteScriptAsync("document.querySelector('#enable').focus()");
+        await Expect(core, "document.activeElement.id === 'enable' && document.activeElement.getAttribute('aria-label') === 'Author label' && !document.querySelector('#password').hasAttribute('aria-label') && document.querySelectorAll('#repair-cap-fixture button[aria-label]').length === 250");
+        await core.ExecuteScriptAsync("document.querySelector('#repair-cap-fixture').remove()");
     }
 
     private static async Task VerifyRepairProfile(CoreWebView2 core, string directory)

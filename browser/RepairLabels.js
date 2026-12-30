@@ -71,14 +71,33 @@
         }
     }
 
-    function repairOne(control) {
+    function repairOne(control, prioritizedFocus = false) {
         if (!enabled || !control?.isConnected || !control.matches(selector)) return;
         revalidate(control);
-        if (repaired.has(control) || repaired.size >= 250) return;
+        const existing = repaired.get(control);
+        if (existing) {
+            // Keep recently visited controls at the end of the bounded pool.
+            if (prioritizedFocus) {
+                repaired.delete(control);
+                repaired.set(control, existing);
+            }
+            return;
+        }
         const original = control.getAttribute('aria-label');
         if (clean(original)) return;
         const label = suggestedName(control);
         if (!label) return;
+        if (repaired.size >= 250) {
+            if (!prioritizedFocus) return;
+            // A full background-repair pool must not block the control the
+            // user actually focused. Retire one older Kasa label without
+            // modifying a website-provided name or any focus/activation state.
+            const victim = [...repaired.keys()].find(other =>
+                other !== control && !other.contains(control) && !control.contains(other));
+            if (!victim) return;
+            restore(victim, repaired.get(victim));
+            repaired.delete(victim);
+        }
         control.setAttribute('aria-label', label);
         repaired.set(control, {label, original});
     }
@@ -88,6 +107,10 @@
         if (!enabled) return;
         lastScan = performance.now();
         for (const control of repaired.keys()) revalidate(control);
+        // A focused control can gain or change its tooltip without another
+        // focus event. Recover its name before background candidates take
+        // the available slot, even on a page with more than 250 controls.
+        repairFocusTarget(document.activeElement);
         // Bound work spent examining controls on unusually large pages. A newly focused
         // control is independently considered, even if it lies beyond this initial scan.
         let budget = 1200;
@@ -97,11 +120,15 @@
         }
     }
 
+    function repairFocusTarget(target) {
+        if (!enabled || !(target instanceof Element)) return;
+        const control = target.closest(selector);
+        if (control) repairOne(control, true);
+        else if (repaired.has(target)) revalidate(target);
+    }
+
     function onFocus(event) {
-        if (!enabled || !(event.target instanceof Element)) return;
-        const control = event.target.closest(selector);
-        if (control) repairOne(control);
-        else if (repaired.has(event.target)) revalidate(event.target);
+        repairFocusTarget(event.target);
     }
 
     function schedule() {
