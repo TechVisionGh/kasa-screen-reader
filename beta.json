@@ -1,6 +1,6 @@
 {
-  "version": "0.57.37",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.37/KasaSetup-0.57.37-x64.exe",
-  "sha256": "eb8d7c9002c5efe948a520868b7764f3a2c8a7a1b2f322aa7a0f6a63ad715733",
-  "notes": "Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume."
+  "version": "0.57.38",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.38/KasaSetup-0.57.38-x64.exe",
+  "sha256": "3cd8c60c907671f986d2b8e47524e0938d221472a8ad7a46a0b97b64fecceffd",
+  "notes": "Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released."
 }
