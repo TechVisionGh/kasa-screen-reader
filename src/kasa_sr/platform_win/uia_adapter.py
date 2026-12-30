@@ -1818,7 +1818,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         cr = self._uia.CreateCacheRequest()
         for pid in (self._P_NAME, self._P_TYPE, self._P_VALUE, self._P_HEADING, self._P_TOGGLE, self._P_EXPAND,
                     self._P_PASSWORD, self._P_REQUIRED, self._P_LANDMARK, self._P_LANDMARK_NAME, self._P_VALID,
-                    30001,  # bounding rectangle: text and links on the same row form one line, as in NVDA
+                    30001,  # bounds for adjacent inline prose; separate actions never share a reading line
                     UIA_IS_GRID_ITEM_PATTERN_AVAILABLE, UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN,
                     UIA_IS_INVOKE_PATTERN_AVAILABLE, UIA_IS_ANNOTATION_PATTERN_AVAILABLE,
                     30013, UIA_LEGACY_NAME, 30011, 30009, 30018,
@@ -2098,10 +2098,10 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                         pass
             self.ads_skipped = drop_sponsored(items, posts)
         if line_length:
-            from ..reading.browse_buffer import group_lines
+            from ..reading.browse_buffer import FORM_FIELD_KINDS, group_lines
             rects = {}
             for item in items:
-                if item.handle is not None and item.kind in (TEXT, LINK):
+                if item.handle is not None and (item.kind in (TEXT, LINK) or item.kind in FORM_FIELD_KINDS):
                     key = id(item.handle)
                     if key not in rects:
                         try:
