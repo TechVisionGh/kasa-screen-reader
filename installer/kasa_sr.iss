@@ -56,6 +56,8 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription
 
 [INI]
 ; Kasa reads these when it starts (src/kasa_sr/core/setup_choices.py).
+; Explicit new-profile voice default. Kasa ignores this marker for existing settings.
+Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "first_run_speech_driver"; String: "eloquence"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "start_at_sign_in"; String: "{code:Chosen|autostart}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "kasa_keys"; String: "{code:KasaKeys}"; Check: WriteSetupChoices
 Filename: "{app}\setup_choices.ini"; Section: "choices"; Key: "keyboard_profile"; String: "{code:KeyboardProfile}"; Check: WriteSetupChoices
@@ -343,7 +345,7 @@ begin
   Intro.AutoSize := False;
   Intro.Width := ListenPage.SurfaceWidth;
   Intro.Height := ScaleY(34);
-  Intro.Caption := 'Hear a short preview through your Windows voice. To replay it, press Alt plus H.';
+  Intro.Caption := 'Setup uses Windows speech. Kasa will use Eloquent (Reed) for a new user profile.';
 
   PreviewButton := TNewButton.Create(ListenPage);
   PreviewButton.Parent := ListenPage.Surface;
@@ -425,6 +427,7 @@ begin
   else if ProfileClassic.Checked then ProfileName := 'Kasa Classic';
   if QuickSetup.Checked then SetupName := 'Recommended settings' else SetupName := 'Guided settings';
   Result := 'Setup: ' + SetupName + NewLine + 'Keyboard commands: ' + ProfileName + NewLine +
+    'New user voice: Eloquent (Reed). Saved voice choices are kept.' + NewLine +
     NewLine + MemoDirInfo + NewLine + MemoGroupInfo + NewLine + MemoTasksInfo;
 end;
 

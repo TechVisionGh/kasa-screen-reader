@@ -26,24 +26,47 @@ from typing import List, Optional, Sequence
 
 from .backends import SpeechBackend
 
+HOST_READY_TIMEOUT_S = 20.0
+DICTIONARY_READY_TIMEOUT_S = 5.0
+# The outer speech worker must not abandon the helper while its own bounded startup is still running.
+ELOQUENCE_WORKER_STARTUP_S = HOST_READY_TIMEOUT_S + DICTIONARY_READY_TIMEOUT_S + 3.0
+
 ELOQUENCE_VOICES = ["Reed", "Shelley", "Bobby", "Rocko", "Glen", "Sandy", "Grandma", "Grandpa"]
 DIALECTS = {65536: "English (United States) - American English", 65537: "English (United Kingdom) - British English", 131072: "Castilian Spanish",
             131073: "Latin American Spanish", 196608: "French", 196609: "French Canadian",
             262144: "German", 327680: "Italian", 458752: "Brazilian Portuguese", 589824: "Finnish"}
 
 
-def bundled_eci_dll() -> Optional[str]:
-    """The official runtime is separate from the x64 executable and takes priority."""
+BUNDLED_RUNTIME_FILES = ("ECI.DLL", "ECI.INI", "ENU.SYN", "ENG.SYN", "DEU.SYN", "ESP.SYN",
+                         "ESM.SYN", "FIN.SYN", "FRA.SYN", "FRC.SYN", "ITA.SYN", "PTB.SYN")
+
+
+def missing_bundled_runtime_files() -> Optional[tuple[str, ...]]:
+    """None for a source checkout; otherwise the missing/inaccessible required installed files."""
     if not getattr(sys, "frozen", False):
         return None
-    root = Path(sys.executable).resolve().parent / "Eloquence"
-    names = ["ECI.DLL","ECI.INI","ENU.SYN","ENG.SYN","DEU.SYN","ESP.SYN","ESM.SYN","FIN.SYN","FRA.SYN","FRC.SYN","ITA.SYN","PTB.SYN"]
     try:
-        if all((root / name).is_file() for name in names):
-            return str(root / "ECI.DLL")
+        root = Path(sys.executable).resolve().parent / "Eloquence"
+        missing = []
+        for name in BUNDLED_RUNTIME_FILES:
+            try:
+                if not (root / name).is_file():
+                    missing.append(name)
+            except OSError:
+                missing.append(name)
+        return tuple(missing)
     except OSError:
-        pass
-    return None
+        return BUNDLED_RUNTIME_FILES
+
+
+def bundled_eci_dll() -> Optional[str]:
+    """The complete official runtime is separate from the x64 executable and takes priority."""
+    if missing_bundled_runtime_files() != ():
+        return None
+    try:
+        return str(Path(sys.executable).resolve().parent / "Eloquence" / "ECI.DLL")
+    except OSError:
+        return None
 
 
 def find_eci_dll(explicit: Optional[str] = None) -> Optional[str]:
@@ -635,7 +658,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
             stay_responsive(self._proc.pid)
         except Exception:
             pass
-        if not self._ready.wait(20):
+        if not self._ready.wait(HOST_READY_TIMEOUT_S):
             self._kill()
             raise RuntimeError("Eloquence helper did not start in time")
         if self._error:
@@ -705,7 +728,7 @@ class EloquenceBackend(SpeechBackend):  # pragma: no cover - needs Windows + ECI
         args = "\t".join(str(paths[k]) if paths[k] else "" for k in ("main", "root", "abbr"))
         self._dict_reply.clear()
         self._send("DICT", args)
-        self._dict_reply.wait(5)
+        self._dict_reply.wait(DICTIONARY_READY_TIMEOUT_S)
 
     def _kill(self) -> None:
         try:

@@ -389,6 +389,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--document-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--natural-voice-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--eloquence-self-test", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--startup-voice-check", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--eloquent-lab", metavar="NEW_FOLDER", help="Export offline Eloquent comparison WAVs and a report (Windows)")
     parser.add_argument("--natural-listen-self-test", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--install-vision-pack", action="store_true",
@@ -553,6 +554,29 @@ def main(argv: Optional[list[str]] = None) -> int:
         barrier_log=BarrierLog(barrier_path, settings.record_control_names_in_barrier_log),
     )
     try:
+        if args.startup_voice_check:
+            # Use the actual installed settings, setup hand-off and regular speech worker.
+            # Never force a driver in this check: it must expose an unexpected fallback.
+            if sys.platform != "win32" or not getattr(sys, "frozen", False) or secure:
+                print("Startup voice check requires an installed Windows Kasa.")
+                return 1
+            from pathlib import Path
+            from .core.setup_choices import apply_from
+            fresh = not (default_config_dir() / "settings.json").exists()
+            applied = apply_from(Path(sys.executable).parent, sr.settings, fresh_profile=fresh)
+            sr._apply_settings()
+            active = sr.start_speech()
+            print(json.dumps({"fresh_profile": fresh, "preferred_driver": sr.settings.speech_driver,
+                              "active_driver": active, "preferred_voice": sr.settings.system_voice,
+                              "setup_choices_present": applied is not None,
+                              "eloquence_runtime": drivers.eloquence_installation_status(sr.settings),
+                              "recovery": list(sr.speech.recovery_events)[-3:]}))
+            worker = sr.speech.worker
+            good = active == sr.settings.speech_driver and active not in ("none", "console")
+            if worker is not None:
+                worker.close()
+                worker.wait_closed(4)
+            return 0 if good else 1
         if args.verify_amount is not None:
             print(verify_amount(args.verify_amount).announce())
             return 0
@@ -601,6 +625,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "settings_file": str(default_config_dir() / "settings.json"),
                 "voice_presets": len(sr.speech.studio.list_voices()),
                 "active_voice": sr.speech.studio.get_active_voice().display_name,
+                "preferred_synthesizer": sr.settings.speech_driver,
+                "eloquence_runtime": drivers.eloquence_installation_status(sr.settings),
             }, indent=2))
             return 0
 

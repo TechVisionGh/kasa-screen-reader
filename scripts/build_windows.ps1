@@ -244,11 +244,37 @@ if (-not $SkipInstaller) {
         if ($LASTEXITCODE -ne 0) { throw "Kasa installer exceeds the download size budget or cannot be measured." }
 
         if ($env:GITHUB_ACTIONS -eq "true") {
-            $updateSmoke = Join-Path $env:RUNNER_TEMP ("kasa-update-" + [Guid]::NewGuid().ToString("N"))
-            New-Item -ItemType Directory -Path $updateSmoke | Out-Null
+            $smokeRoot = Join-Path $env:RUNNER_TEMP ("kasa-install-" + [Guid]::NewGuid().ToString("N"))
+            $updateSmoke = Join-Path $smokeRoot "program"
+            $profile = Join-Path $smokeRoot "fresh-roaming"
+            $savedAppData = $env:APPDATA
+            New-Item -ItemType Directory -Path $updateSmoke, $profile | Out-Null
             try {
-                New-Item -ItemType File -Path (Join-Path $updateSmoke "KasaScreenReader.exe") | Out-Null
-                $updateLog = Join-Path $updateSmoke "installer.log"
+                # Test a truly fresh install: no executable, no settings and no NVDA profile.
+                $env:APPDATA = $profile
+                $freshLog = Join-Path $smokeRoot "fresh-installer.log"
+                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /KASAVOICE="Microsoft" /KASARATE=2 /KASAVOLUME=80 /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $freshLog
+                $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
+                if ($smoke.ExitCode -ne 0) { throw "Fresh installer test returned $($smoke.ExitCode)." }
+                if ((Get-Content -LiteralPath $freshLog -Raw) -notmatch 'Kasa installation progress: 100 percent') {
+                    throw "Fresh installer did not complete its real installation progress."
+                }
+                $config = Join-Path $profile "KasaScreenReader\settings.json"
+                if (Test-Path -LiteralPath $config) { throw "Fresh voice smoke test unexpectedly has saved settings." }
+                $checkOutput = & (Join-Path $updateSmoke "KasaConsole.exe") --startup-voice-check
+                if ($LASTEXITCODE -ne 0) { throw "Fresh installed Kasa failed startup voice check: $checkOutput" }
+                $check = $checkOutput | Select-Object -Last 1 | ConvertFrom-Json
+                if (-not $check.fresh_profile -or -not $check.setup_choices_present -or
+                    $check.preferred_driver -ne "eloquence" -or $check.active_driver -ne "eloquence" -or
+                    $check.preferred_voice -ne "Reed" -or $check.eloquence_runtime.source -ne "bundled" -or
+                    -not $check.eloquence_runtime.available -or @($check.eloquence_runtime.missing_bundled_files).Count -ne 0) {
+                    throw "Fresh installation did not start with Eloquent Reed: $checkOutput"
+                }
+                Write-Host "Fresh installed profile actually started Eloquent Reed: $checkOutput"
+                # Now upgrade that installation and verify an existing explicit voice choice survives.
+                New-Item -ItemType Directory -Path (Split-Path $config) -Force | Out-Null
+                Set-Content -LiteralPath $config -Value '{"version":10,"speech_driver":"sapi5","welcomed":true}' -Encoding utf8NoBOM
+                $updateLog = Join-Path $smokeRoot "update-installer.log"
                 $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /KASAVOICE="Microsoft" /KASARATE=2 /KASAVOLUME=80 /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $updateLog
                 $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
                 if ($smoke.ExitCode -ne 0) { throw "Silent installer test returned $($smoke.ExitCode)." }
@@ -259,11 +285,18 @@ if (-not $SkipInstaller) {
                     $output -notmatch 'Kasa update speech: Kasa update installed[.]') {
                     throw "Silent installer test did not record start, progress and completion."
                 }
+                $checkOutput = & (Join-Path $updateSmoke "KasaConsole.exe") --startup-voice-check
+                if ($LASTEXITCODE -ne 0) { throw "Existing voice preference startup failed: $checkOutput" }
+                $check = $checkOutput | Select-Object -Last 1 | ConvertFrom-Json
+                if ($check.fresh_profile -or $check.preferred_driver -ne "sapi5" -or $check.active_driver -ne "sapi5") {
+                    throw "Upgrade did not preserve the explicitly chosen Windows synthesizer: $checkOutput"
+                }
                 & (Join-Path $updateSmoke "KasaConsole.exe") --eloquence-self-test
                 if ($LASTEXITCODE -ne 0) { throw "Installed Eloquence engine failed its independent PCM smoke test." }
-                Write-Host "Silent installer verified the update speech and bundled Eloquence."
+                Write-Host "Silent installer verified fresh Eloquent startup, upgrade speech, saved voice and bundled Eloquence PCM."
             } finally {
-                Remove-Item -LiteralPath $updateSmoke -Recurse -Force
+                $env:APPDATA = $savedAppData
+                Remove-Item -LiteralPath $smokeRoot -Recurse -Force
             }
         }
     } else {

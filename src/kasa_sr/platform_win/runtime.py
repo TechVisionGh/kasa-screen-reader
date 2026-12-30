@@ -2197,17 +2197,20 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
     # ------------------------------------------------------------------ settings (Kasa+K)
     def _settings_menu(self, focus: str = "") -> None:
         from ..core.settings_menu import CATEGORIES, LAYOUTS, PUNCTUATION_LEVELS, layout_of
-        from ..speech.drivers import ELOQUENT_LABEL, NATURAL_LABEL, available_driver_names
-        from ..speech.eloquence import ELOQUENCE_VOICES
+        from ..speech.drivers import ELOQUENT_LABEL, NATURAL_LABEL, available_driver_names, eloquence_settings_entry
         from .settings_dialog import open_settings
 
         settings = self.sr.capture_settings()
         engine = self.sr.speech
         drivers = []
-        for name in available_driver_names(settings):
-            voices = engine.installed_voice_names() if engine.backend_name == name else ()
+        names = list(available_driver_names(settings))
+        if sys.platform == "win32" and "eloquence" not in names:
+            names.insert(1, "eloquence")  # never hide a missing bundled voice from Settings
+        for name in names:
             if name == "eloquence":
-                voices = ELOQUENCE_VOICES
+                drivers.append(eloquence_settings_entry(settings))
+                continue
+            voices = engine.installed_voice_names() if engine.backend_name == name else ()
             if name == "natural":
                 from ..speech.natural_voices import VOICES, voices_installed
                 # Downloaded voices first, so the voice the list lands on is one that works at once (owner,
@@ -2856,8 +2859,17 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return
         driver = draft["driver"] if "driver" in edited else settings.speech_driver
         result = "Settings applied."
-        if edited & {"driver", "voice", "elo_rate", "elo_language", "elo_head_size", "elo_inflection",
-                     "elo_roughness", "elo_breathiness"}:
+        speech_edits = {"driver", "voice", "elo_rate", "elo_language", "elo_head_size", "elo_inflection",
+                        "elo_roughness", "elo_breathiness"}
+        if driver == "eloquence" and edited & speech_edits:
+            from ..speech.drivers import eloquence_repair_notice
+            notice = eloquence_repair_notice(settings)
+            if notice:
+                # Do not switch away from working speech or save a failed synthesizer selection.
+                edited -= speech_edits
+                driver = settings.speech_driver
+                result = notice
+        if edited & speech_edits:
             from ..speech.natural_voices import part_for, voices_installed
             if "voice" not in edited and "driver" not in edited:
                 draft["voice"] = engine.system_voice_override or "Default"

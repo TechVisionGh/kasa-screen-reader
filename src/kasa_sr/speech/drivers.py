@@ -18,9 +18,11 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from .backends import ConsoleBackend, EspeakBackend, Sapi5Backend, SpeechBackend
-from .eloquence import EloquenceBackend, find_eci_dll
+from .eloquence import (EloquenceBackend, ELOQUENCE_WORKER_STARTUP_S, ELOQUENCE_VOICES,
+                        bundled_eci_dll, find_eci_dll, missing_bundled_runtime_files)
 
 ELOQUENT_LABEL = "Eloquent"
+ELOQUENT_SETTINGS_LABEL = "Eloquent (Eloquence)"
 ELOQUENT_CREDIT = "Eloquent uses the third-party ETI Eloquence speech engine; its rights remain with the respective owners."
 NATURAL_LABEL = "Natural voices (on this computer)"
 
@@ -69,6 +71,32 @@ def available_driver_names(settings, plugins: Optional[Dict[str, type]] = None) 
     return names
 
 
+def eloquence_installation_status(settings) -> dict:
+    """Actual installed runtime availability, independent of the chosen/active voice."""
+    missing = missing_bundled_runtime_files()
+    bundled = bundled_eci_dll()
+    found = bundled or find_eci_dll(getattr(settings, "eloquence_dll", None))
+    return {"available": bool(found), "source": "bundled" if bundled else "external" if found else "missing",
+            "missing_bundled_files": list(missing) if missing is not None else None}
+
+
+def eloquence_repair_notice(settings) -> str:
+    status = eloquence_installation_status(settings)
+    if status["available"]:
+        return ""
+    return ("Eloquent (Eloquence) engine files are missing or inaccessible. "
+            "Repair Kasa with the official installer. If Windows Security blocked a file, report the warning. "
+            "Your current voice is unchanged.")
+
+
+def eloquence_settings_entry(settings) -> dict:
+    available = eloquence_installation_status(settings)["available"]
+    return {"id": "eloquence", "label": ELOQUENT_SETTINGS_LABEL +
+            ("" if available else " - repair required"),
+            "voices": list(ELOQUENCE_VOICES) if available else [],
+            "selected": settings.system_voice if available and settings.speech_driver == "eloquence" else ""}
+
+
 def audible_driver(name: Optional[str], settings) -> str:
     """The driver to really use. On Windows the silent console driver is never kept: choosing it in settings
     left a blind user with no speech at all (owner, 20 December). Eloquence when present, else Windows voices."""
@@ -97,10 +125,15 @@ def factory_for(name: str, settings, plugins: Optional[Dict[str, type]] = None) 
     if name == "sapi5":
         return Sapi5Backend
     if name == "eloquence":
-        return lambda: EloquenceBackend(getattr(settings, "eloquence_dll", None),
-                                        int(getattr(settings, "eloquence_language", 65536)),
-                                        sample_rate=int(getattr(settings, "eloquence_sample_rate", 22050) or 22050),
-                                        shape=eloquence_shape(settings))
+        def make_eloquence():
+            return EloquenceBackend(getattr(settings, "eloquence_dll", None),
+                                    int(getattr(settings, "eloquence_language", 65536)),
+                                    sample_rate=int(getattr(settings, "eloquence_sample_rate", 22050) or 22050),
+                                    shape=eloquence_shape(settings))
+        # First startup compiles the x86 helper and initializes the dictionaries.
+        # Keep its bounded native deadline rather than the generic five-second one.
+        make_eloquence.startup_timeout_s = ELOQUENCE_WORKER_STARTUP_S
+        return make_eloquence
     if name == "espeak-ng":
         return EspeakBackend
     if name == "natural":
