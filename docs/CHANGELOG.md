@@ -1153,3 +1153,7 @@ Kasa distinguishes navigation keys and Enter on the main keyboard from their num
 ## 0.57.39 (30 December 2026)
 
 Kasa Browser continues to recover names for focused controls even when a large page fills its automatic label pool, including when a tooltip arrives or changes after focus. Website-provided names and protected fields are preserved.
+
+## 0.57.40 (30 December 2026)
+
+The pass-next-key command in Classic, Navigator and Standard now takes effect immediately, even when speech or command processing is busy. Only the next physical keystroke or chord passes to the application; its held key repeats and release stay native.

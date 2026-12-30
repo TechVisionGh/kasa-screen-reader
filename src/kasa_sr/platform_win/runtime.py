@@ -4672,7 +4672,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 from .winevents import foreground_window
                 action = ("edit_context", action, foreground_window(), self._last_key_time,
                           getattr(self, "_last_key_perf", time.perf_counter()))
-            if gesture == "kasa+f12":
+            if gesture == "kasa+f12" and action != "pass_through_armed":
                 from ..core.status import clock_press_is_repeat
                 previous = getattr(self, "_profile_clock_at", None)
                 double = clock_press_is_repeat(previous, self._last_key_time)
@@ -5643,6 +5643,10 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                     self.sr.speech.pause_or_resume()
                 elif action == "send_insert":
                     self.hook.send_key(VK_INSERT)
+                elif action == "pass_through_armed":
+                    if self.hook.tracker.pass_through_pending:
+                        self.say("Pass-through armed for next keystroke.", SpeechPriority.DIRECT_REQUEST)
+                    continue  # The hook has already armed it; never arm it again here.
                 elif action and (action == "paste" or action.startswith(("char:", "nav:", "edit:"))):
                     self._handle_typing(action, key_context=key_context)
                 if gesture == "restart:shortcut":
@@ -17770,6 +17774,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                                native_observer=self._office_native_observer,
                                layer_pending=lambda: bool(im.pending_layer), layer_capture=im.capture_layer_key,
                                feedback_mode=self._key_feedback_mode,
+                               pass_through_command=im.is_pass_through_command,
+                               take_pass_through=im.take_pass_through,
                                single_letter_navigation=self._single_letter_navigation_enabled,
                                numpad_free=lambda: not self.sr.speech.asleep and
                                (im.profile in ("classic", "navigator") and im.profile_layout == "desktop"
