@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.40": "The pass-next-key command in Classic, Navigator and Standard now takes effect immediately, even when speech or command processing is busy. Only the next physical keystroke or chord passes to the application; its held key repeats and release stay native.",
     "0.57.39": "Kasa Browser continues to recover names for focused controls even when a large page fills its automatic label pool, including when a tooltip arrives or changes after focus. Website-provided names and protected fields are preserved.",
     "0.57.38": "Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released.",
     "0.57.37": "Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume.",

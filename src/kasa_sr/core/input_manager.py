@@ -228,6 +228,17 @@ class InputManager:
     def is_bound(self, gesture: str) -> bool:
         return canonical_gesture(gesture) in self.bindings
 
+    def is_pass_through_command(self, gesture: str) -> bool:
+        """Identify the active profile's pass-through command without dispatching it."""
+        binding = self.bindings.get(canonical_gesture(gesture))
+        return binding is not None and binding.command == "pass_through_next"
+
+    def take_pass_through(self) -> bool:
+        """Transfer a dispatcher-armed pass (for example from REAPER) to the hook."""
+        armed = self.pass_through_next
+        self.pass_through_next = False
+        return armed
+
     def apply_profile(self, profile: str, layout: str = "desktop") -> None:
         """Use a keyboard profile: Kasa Standard's keys, with the profile's own keys added or put in their place.
         A key the profile gives to another action leaves Kasa Standard's action for that key; the action itself

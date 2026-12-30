@@ -100,6 +100,8 @@ class ChordTracker:
         single_letter_navigation: Callable[[], bool] = lambda: True,
         app_intercept: Callable[[str], Optional[str]] = lambda _: None,
         native_observer: Callable[[str], Optional[str]] = lambda _: None,
+        pass_through_command: Callable[[str], bool] = lambda _: False,
+        take_pass_through: Optional[Callable[[], bool]] = None,
     ) -> None:
         self.single_letter_navigation = single_letter_navigation
         self.app_intercept = app_intercept
@@ -116,6 +118,13 @@ class ChordTracker:
         self.is_bound = is_bound
         self.help_mode = help_mode
         self.pass_through_armed = pass_through_armed
+        self.pass_through_command = pass_through_command
+        self.take_pass_through = take_pass_through
+        # The hook owns the immediate one-shot latch. The dispatcher may be busy,
+        # and must never decide retroactively whether a physical key was passed.
+        self._pass_next = False
+        self._passed_down: Set[int] = set()
+        self._passed_kasa: Set[int] = set()
         self.kasa_vks: Set[int] = set({VK_CAPITAL, VK_INSERT} if kasa_vks is None else kasa_vks)
         self._kasa_pressed: Set[int] = set()
         self._retired_kasa: Set[int] = set()
@@ -137,6 +146,10 @@ class ChordTracker:
         # True while another screen reader runs: every key goes straight to it and Kasa forms no gestures.
         self.standby: Callable[[], bool] = lambda: False
 
+    @property
+    def pass_through_pending(self) -> bool:
+        return self._pass_next
+
     def wake(self) -> None:
         """Leaving standby: forget modifiers seen before it, so no Shift or Kasa key is stuck."""
         self.mods.clear()
@@ -150,6 +163,9 @@ class ChordTracker:
         self.kasa_down, self.kasa_used, self._kasa_second_tap = None, False, False
         self._last_tap = (None, 0.0)
         self._shift_clean = False
+        self._pass_next = False
+        if self.take_pass_through is not None:
+            self.take_pass_through()
 
     def set_kasa_keys(self, keys: Set[int]) -> None:
         """Retire held modifiers until physical release; never leak unmatched native key ups."""
@@ -161,6 +177,7 @@ class ChordTracker:
         self.kasa_used = False
         self._kasa_second_tap = False
         self._last_tap = (None, 0.0)
+        self._pass_next = False
 
     def _injected_action(self, vk: int, down: bool, from_kasa: bool, mods: frozenset) -> Optional[str]:
         """Keys sent by another program: the on-screen keyboard, Voice Access, AnyDesk or TeamViewer. They are
@@ -182,6 +199,17 @@ class ChordTracker:
         self.command_feedback = None
         physical = _physical_key(vk, extended)
         if not injected:
+            # Once a physical press was passed to Windows, its repeats and up
+            # event remain native, even after a mode or profile change.
+            if physical in self._passed_down:
+                if not down:
+                    self._passed_down.discard(physical)
+                    if physical in self._passed_kasa:
+                        self._passed_kasa.discard(physical)
+                        # A standalone native Insert/Caps Lock is itself a key.
+                        if not self._passed_kasa:
+                            self._pass_next = False
+                return False, None, None
             if physical in self._retired_commands:
                 if not down:
                     self._retired_commands.discard(physical)
@@ -197,6 +225,9 @@ class ChordTracker:
             if not down:
                 self._native_modifier_down.discard(physical)
             if self.standby():
+                self._pass_next = False
+                if self.take_pass_through is not None and self.pass_through_armed():
+                    self.take_pass_through()
                 # Finish consumed presses without running any old commands.
                 if physical in self._swallowed_down or physical in self._kasa_pressed or physical in self._retired_kasa:
                     if not down:
@@ -210,6 +241,33 @@ class ChordTracker:
                 if down and vk in KASA_KEY_CHOICES.values():
                     self._native_modifier_down.add(physical)
                 return False, None, None
+            # Other commands may arm pass-through through the input manager.
+            # Transfer that flag exactly once, before routing any physical key.
+            if self.take_pass_through is not None and self.pass_through_armed():
+                if self.take_pass_through():
+                    self._pass_next = True
+            if self._pass_next and physical not in self._retired_kasa:
+                if down and (physical in self._swallowed_down or physical in self._kasa_pressed):
+                    return True, None, None  # autorepeat of an already consumed press
+                if vk in _MOD_OF or vk in (VK_LWIN, VK_RWIN):
+                    # Track ordinary OS modifiers, but the terminal key consumes
+                    # the latch. Do not pause or stop speech as a side effect.
+                    self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
+                    self._shift_clean = False
+                    return False, None, None
+                if down:
+                    self._last_tap = (None, 0.0)
+                    self._shift_clean = False
+                    if self.kasa_down is not None:
+                        self.kasa_used = True
+                    self._passed_down.add(physical)
+                    if vk in self.kasa_vks:
+                        # A new Kasa modifier may be part of the native chord
+                        # (or a standalone Insert/Caps Lock); pass it physically.
+                        self._passed_kasa.add(physical)
+                    else:
+                        self._pass_next = False
+                    return False, None, None
         repeat_escape = self._escape_down
         if not injected and vk == VK_ESCAPE:
             self._escape_down = down
@@ -429,6 +487,15 @@ class ChordTracker:
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
             self._swallowed_down.add(physical)
             return True, gesture, None
+        if "Kasa" in mods and not self.help_mode() and self.pass_through_command(gesture):
+            if physical in self._swallowed_down:
+                return True, None, None
+            self._pass_next = True
+            self._swallowed_down.add(physical)
+            self.mask_menu = "Alt" in mods
+            # Announce asynchronously, but do not dispatch the arm command a
+            # second time. The hook has already made the key-routing decision.
+            return True, gesture, "pass_through_armed"
         # With Num Lock on, the number pad types digits: those stay digits (Kasa+digit is still a Kasa chord).
         typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
         if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
