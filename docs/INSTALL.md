@@ -36,7 +36,10 @@ then **Run anyway**.
 
 ## Install
 
-1. Run the installer. It speaks as it goes, so you can follow it before Kasa is installed.
+1. Run the installer. Its Windows speech reads the focused controls, including Back, Next, Browse,
+   the folder path, radio buttons and setup options. Tab and Shift+Tab move between controls.
+   Select a folder with the arrow keys in Browse, or enter its path directly. You can use
+   `/KASANOFOCUSSPEECH` to turn off the installer’s automatic focus speech when using another screen reader.
 2. Choose **Start with recommended settings**, or **Choose my keyboard and preferences** to pick your
    keyboard commands and options. The options are check boxes; Space turns each one on or off:
    - start Kasa when you sign in to Windows
@@ -75,6 +78,18 @@ The full key list is in the [user guide](USER_GUIDE_AND_KEYMAP.md).
 
 You can keep your other screen reader. While it runs, Kasa says so and sleeps: no second voice, and every key
 goes to the other screen reader. Turn the other one off and Kasa says it is back.
+
+## Windows permission prompts and NVDA
+
+Installing just for your account does not require administrator permissions. To install Kasa's
+secure-screen helper, choose Install for all users, then review the Windows permission prompt.
+The first such prompt appears before the helper has been installed; use your existing trusted
+screen reader or Windows Narrator if it is silent. Kasa does not launch NVDA or send input
+on secure screens. Windows may independently restart a screen reader configured for sign-in
+or desktop transitions. If NVDA starts after you approve a prompt, review its General settings
+("Start NVDA after I sign in" and "Use NVDA during sign-in") only if you want to change those
+preferences; keep a working secure-screen reader available. Setup records Windows NVDA
+configuration presence in its normal installer log for troubleshooting and does not change it.
 
 ## Updates
 
