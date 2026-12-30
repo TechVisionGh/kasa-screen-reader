@@ -1161,3 +1161,7 @@ The pass-next-key command in Classic, Navigator and Standard now takes effect im
 ## 0.57.41 (30 December 2026)
 
 Office feedback verifies the original worksheet, slide or form before reporting formatting or filter state, and avoids false undo confirmations after selection changes. Excel recognizes double underlines and announces changes between underline styles without repeating toggle feedback.
+
+## 0.57.42 (30 December 2026)
+
+Kasa distinguishes a missing battery from an unknown Windows battery reading, avoids stale charger announcements when a battery is removed, and reports known AC power accurately. Unplugging a laptop that started on the charger at low battery now warns you about the low charge without repeating alerts.

@@ -262,13 +262,30 @@ class BatteryWatcher:
 
     def update(self, b) -> Optional[str]:
         """Feed the current battery state (core.status.Battery); returns words to say, or None."""
-        if b is None or not getattr(b, "has_battery", True):
+        if b is None:
             return None
-        percent, on_power = b.percent, b.on_power
+        presence = getattr(b, "has_battery", True)
+        if presence is False:
+            # A confirmed removed/absent battery invalidates the previous
+            # charger and threshold baseline. A later battery starts quietly.
+            self._started = False
+            self._on_power = None
+            self._warned.clear()
+            self._full_said = False
+            return None
+        if presence is None and not self._started:
+            return None  # no confirmed battery: do not invent desktop charger alerts
+        # After a confirmed battery, reliable AC changes may still be used
+        # when the battery flag/level temporarily cannot be read.
+        percent, on_power = b.percent if presence is True else None, b.on_power
         if not self._started:
             self._started = True
             self._on_power = on_power
-            self._warned = {lvl for lvl in self.low_levels if percent is not None and percent <= lvl}
+            # Suppress already-low startup warnings only when actually on
+            # battery. Starting on a charger must not suppress a later low
+            # battery warning when the user unplugs it.
+            self._warned = {lvl for lvl in self.low_levels
+                            if on_power is False and percent is not None and percent <= lvl}
             self._full_said = bool(on_power and percent is not None and percent >= 100)
             return None
         messages = []

@@ -12,7 +12,7 @@ class Battery:
     percent: Optional[int]  # None when Windows does not know
     on_power: Optional[bool]  # plugged in
     charging: bool = False
-    has_battery: bool = True
+    has_battery: Optional[bool] = True  # None when presence cannot be established
 
 
 def read_battery() -> Optional[Battery]:
@@ -31,11 +31,15 @@ def read_battery() -> Optional[Battery]:
         if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
             return None
         flag = st.BatteryFlag
+        percent = int(st.BatteryLifePercent) if 0 <= st.BatteryLifePercent <= 100 else None
+        # Windows uses 255 for unknown flags, not a combination of all flags.
+        # A separately reported percentage is evidence of a battery even then.
+        present = (True if percent is not None else None) if flag == 255 else not bool(flag & 128)
         return Battery(
-            percent=int(st.BatteryLifePercent) if 0 <= st.BatteryLifePercent <= 100 else None,
+            percent=percent if present is True else None,
             on_power={0: False, 1: True}.get(st.ACLineStatus),
-            charging=bool(flag != 255 and flag & 8),
-            has_battery=not (flag != 255 and flag & 128),
+            charging=bool(present is True and flag != 255 and flag & 8),
+            has_battery=present,
         )
     except Exception:
         return None
@@ -59,8 +63,14 @@ def describe_time(now: datetime) -> str:
 def describe_battery(b: Optional[Battery]) -> str:
     if b is None:
         return "Battery level not known."
-    if not b.has_battery:
-        return "No battery: running on mains power."
+    if b.has_battery is False:
+        if b.on_power is True:
+            return "No battery: running on mains power."
+        return "No battery reported. " + ("AC power disconnected." if b.on_power is False
+                                         else "AC power status unknown.")
+    if b.has_battery is None:
+        return "Battery status unknown." + (" AC power connected." if b.on_power is True else
+                                            " AC power disconnected." if b.on_power is False else "")
     level = f"Battery {b.percent} percent" if b.percent is not None else "Battery level not known"
     if b.charging:
         return level + ", charging."
