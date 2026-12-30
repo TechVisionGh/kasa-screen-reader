@@ -1,6 +1,6 @@
 {
-  "version": "0.57.38",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.38/KasaSetup-0.57.38-x64.exe",
-  "sha256": "3cd8c60c907671f986d2b8e47524e0938d221472a8ad7a46a0b97b64fecceffd",
-  "notes": "Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released."
+  "version": "0.57.39",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.39/KasaSetup-0.57.39-x64.exe",
+  "sha256": "abb4f49e5488560a12a24489541a06b40c83d40b11aa98c72309e0ee1af7efb0",
+  "notes": "Kasa Browser continues to recover names for focused controls even when a large page fills its automatic label pool, including when a tooltip arrives or changes after focus. Website-provided names and protected fields are preserved."
 }
