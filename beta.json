@@ -1,6 +1,6 @@
 {
-  "version": "0.57.44",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.44/KasaSetup-0.57.44-x64.exe",
-  "sha256": "194dabaf7cb3117bef067c949f3f141013ceef290858c1bd4b7b5808d2a2855a",
-  "notes": "Kasa removes obsolete announcements from typing-held speech and notification summaries when a chat, page or other source is retired. Other sources remain eligible to speak, identical messages from different conversations remain distinct, and cancelled or overflowed notices no longer remain marked as pending."
+  "version": "0.57.45",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.45/KasaSetup-0.57.45-x64.exe",
+  "sha256": "6ac2e5f79c5dcee0b7a8f0b765b0325678e729ec802451170e18ab8c17e6dd8d",
+  "notes": "Kasa setup now announces focused buttons, keyboard-profile choices, task states, installation folders and its Browse dialog using Windows speech, including in the elevated installer. Legacy Kasa accessibility-start signalling is removed, and setup logs Windows reader-start preferences without changing them."
 }
