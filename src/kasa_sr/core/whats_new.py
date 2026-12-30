@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.37": "Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume.",
     "0.57.36": "New Windows installations choose Eloquent (Eloquence) with Reed and wait for the bundled engine to initialize. Existing voice preferences are retained. Speech settings show Eloquent even if its files are missing, explain how to repair the installation, and keep the current voice. Clean-install checks verify the actual bundled synthesizer.",
     "0.57.35": "Kasa checks Windows network connectivity independently of slower connection details, so it can announce network disconnection, reconnection and Internet loss or recovery even if the profile lookup fails. Wi-Fi names and mobile hotspot changes are still reported when available, without repeating the same transition. Charger alerts are unchanged.",
     "0.57.34": "WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message.",
