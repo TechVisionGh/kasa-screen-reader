@@ -97,14 +97,25 @@ def run_elevated(script: str, timeout: float = 300) -> bool:  # pragma: no cover
                               "powershell.exe")
     sei.lpParameters = f"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}"
     sei.nShow = 0
-    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)):
+    shell = ctypes.windll.shell32
+    shell.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    shell.ShellExecuteExW.restype = wintypes.BOOL
+    if not shell.ShellExecuteExW(ctypes.byref(sei)) or not sei.hProcess:
         return False  # you said No, or Windows refused
     k32 = ctypes.windll.kernel32
-    k32.WaitForSingleObject(sei.hProcess, int(timeout * 1000))
-    code = wintypes.DWORD()
-    k32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))
-    k32.CloseHandle(sei.hProcess)
-    return code.value == 0
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    try:
+        if k32.WaitForSingleObject(sei.hProcess, int(timeout * 1000)) != 0:  # WAIT_OBJECT_0
+            return False
+        code = wintypes.DWORD()
+        return bool(k32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))) and code.value == 0
+    finally:
+        k32.CloseHandle(sei.hProcess)
 
 
 def input_desktop_name() -> str:  # pragma: no cover - Windows only

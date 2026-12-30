@@ -86,10 +86,19 @@ secure-screen helper, choose Install for all users, then review the Windows perm
 The first such prompt appears before the helper has been installed; use your existing trusted
 screen reader or Windows Narrator if it is silent. Kasa does not launch NVDA or send input
 on secure screens. Windows may independently restart a screen reader configured for sign-in
-or desktop transitions. If NVDA starts after you approve a prompt, review its General settings
-("Start NVDA after I sign in" and "Use NVDA during sign-in") only if you want to change those
-preferences; keep a working secure-screen reader available. Setup records Windows NVDA
-configuration presence in its normal installer log for troubleshooting and does not change it.
+or desktop transitions. If NVDA starts after approving a prompt, press Kasa+K, Tools,
+Kasa on the sign-in screen and admin prompts, then Check or repair NVDA starting after
+permission prompts. If Windows reports the legacy automatic-start policy, choose Repair
+unwanted NVDA automatic restart and review the administrator request. This opt-in
+machine-wide compatibility setting asks Windows to use the newer, sign-in-only automatic
+start behavior instead of restarting NVDA after every UAC or lock-screen transition.
+The exact previous value is backed up; the same dialog offers Restore previous Windows
+auto-start behavior. No NVDA sign-in preferences, secure-screen speech, security
+settings, or running readers are changed. The repair itself may trigger the old behavior
+one last time. Exit any unwanted normal-desktop NVDA manually if Kasa is running, keep
+an accessible secure-screen reader available, then sign out and back in before retesting.
+If the newer policy is already set or the issue persists, check NVDA's General settings
+and report the result. Setup does not apply this repair automatically.
 
 ## Updates
 

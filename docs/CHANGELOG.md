@@ -1181,3 +1181,7 @@ Kasa setup now announces focused buttons, keyboard-profile choices, task states,
 ## 0.57.46 (30 December 2026)
 
 Kasa browse mode keeps separate website links, login options, buttons and other controls on individually navigable lines, even when a site displays them horizontally. Genuine inline links can still be read with their surrounding text, and Enter targets only the single control on the selected line.
+
+## 0.57.47 (30 December 2026)
+
+Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy automatic restart after administrator prompts. Kasa never closes NVDA, changes its sign-in or secure-screen preferences, or weakens Windows permission prompts.
