@@ -179,6 +179,10 @@ var
   PlayedIntroduction, PreserveChoices, UpdateInProgress, UpdateFinished, InstallStarted: Boolean;
   LastSpokenProgress, LastLoggedProgress: Integer;
   LastSpokenTick: Cardinal;
+  SetupFocusTimer: UINT_PTR;
+  LastSetupForeground, LastSetupFocused: HWND;
+  LastSetupWords, PendingSetupPage: String;
+  SetupFocusBusy: Boolean;
 
 function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
   external 'PlaySoundW@winmm.dll stdcall';
@@ -186,9 +190,39 @@ function GetTickCount(): Cardinal;
   external 'GetTickCount@kernel32.dll stdcall';
 
 
+function SetupProcessId(): DWORD;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function SetupSessionId(ProcessId: DWORD; var SessionId: DWORD): BOOL;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
+
+procedure LogWindowsReaderPreference();
+var
+  Config, SessionKey: String;
+  SessionId: DWORD;
+begin
+  // Read-only diagnostics: the Windows AT manager can start NVDA after UAC independently of Kasa.
+  // Do not modify NVDA, Ease of Access Configuration, or Windows security policy.
+  if RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility', 'Configuration', Config) then
+    if Pos('nvda_nvda_v1', Lowercase(Config)) > 0 then
+      Log('Windows has NVDA configured for secure/sign-in screens; preference preserved.');
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows NT\CurrentVersion\Accessibility', 'Configuration', Config) then
+    if Pos('nvda_nvda_v1', Lowercase(Config)) > 0 then
+      Log('Windows has NVDA configured for this user; preference preserved.');
+  if SetupSessionId(SetupProcessId(), SessionId) then
+  begin
+    SessionKey := 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\Session' + IntToStr(SessionId);
+    if RegQueryStringValue(HKLM64, SessionKey, 'Configuration', Config) then
+      if Pos('nvda_nvda_v1', Lowercase(Config)) > 0 then
+        Log('Windows has NVDA configured for this session transition; preference preserved.');
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
+  // Retire Kasa's own obsolete Ease of Access start request. Never touch another reader's state.
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows NT\CurrentVersion\AccessibilityTemp', 'techvisiongh_kasa_v1');
+  LogWindowsReaderPreference();
   // Kasa Browser and the Ctrl+Alt+K launcher use the .NET Framework 4.8 that comes with Windows 10
   // (May 2019 Update or later) and Windows 11, so Kasa no longer carries its own copy of .NET.
   if not IsDotNetInstalled(net48, 0) then
@@ -306,6 +340,263 @@ begin
 end;
 
 
+
+// Setup speaks its own native controls, even when elevated and the main reader cannot inspect them.
+// The timer only inspects the installer GUI thread. It never starts another AT or sends keys.
+function SetupForeground(): HWND;
+  external 'GetForegroundWindow@user32.dll stdcall';
+function SetupFocusedWindow(): HWND;
+  external 'GetFocus@user32.dll stdcall';
+function SetupCurrentThread(): DWORD;
+  external 'GetCurrentThreadId@kernel32.dll stdcall';
+function SetupWindowThread(Wnd: HWND; ProcessId: NativeUInt): DWORD;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
+function SetupWindowText(Wnd: HWND; Buffer: String; MaxCount: Integer): Integer;
+  external 'GetWindowTextW@user32.dll stdcall';
+function SetupClassName(Wnd: HWND; Buffer: String; MaxCount: Integer): Integer;
+  external 'GetClassNameW@user32.dll stdcall';
+function SetupWindowStyle(Wnd: HWND; Index: Integer): Longint;
+  external 'GetWindowLongW@user32.dll stdcall';
+function SetupFindChild(Parent, AfterWnd: HWND; ClassName: String; WindowName: NativeUInt): HWND;
+  external 'FindWindowExW@user32.dll stdcall';
+function SetupSetTimer(Wnd: HWND; ID: UINT_PTR; Interval: UINT; Callback: NativeInt): UINT_PTR;
+  external 'SetTimer@user32.dll stdcall';
+function SetupKillTimer(Wnd: HWND; ID: UINT_PTR): BOOL;
+  external 'KillTimer@user32.dll stdcall';
+
+function SpeakableCaption(Value: String): String;
+begin
+  StringChangeEx(Value, '&&', #1, True);
+  StringChangeEx(Value, '&', '', True);
+  StringChangeEx(Value, #1, '&', True);
+  StringChangeEx(Value, '<', '', True);
+  StringChangeEx(Value, '>', '', True);
+  Result := Trim(Value);
+end;
+
+function CheckedWords(State: TCheckBoxState): String;
+begin
+  if State = cbChecked then Result := 'checked'
+  else if State = cbGrayed then Result := 'partially checked'
+  else Result := 'not checked';
+end;
+
+function DescribeSetupControl(Control: TWinControl): String;
+var
+  Choices: TNewCheckListBox;
+  Item: Integer;
+  ChoiceState: String;
+begin
+  Result := '';
+  if Control = nil then Exit;
+  if Control is TButton then
+    Result := SpeakableCaption(TButton(Control).Caption) + ', button'
+  else if Control is TRadioButton then
+  begin
+    if TRadioButton(Control).Checked then ChoiceState := 'selected' else ChoiceState := 'not selected';
+    Result := SpeakableCaption(TRadioButton(Control).Caption) + ', radio button, ' + ChoiceState;
+  end
+  else if Control is TCheckBox then
+    Result := SpeakableCaption(TCheckBox(Control).Caption) + ', check box, ' +
+      CheckedWords(TCheckBox(Control).State)
+  else if Control is TNewCheckListBox then
+  begin
+    Choices := TNewCheckListBox(Control);
+    Item := Choices.ItemIndex;
+    if (Item >= 0) and (Item < Choices.Items.Count) then
+    begin
+      Result := SpeakableCaption(Choices.ItemCaption[Item]);
+      if Choices.ItemLevel[Item] = 0 then Result := Result + ', group'
+      else Result := Result + ', ' + CheckedWords(Choices.State[Item]);
+      if not Choices.ItemEnabled[Item] and (Choices.ItemLevel[Item] <> 0) then
+        Result := Result + ', unavailable';
+    end
+    else Result := 'Options list';
+  end
+  else if Control = WizardForm.DirEdit then
+    Result := 'Installation folder, edit field, ' + WizardForm.DirEdit.Text
+  else if Control = WizardForm.GroupEdit then
+    Result := 'Start menu folder, edit field, ' + WizardForm.GroupEdit.Text
+  else if Control = WizardForm.ReadyMemo then
+    Result := 'Setup summary, read only. ' + Copy(WizardForm.ReadyMemo.Text, 1, 1600)
+  else if Control = WizardForm.PasswordEdit then
+    Result := 'Protected edit field'
+  else if Control is TEdit then
+    Result := 'Edit field'
+  else if Control is TComboBox then
+    Result := TComboBox(Control).Text + ', combo box'
+  else if Control is TCustomFolderTreeView then
+    Result := 'Folder tree, ' + TCustomFolderTreeView(Control).Directory;
+end;
+
+function WindowWords(Wnd: HWND; ClassName: Boolean): String;
+var
+  Buf: String;
+  Count: Integer;
+begin
+  SetLength(Buf, 1024);
+  if ClassName then Count := SetupClassName(Wnd, Buf, 1024)
+  else Count := SetupWindowText(Wnd, Buf, 1024);
+  Result := Copy(Buf, 1, Count);
+end;
+
+// Inno's own Browse dialog mirrors its selected folder in a path edit.
+// Only that known dialog/control is read; never look at another process or a password field.
+function DescribeSetupDialog(Foreground, Focused: HWND): String;
+var
+  Kind, SelectedPath: String;
+  PathWnd: HWND;
+begin
+  Result := '';
+  SelectedPath := '';
+  Kind := Lowercase(WindowWords(Focused, True));
+  if Pos('button', Kind) > 0 then
+    Result := SpeakableCaption(WindowWords(Focused, False)) + ', button'
+  else if (Kind = 'tnewpathedit') and (Lowercase(WindowWords(Foreground, True)) = 'tselectfolderform') then
+    Result := 'Folder path, edit field, ' + WindowWords(Focused, False)
+  else if (Pos('treeview', Kind) > 0) and (Lowercase(WindowWords(Foreground, True)) = 'tselectfolderform') then
+  begin
+    PathWnd := SetupFindChild(Foreground, 0, 'TNewPathEdit', 0);
+    if (PathWnd <> 0) and (SetupWindowThread(PathWnd, 0) = SetupCurrentThread()) then
+      SelectedPath := WindowWords(PathWnd, False);
+    Result := 'Folder tree, ' + SelectedPath;
+  end
+  else if Pos('edit', Kind) > 0 then
+  begin
+    if (SetupWindowStyle(Focused, -16) and $20) <> 0 then Result := 'Protected edit field'
+    else Result := 'Edit field';
+  end;
+end;
+
+procedure ResetSetupFocus();
+begin
+  LastSetupForeground := 0;
+  LastSetupFocused := 0;
+  LastSetupWords := '';
+end;
+
+procedure SetupFocusTick(Arg1: HWND; Arg2: UINT; Arg3: UINT_PTR; Arg4: DWORD);
+var
+  Foreground, Focused: HWND;
+  Control: TWinControl;
+  Words, Context, Kind: String;
+  SameFocus: Boolean;
+begin
+  if SetupFocusBusy or WizardSilent() or (InstallStarted and not UpdateFinished) then Exit;
+  SetupFocusBusy := True;
+  try
+    try
+    Foreground := SetupForeground();
+    Focused := SetupFocusedWindow();
+    if (Foreground = 0) or (Focused = 0) or
+       (SetupWindowThread(Foreground, 0) <> SetupCurrentThread()) or
+       (SetupWindowThread(Focused, 0) <> SetupCurrentThread()) then
+    begin
+      // On another desktop/application, do not speak a stale setup utterance.
+      if LastSetupForeground <> 0 then
+      begin
+        ResetSetupFocus();
+        if VarType(SetupVoice) <> varEmpty then SpeakSetup('');
+      end;
+      Exit;
+    end;
+    Words := '';
+    Context := '';
+    SameFocus := (Foreground = LastSetupForeground) and (Focused = LastSetupFocused);
+    Kind := Lowercase(WindowWords(Focused, True));
+    // Read an edit's content on entry, not the entire path again after every typed character.
+    if SameFocus and (Pos('edit', Kind) > 0) and (PendingSetupPage = '') then Exit;
+    Control := nil;
+    if Foreground = WizardForm.Handle then
+    begin
+      Control := WizardForm.ActiveControl;
+      if (Control <> nil) and (Control.Handle = Focused) then Words := DescribeSetupControl(Control)
+      else Words := DescribeSetupDialog(Foreground, Focused);
+      Context := PendingSetupPage;
+      PendingSetupPage := '';
+    end
+    else
+    begin
+      Words := DescribeSetupDialog(Foreground, Focused);
+      if Foreground <> LastSetupForeground then Context := WindowWords(Foreground, False);
+    end;
+    if (Words = '') and (Context = '') then Exit;
+    if SameFocus and (Words = LastSetupWords) and (Context = '') then Exit;
+    LastSetupForeground := Foreground;
+    LastSetupFocused := Focused;
+    LastSetupWords := Words;
+    if Context <> '' then
+    begin
+      if Words <> '' then Words := Context + '. ' + Words else Words := Context;
+    end;
+    SpeakSetup(Words);
+  except
+    // Broken providers or unavailable speech must never make the installer unusable.
+    Log('Kasa setup could not announce the focused control.');
+    end;
+  finally
+    SetupFocusBusy := False;
+  end;
+end;
+
+procedure StartSetupFocus();
+begin
+  if not WizardSilent() and not HasSwitch('/KASANOFOCUSSPEECH') then
+    SetupFocusTimer := SetupSetTimer(0, 0, 160, CreateCallback(@SetupFocusTick));
+end;
+
+procedure StopSetupFocus();
+begin
+  if SetupFocusTimer <> 0 then
+  begin
+    SetupKillTimer(0, SetupFocusTimer);
+    SetupFocusTimer := 0;
+  end;
+end;
+
+procedure SetupFocusSelfTest();
+var
+  TestButton: TNewButton;
+  TestList: TNewCheckListBox;
+begin
+  TestButton := TNewButton.Create(WizardForm);
+  TestList := TNewCheckListBox.Create(WizardForm);
+  try
+    TestButton.Parent := WizardForm;
+    TestButton.Caption := '&Browse...';
+    if DescribeSetupControl(TestButton) <> 'Browse..., button' then
+      RaiseException('Setup focus test: Browse button');
+    TestButton.Caption := '< &Back';
+    if DescribeSetupControl(TestButton) <> 'Back, button' then
+      RaiseException('Setup focus test: Back button');
+    TestButton.Caption := '&Next >';
+    if DescribeSetupControl(TestButton) <> 'Next, button' then
+      RaiseException('Setup focus test: Next button');
+    TestButton.Caption := '&Finish';
+    if DescribeSetupControl(TestButton) <> 'Finish, button' then
+      RaiseException('Setup focus test: Finish button');
+    if Pos('radio button, selected', DescribeSetupControl(QuickSetup)) = 0 then
+      RaiseException('Setup focus test: selected radio option');
+    if Pos('radio button, not selected', DescribeSetupControl(GuidedSetup)) = 0 then
+      RaiseException('Setup focus test: unselected radio option');
+    TestList.Parent := WizardForm;
+    TestList.AddGroup('Settings', '', 0, nil);
+    TestList.AddCheckBox('&Updates', '', 1, True, True, False, False, nil);
+    TestList.ItemIndex := 1;
+    if DescribeSetupControl(TestList) <> 'Updates, checked' then
+      RaiseException('Setup focus test: checked option');
+    TestList.Checked[1] := False;
+    if DescribeSetupControl(TestList) <> 'Updates, not checked' then
+      RaiseException('Setup focus test: changed check state');
+    if Pos('Installation folder, edit field', DescribeSetupControl(WizardForm.DirEdit)) <> 1 then
+      RaiseException('Setup focus test: folder edit');
+    Log('Kasa installer focus self-test passed.');
+  finally
+    TestList.Free;
+    TestButton.Free;
+  end;
+end;
+
 procedure PlayUpdateShutdownSound();
 begin
   if HasSwitch('/KASAQUIETCHIME') then
@@ -397,6 +688,8 @@ begin
   ProfileClassic.Parent := ProfilePage.Surface;
   ProfileClassic.SetBounds(0, ScaleY(102), ProfilePage.SurfaceWidth, ScaleY(24));
   ProfileClassic.Caption := 'Kasa &Classic: I know JAWS keyboard commands';
+  if HasSwitch('/KASAFOCUSSELFTEST') then SetupFocusSelfTest();
+  StartSetupFocus();
 end;
 
 function KeyboardProfile(Param: String): String;
@@ -432,25 +725,33 @@ begin
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
+var
+  Words: String;
 begin
-  if (CurPageID = ListenPage.ID) and not WizardSilent() and not PlayedIntroduction then
+  if WizardSilent() then Exit;
+  Words := '';
+  if (CurPageID = ListenPage.ID) and not PlayedIntroduction then
   begin
     PlayedIntroduction := True;
-    SpeakSetup('Welcome to Kasa. This setup uses Windows speech. Kasa starts with its bundled Eloquence engine. ' +
-      'Choose recommended settings for a quick install, ' +
-      'or choose your keyboard and preferences. Press Alt H to hear the preview. Press Alt T to stop speech.');
+    Words := 'Welcome to Kasa setup. Use Tab or Shift Tab to move. ' +
+      'Choose recommended settings or guided setup. Alt H previews Windows speech. Alt T stops speech.';
   end
-  else if (CurPageID = ProfilePage.ID) and not WizardSilent() and not SpokeProfileQuestion then
+  else if (CurPageID = ProfilePage.ID) and not SpokeProfileQuestion then
   begin
     SpokeProfileQuestion := True;
-    SpeakSetup('Keyboard commands. Choose Kasa Standard if you are new to screen readers. ' +
-      'Choose Kasa Navigator if you know NVDA. Choose Kasa Classic if you know JAWS. ' +
-      'Use the arrow keys to choose, then press Enter.');
+    Words := 'Keyboard commands. Use the arrow keys to choose your keyboard profile.';
   end
-  else if (CurPageID = wpReady) and not WizardSilent() then
-    SpeakSetup('Kasa is ready to install. Review the setup summary, then choose Install, or Back to make changes.')
-  else if CurPageID <> ListenPage.ID then
-    StopPreview(nil);
+  else if CurPageID = wpReady then
+    Words := 'Kasa is ready to install. Review the setup summary, then choose Install, or Back to make changes.'
+  else if CurPageID = wpFinished then
+    Words := 'Kasa installation complete. Choose Finish.'
+  else if CurPageID <> wpInstalling then
+    Words := WizardForm.PageNameLabel.Caption + '. ' + WizardForm.PageDescriptionLabel.Caption;
+  ResetSetupFocus();
+  if SetupFocusTimer <> 0 then
+    PendingSetupPage := Words
+  else if Words <> '' then
+    SpeakSetup(Words);
 end;
 
 function Chosen(Task: String): String;
@@ -482,6 +783,8 @@ var
 begin
   PreserveChoices := ExistingInstall();
   InstallStarted := True;
+  PendingSetupPage := '';
+  ResetSetupFocus();
   LastSpokenProgress := 0;
   LastLoggedProgress := 0;
   if PreserveChoices then
@@ -552,6 +855,7 @@ procedure DeinitializeSetup();
 var
   Code: Integer;
 begin
+  StopSetupFocus();
   if InstallStarted and not UpdateFinished and not UpdateInProgress then
     SpeakSetupAlways('Kasa installation did not finish. You can try setup again.', 2);
   if UpdateInProgress and not UpdateFinished then
