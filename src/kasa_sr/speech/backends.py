@@ -336,6 +336,63 @@ def _trace(msg: str) -> None:
             pass
 
 
+class _CommandMailbox:
+    """Atomic FIFO with last-write-wins settings between speech/control barriers.
+
+    Settings are idempotent requests, not audio. Avoid making a slow driver
+    process thousands of obsolete changes, while keeping commands on either
+    side of a real speech/pause/resume request in their original order.
+    """
+
+    _SETTINGS = frozenset(("select_voice", "volume", "boost"))
+
+    def __init__(self) -> None:
+        self._items = deque()
+        self._lock = threading.Lock()
+
+    def put(self, cmd: tuple) -> None:
+        with self._lock:
+            if cmd[0] in self._SETTINGS:
+                # The suffix contains at most one of each setting. Never
+                # move a new value across an ordered speech/control barrier.
+                for index in range(len(self._items) - 1, -1, -1):
+                    name = self._items[index][0]
+                    if name not in self._SETTINGS:
+                        break
+                    if name == cmd[0]:
+                        del self._items[index]
+                        break
+            self._items.append(cmd)
+
+    def get_nowait(self) -> tuple:
+        with self._lock:
+            if not self._items:
+                raise queue.Empty
+            return self._items.popleft()
+
+    def qsize(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+    def empty(self) -> bool:
+        return self.qsize() == 0
+
+    def discard_audio(self) -> None:
+        """Interrupt atomically, retaining only the latest settings in order."""
+        with self._lock:
+            settings = {}
+            for cmd in self._items:
+                if cmd[0] in self._SETTINGS:
+                    settings.pop(cmd[0], None)
+                    settings[cmd[0]] = cmd
+            self._items.clear()
+            self._items.extend(settings.values())
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
 class BackendWorker:
     """Owns one backend on a dedicated thread; detects hangs; discards obsolete commands."""
 
@@ -370,7 +427,7 @@ class BackendWorker:
         self.max_s_per_char = 0.125
         self.hang_timeout_s = hang_timeout_s
         self.poll_s = poll_s
-        self._q: "queue.Queue[tuple]" = queue.Queue()
+        self._q = _CommandMailbox()
         self._wake = threading.Event()
         self._submit_lock = threading.Lock()
         self._generation = 0
@@ -584,23 +641,18 @@ class BackendWorker:
         with self._submit_lock:
             self._stop.set()
             self._generation += 1
-            self._q.put(("close",))
+            # A hung native driver may take a long time to return. Release all
+            # retired pending requests and callbacks immediately, without
+            # calling into the driver from the submitting thread.
+            self._q.clear()
+            with self._events_lock:
+                self._events.clear()
             self._wake.set()
 
     # ------------------------------------------------------------------- worker
     def _drain_pending(self) -> None:
         """Discard obsolete audio, not voice/volume/boost changes. Called with submission lock held."""
-        settings = {}
-        try:
-            while True:
-                cmd = self._q.get_nowait()
-                if cmd[0] in ("select_voice", "volume", "boost"):
-                    settings.pop(cmd[0], None)
-                    settings[cmd[0]] = cmd
-        except queue.Empty:
-            pass
-        for cmd in settings.values():
-            self._q.put(cmd)
+        self._q.discard_audio()
 
     def _run(self) -> None:
         try:
