@@ -1,6 +1,6 @@
 {
-  "version": "0.57.40",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.40/KasaSetup-0.57.40-x64.exe",
-  "sha256": "34b2314123e356491a62a9348aa04e075eb984bad5a00e459fea1d2a6c26f39a",
-  "notes": "The pass-next-key command in Classic, Navigator and Standard now takes effect immediately, even when speech or command processing is busy. Only the next physical keystroke or chord passes to the application; its held key repeats and release stay native."
+  "version": "0.57.41",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.41/KasaSetup-0.57.41-x64.exe",
+  "sha256": "18938e4742ce748b0757bbe0448c2c4edc5fd4f4b6ae6f8c5b5ff632d92ee593",
+  "notes": "Office feedback verifies the original worksheet, slide or form before reporting formatting or filter state, and avoids false undo confirmations after selection changes. Excel recognizes double underlines and announces changes between underline styles without repeating toggle feedback."
 }
