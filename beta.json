@@ -1,6 +1,6 @@
 {
-  "version": "0.57.36",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.36/KasaSetup-0.57.36-x64.exe",
-  "sha256": "9a2570ab80a74787a1bb054571ff46146b52b2368302eccaf79ad1e38bfed923",
-  "notes": "New Windows installations choose Eloquent (Eloquence) with Reed and wait for the bundled engine to initialize. Existing voice preferences are retained. Speech settings show Eloquent even if its files are missing, explain how to repair the installation, and keep the current voice. Clean-install checks verify the actual bundled synthesizer."
+  "version": "0.57.37",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.37/KasaSetup-0.57.37-x64.exe",
+  "sha256": "eb8d7c9002c5efe948a520868b7764f3a2c8a7a1b2f322aa7a0f6a63ad715733",
+  "notes": "Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume."
 }
