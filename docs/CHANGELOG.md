@@ -1173,3 +1173,7 @@ Picture reading from File Explorer requires one unambiguous selection, so Kasa n
 ## 0.57.44 (30 December 2026)
 
 Kasa removes obsolete announcements from typing-held speech and notification summaries when a chat, page or other source is retired. Other sources remain eligible to speak, identical messages from different conversations remain distinct, and cancelled or overflowed notices no longer remain marked as pending.
+
+## 0.57.45 (30 December 2026)
+
+Kasa setup now announces focused buttons, keyboard-profile choices, task states, installation folders and its Browse dialog using Windows speech, including in the elevated installer. Legacy Kasa accessibility-start signalling is removed, and setup logs Windows reader-start preferences without changing them.
