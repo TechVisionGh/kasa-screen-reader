@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.49": "Kasa keeps Windows permission-screen controls and NVDA restart diagnosis and repair directly available at the top of General settings and in Tools. It announces whether the protected reader is installed and registered, why a repair is or is not offered, and the two NVDA Windows startup preferences without changing them.",
     "0.57.48": "Kasa setup and interactive updates now detect NVDA's legacy automatic-start setting and offer the one-time, reversible compatibility repair only when applicable. Declining leaves Windows and NVDA untouched, and unattended installation remains noninteractive.",
     "0.57.47": "Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy automatic restart after administrator prompts. Kasa never closes NVDA, changes its sign-in or secure-screen preferences, or weakens Windows permission prompts.",
     "0.57.46": "Kasa browse mode keeps separate website links, login options, buttons and other controls on individually navigable lines, even when a site displays them horizontally. Genuine inline links can still be read with their surrounding text, and Enter targets only the single control on the selected line.",

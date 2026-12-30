@@ -60,6 +60,11 @@ class TestSettingsWindow(unittest.TestCase):
             self.assertEqual(got, expected[page["category"]], page["category"])
             if page["category"] == "Object presentation":
                 self.assertEqual(page["progress_mode"], "Beep progress bar updates")
+            if page["category"] == "General":
+                actions = [(a["name"], a["action"], a["enabled"]) for a in page["actions"]]
+                self.assertEqual(actions, [
+                    ("Windows permission screens", "secure_screens", True),
+                    ("NVDA automatic restart diagnosis and repair", "nvda_restart_repair", True)])
             for c in page["checks"] or []:
                 self.assertEqual(c["name"], c["text"])  # every check box has its label as its name
 
@@ -86,6 +91,11 @@ class TestTabOrder(unittest.TestCase):
         self.assertFalse([n for n in names if "&" in n and not n.startswith("back:")], names)
         self.assertEqual([s.split("|")[1] for s in stops[-4:-1]], ["&OK", "&Cancel", "&Apply"])
         self.assertEqual(stops[-1], "back:&Cancel")
+
+    def test_general_permission_actions_are_first_keyboard_stops(self):
+        stops = self.stops("General")
+        names = [s.split("|")[0] for s in stops]
+        self.assertEqual(names[:2], ["Windows permission screens", "NVDA automatic restart diagnosis and repair"])
 
     def test_tools_and_help_are_native_menu_actions(self):
         from kasa_sr.core.kasa_menu import help_buttons, tool_buttons

@@ -95,10 +95,15 @@ current-user install. If you decline or Windows refuses permission, Kasa is inst
 normally. Computers with no relevant NVDA registration or with the newer setting do
 not see the question.
 
-The original value is backed up. To repair later or restore it, press Kasa+K, Tools,
-Kasa on the sign-in screen and admin prompts, then Check or repair NVDA starting after
-permission prompts. No NVDA sign-in preferences, secure-screen speech, security settings,
-or running readers are changed. The first permission prompt may still use the old behavior.
+The original value is backed up. To repair later or restore it, open Kasa Settings
+(Kasa+K, or the profile's settings command), choose General, and Tab to **NVDA
+automatic restart diagnosis and repair**. The separate **Windows permission screens**
+button checks whether Kasa's protected reader is installed and registered and offers
+the sign-in and admin-prompt controls when available. Both buttons are also in the Tools
+menu (Alt+T). The diagnosis is always available, even if the repair is not needed or
+the secure-screen helper is missing; it reads the two NVDA startup preferences without
+changing them. Use Apply first if you have pending settings edits. No NVDA sign-in
+preferences, secure-screen speech, security settings, or running readers are changed. The first permission prompt may still use the old behavior.
 Keep a working secure-screen reader available, then sign out and back in before retesting.
 Plain unattended /SILENT or /VERYSILENT deployments do not prompt. If a deployment
 uses /LAUNCH to start Kasa too, add /KASANOCOMPATIBILITYPROMPT to suppress the offer.

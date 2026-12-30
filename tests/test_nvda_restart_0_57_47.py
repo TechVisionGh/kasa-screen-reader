@@ -69,6 +69,10 @@ class RestartPolicyTests(unittest.TestCase):
             self.assertEqual(nr.restart_status(), nr.RestartStatus("modern"))
             data[nr._BACKUP_KEY] = {nr._ORIGINAL: (2, 4)}
             self.assertTrue(nr.restart_status().can_restore)
+            data[nr._NVDA_KEY][nr._POLICY] = (0, 4)
+            self.assertEqual(nr.restart_status().policy, "unknown")  # conflicting backup
+            del data[nr._NVDA_KEY][nr._POLICY]
+            self.assertTrue(nr.restart_status().can_repair)  # exact absent-value backup
             data[nr._NVDA_KEY][nr._POLICY] = ("1", 1)
             self.assertEqual(nr.restart_status().policy, "unknown")
             del data[nr._NVDA_KEY]
@@ -83,7 +87,7 @@ class RestartPolicyTests(unittest.TestCase):
         self.assertIn("run_elevated(nr.repair_script", menu)
         self.assertIn("after = nr.restart_status()", menu)
         self.assertEqual(source.count("nr.repair_script("), 1)
-        self.assertEqual(source.count("self._nvda_restart_menu()"), 1)
+        self.assertEqual(source.count("self._nvda_restart_menu()"), 2)  # secure-screen menu and explicit Settings action
 
 
 @unittest.skipUnless(sys.platform == "win32", "Requires Windows registry and PowerShell")
