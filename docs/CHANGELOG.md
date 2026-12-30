@@ -1189,3 +1189,7 @@ Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy a
 ## 0.57.48 (30 December 2026)
 
 Kasa setup and interactive updates now detect NVDA's legacy automatic-start setting and offer the one-time, reversible compatibility repair only when applicable. Declining leaves Windows and NVDA untouched, and unattended installation remains noninteractive.
+
+## 0.57.49 (30 December 2026)
+
+Kasa keeps Windows permission-screen controls and NVDA restart diagnosis and repair directly available at the top of General settings and in Tools. It announces whether the protected reader is installed and registered, why a repair is or is not offered, and the two NVDA Windows startup preferences without changing them.

@@ -2312,36 +2312,50 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _secure_screens_menu(self) -> None:
         from . import secure_screens as ss
-        installed = ss.reader_installed() and ss.is_registered()
-        choices = ["Admin prompts only", "Sign-in screen and admin prompts", "Disable secure-screen reader"] if installed else []
+        installed = ss.reader_installed()
+        registered = installed and ss.is_registered()
         repair = "Check or repair NVDA starting after permission prompts"
+        help_action = "How to enable Kasa on Windows permission screens"
+        choices = ["Admin prompts only", "Sign-in screen and admin prompts", "Disable secure-screen reader"] if registered else [help_action]
         choices.extend([repair, "Close"])
-        description = ("The separate Kasa reader is installed for Windows permission prompts. You can also enable it at sign-in."
-                       if installed else "Kasa's secure-screen reader is not registered. Install Kasa for all users to add it. "
-                       "Use a working screen reader, such as Narrator, to review the permission prompt.")
-        answer = self._ask_user(description, "Kasa on secure screens", choices=choices,
-                                selected=1 if installed and ss.logon_enabled() else 0)
+        description = ("Kasa's separate reader is registered for Windows permission prompts. You can also enable it at sign-in."
+                       if registered else
+                       "Kasa's secure-screen files exist but Windows registration is missing or disabled." if installed else
+                       "Kasa's secure-screen reader is not installed.")
+        answer = self._ask_user(description, "Windows permission screens", choices=choices,
+                                selected=1 if registered and ss.logon_enabled() else 0)
         if answer == repair:
             self._nvda_restart_menu()
-        elif installed and answer == choices[2]:
+        elif answer == help_action:
+            self._ask_user("Run the latest official Kasa installer and choose Install for all users. "
+                           "Review administrator permission with a working screen reader. The ordinary current-user "
+                           "installation does not install the protected secure-screen helper. "
+                           "Return to this page afterward to check registration.",
+                           "Enable Kasa on permission screens", choices=["Close"])
+        elif registered and answer == choices[2]:
             self._secure_screens_remove()
-        elif installed and answer in choices[:2]:
+        elif registered and answer in choices[:2]:
             self._secure_screens_setup(answer == choices[1])
 
     def _nvda_restart_menu(self) -> None:
         from . import nvda_restart as nr
         from . import secure_screens as ss
         status = nr.restart_status()
+        preferences = nr.autostart_preferences()
         repair = "Repair unwanted NVDA automatic restart"
         restore = "Restore previous Windows auto-start behavior"
         close = "Close"
         choices = ([repair] if status.can_repair else [restore] if status.can_restore else []) + [close]
-        description = status.message + (" This changes only Windows' automatic-start behavior for NVDA across this computer. "
-                       "It does not change NVDA's sign-in preferences, disable secure-screen speech, close NVDA, or change UAC. "
-                       "You can restore the previous behavior here. Administrator permission is required."
-                       if len(choices) > 1 else
-                       " If NVDA still starts, check its General settings and whether it is configured to start after sign-in.")
-        answer = self._ask_user(description, "NVDA automatic restart", choices=choices, selected=len(choices) - 1)
+        description = status.message + " " + preferences.message
+        if len(choices) > 1:
+            description += (" This repair changes only the computer's NVDA automatic-start policy. "
+                            "NVDA sign-in choices, secure-screen speech, running readers and Windows permission prompts stay unchanged. "
+                            "Administrator permission is required.")
+        else:
+            description += (" No legacy repair is applicable now. If NVDA still starts after permission prompts, "
+                            "please report this status and which Windows account setting is on.")
+        answer = self._ask_user(description, "NVDA automatic restart diagnosis and repair",
+                                choices=choices, selected=len(choices) - 1)
         if answer == repair and status.can_repair:
             restore_previous = False
         elif answer == restore and status.can_restore:
@@ -2458,6 +2472,9 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             return
         if action == "secure_screens":
             self._secure_screens_menu()
+            return
+        if action == "nvda_restart_repair":
+            self._nvda_restart_menu()
             return
         if action == "speech_recognition":
             self._speech_recognition_menu()

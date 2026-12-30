@@ -44,18 +44,23 @@ def restart_status() -> RestartStatus:  # pragma: no cover - registry access tes
     import winreg as reg
     access = reg.KEY_READ | reg.KEY_WOW64_64KEY
     try:
-        with reg.OpenKey(reg.HKEY_LOCAL_MACHINE, _NVDA_KEY, 0, access) as key:
+        key = reg.OpenKey(reg.HKEY_LOCAL_MACHINE, _NVDA_KEY, 0, access)
+    except FileNotFoundError:
+        return RestartStatus("not_registered")
+    except OSError:
+        return RestartStatus("unknown")
+    try:
+        with key:
             exe, kind = reg.QueryValueEx(key, "ATExe")
-            if kind != reg.REG_SZ or str(exe).casefold() != "nvda.exe":
+            if kind != reg.REG_SZ or not isinstance(exe, str) or exe.casefold() != "nvda.exe":
                 return RestartStatus("unknown")
             try:
                 value, kind = reg.QueryValueEx(key, _POLICY)
+                original_state = value
             except FileNotFoundError:
-                value, kind = 0, reg.REG_DWORD
+                value, kind, original_state = 0, reg.REG_DWORD, 2
             if kind != reg.REG_DWORD or value not in (0, 1):
                 return RestartStatus("unknown")
-    except FileNotFoundError:
-        return RestartStatus("not_registered")
     except OSError:
         return RestartStatus("unknown")
     try:
@@ -63,12 +68,47 @@ def restart_status() -> RestartStatus:  # pragma: no cover - registry access tes
             original, kind = reg.QueryValueEx(key, _ORIGINAL)
             if kind != reg.REG_DWORD or original not in (0, 2):
                 return RestartStatus("unknown")
+            if value == 0 and original_state != original:
+                return RestartStatus("unknown")  # do not offer repair against a conflicting backup
             backup = True
     except FileNotFoundError:
         backup = False
     except OSError:
         return RestartStatus("unknown")
     return RestartStatus("modern" if value == 1 else "legacy", backup)
+
+
+@dataclass(frozen=True)
+class AutoStartPreferences:
+    after_sign_in: bool | None
+    sign_in_screen: bool | None
+
+    @property
+    def message(self) -> str:
+        words = {True: "on", False: "off", None: "unknown"}
+        return (f"NVDA automatic start after sign-in for this Windows account: {words[self.after_sign_in]}. "
+                f"NVDA use during Windows sign-in: {words[self.sign_in_screen]}.")
+
+
+def autostart_preferences() -> AutoStartPreferences:
+    """Diagnose the two NVDA General preferences without reading unrelated reader names aloud or changing them."""
+    import winreg as reg
+    path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility"
+    access = reg.KEY_READ | reg.KEY_WOW64_64KEY
+
+    def configured(hive) -> bool | None:
+        try:
+            with reg.OpenKey(hive, path, 0, access) as key:
+                value, kind = reg.QueryValueEx(key, "Configuration")
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return None
+        if kind != reg.REG_SZ or not isinstance(value, str):
+            return None
+        return any(entry.strip().casefold() == "nvda_nvda_v1" for entry in value.split(","))
+
+    return AutoStartPreferences(configured(reg.HKEY_CURRENT_USER), configured(reg.HKEY_LOCAL_MACHINE))
 
 
 def repair_script(*, restore: bool = False) -> str:

@@ -48,6 +48,7 @@ def menu_entries(state: Dict[str, object] = None) -> List[Entry]:
         ("Speech &viewer on or off", "speech_viewer"),
         ("Connect &braille display", "braille_reconnect"),
         ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"),
+        ("&NVDA automatic restart diagnosis and repair...", "nvda_restart_repair"),
         ("&Windows list", "window_list"),
         ("Reload a&dd-ons", "addons_reload"),
         ("Check for &updates", "check_update"), ("&What's new in every version...", "whats_new_history"),
@@ -70,7 +71,8 @@ def tool_buttons() -> List[Tuple[str, str]]:
     return [("Speech &history", "open_speech_history"), ("Speech &viewer on or off", "speech_viewer"),
             ("Download &natural voices...", "natural_voices"), ("Speech &recognition, English or Twi...", "speech_recognition"),
             ("Connect &braille display", "braille_reconnect"),
-            ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"), ("&Windows list", "window_list"),
+            ("Kasa on the sign-in screen and &admin prompts...", "secure_screens"),
+            ("&NVDA automatic restart diagnosis and repair...", "nvda_restart_repair"), ("&Windows list", "window_list"),
             ("Remote &help...", "remote_menu"), ("Check for &updates", "check_update"), ("&What's new in every version...", "whats_new_history"), ("Send a &problem report...", "send_problem_report"),
             ("&Restart speech", "restart_speech"), ("E&xit Kasa", "quit")]
 

@@ -142,8 +142,30 @@ function Add-Checks($flow, $items) {
         $checks[$item.key] = $box
     }
 }
+# Permanent, keyboard-first entry points for secure screens and NVDA conflict diagnosis.
+# These are actions, not staged checkboxes; the existing menu action protocol closes Settings
+# without silently applying pending drafts, so consent occurs in the dedicated dialog.
+function Add-SettingsAction($flow, $label, $action) {
+    $button = New-Object Windows.Forms.Button
+    $button.Text = $label
+    $button.AccessibleName = $label.Replace('&', '').TrimEnd('.')
+    $button.Tag = $action
+    $button.AutoSize = $true
+    $button.TabIndex = $flow.Controls.Count
+    $button.Add_Click({
+        param($sender, $e)
+        [Console]::WriteLine((ConvertTo-Json -InputObject @{ action = [string] $sender.Tag } -Compress))
+        [Console]::Out.Flush()
+        $f.Close()
+    })
+    $flow.Controls.Add($button)
+}
 foreach ($cat in $d.categories) {
     $flow = New-Page $cat.name
+    if ($cat.name -eq 'General') {
+        Add-SettingsAction $flow 'Windows &permission screens...' 'secure_screens'
+        Add-SettingsAction $flow '&NVDA automatic restart diagnosis and repair...' 'nvda_restart_repair'
+    }
     if ($cat.name -eq 'Speech') {
         $synth = Add-Combo $flow '&Synthesizer' $d.drivers.label $d.synth
         $voice = Add-Combo $flow '&Voice' @('Default') 'Default'
@@ -411,8 +433,10 @@ if ($d.selftest) {
             $page = $pages[[string] $list.SelectedItem]
             $boxes = @($page.Controls[0].Controls | Where-Object { $_ -is [Windows.Forms.CheckBox] } |
                        ForEach-Object { @{ name = $_.AccessibleName; text = $_.Text; checked = $_.Checked } })
+            $actions = @($page.Controls[0].Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Tag } |
+                         ForEach-Object { @{ name = $_.AccessibleName; action = [string] $_.Tag; enabled = $_.Enabled } })
             $report += @{ category = [string] $list.SelectedItem; visible = $page.Visible; group = $page.Text;
-                          checks = $boxes; controls = $page.Controls[0].Controls.Count;
+                          actions = $actions; checks = $boxes; controls = $page.Controls[0].Controls.Count;
                           progress_mode = $(if ($list.SelectedItem -eq "Object presentation") { [string]$progressMode.SelectedItem } else { $null }) }
         }
         [Console]::WriteLine((ConvertTo-Json -InputObject @{ selftest = $report; menu = $menuRecords } -Depth 6 -Compress))
