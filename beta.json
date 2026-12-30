@@ -1,6 +1,6 @@
 {
-  "version": "0.57.47",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.47/KasaSetup-0.57.47-x64.exe",
-  "sha256": "6d3900edf190904311ffa6dabf5701fe4df7ddc9c565931b822a7a72a248b892",
-  "notes": "Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy automatic restart after administrator prompts. Kasa never closes NVDA, changes its sign-in or secure-screen preferences, or weakens Windows permission prompts."
+  "version": "0.57.48",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.48/KasaSetup-0.57.48-x64.exe",
+  "sha256": "9b79870893a01ca01cb6412d880b7532e578e8046af9f7acfc6874e5c9ec6f83",
+  "notes": "Kasa setup and interactive updates now detect NVDA's legacy automatic-start setting and offer the one-time, reversible compatibility repair only when applicable. Declining leaves Windows and NVDA untouched, and unattended installation remains noninteractive."
 }
