@@ -1,6 +1,6 @@
 {
-  "version": "0.57.43",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.43/KasaSetup-0.57.43-x64.exe",
-  "sha256": "cb1dc4e2da6816866b43e5122bec5b80b47e3f3f0b7164d4c74a9ef6d24ffdf0",
-  "notes": "Picture reading from File Explorer requires one unambiguous selection, so Kasa no longer guesses which file to describe or recognize. Each conversion has its own temporary output and respects image size limits. Picture-to-Word export preserves supplementary Unicode characters."
+  "version": "0.57.44",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.44/KasaSetup-0.57.44-x64.exe",
+  "sha256": "194dabaf7cb3117bef067c949f3f141013ceef290858c1bd4b7b5808d2a2855a",
+  "notes": "Kasa removes obsolete announcements from typing-held speech and notification summaries when a chat, page or other source is retired. Other sources remain eligible to speak, identical messages from different conversations remain distinct, and cancelled or overflowed notices no longer remain marked as pending."
 }
