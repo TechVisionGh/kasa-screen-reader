@@ -1149,3 +1149,7 @@ Kasa keeps only the latest pending voice, volume and boost changes when a speech
 ## 0.57.38 (30 December 2026)
 
 Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released.
+
+## 0.57.39 (30 December 2026)
+
+Kasa Browser continues to recover names for focused controls even when a large page fills its automatic label pool, including when a tooltip arrives or changes after focus. Website-provided names and protected fields are preserved.

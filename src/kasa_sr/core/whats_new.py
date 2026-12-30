@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.39": "Kasa Browser continues to recover names for focused controls even when a large page fills its automatic label pool, including when a tooltip arrives or changes after focus. Website-provided names and protected fields are preserved.",
     "0.57.38": "Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released.",
     "0.57.37": "Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume.",
     "0.57.36": "New Windows installations choose Eloquent (Eloquence) with Reed and wait for the bundled engine to initialize. Existing voice preferences are retained. Speech settings show Eloquent even if its files are missing, explain how to repair the installation, and keep the current voice. Clean-install checks verify the actual bundled synthesizer.",
