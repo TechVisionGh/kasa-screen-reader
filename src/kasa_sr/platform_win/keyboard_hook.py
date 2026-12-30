@@ -49,6 +49,17 @@ NUMPAD_NAV = {0x24: "Numpad7", 0x26: "Numpad8", 0x21: "Numpad9", 0x25: "Numpad4"
 _KEY_NAMES.update({0x0C: "Numpad5"})
 
 
+def _physical_key(vk: int, extended: bool) -> int:
+    """Distinguish main-keyboard keys from their number-pad counterparts.
+
+    Windows reuses the same VK for Num Lock-off navigation and for both Enter
+    keys. Track the origin of down/up events independently so a consumed
+    number-pad key never steals or releases a native main-keyboard key.
+    """
+    pad = (vk == VK_RETURN and extended) or (vk in NUMPAD_NAV and not extended)
+    return vk | 0x100 if pad else vk
+
+
 def is_numpad_gesture(gesture: str) -> bool:
     """A number pad key, with or without Shift or Ctrl (with the Kasa key it is a Kasa chord instead)."""
     return gesture.split("+")[-1].startswith("numpad") and not gesture.startswith("kasa+")
@@ -169,44 +180,45 @@ class ChordTracker:
                injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Route the key normally; expose optional feedback separately from the action."""
         self.command_feedback = None
+        physical = _physical_key(vk, extended)
         if not injected:
-            if vk in self._retired_commands:
+            if physical in self._retired_commands:
                 if not down:
-                    self._retired_commands.discard(vk)
-                    self._swallowed_down.discard(vk)
-                    self._app_swallowed_down.discard(vk)
+                    self._retired_commands.discard(physical)
+                    self._swallowed_down.discard(physical)
+                    self._app_swallowed_down.discard(physical)
                 return True, None, None
             # A formerly native Caps Lock/Insert must finish its original key
             # press even if it becomes the Kasa modifier during that press.
-            if vk in self._native_modifier_down and vk in self.kasa_vks:
+            if physical in self._native_modifier_down and vk in self.kasa_vks:
                 if not down:
-                    self._native_modifier_down.discard(vk)
+                    self._native_modifier_down.discard(physical)
                 return False, None, None
             if not down:
-                self._native_modifier_down.discard(vk)
+                self._native_modifier_down.discard(physical)
             if self.standby():
                 # Finish consumed presses without running any old commands.
-                if vk in self._swallowed_down or vk in self._kasa_pressed or vk in self._retired_kasa:
+                if physical in self._swallowed_down or physical in self._kasa_pressed or physical in self._retired_kasa:
                     if not down:
-                        self._swallowed_down.discard(vk)
-                        self._app_swallowed_down.discard(vk)
-                        self._kasa_pressed.discard(vk)
-                        self._retired_kasa.discard(vk)
+                        self._swallowed_down.discard(physical)
+                        self._app_swallowed_down.discard(physical)
+                        self._kasa_pressed.discard(physical)
+                        self._retired_kasa.discard(physical)
                         if self.kasa_down == vk:
-                            self.kasa_down = None
+                            self.kasa_down = next(iter(self._kasa_pressed)) & 0xFF if self._kasa_pressed else None
                     return True, None, None
                 if down and vk in KASA_KEY_CHOICES.values():
-                    self._native_modifier_down.add(vk)
+                    self._native_modifier_down.add(physical)
                 return False, None, None
         repeat_escape = self._escape_down
         if not injected and vk == VK_ESCAPE:
             self._escape_down = down
         help_on = self.help_mode()
         passthrough = self.pass_through_armed()
-        was_swallowed = not injected and down and vk in self._swallowed_down
+        was_swallowed = not injected and down and physical in self._swallowed_down
         result = self._route_key(vk, down, injected, now, extended, from_kasa, injected_mods)
         if not injected and down and not result[0] and vk in KASA_KEY_CHOICES.values():
-            self._native_modifier_down.add(vk)
+            self._native_modifier_down.add(physical)
         if was_swallowed and (not result[0] or result[1] == "restart:shortcut"):
             # A physical key whose original press was consumed must remain consumed
             # until release. Otherwise focus/mode changes leak an unmatched native press.
@@ -237,43 +249,44 @@ class ChordTracker:
                    injected_mods: frozenset = frozenset()) -> Tuple[bool, Optional[str], Optional[str]]:
         """Return (swallow, gesture, action). gesture -> InputManager; action -> runtime built-ins."""
         now = time.monotonic() if now is None else now
+        physical = _physical_key(vk, extended)
         if injected:
             return False, None, self._injected_action(vk, down, from_kasa, injected_mods)
 
         # Held keys retired by a profile change remain swallowed until physical release.
-        if vk in self._retired_kasa:
+        if physical in self._retired_kasa:
             if not down:
-                self._retired_kasa.discard(vk)
+                self._retired_kasa.discard(physical)
             return True, None, None
 
         # Kasa modifier keys may overlap. Keep the remaining physical key active,
         # and never interpret an overlap or an autorepeat as a double tap.
         if vk in self.kasa_vks:
             if down:
-                if vk in self._kasa_pressed:
+                if physical in self._kasa_pressed:
                     return True, None, None
-                self._kasa_pressed.add(vk)
+                self._kasa_pressed.add(physical)
                 if self.kasa_down is None:
                     self.kasa_down, self.kasa_used = vk, False
-                    last_vk, released_at = self._last_tap
+                    last_physical, released_at = self._last_tap
                     window = self.CAPS_DOUBLE_TAP_S if vk == VK_CAPITAL else self.DOUBLE_TAP_S
-                    self._kasa_second_tap = last_vk == vk and 0 <= now - released_at <= window
+                    self._kasa_second_tap = last_physical == physical and 0 <= now - released_at <= window
                     self._last_tap = (None, 0.0)
                 else:
                     self.kasa_used = True
                     self._kasa_second_tap = False
                 return True, None, None
-            was_pressed = vk in self._kasa_pressed
-            self._kasa_pressed.discard(vk)
+            was_pressed = physical in self._kasa_pressed
+            self._kasa_pressed.discard(physical)
             if not was_pressed:
                 return False, None, None
             if self.kasa_down == vk:
-                self.kasa_down = next(iter(self._kasa_pressed), None)
+                self.kasa_down = next(iter(self._kasa_pressed)) & 0xFF if self._kasa_pressed else None
             if not self._kasa_pressed and not self.kasa_used:
                 if self._kasa_second_tap:
                     self._last_tap = (None, 0.0)
                     return True, None, ("toggle_capslock" if vk == VK_CAPITAL else "send_insert")
-                self._last_tap = (vk, now)
+                self._last_tap = (physical, now)
             return True, None, None
 
         if down:
@@ -319,9 +332,9 @@ class ChordTracker:
 
         # Key up: read lock keys after Windows has processed the physical key press.
         if not down:
-            if vk in self._swallowed_down:
-                self._swallowed_down.discard(vk)
-                self._app_swallowed_down.discard(vk)
+            if physical in self._swallowed_down:
+                self._swallowed_down.discard(physical)
+                self._app_swallowed_down.discard(physical)
                 return True, None, None
             if vk in LOCK_KEY_NAMES:
                 return False, None, f"lock_state:{vk}"
@@ -334,19 +347,19 @@ class ChordTracker:
             # Only the foreground REAPER dialog can reserve its explicit bookmark chords.
             if (vk == VK_TAB and self.mods in (set(), {"Ctrl"}) and self.kasa_down is None
                     and not self.pass_through_armed() and not self.help_mode() and not self.layer_pending()):
-                if vk in self._app_swallowed_down:
+                if physical in self._app_swallowed_down:
                     return True, None, None
                 app_command = self.app_intercept("ctrl+win+tab" if "Ctrl" in self.mods else "win+tab")
                 if app_command:
-                    self._swallowed_down.add(vk)
-                    self._app_swallowed_down.add(vk)
+                    self._swallowed_down.add(physical)
+                    self._app_swallowed_down.add(physical)
                     self.mask_menu = True
                     return True, app_command, None
             if (vk in (0x21, 0x22, 0x26, 0x28) and self.mods == {"Ctrl", "Alt"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
                 gesture = "ctrl+alt+win+" + ("pageup" if vk in (0x21, 0x26) else "pagedown")
                 if self.is_bound(gesture):
-                    self._swallowed_down.add(vk)
+                    self._swallowed_down.add(physical)
                     self.mask_menu = True
                     return True, gesture, None
             contextual = ((vk == 0x4B and self.mods in ({"Ctrl"}, {"Alt"}))
@@ -357,9 +370,9 @@ class ChordTracker:
                     and not self.pass_through_armed() and not self.layer_pending() and not self.help_mode()):
                 special = self.intercept(vk, self.mods | {"Win"})
                 if special:
-                    if vk in self._swallowed_down and not special.startswith("browse:table_move_"):
+                    if physical in self._swallowed_down and not special.startswith("browse:table_move_"):
                         return True, None, None
-                    self._swallowed_down.add(vk)
+                    self._swallowed_down.add(physical)
                     self.mask_menu = True
                     return True, special, None
             if (vk == 0x58 and not self.mods and self.kasa_down is not None
@@ -368,16 +381,16 @@ class ChordTracker:
                 gesture = "kasa+win+x"
                 if self.is_bound(gesture):
                     self.kasa_used = True
-                    self._swallowed_down.add(vk)
+                    self._swallowed_down.add(physical)
                     self.mask_menu = True
                     return True, gesture, None
             if (vk in (0x38, 0x39) and self.mods == {"Ctrl"} and self.kasa_down is None
                     and not self.pass_through_armed() and not self.layer_pending()):
                 gesture = "ctrl+win+" + chr(vk)
                 if self.is_bound(gesture):
-                    if vk in self._swallowed_down:
+                    if physical in self._swallowed_down:
                         return True, None, None
-                    self._swallowed_down.add(vk)
+                    self._swallowed_down.add(physical)
                     self.mask_menu = True
                     return True, gesture, None
             return False, None, None
@@ -399,46 +412,46 @@ class ChordTracker:
 
         if gesture in {"kasa+f12", "kasa+numpadslash", "kasa+numpadstar", "shift+numpadslash", "shift+numpadstar",
                        "kasa+ctrl+numpadslash", "kasa+ctrl+[", "kasa+ctrl+]", "kasa+ctrl+8",
-                       "shift+numpadplus", "kasa+shift+;"} and vk in self._swallowed_down:
+                       "shift+numpadplus", "kasa+shift+;"} and physical in self._swallowed_down:
             return True, None, None  # holding the clock or mouse lock key must not trigger repeated commands
         if self.pass_through_armed():
             return False, gesture, None  # InputManager clears the flag and the key reaches the app
-        if vk in self._app_swallowed_down:
+        if physical in self._app_swallowed_down:
             return True, None, None
         if not self.help_mode() and not self.layer_pending():
             app_command = self.app_intercept(gesture)
             if app_command:
-                self._swallowed_down.add(vk)
-                self._app_swallowed_down.add(vk)
+                self._swallowed_down.add(physical)
+                self._app_swallowed_down.add(physical)
                 self.mask_menu = "Alt" in mods
                 return True, app_command, None
         if (self.layer_capture(gesture) if self.layer_capture is not None else self.layer_pending()):
             # The next key of a layered command (J after Insert+Space): Kasa's, never the program's.
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             return True, gesture, None
         # With Num Lock on, the number pad types digits: those stay digits (Kasa+digit is still a Kasa chord).
         typed_digit = 0x60 <= vk <= 0x69 or vk == 0x6E
         if is_numpad_gesture(gesture) and not typed_digit and self.is_bound(gesture) and self.numpad_free():
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             self.mask_menu = "Alt" in mods
             return True, gesture, None
         # Classic rate adjustments have a documented modifier-only chord; no Kasa key is required.
         if gesture in ("ctrl+alt+pageup", "ctrl+alt+pagedown", "alt+delete") and self.is_bound(gesture):
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             self.mask_menu = True
             return True, gesture, None
         if self.help_mode() or ("Kasa" in mods and self.is_bound(gesture)):
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             self.mask_menu = "Alt" in mods
             return True, gesture, None
         if "Kasa" in mods:
             # Unbound Kasa chord: swallow so stray chords never type into the app.
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             self.mask_menu = "Alt" in mods
             return True, gesture, None
         special = self.intercept(vk, mods)
         if special:
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             self.mask_menu = "Alt" in mods
             return True, special, None
         # Browse mode: navigation keys move Kasa's browse cursor and never reach the page.
@@ -448,13 +461,13 @@ class ChordTracker:
                       0x24: "home", 0x23: "end", VK_SPACE: "space", VK_RETURN: "enter", VK_ESCAPE: "escape"}
             command = simple.get(vk) or (chr(vk) if 0x31 <= vk <= 0x39 else None)
             if command:
-                self._swallowed_down.add(vk)
+                self._swallowed_down.add(physical)
                 return True, "browse:" + command, None
         if current_mode in ("ocr", "elements", "explore", "pick") and vk == VK_ESCAPE and not mods:
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             return True, "browse:escape", None
         if current_mode == "browse" and mods == {"Ctrl", "Alt"} and vk in (0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x21, 0x22):
-            self._swallowed_down.add(vk)  # table navigation, like NVDA (Home, End, Page Up, Page Down: the edges)
+            self._swallowed_down.add(physical)  # table navigation, like NVDA (Home, End, Page Up, Page Down: the edges)
             return True, "browse:cell_" + {0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x24: "home",
                                            0x23: "end", 0x21: "pageup", 0x22: "pagedown"}[vk], None
         if current_mode in ("browse", "ocr", "elements", "explore", "pick") and "Alt" not in mods:
@@ -466,10 +479,10 @@ class ChordTracker:
             if g == "browse:select_all" and current_mode not in ("browse", "ocr"):
                 g = None
             if g:
-                self._swallowed_down.add(vk)
+                self._swallowed_down.add(physical)
                 return True, g, None
         elif current_mode == "focus" and vk == VK_ESCAPE and not mods:
-            self._swallowed_down.add(vk)
+            self._swallowed_down.add(physical)
             return True, "browse:escape", None
         # Observe only native presses after all Kasa consumption/help rules.
         observed = self.native_observer(gesture) if current_mode in ("app", "focus", "focus_locked") else None

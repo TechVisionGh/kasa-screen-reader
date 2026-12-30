@@ -1145,3 +1145,7 @@ New Windows installations choose Eloquent (Eloquence) with Reed and wait for the
 ## 0.57.37 (30 December 2026)
 
 Kasa keeps only the latest pending voice, volume and boost changes when a speech driver is busy. Closing or replacing a driver clears its retired commands and callbacks, while preserving ordered speech, pause and resume.
+
+## 0.57.38 (30 December 2026)
+
+Kasa distinguishes navigation keys and Enter on the main keyboard from their number-pad counterparts. A held or retired number-pad shortcut cannot swallow the matching main key, and overlapping Insert modifiers remain active until the last one is released.
