@@ -9,6 +9,8 @@ python -c "import wave; w=wave.open('build/setup-sounds/kasa-exit.wav','wb'); w.
 if ($LASTEXITCODE -ne 0) { throw 'Could not create installer test tone' }
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup not found' }
+python scripts/generate_nvda_setup_include.py
+if ($LASTEXITCODE -ne 0) { throw 'Could not generate shared NVDA compatibility repair' }
 & $iscc /DMyAppVersion=0.0.0 /DMyArch=x64 installer/kasa_sr.iss
 if ($LASTEXITCODE -ne 0) { throw 'Installer script failed to compile' }
 $root = Join-Path $env:RUNNER_TEMP ("kasa-focus-" + [Guid]::NewGuid().ToString("N"))
@@ -17,8 +19,8 @@ New-Item -ItemType Directory -Path $root | Out-Null
 $smokeArgs = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /TASKS= /KASAFOCUSSELFTEST /DIR="{0}" /LOG="{1}"' -f (Join-Path $root 'program'), $log
 $test = Start-Process -FilePath 'dist/KasaSetup-0.0.0-x64.exe' -ArgumentList $smokeArgs -Wait -PassThru
 $report = Get-Content -LiteralPath $log -Raw
-if ($test.ExitCode -ne 0 -or $report -notmatch 'Kasa installer focus self-test passed[.]') {
+if ($test.ExitCode -ne 0 -or $report -notmatch 'Kasa installer focus self-test passed[.]' -or $report -notmatch 'Kasa NVDA compatibility offer self-test passed[.]') {
   Write-Host $report
   throw "Installer native control smoke failed: $($test.ExitCode)"
 }
-Write-Host 'Native installer control descriptions passed.'
+Write-Host 'Native installer control descriptions and NVDA compatibility offer passed.'

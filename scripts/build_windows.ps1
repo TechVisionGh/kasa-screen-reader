@@ -238,6 +238,8 @@ if (-not $SkipInstaller) {
     if ($Iscc) {
         & $py -c "from pathlib import Path; from kasa_sr.speech.earcons import ensure_sound; folder=Path('build/setup-sounds'); ensure_sound(folder, 'exit').replace(folder/'kasa-exit.wav')"
         if ($LASTEXITCODE -ne 0) { throw "Could not generate the installer shutdown tone." }
+        python scripts/generate_nvda_setup_include.py
+        if ($LASTEXITCODE -ne 0) { throw "Could not generate shared NVDA compatibility repair." }
         & $Iscc /DMyAppVersion=$Version /DMyArch=$Arch "installer\kasa_sr.iss"
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
         & $py scripts/check_package_size.py installer "dist/KasaSetup-$Version-$Arch.exe"
@@ -261,6 +263,9 @@ if (-not $SkipInstaller) {
                 }
                 if ((Get-Content -LiteralPath $freshLog -Raw) -notmatch 'Kasa installer focus self-test passed[.]') {
                     throw "Installer did not pass the real native setup control speech self-test."
+                }
+                if ((Get-Content -LiteralPath $freshLog -Raw) -notmatch 'Kasa NVDA compatibility offer self-test passed[.]') {
+                    throw "Installer did not pass the real NVDA compatibility offer self-test."
                 }
                 $config = Join-Path $profile "KasaScreenReader\settings.json"
                 if (Test-Path -LiteralPath $config) { throw "Fresh voice smoke test unexpectedly has saved settings." }

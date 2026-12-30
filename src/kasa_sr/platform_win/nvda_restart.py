@@ -75,8 +75,8 @@ def repair_script(*, restore: bool = False) -> str:
     """Fixed, non-interactive elevated script. Back up the exact original value before writing.
 
     The caller asks for permission. Do not overwrite an unknown policy or a
-    third-party change. Both repair and restore are deliberately separate from
-    setup, UAC hooks and automatic updates.
+    third-party change. The installer embeds this same repair at build time and
+    calls it only after explicit consent; neither startup nor UAC hooks write it.
     """
     action = "$true" if restore else "$false"
     return rf"""$ErrorActionPreference = 'Stop'
