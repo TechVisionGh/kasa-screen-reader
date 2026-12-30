@@ -1177,3 +1177,7 @@ Kasa removes obsolete announcements from typing-held speech and notification sum
 ## 0.57.45 (30 December 2026)
 
 Kasa setup now announces focused buttons, keyboard-profile choices, task states, installation folders and its Browse dialog using Windows speech, including in the elevated installer. Legacy Kasa accessibility-start signalling is removed, and setup logs Windows reader-start preferences without changing them.
+
+## 0.57.46 (30 December 2026)
+
+Kasa browse mode keeps separate website links, login options, buttons and other controls on individually navigable lines, even when a site displays them horizontally. Genuine inline links can still be read with their surrounding text, and Enter targets only the single control on the selected line.

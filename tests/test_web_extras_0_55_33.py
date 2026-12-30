@@ -112,7 +112,7 @@ class WebTools(unittest.TestCase):
         group_lines(items, 100, "text")
         self.assertEqual([i.line for i in items], [1, 2, 3, 4])
         group_lines(items, 100, "controls")
-        self.assertEqual(len({i.line for i in items}), 1)
+        self.assertEqual([i.line for i in items], [1, 1, 2, 3])
         group_lines(items[:1] + items[3:], 100, "off")
         self.assertNotEqual(items[0].line, items[3].line)
 

@@ -182,12 +182,12 @@ class BrowseBuffer:
         return start, end
 
     def line_action_item(self) -> Optional[BrowseItem]:
-        """What Enter presses: the item you are on, or, on a line of text with one link or button in it, that one."""
+        """Enter targets the current control or the single action on an inline text/label line."""
         item = self.current
-        if item is None or item.kind != TEXT:
+        if item is None or item.kind != TEXT or _line_action(item):
             return item
         start, end = self.line_bounds(self.index)
-        actions = [it for it in self.items[start:end + 1] if it.kind in (LINK, BUTTON)]
+        actions = [it for it in self.items[start:end + 1] if _line_action(it)]
         return actions[0] if len(actions) == 1 else item
 
     # ----------------------------------------------------------- movement
@@ -549,33 +549,55 @@ def drop_sponsored(items: List[BrowseItem], posts) -> int:
     return len(ads)
 
 
-#: JAWS's smart navigation (Insert+X): "off" one element per line; "text" text and links on one row read together
-#: (as NVDA forms lines, Kasa's default); "controls" buttons and fields on the same row join that line too.
+#: Smart navigation keeps a single inline action with genuinely adjacent prose or a label.
+#: Even the optional controls mode never combines two independent actions into one arrow-key stop.
 SMART_NAV_MODES = ("text", "controls", "off")
 SMART_NAV_WORDS = {"off": "Smart navigation off: one element per line.",
-                   "text": "Smart navigation: text and links on the same row are read as one line.",
-                   "controls": "Smart navigation with controls: buttons and fields on the same row join the line too."}
+                   "text": "Smart navigation: inline text and its link together, separate links on their own lines.",
+                   "controls": "Smart navigation with controls: nearby labels and their control together, one control per line."}
 SMART_NAV = {"mode": "text"}
+
+_LINE_ACTION_KINDS = FORM_FIELD_KINDS | {LINK}
+_LINE_STARTS = CONTAINER_KINDS - {"mouse over"}
+
+
+def _line_action(item: BrowseItem) -> bool:
+    # Some providers expose clickable custom elements as text instead of a link/button.
+    return item.kind in _LINE_ACTION_KINDS or "clickable" in item.starts
+
+
+def _standalone(item: BrowseItem) -> bool:
+    # Never group protected fields, cells, math or text which is itself a custom action.
+    return (item.protected or item.cell is not None or "math" in item.starts
+            or (item.kind == TEXT and _line_action(item)))
 
 
 def group_lines(items: List[BrowseItem], line_length: int = 100, mode: Optional[str] = None) -> None:
-    """Number the lines of a page as NVDA forms them: text and the links inside it that sit on the same row of
-    the page make one line ("Read the docs at example.com link for more"), up to ``line_length`` characters.
-    Headings, buttons, fields, list items and table cells stay lines of their own. Items without a position on
-    screen are never joined."""
+    """Build reading lines without using visual row alignment as proof of one semantic line.
+
+    Allow adjacent text and a single inline link (or one labelled control in explicit controls mode).
+    Never skip separate controls just because CSS places them on the same row. Honour new blocks,
+    table cells, protected fields, horizontal whitespace and the requested length. No tree calls.
+    """
     mode = mode or SMART_NAV.get("mode", "text")
     inline = INLINE_KINDS + tuple(FORM_FIELD_KINDS) if mode == "controls" else INLINE_KINDS
-    line, length, prev = 0, 0, None
+    line, length, prev, has_action = 0, 0, None, False
     for item in items:
+        action = _line_action(item)
+        spoken_length = len(item.speech())
         joins = (mode != "off" and prev is not None and item.kind in inline and prev.kind in inline
-                 and item.cell is None
-                 and _same_row(prev.rect, item.rect)
-                 and (line_length <= 0 or length + 1 + len(item.speech()) <= line_length))
+                 and not _standalone(prev) and not _standalone(item)
+                 and not _LINE_STARTS.intersection(item.starts)
+                 and not (has_action and action)
+                 and _adjacent_on_row(prev.rect, item.rect)
+                 and (line_length <= 0 or length + 1 + spoken_length <= line_length))
         if joins:
-            length += 1 + len(item.speech())
+            length += 1 + spoken_length
+            has_action = has_action or action
         else:
             line += 1
-            length = len(item.speech())
+            length = spoken_length
+            has_action = action
         item.line = line
         prev = item
 
@@ -585,6 +607,16 @@ def _same_row(a, b) -> bool:
         return False
     overlap = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
     return overlap >= 0.5 * min(a[3], b[3])
+
+
+def _adjacent_on_row(a, b) -> bool:
+    if not _same_row(a, b) or a[2] <= 0 or b[2] <= 0:
+        return False
+    # Measure the horizontal gap in either reading direction. A small overlap from
+    # font metrics is fine; coincident/contained boxes and widely spaced columns are not.
+    gap = max(a[0], b[0]) - min(a[0] + a[2], b[0] + b[2])
+    limit = max(6.0, min(32.0, 1.5 * min(a[3], b[3])))
+    return -2.0 <= gap <= limit
 
 
 def hint_for(item: BrowseItem) -> str:
