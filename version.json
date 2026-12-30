@@ -1,6 +1,6 @@
 {
-  "version": "0.57.44",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.44/KasaSetup-0.57.44-x64.exe",
-  "sha256": "194dabaf7cb3117bef067c949f3f141013ceef290858c1bd4b7b5808d2a2855a",
-  "notes": "Kasa removes obsolete announcements from typing-held speech and notification summaries when a chat, page or other source is retired. Other sources remain eligible to speak, identical messages from different conversations remain distinct, and cancelled or overflowed notices no longer remain marked as pending."
+  "version": "0.57.48",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.48/KasaSetup-0.57.48-x64.exe",
+  "sha256": "9b79870893a01ca01cb6412d880b7532e578e8046af9f7acfc6874e5c9ec6f83",
+  "notes": "Kasa setup and interactive updates now detect NVDA's legacy automatic-start setting and offer the one-time, reversible compatibility repair only when applicable. Declining leaves Windows and NVDA untouched, and unattended installation remains noninteractive."
 }
