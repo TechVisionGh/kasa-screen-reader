@@ -253,11 +253,14 @@ if (-not $SkipInstaller) {
                 # Test a truly fresh install: no executable, no settings and no NVDA profile.
                 $env:APPDATA = $profile
                 $freshLog = Join-Path $smokeRoot "fresh-installer.log"
-                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /NOICONS /TASKS= /KASAVOICE="Microsoft" /KASARATE=2 /KASAVOLUME=80 /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $freshLog
+                $smokeArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KASAQUIETCHIME /KASAFOCUSSELFTEST /NOICONS /TASKS= /KASAVOICE="Microsoft" /KASARATE=2 /KASAVOLUME=80 /DIR="{0}" /LOG="{1}"' -f $updateSmoke, $freshLog
                 $smoke = Start-Process -FilePath "dist/KasaSetup-$Version-$Arch.exe" -ArgumentList $smokeArgs -Wait -PassThru
                 if ($smoke.ExitCode -ne 0) { throw "Fresh installer test returned $($smoke.ExitCode)." }
                 if ((Get-Content -LiteralPath $freshLog -Raw) -notmatch 'Kasa installation progress: 100 percent') {
                     throw "Fresh installer did not complete its real installation progress."
+                }
+                if ((Get-Content -LiteralPath $freshLog -Raw) -notmatch 'Kasa installer focus self-test passed[.]') {
+                    throw "Installer did not pass the real native setup control speech self-test."
                 }
                 $config = Join-Path $profile "KasaScreenReader\settings.json"
                 if (Test-Path -LiteralPath $config) { throw "Fresh voice smoke test unexpectedly has saved settings." }

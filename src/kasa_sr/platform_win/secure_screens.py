@@ -78,22 +78,6 @@ def clear_start_flag() -> None:  # pragma: no cover - Windows only
         pass
 
 
-def _old_notify(signal: int) -> None:  # pragma: no cover - kept for reference, never called
-    if not is_registered():
-        return
-    import winreg
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\AccessibilityTemp") as k:
-        winreg.SetValueEx(k, KEY_NAME, 0, winreg.REG_DWORD, int(signal))
-    u32 = ctypes.windll.user32
-    held = [vk for vk in (0x10, 0x11, 0x12) if u32.GetAsyncKeyState(vk) & 0x8000]
-    for vk in held:
-        u32.keybd_event(vk, 0, 2, 0)  # never Windows+Shift+U by accident
-    for vk, flags in ((0x5B, 0), (0x55, 0), (0x55, 2), (0x5B, 2)):
-        u32.keybd_event(vk, 0, flags, 0)
-    for vk in held:
-        u32.keybd_event(vk, 0, 0, 0)
-
-
 def run_elevated(script: str, timeout: float = 300) -> bool:  # pragma: no cover - Windows only
     """Run a PowerShell script with administrator rights (Windows asks first). True when it finished without error."""
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")

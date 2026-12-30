@@ -28,9 +28,25 @@ jobs:
           python -m kasa_sr --list-voices
           python -m kasa_sr --diag
 
+  # Compile the real installer script in parallel with Python tests using a disposable
+  # current-user payload. This catches Pascal/native-control regressions before packaging.
+  installer-script-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Compile and test installer control speech
+        shell: pwsh
+        run: |
+          ./scripts/test_installer_focus.ps1
+
   build-windows-exe:
     runs-on: windows-latest
-    needs: test-cross-platform
+    needs: [test-cross-platform, installer-script-smoke]
     env:
       # Code signing through SignPath Foundation (docs/CODE_SIGNING_POLICY.md). Until the project is approved and
       # the token is added under Settings, Secrets and variables, Actions, installers are built unsigned.
