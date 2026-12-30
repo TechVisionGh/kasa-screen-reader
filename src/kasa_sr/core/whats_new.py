@@ -2,6 +2,7 @@
 plain sentences: it is heard, not read."""
 
 WHATS_NEW = {
+    "0.57.43": "Picture reading from File Explorer requires one unambiguous selection, so Kasa no longer guesses which file to describe or recognize. Each conversion has its own temporary output and respects image size limits. Picture-to-Word export preserves supplementary Unicode characters.",
     "0.57.42": "Kasa distinguishes a missing battery from an unknown Windows battery reading, avoids stale charger announcements when a battery is removed, and reports known AC power accurately. Unplugging a laptop that started on the charger at low battery now warns you about the low charge without repeating alerts.",
     "0.57.41": "Office feedback verifies the original worksheet, slide or form before reporting formatting or filter state, and avoids false undo confirmations after selection changes. Excel recognizes double underlines and announces changes between underline styles without repeating toggle feedback.",
     "0.57.40": "The pass-next-key command in Classic, Navigator and Standard now takes effect immediately, even when speech or command processing is busy. Only the next physical keystroke or chord passes to the application; its held key repeats and release stay native.",
