@@ -69,6 +69,9 @@ class UtteranceRecord:
     notice_source: str = field(default="", compare=False, repr=False)
     conversation: str = field(default="", compare=False, repr=False)
     reheld: int = field(default=0, compare=False, repr=False)
+    # A synthetic notice summary retains the original source ownership so
+    # a retired page/chat cannot be spoken indirectly through its summary.
+    summary_members: tuple[UtteranceRecord, ...] = field(default=(), compare=False, repr=False)
     #: Spoken with heard-progress (Eloquence marks each sentence); ``heard`` = sentences heard so far.
     progress: bool = field(default=False, compare=False, repr=False)
     heard: int = field(default=0, compare=False, repr=False)
@@ -325,13 +328,26 @@ class SpeechEngine:
             line += f"; speech stopped {spread(stop)} after the stop ({len(stop)} stops)"
         return line
 
+    MAX_HELD_NOTICES = 20
+
     def _hold(self, rec: UtteranceRecord) -> None:  # caller holds the lock
-        if any(r.original_text == rec.original_text for r in self._typing_held):
+        if any(r is rec for r in self._typing_held):
+            return
+        # Identical text in different chats/apps is not the same notice.
+        key = lambda r: (r.app_name, r.notice_source, r.conversation, r.priority, r.original_text)
+        if not rec.summary_members and any(not r.summary_members and key(r) == key(rec)
+                                          for r in self._typing_held):
             rec.status = UtteranceStatus.INTERRUPTED
+            self._completion_changed.notify_all()
             return
         rec.status = UtteranceStatus.DEFERRED
         self._typing_held.append(rec)
-        del self._typing_held[:-20]
+        overflow = self._typing_held[:-self.MAX_HELD_NOTICES]
+        for old in overflow:
+            old.status = UtteranceStatus.HELD_FOR_REVIEW
+        del self._typing_held[:-self.MAX_HELD_NOTICES]
+        if overflow:
+            self._completion_changed.notify_all()
         self._count("held")
         self._schedule_release()
 
@@ -390,14 +406,13 @@ class SpeechEngine:
                 for rec in notices:
                     rec.status = UtteranceStatus.HELD_FOR_REVIEW
                     fresh.remove(rec)
-                summary = self._record(self._normalize(self.notice_summary(notices), ""),
-                                       SpeechPriority.DIRECT_REQUEST, UtteranceStatus.DEFERRED, "")
-                summary.pitch_delta = notices[-1].pitch_delta
-                summary.hold_while_typing = True
-                if any(r.notice_source for r in notices):
-                    summary.notice_source = "summary"
+                # A summary that was itself reheld remains a collection of
+                # original notices, not one extra anonymous notification.
+                members = sorted((m for r in notices for m in (r.summary_members or (r,))),
+                                 key=lambda r: r.utterance_id)[-self.MAX_HELD_NOTICES:]
+                summary = self._new_notice_summary(members)
                 fresh.insert(0, summary)
-                self._count("summarized", len(notices))
+                self._count("summarized", len(members))
             for rec in fresh:
                 self._count("released")
                 rec.status = UtteranceStatus.DEFERRED
@@ -405,6 +420,7 @@ class SpeechEngine:
                     self._start_record(rec)
                 else:
                     self._enqueue_deferred(rec)
+            self._completion_changed.notify_all()
             report = self._typing_report_locked()
         if report and self.on_typing_report is not None:
             try:
@@ -420,6 +436,22 @@ class SpeechEngine:
     #: Held notices at once that become one summary (0: never). 3 by default; 2 with the "summarize" policy.
     summarize_at: int = 3
     summary_hint: str = "Kasa plus Shift plus N for all of them."
+
+    def _set_notice_summary(self, rec: UtteranceRecord, members: Sequence[UtteranceRecord],
+                            norm: Optional[NormalizedSpeech] = None) -> None:
+        rec.summary_members = tuple(members)
+        if norm is None:
+            norm = self._normalize(self.notice_summary(members), "")
+        rec.original_text, rec.spoken_text = norm.original_text, norm.spoken_text
+        rec.pitch_delta = members[-1].pitch_delta
+        rec.hold_while_typing = True
+        rec.notice_source = "summary" if any(r.notice_source for r in members) else ""
+
+    def _new_notice_summary(self, members: Sequence[UtteranceRecord]) -> UtteranceRecord:
+        norm = self._normalize(self.notice_summary(members), "")
+        rec = self._record(norm, SpeechPriority.DIRECT_REQUEST, UtteranceStatus.DEFERRED, "")
+        self._set_notice_summary(rec, members, norm)
+        return rec
 
     def notice_summary(self, notices: Sequence[UtteranceRecord]) -> str:
         """One short line for several held notices (senior review, decision 2): says where they came from when
@@ -1048,7 +1080,8 @@ class SpeechEngine:
         def outcome():
             if rec.completed:
                 return True
-            if self.current_utterance is rec or any(r is rec for r in self.deferred_queue):
+            if (self.current_utterance is rec or any(r is rec for r in self.deferred_queue)
+                    or any(r is rec for r in self._typing_held)):
                 return None
             return False
         with self._completion_changed:
@@ -1070,7 +1103,13 @@ class SpeechEngine:
                         self.deferred_queue.remove(pending)
                         pending.status = UtteranceStatus.INTERRUPTED
                         self._completion_changed.notify_all()
-                        break
+                        return
+                for pending in self._typing_held:
+                    if pending is rec:
+                        self._typing_held.remove(pending)
+                        pending.status = UtteranceStatus.INTERRUPTED
+                        self._completion_changed.notify_all()
+                        return
 
     def stop(self, *, clear_pending: bool = False) -> None:
         # Signal cancellation before waiting for the speech lock.
@@ -1181,18 +1220,48 @@ class SpeechEngine:
             return self._discard_deferred(old, "focus moved")
 
     def drop_from(self, app_name: str) -> int:
-        """Forget everything waiting to be said that came from ``app_name`` (for example the chat you just left),
-        and stop it if it is being said now. Your own reading is never touched."""
+        """Retire a source in active, queued and typing-held speech, including summaries."""
+        def invalidated(rec):
+            if rec.summary_members:
+                remaining = tuple(m for m in rec.summary_members if m.app_name != app_name)
+                return len(rec.summary_members) - len(remaining), remaining
+            return (1, ()) if rec.app_name == app_name else (0, ())
+
         with self._lock:
-            old = [r for r in self.deferred_queue if r.app_name == app_name]
+            count = 0
+            old = []
+            for rec in list(self.deferred_queue):
+                removed, remaining = invalidated(rec)
+                count += removed
+                if removed:
+                    if remaining:
+                        self._set_notice_summary(rec, remaining)
+                    else:
+                        old.append(rec)
             self._discard_deferred(old, "app left")
-            speaking = self.current_utterance is not None and self.current_utterance.app_name == app_name
-            if speaking:
-                self._stop_current("app left")
-                # Canceling the worker does not trigger its normal completion callback.
-                # Promote the next surviving request now so it cannot replay after a later key.
-                self._on_backend_idle()
-            return len(old) + (1 if speaking else 0)
+            for rec in list(self._typing_held):
+                removed, remaining = invalidated(rec)
+                count += removed
+                if removed:
+                    if remaining:
+                        self._set_notice_summary(rec, remaining)
+                    else:
+                        self._typing_held.remove(rec)
+                        rec.status = UtteranceStatus.HELD_FOR_REVIEW
+            speaking = self.current_utterance
+            if speaking is not None:
+                removed, remaining = invalidated(speaking)
+                count += removed
+                if removed:
+                    self._stop_current("app left")
+                    # Already-started audio cannot be edited. Replace only the
+                    # still-relevant summary members; unrelated speech survives.
+                    if remaining:
+                        self._enqueue_deferred(self._new_notice_summary(remaining))
+                    self._on_backend_idle()
+            if count:
+                self._completion_changed.notify_all()
+            return count
 
     def stop_if_older(self, cutoff: float) -> bool:
         """Stop speech that began before ``cutoff`` (time.perf_counter() when a key was pressed), like NVDA: an arrow key
