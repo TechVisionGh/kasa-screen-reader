@@ -1,6 +1,6 @@
 {
-  "version": "0.57.34",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.34/KasaSetup-0.57.34-x64.exe",
-  "sha256": "333c94d4c93c8d2268c22808c195269222abd56583e209d572fbaf9da1d0b091",
-  "notes": "WhatsApp arrows recover their position after a long message finishes reading and WhatsApp moves focus to the surrounding container. Kasa verifies the adjacent message in either direction without reopening the chat, disturbing editors or menus, or jumping to the newest message."
+  "version": "0.57.35",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.35/KasaSetup-0.57.35-x64.exe",
+  "sha256": "2eae698e659b2afe0d9e1371e34bfd40f972d2bea5201d7b487bf2f0c81c2d88",
+  "notes": "Kasa checks Windows network connectivity independently of slower connection details, so it can announce network disconnection, reconnection and Internet loss or recovery even if the profile lookup fails. Wi-Fi names and mobile hotspot changes are still reported when available, without repeating the same transition. Charger alerts are unchanged."
 }
