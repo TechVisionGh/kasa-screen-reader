@@ -1185,3 +1185,7 @@ Kasa browse mode keeps separate website links, login options, buttons and other 
 ## 0.57.47 (30 December 2026)
 
 Kasa adds an opt-in, reversible Windows compatibility repair for NVDA's legacy automatic restart after administrator prompts. Kasa never closes NVDA, changes its sign-in or secure-screen preferences, or weakens Windows permission prompts.
+
+## 0.57.48 (30 December 2026)
+
+Kasa setup and interactive updates now detect NVDA's legacy automatic-start setting and offer the one-time, reversible compatibility repair only when applicable. Declining leaves Windows and NVDA untouched, and unattended installation remains noninteractive.

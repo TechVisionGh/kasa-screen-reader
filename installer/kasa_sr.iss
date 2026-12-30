@@ -170,6 +170,14 @@ Type: filesandordirs; Name: "{localappdata}\KasaBrowser\MediaTools"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM KasaHotkey.exe"; Flags: runhidden; RunOnceId: "StopKasaStartupHotkey"
 
 [Code]
+// At most one offer, only for a recognized legacy NVDA registration. The script
+// revalidates the exact registry types and backup before making any change.
+const
+  NvdaAtKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility\ATs\nvda_nvda_v1';
+  NvdaBackupKey = 'SOFTWARE\TechVisionGh\KasaScreenReader\NvdaRestartRepair';
+  NvdaPolicyName = 'PassiveAutoStartBehavior';
+  NvdaOriginalName = 'OriginalPolicy';
+
 var
   ListenPage, ProfilePage: TWizardPage;
   QuickSetup, GuidedSetup: TNewRadioButton;
@@ -183,6 +191,10 @@ var
   LastSetupForeground, LastSetupFocused: HWND;
   LastSetupWords, PendingSetupPage: String;
   SetupFocusBusy: Boolean;
+  NvdaOfferChecked: Boolean;
+
+// Build-time generated from the same fixed script used by the manual Kasa repair.
+#include "..\build\nvda-repair.inc"
 
 function PlayShutdownSound(FileName: String; Module: Integer; Flags: Integer): Boolean;
   external 'PlaySoundW@winmm.dll stdcall';
@@ -779,6 +791,160 @@ begin
   Result := LaunchRequested() or not WizardSilent();
 end;
 
+function SetupRegistryValuePresent(Root: HKEY; Key, Name: String; var Present: Boolean): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+begin
+  Present := False;
+  Result := RegGetValueNames(Root, Key, Names);
+  if not Result then Exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if CompareText(Names[I], Name) = 0 then
+      Present := True;
+end;
+
+function NvdaRepairNeeded(Root: HKEY; AtKey, BackupKey: String): Boolean;
+var
+  Exe: String;
+  Present: Boolean;
+  Current, Original: Cardinal;
+begin
+  Result := False;
+  if not RegQueryStringValue(Root, AtKey, 'ATExe', Exe) then Exit;
+  if CompareText(Exe, 'nvda.exe') <> 0 then Exit;
+  if not SetupRegistryValuePresent(Root, AtKey, NvdaPolicyName, Present) then Exit;
+  Current := 2; // original value is absent
+  if Present then
+  begin
+    if not RegQueryDWordValue(Root, AtKey, NvdaPolicyName, Current) then Exit;
+    if Current <> 0 then Exit; // already modern or unknown
+  end;
+  if RegKeyExists(Root, BackupKey) then
+  begin
+    if not SetupRegistryValuePresent(Root, BackupKey, NvdaOriginalName, Present) then Exit;
+    if Present then
+    begin
+      if not RegQueryDWordValue(Root, BackupKey, NvdaOriginalName, Original) then Exit;
+      if Original <> Current then Exit; // do not overwrite an incompatible backup
+    end;
+  end;
+  Result := True;
+end;
+
+function NvdaRepairVerified(): Boolean;
+var
+  Current, Original: Cardinal;
+begin
+  Result := False;
+  if not RegQueryDWordValue(HKLM64, NvdaAtKey, NvdaPolicyName, Current) then Exit;
+  if not RegQueryDWordValue(HKLM64, NvdaBackupKey, NvdaOriginalName, Original) then Exit;
+  Result := (Current = 1) and ((Original = 0) or (Original = 2));
+end;
+
+function ShouldOfferNvdaRepair(SilentInstall, InAppUpdate, SuppressOffer, NeedsRepair: Boolean): Boolean;
+begin
+  // /LAUNCH is sent by Kasa+U after the person chooses Install now. Plain
+  // unattended /SILENT and /VERYSILENT installations must remain noninteractive.
+  Result := NeedsRepair and not SuppressOffer and (not SilentInstall or InAppUpdate);
+end;
+
+procedure OfferNvdaRestartRepair();
+var
+  Question, ProgramPath, Params, Status: String;
+  Code: Integer;
+  Started: Boolean;
+begin
+  if NvdaOfferChecked then Exit;
+  NvdaOfferChecked := True;
+  if not ShouldOfferNvdaRepair(WizardSilent(), LaunchRequested(),
+    HasSwitch('/KASANOCOMPATIBILITYPROMPT') or HasSwitch('/KASAFOCUSSELFTEST'),
+    NvdaRepairNeeded(HKLM64, NvdaAtKey, NvdaBackupKey)) then Exit;
+
+  Question := 'Windows has NVDA registered with the older automatic-start setting. ' +
+    'This can restart NVDA after you approve an administrator permission prompt. ' +
+    'Would you like Kasa to repair that setting for this computer? ' +
+    'NVDA remains installed and available on sign-in and secure screens. ' +
+    'Windows security prompts are unchanged. You can undo the repair in Kasa Tools.';
+  if not IsAdminInstallMode then
+    Question := Question + ' Windows will request administrator permission if you choose Yes.';
+  try
+    // Deliberately speak the question even during an interactive quiet update.
+    // Do not let focus polling interrupt the spoken question itself.
+    SetupFocusBusy := True;
+    try
+      if not HasSwitch('/KASANOFOCUSSPEECH') then
+        SpeakSetupAlways(Question + ' Choose Yes to repair or No to keep the present setting. No is selected.', 2);
+    finally
+      SetupFocusBusy := False;
+    end;
+    if MsgBox(Question, mbConfirmation, MB_YESNO or MB_DEFBUTTON2 or MB_SETFOREGROUND) <> IDYES then
+    begin
+      Log('NVDA automatic restart repair declined; installation remains complete.');
+      Exit;
+    end;
+    // Recheck immediately after explicit consent. Do not repair an unknown/new
+    // registration or a policy changed during the dialog.
+    if not NvdaRepairNeeded(HKLM64, NvdaAtKey, NvdaBackupKey) then
+    begin
+      Log('NVDA automatic restart policy changed while the offer was open; left untouched.');
+      Exit;
+    end;
+    ProgramPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    Params := '-NoProfile -NonInteractive -EncodedCommand ' + NvdaRepairEncodedCommand();
+    if IsAdminInstallMode then
+      Started := Exec(ProgramPath, Params, '', SW_HIDE, ewWaitUntilTerminated, Code)
+    else
+      Started := ShellExec('runas', ProgramPath, Params, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if Started and (Code = 0) and NvdaRepairVerified() then
+      Status := 'NVDA automatic restart repair applied. Keep a working secure-screen reader available and sign out and back in before testing another permission prompt.'
+    else
+      Status := 'The NVDA automatic restart repair was not verified. Kasa is installed. You can check the setting later in Kasa Tools.';
+    Log(Status);
+    if not HasSwitch('/KASANOFOCUSSPEECH') then SpeakSetupAlways(Status, 2);
+  except
+    // Compatibility repair is optional; it must never abort setup or an update.
+    Log('Optional NVDA compatibility repair could not be completed. Kasa installation is complete.');
+  end;
+end;
+
+procedure NvdaOfferSelfTest();
+var
+  TestKey, AtKey, BackupKey: String;
+begin
+  // No actual third-party or machine registry is touched by the compilation smoke test.
+  TestKey := 'Software\TechVisionGh\KasaSetupNvdaSelfTest_' + IntToStr(SetupProcessId()) + '_' + IntToStr(GetTickCount());
+  AtKey := TestKey + '\AT';
+  BackupKey := TestKey + '\Backup';
+  if RegKeyExists(HKCU, TestKey) then RaiseException('Compatibility test key already exists.');
+  try
+    if NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Missing NVDA offered repair.');
+    if not RegWriteStringValue(HKCU, AtKey, 'ATExe', 'nvda.exe') then RaiseException('Test registry unavailable.');
+    if not NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Missing legacy policy not detected.');
+    RegWriteDWordValue(HKCU, AtKey, NvdaPolicyName, 0);
+    if not NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Legacy zero not detected.');
+    RegWriteDWordValue(HKCU, AtKey, NvdaPolicyName, 1);
+    if NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Modern policy offered repair.');
+    RegWriteStringValue(HKCU, AtKey, NvdaPolicyName, '0');
+    if NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Malformed policy offered repair.');
+    RegWriteDWordValue(HKCU, AtKey, NvdaPolicyName, 0);
+    RegWriteDWordValue(HKCU, BackupKey, NvdaOriginalName, 2);
+    if NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Conflicting backup offered repair.');
+    RegWriteDWordValue(HKCU, BackupKey, NvdaOriginalName, 0);
+    if not NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Matching backup not detected.');
+    RegWriteStringValue(HKCU, AtKey, 'ATExe', 'another.exe');
+    if NvdaRepairNeeded(HKCU, AtKey, BackupKey) then RaiseException('Unrecognized registration offered repair.');
+    if not ShouldOfferNvdaRepair(False, False, False, True) then RaiseException('Interactive install did not offer repair.');
+    if not ShouldOfferNvdaRepair(True, True, False, True) then RaiseException('Kasa update did not offer repair.');
+    if ShouldOfferNvdaRepair(True, False, False, True) then RaiseException('Unattended setup would prompt.');
+    if ShouldOfferNvdaRepair(False, False, True, True) then RaiseException('Explicit opt-out ignored.');
+    if ShouldOfferNvdaRepair(False, False, False, False) then RaiseException('Unaffected setup would prompt.');
+    Log('Kasa NVDA compatibility offer self-test passed.');
+  finally
+    RegDeleteKeyIncludingSubkeys(HKCU, TestKey);
+  end;
+end;
+
 // Close a running Kasa before files are replaced (an update while Kasa is talking must still succeed).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -841,6 +1007,8 @@ begin
   if InstallStarted and (CurStep = ssPostInstall) then
   begin
     UpdateFinished := True;
+    if HasSwitch('/KASAFOCUSSELFTEST') then NvdaOfferSelfTest();
+    OfferNvdaRestartRepair();
     if UpdateInProgress then
       Log('Kasa update progress: 100 percent')
     else

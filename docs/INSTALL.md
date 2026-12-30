@@ -86,19 +86,22 @@ secure-screen helper, choose Install for all users, then review the Windows perm
 The first such prompt appears before the helper has been installed; use your existing trusted
 screen reader or Windows Narrator if it is silent. Kasa does not launch NVDA or send input
 on secure screens. Windows may independently restart a screen reader configured for sign-in
-or desktop transitions. If NVDA starts after approving a prompt, press Kasa+K, Tools,
+or desktop transitions. Setup checks for NVDA's older automatic-start setting during
+interactive installations and in-app updates. If found, it offers a spoken Yes or No
+repair question after the Kasa files are installed. No is the default. Choosing Yes
+changes only the Windows auto-start policy for NVDA on this computer, reusing the
+existing administrator approval on an all-users install or requesting permission on a
+current-user install. If you decline or Windows refuses permission, Kasa is installed
+normally. Computers with no relevant NVDA registration or with the newer setting do
+not see the question.
+
+The original value is backed up. To repair later or restore it, press Kasa+K, Tools,
 Kasa on the sign-in screen and admin prompts, then Check or repair NVDA starting after
-permission prompts. If Windows reports the legacy automatic-start policy, choose Repair
-unwanted NVDA automatic restart and review the administrator request. This opt-in
-machine-wide compatibility setting asks Windows to use the newer, sign-in-only automatic
-start behavior instead of restarting NVDA after every UAC or lock-screen transition.
-The exact previous value is backed up; the same dialog offers Restore previous Windows
-auto-start behavior. No NVDA sign-in preferences, secure-screen speech, security
-settings, or running readers are changed. The repair itself may trigger the old behavior
-one last time. Exit any unwanted normal-desktop NVDA manually if Kasa is running, keep
-an accessible secure-screen reader available, then sign out and back in before retesting.
-If the newer policy is already set or the issue persists, check NVDA's General settings
-and report the result. Setup does not apply this repair automatically.
+permission prompts. No NVDA sign-in preferences, secure-screen speech, security settings,
+or running readers are changed. The first permission prompt may still use the old behavior.
+Keep a working secure-screen reader available, then sign out and back in before retesting.
+Plain unattended /SILENT or /VERYSILENT deployments do not prompt. If a deployment
+uses /LAUNCH to start Kasa too, add /KASANOCOMPATIBILITYPROMPT to suppress the offer.
 
 ## Updates
 
