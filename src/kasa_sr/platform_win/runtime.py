@@ -2312,19 +2312,55 @@ class WindowsRuntime:  # pragma: no cover - drives real Windows APIs
 
     def _secure_screens_menu(self) -> None:
         from . import secure_screens as ss
-        if not ss.reader_installed() or not ss.is_registered():
-            self.say("Kasa's secure-screen reader is not registered. Open the latest Kasa installer, "
-                     "choose Install for all users, and review the Windows permission prompt with Narrator "
-                     "if needed. Kasa never changes your security settings.", SpeechPriority.DIRECT_REQUEST)
-            return
-        choices = ["Admin prompts only", "Sign-in screen and admin prompts", "Disable secure-screen reader"]
-        answer = self._ask_user("The separate Kasa reader is installed for Windows permission prompts. "
-                                "You can also enable it at sign-in.", "Kasa on secure screens",
-                                choices=choices, selected=1 if ss.logon_enabled() else 0)
-        if answer == choices[2]:
+        installed = ss.reader_installed() and ss.is_registered()
+        choices = ["Admin prompts only", "Sign-in screen and admin prompts", "Disable secure-screen reader"] if installed else []
+        repair = "Check or repair NVDA starting after permission prompts"
+        choices.extend([repair, "Close"])
+        description = ("The separate Kasa reader is installed for Windows permission prompts. You can also enable it at sign-in."
+                       if installed else "Kasa's secure-screen reader is not registered. Install Kasa for all users to add it. "
+                       "Use a working screen reader, such as Narrator, to review the permission prompt.")
+        answer = self._ask_user(description, "Kasa on secure screens", choices=choices,
+                                selected=1 if installed and ss.logon_enabled() else 0)
+        if answer == repair:
+            self._nvda_restart_menu()
+        elif installed and answer == choices[2]:
             self._secure_screens_remove()
-        elif answer in choices[:2]:
+        elif installed and answer in choices[:2]:
             self._secure_screens_setup(answer == choices[1])
+
+    def _nvda_restart_menu(self) -> None:
+        from . import nvda_restart as nr
+        from . import secure_screens as ss
+        status = nr.restart_status()
+        repair = "Repair unwanted NVDA automatic restart"
+        restore = "Restore previous Windows auto-start behavior"
+        close = "Close"
+        choices = ([repair] if status.can_repair else [restore] if status.can_restore else []) + [close]
+        description = status.message + (" This changes only Windows' automatic-start behavior for NVDA across this computer. "
+                       "It does not change NVDA's sign-in preferences, disable secure-screen speech, close NVDA, or change UAC. "
+                       "You can restore the previous behavior here. Administrator permission is required."
+                       if len(choices) > 1 else
+                       " If NVDA still starts, check its General settings and whether it is configured to start after sign-in.")
+        answer = self._ask_user(description, "NVDA automatic restart", choices=choices, selected=len(choices) - 1)
+        if answer == repair and status.can_repair:
+            restore_previous = False
+        elif answer == restore and status.can_restore:
+            restore_previous = True
+        else:
+            return
+        self._uac_hint()
+        ok = ss.run_elevated(nr.repair_script(restore=restore_previous))
+        after = nr.restart_status()
+        verified = ((after.policy == "legacy" and not after.backup) if restore_previous else
+                    (after.policy == "modern" and after.backup))
+        if ok and verified:
+            words = ("Previous Windows auto-start behavior restored." if restore_previous else
+                     "NVDA's legacy automatic restart behavior has been repaired. "
+                     "It may start one last time during this permission prompt. "
+                     "Keep an accessible secure-screen reader available, then sign out and back in before testing another permission prompt.")
+        else:
+            words = "Kasa could not verify the requested NVDA auto-start change. Open this dialog again to review the current setting."
+        self.say(words, SpeechPriority.DIRECT_REQUEST)
 
     def _uac_hint(self) -> None:
         self.sr.speech.speak("Windows will ask for administrator permission. Review the request before "
