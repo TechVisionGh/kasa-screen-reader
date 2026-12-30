@@ -1165,3 +1165,7 @@ Office feedback verifies the original worksheet, slide or form before reporting 
 ## 0.57.42 (30 December 2026)
 
 Kasa distinguishes a missing battery from an unknown Windows battery reading, avoids stale charger announcements when a battery is removed, and reports known AC power accurately. Unplugging a laptop that started on the charger at low battery now warns you about the low charge without repeating alerts.
+
+## 0.57.43 (30 December 2026)
+
+Picture reading from File Explorer requires one unambiguous selection, so Kasa no longer guesses which file to describe or recognize. Each conversion has its own temporary output and respects image size limits. Picture-to-Word export preserves supplementary Unicode characters.
