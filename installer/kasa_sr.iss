@@ -349,7 +349,7 @@ function SetupFocusedWindow(): HWND;
   external 'GetFocus@user32.dll stdcall';
 function SetupCurrentThread(): DWORD;
   external 'GetCurrentThreadId@kernel32.dll stdcall';
-function SetupWindowThread(Wnd: HWND; ProcessId: NativeUInt): DWORD;
+function SetupWindowThread(Wnd: HWND; ProcessId: UINT_PTR): DWORD;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function SetupWindowText(Wnd: HWND; Buffer: String; MaxCount: Integer): Integer;
   external 'GetWindowTextW@user32.dll stdcall';
@@ -357,9 +357,9 @@ function SetupClassName(Wnd: HWND; Buffer: String; MaxCount: Integer): Integer;
   external 'GetClassNameW@user32.dll stdcall';
 function SetupWindowStyle(Wnd: HWND; Index: Integer): Longint;
   external 'GetWindowLongW@user32.dll stdcall';
-function SetupFindChild(Parent, AfterWnd: HWND; ClassName: String; WindowName: NativeUInt): HWND;
+function SetupFindChild(Parent, AfterWnd: HWND; ClassName: String; WindowName: UINT_PTR): HWND;
   external 'FindWindowExW@user32.dll stdcall';
-function SetupSetTimer(Wnd: HWND; ID: UINT_PTR; Interval: UINT; Callback: NativeInt): UINT_PTR;
+function SetupSetTimer(Wnd: HWND; ID: UINT_PTR; Interval: UINT; Callback: UINT_PTR): UINT_PTR;
   external 'SetTimer@user32.dll stdcall';
 function SetupKillTimer(Wnd: HWND; ID: UINT_PTR): BOOL;
   external 'KillTimer@user32.dll stdcall';
@@ -510,8 +510,11 @@ begin
     if Foreground = WizardForm.Handle then
     begin
       Control := WizardForm.ActiveControl;
-      if (Control <> nil) and (Control.Handle = Focused) then Words := DescribeSetupControl(Control)
-      else Words := DescribeSetupDialog(Foreground, Focused);
+      if Control <> nil then
+      begin
+        if Control.Handle = Focused then Words := DescribeSetupControl(Control);
+      end;
+      if Words = '' then Words := DescribeSetupDialog(Foreground, Focused);
       Context := PendingSetupPage;
       PendingSetupPage := '';
     end
