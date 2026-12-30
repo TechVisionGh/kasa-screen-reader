@@ -105,12 +105,15 @@ def font_facts(facts, font, mode):
     for label in ("bold", "italic", "underline", "strikethrough"):
         raw = get(font, label.capitalize())
         if label == "underline" and mode == "excel" and type(raw) is int:
-            if raw == -4142:
-                raw = False
-            elif raw in (2, 3, 4, 5):
-                raw = True
-            else:
-                continue
+            # Excel's XlUnderlineStyle is not a Boolean or an ordinal.
+            # In particular xlUnderlineStyleDouble is -4119, not 3.
+            styles = {-4142: "none", 2: "single", -4119: "double",
+                      4: "single accounting", 5: "double accounting"}
+            style = styles.get(raw)
+            if style is None:
+                continue  # an unknown provider value is not verified underlining
+            facts["underline style"] = style
+            raw = raw != -4142
         toggle(facts, label, raw, mixed=(raw == -2))
     scalar(facts, "font", get(font, "Name"))
     scalar(facts, "font size", get(font, "Size"), " points")
@@ -394,6 +397,8 @@ def changed(before, after):
             continue
         if not (same_target or (same_scope and label in scope_facts)):
             continue
+        if label == "underline style" and before.facts.get("underline") != after.facts.get("underline"):
+            continue  # "Underline on/off" already reports a toggle; style matters when it stays on.
         if value != before.facts[label] or (label == "number format" and
                 before.facts.get("_number format") != after.facts.get("_number format")):
             words.append(f"{label.capitalize()} {value}")
@@ -444,7 +449,8 @@ def confirmation(op, after, before=None, clip_before=0, clip_after=0):
         return "Save result not confirmed."
     if op in ("undo","redo"):
         flag = getattr(after,op)
-        if before and getattr(before,op) is False and flag is False and not delta:
+        if (before and before.scope == after.scope and before.target == after.target
+                and getattr(before,op) is False and flag is False and not delta):
             return f"Nothing to {op}. Nothing changed."
         if delta and before and getattr(before,op) is True:
             return f"{op.capitalize()} applied. " + ". ".join(delta[:5]) + "."
@@ -456,7 +462,13 @@ def confirmation(op, after, before=None, clip_before=0, clip_after=0):
     if op in after.facts and not op.startswith("_"):
         if after.source == "native" and not after.target and op not in ("filter",):
             return f"{op.capitalize()} result not confirmed."
-        if before and before.target and after.target and before.target != after.target and op != "filter":
-            return ""
+        if before and after.source == "native":
+            # The same A1 address can identify a different worksheet, and a
+            # shape/field identifier can repeat in another slide/form. A
+            # worksheet-level filter also belongs to its original scope.
+            if before.scope != after.scope:
+                return ""
+            if before.target and after.target and before.target != after.target and op != "filter":
+                return ""
         return f"{op.capitalize()} {after.facts[op]}."
     return f"{op.capitalize()} result not confirmed."

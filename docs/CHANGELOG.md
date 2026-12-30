@@ -1157,3 +1157,7 @@ Kasa Browser continues to recover names for focused controls even when a large p
 ## 0.57.40 (30 December 2026)
 
 The pass-next-key command in Classic, Navigator and Standard now takes effect immediately, even when speech or command processing is busy. Only the next physical keystroke or chord passes to the application; its held key repeats and release stay native.
+
+## 0.57.41 (30 December 2026)
+
+Office feedback verifies the original worksheet, slide or form before reporting formatting or filter state, and avoids false undo confirmations after selection changes. Excel recognizes double underlines and announces changes between underline styles without repeating toggle feedback.
