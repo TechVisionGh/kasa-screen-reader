@@ -28,9 +28,45 @@ jobs:
           python -m kasa_sr --list-voices
           python -m kasa_sr --diag
 
+  # Compile the real installer script in parallel with Python tests using a disposable
+  # current-user payload. This catches Pascal/native-control regressions before packaging.
+  installer-script-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Compile and test installer control speech
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/KasaScreenReader/Secure, build/setup-sounds | Out-Null
+          Set-Content dist/KasaScreenReader/KasaScreenReader.exe 'disposable installer-test payload' -Encoding ascii
+          Set-Content dist/KasaScreenReader/Secure/KasaSecureReader.exe 'not executed' -Encoding ascii
+          Set-Content dist/KasaScreenReader/Secure/secure_version.txt '0.0.0' -Encoding ascii
+          python -c "import wave; w=wave.open('build/setup-sounds/kasa-exit.wav','wb'); w.setparams((1,2,16000,0,'NONE','not compressed')); w.writeframes(bytes(320)); w.close()"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create installer test tone' }
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'Inno Setup not found' }
+          & $iscc /DMyAppVersion=0.0.0 /DMyArch=x64 installer/kasa_sr.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer script failed to compile' }
+          $root = Join-Path $env:RUNNER_TEMP ("kasa-focus-" + [Guid]::NewGuid().ToString("N"))
+          $log = Join-Path $root 'focus.log'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $args = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /TASKS= /KASAFOCUSSELFTEST /DIR="{0}" /LOG="{1}"' -f (Join-Path $root 'program'), $log
+          $test = Start-Process -FilePath 'dist/KasaSetup-0.0.0-x64.exe' -ArgumentList $args -Wait -PassThru
+          $report = Get-Content -LiteralPath $log -Raw
+          if ($test.ExitCode -ne 0 -or $report -notmatch 'Kasa installer focus self-test passed[.]') {
+            Write-Host $report
+            throw "Installer native control smoke failed: $($test.ExitCode)"
+          }
+          Write-Host 'Native installer control descriptions passed.'
+
   build-windows-exe:
     runs-on: windows-latest
-    needs: test-cross-platform
+    needs: [test-cross-platform, installer-script-smoke]
     env:
       # Code signing through SignPath Foundation (docs/CODE_SIGNING_POLICY.md). Until the project is approved and
       # the token is added under Settings, Secrets and variables, Actions, installers are built unsigned.
