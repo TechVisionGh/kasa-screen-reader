@@ -1,0 +1,30 @@
+name: Dispatch owner-approved Kasa 0.57.36 stable
+
+# One-off dispatch helper; owner explicitly confirmed exact 0.57.36 Windows acceptance.
+# Keep the official promote-stable workflow unchanged on main.
+on:
+  push:
+    branches: [release/owner-approved-0.57.36]
+    paths: ['.github/workflows/dispatch-stable-0.57.36.yml']
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact published beta and dispatch official workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          beta=$(gh api "repos/$GH_REPO/contents/beta.json?ref=main" --jq '.content' | base64 -d)
+          stable=$(gh api "repos/$GH_REPO/contents/version.json?ref=main" --jq '.content' | base64 -d)
+          test "$(jq -r .version <<<"$beta")" = 0.57.36
+          test "$(jq -r .version <<<"$stable")" = 0.57.35
+          test "$(jq -r .sha256 <<<"$beta")" = 9a2570ab80a74787a1bb054571ff46146b52b2368302eccaf79ad1e38bfed923
+          test "$(gh api "repos/$GH_REPO/releases/tags/v0.57.36" --jq '.assets[] | select(.name == "KasaSetup-0.57.36-x64.exe") | .digest')" = "sha256:$(jq -r .sha256 <<<"$beta")"
+          gh workflow run promote-stable.yml --repo "$GH_REPO" --ref main -f approved_version=0.57.36 -f tested_on_windows=true
