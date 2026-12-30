@@ -1,6 +1,6 @@
 {
-  "version": "0.57.36",
-  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.36/KasaSetup-0.57.36-x64.exe",
-  "sha256": "9a2570ab80a74787a1bb054571ff46146b52b2368302eccaf79ad1e38bfed923",
-  "notes": "New Windows installations choose Eloquent (Eloquence) with Reed and wait for the bundled engine to initialize. Existing voice preferences are retained. Speech settings show Eloquent even if its files are missing, explain how to repair the installation, and keep the current voice. Clean-install checks verify the actual bundled synthesizer."
+  "version": "0.57.43",
+  "url": "https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.43/KasaSetup-0.57.43-x64.exe",
+  "sha256": "cb1dc4e2da6816866b43e5122bec5b80b47e3f3f0b7164d4c74a9ef6d24ffdf0",
+  "notes": "Picture reading from File Explorer requires one unambiguous selection, so Kasa no longer guesses which file to describe or recognize. Each conversion has its own temporary output and respects image size limits. Picture-to-Word export preserves supplementary Unicode characters."
 }
