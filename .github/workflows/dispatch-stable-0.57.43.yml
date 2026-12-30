@@ -1,0 +1,97 @@
+name: Promote owner-tested Kasa 0.57.43 stable
+
+# Exact owner-approved historical beta; keep newer untested beta independent.
+on:
+  push:
+    branches: [release/owner-approved-0.57.43]
+    paths: ['.github/workflows/dispatch-stable-0.57.43.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  finish-current-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the already-running official 0.57.44 publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 120); do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52758439288" --jq .status)
+            if [ "$status" = completed ]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/52758439288" --jq .conclusion
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'Existing beta publication has not finished.' >&2
+          exit 1
+
+  promote:
+    needs: finish-current-beta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: kasa-windows-update
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 50
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the exact owner-accepted artifact and publish only the stable feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: src
+          APPROVED_VERSION: '0.57.43'
+          APPROVED_HASH: 'cb1dc4e2da6816866b43e5122bec5b80b47e3f3f0b7164d4c74a9ef6d24ffdf0'
+          APPROVED_FEED_COMMIT: '18e4cd774ef757c05b0faf997090493243cd8c52'
+          APPROVED_URL: 'https://github.com/TechVisionGh/kasa-screen-reader/releases/download/v0.57.43/KasaSetup-0.57.43-x64.exe'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'TechVisionGh/kasa-screen-reader'
+          git fetch origin main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          git merge-base --is-ancestor "$APPROVED_FEED_COMMIT" HEAD
+          export APPROVED_MANIFEST="$RUNNER_TEMP/approved-kasa-0.57.43.json"
+          git show "$APPROVED_FEED_COMMIT:beta.json" > "$APPROVED_MANIFEST"
+          python - <<'PY'
+          import json, os
+          from kasa_sr.core.updater import parse_info, official_release, is_newer
+          approved = json.load(open(os.environ['APPROVED_MANIFEST']))
+          v = os.environ['APPROVED_VERSION']
+          assert approved['version'] == v and approved['sha256'] == os.environ['APPROVED_HASH']
+          assert approved['url'] == os.environ['APPROVED_URL'] and 'x86' not in approved
+          info = parse_info(approved, 'x64')
+          assert info and official_release(info), 'Invalid approved x64 manifest'
+          beta = json.load(open('beta.json'))
+          stable = json.load(open('version.json'))
+          assert beta['version'] == v or is_newer(beta['version'], v), 'Beta is older than approval'
+          assert (stable == approved) or is_newer(v, stable['version']), 'No stable downgrade or replacement'
+          PY
+          tag="v$APPROVED_VERSION"
+          asset="KasaSetup-$APPROVED_VERSION-x64.exe"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg tag "$tag" --arg name "$asset" --arg digest "sha256:$APPROVED_HASH" --arg url "$APPROVED_URL" '.tag_name == $tag and .draft == false and ([.assets[] | select(.name == $name and .digest == $digest and .browser_download_url == $url)] | length == 1)'
+          mkdir -p "$RUNNER_TEMP/approved-installer"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/approved-installer"
+          test "$(sha256sum "$RUNNER_TEMP/approved-installer/$asset" | cut -d' ' -f1)" = "$APPROVED_HASH"
+          cp "$APPROVED_MANIFEST" version.json
+          git diff --exit-code -- beta.json
+          if ! git diff --quiet -- version.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add version.json
+            test "$(git diff --cached --name-only)" = version.json
+            git commit -m 'Offer Kasa Screen Reader 0.57.43 to everyone (owner-approved stable)'
+            git push origin HEAD:main
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
