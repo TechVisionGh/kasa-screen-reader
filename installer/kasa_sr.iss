@@ -791,7 +791,7 @@ begin
   Result := LaunchRequested() or not WizardSilent();
 end;
 
-function SetupRegistryValuePresent(Root: HKEY; Key, Name: String; var Present: Boolean): Boolean;
+function SetupRegistryValuePresent(Root: Integer; Key, Name: String; var Present: Boolean): Boolean;
 var
   Names: TArrayOfString;
   I: Integer;
@@ -804,7 +804,7 @@ begin
       Present := True;
 end;
 
-function NvdaRepairNeeded(Root: HKEY; AtKey, BackupKey: String): Boolean;
+function NvdaRepairNeeded(Root: Integer; AtKey, BackupKey: String): Boolean;
 var
   Exe: String;
   Present: Boolean;
