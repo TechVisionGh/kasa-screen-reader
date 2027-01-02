@@ -1201,3 +1201,7 @@ Kasa reads native setup buttons without their spoken accelerator markers and rec
 ## 0.57.51 (2 January 2027)
 
 Kasa keeps speech moving after pause and resume and retries held notifications if a timer fails. WhatsApp navigation no longer skips different messages just because their opening text matches, and remapping a keyboard profile no longer corrupts the original shortcuts or their help text.
+
+## 0.57.52 (2 January 2027)
+
+Kasa gives native dialogs a second chance to expose their instructions, remembers staged keyboard choices while switching profiles, and repairs incomplete settings scripts. Academy recovers valid lesson progress from damaged fields, and unused or failed window helpers are cleaned up more reliably.

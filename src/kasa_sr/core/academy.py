@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -1004,35 +1006,73 @@ class Progress:
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
+        self._save_lock = threading.RLock()
         self.data: Dict = {"name": "", "units": {}, "last": "", "certificates": []}
         try:
             loaded = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
-                self.data.update(loaded)
-        except (OSError, ValueError):
+                # Recover individual damaged fields instead of losing every finished lesson,
+                # or failing to open the Academy on a malformed but parseable file.
+                for key in ("name", "last"):
+                    if isinstance(loaded.get(key), str):
+                        self.data[key] = loaded[key]
+                certificates = loaded.get("certificates")
+                if isinstance(certificates, list):
+                    self.data["certificates"] = [item for item in certificates if isinstance(item, str)]
+                units = loaded.get("units")
+                if isinstance(units, dict):
+                    for unit_id, record in units.items():
+                        if not isinstance(record, dict):
+                            continue
+                        clean = {}
+                        for part in ("read", "practice", "drill"):
+                            value = record.get(part)
+                            if type(value) in (bool, int) and value in (0, 1):
+                                clean[part] = value
+                        quiz = record.get("quiz")
+                        if type(quiz) in (int, float) and 0 <= quiz <= 1:
+                            clean["quiz"] = quiz
+                        when = record.get("when")
+                        if type(when) is int and when >= 0:
+                            clean["when"] = when
+                        self.data["units"][unit_id] = clean
+        except (OSError, ValueError, RecursionError):
             pass
 
     def save(self) -> None:
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+        with self._save_lock:
+            tmp = None
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                # Certificate and lesson updates can overlap. Unique sibling files and a
+                # serialized atomic replace keep the last valid progress file intact.
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
+                                                 prefix=self.path.name + ".", suffix=".tmp", delete=False) as stream:
+                    tmp = Path(stream.name)
+                    json.dump(self.data, stream, indent=1, allow_nan=False)
+                os.replace(tmp, self.path)
+            except (OSError, ValueError, TypeError, RecursionError):
+                pass
+            finally:
+                if tmp is not None:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     def unit(self, unit_id: str) -> Dict:
         return self.data["units"].setdefault(unit_id, {})
 
     def mark(self, unit_id: str, part: str, value=1) -> None:
-        record = self.unit(unit_id)
-        if part == "quiz":
-            record["quiz"] = max(float(record.get("quiz", 0) or 0), float(value))
-        else:
-            record[part] = value
-        record["when"] = int(time.time())
-        self.data["last"] = unit_id
-        self.save()
+        with self._save_lock:
+            record = self.unit(unit_id)
+            if part == "quiz":
+                record["quiz"] = max(float(record.get("quiz", 0) or 0), float(value))
+            else:
+                record[part] = value
+            record["when"] = int(time.time())
+            self.data["last"] = unit_id
+            self.save()
 
     def finished(self, unit: Unit) -> bool:
         record = self.data["units"].get(unit.id, {})

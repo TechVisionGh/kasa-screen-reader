@@ -259,21 +259,53 @@ function Set-Voices {
 }
 Set-Voices
 $synth.Add_SelectedIndexChanged({ Set-Voices })
+# Each profile has its own staged layout and modifier (including a chosen key for each layout).
+# Selecting another profile or layout is not Apply and must not lose edits to the current one.
+$script:profileDrafts = @{}
+$script:activeProfileIndex = -1
+$script:activeLayout = ''
+$script:loadingProfile = $false
+function Get-ProfileDraft([int]$index) {
+    if (-not $script:profileDrafts.ContainsKey($index)) {
+        $p = $d.profiles[$index]
+        $keys = @{ desktop = [string] $p.defaults.desktop; laptop = [string] $p.defaults.laptop }
+        $keys[[string] $p.layout] = [string] $p.modifier
+        $script:profileDrafts[$index] = @{ layout = [string] $p.layout; modifiers = $keys }
+    }
+    return $script:profileDrafts[$index]
+}
+function Save-ProfileKey {
+    if ($script:activeProfileIndex -ge 0 -and $kasaKey.SelectedIndex -ge 0 -and $script:activeLayout) {
+        $draft = Get-ProfileDraft $script:activeProfileIndex
+        $draft.modifiers[$script:activeLayout] = [string] $d.key_ids[$kasaKey.SelectedIndex]
+    }
+}
 function Set-ProfileChoices {
-    $p = $d.profiles[$kbProfile.SelectedIndex]
-    $kbLayout.SelectedIndex = [Math]::Max(0, $d.layout_ids.IndexOf([string] $p.layout))
-    $kbLayout.Enabled = ($p.id -ne 'standard')  # Kasa Standard has one set of keys for every keyboard
-    $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.modifier))
+    Save-ProfileKey
+    $index = $kbProfile.SelectedIndex
+    if ($index -lt 0) { return }
+    $p = $d.profiles[$index]
+    $draft = Get-ProfileDraft $index
+    $script:loadingProfile = $true
+    try {
+        $kbLayout.SelectedIndex = [Math]::Max(0, $d.layout_ids.IndexOf([string] $draft.layout))
+        $kbLayout.Enabled = ($p.id -ne 'standard')  # Kasa Standard has one set of keys for every keyboard
+        $script:activeProfileIndex = $index
+        $script:activeLayout = [string] $d.layout_ids[$kbLayout.SelectedIndex]
+        $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $draft.modifiers[$script:activeLayout]))
+    } finally { $script:loadingProfile = $false }
 }
 function Set-ProfileDefaultKey {
-    # A new layout brings its usual key (Caps Lock on laptops, Insert on desktops), as you would expect.
-    $p = $d.profiles[$kbProfile.SelectedIndex]
-    if ($p.id -ne 'standard') {
-        $lay = $d.layout_ids[$kbLayout.SelectedIndex]
-        if ($lay -ne $p.layout) {
-            $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $p.defaults.$lay))
-        }
-    }
+    if ($script:loadingProfile -or $script:activeProfileIndex -lt 0 -or $kbLayout.SelectedIndex -lt 0) { return }
+    $p = $d.profiles[$script:activeProfileIndex]
+    if ($p.id -eq 'standard') { return }
+    $lay = [string] $d.layout_ids[$kbLayout.SelectedIndex]
+    if ($lay -eq $script:activeLayout) { return }
+    Save-ProfileKey
+    $draft = Get-ProfileDraft $script:activeProfileIndex
+    $draft.layout = $lay
+    $script:activeLayout = $lay
+    $kasaKey.SelectedIndex = [Math]::Max(0, $d.key_ids.IndexOf([string] $draft.modifiers[$lay]))
 }
 Set-ProfileChoices
 $kbProfile.Add_SelectedIndexChanged({ Set-ProfileChoices })
@@ -465,11 +497,30 @@ def script_file(script: str, name: str = "kasa_settings") -> str:
     import tempfile
     digest = hashlib.sha1(script.encode("utf-8")).hexdigest()[:12]
     path = os.path.join(tempfile.gettempdir(), f"{name}_{digest}.ps1")
-    if not os.path.exists(path):
-        tmp = path + f".{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8-sig") as fh:
-            fh.write(script)
-        os.replace(tmp, path)
+    wanted = script.encode("utf-8-sig")
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(len(wanted) + 1) == wanted:
+                return path
+    except OSError:
+        pass
+    # Rebuild an interrupted/corrupt cached script, and don't let simultaneous windows
+    # in the same process write or replace one another's temporary file.
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(wanted)
+        try:
+            os.replace(tmp, path)
+        except PermissionError:
+            with open(path, "rb") as fh:
+                if fh.read(len(wanted) + 1) != wanted:
+                    raise
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     return path
 
 

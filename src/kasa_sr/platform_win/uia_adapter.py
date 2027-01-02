@@ -2760,8 +2760,17 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             if dialog is None:
                 return None, ""
             key = (foreground_window(), self.runtime_key(dialog))
-            if key[1] and key == previous_key:
-                return key, ""
+            # Some native dialogs expose their instructions a moment after focus arrives.
+            # Retry an empty snapshot on at most two subsequent focus events, but never
+            # repeat successfully read text or continuously scan an intentionally empty dialog.
+            if key[1] and key == previous_key and key == getattr(self, "_dialog_scan_key", None):
+                if self._dialog_scan_read or self._dialog_scan_attempts >= 3:
+                    return key, ""
+            else:
+                self._dialog_scan_key = key
+                self._dialog_scan_attempts = 0
+                self._dialog_scan_read = False
+            self._dialog_scan_attempts += 1
             cond = self._uia.CreatePropertyCondition(30003, 50020)
             texts = dialog.FindAll(4, cond)
             focused_name = el.CurrentName or ""
@@ -2778,7 +2787,9 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     lines.append(name)
                 if len(lines) >= max_lines:
                     break
-            return key, " ".join(lines)[:600]
+            words = " ".join(lines)[:600]
+            self._dialog_scan_read = bool(words)
+            return key, words
         except Exception:
             return None, ""
 
