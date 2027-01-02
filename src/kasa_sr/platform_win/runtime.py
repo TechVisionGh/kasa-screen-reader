@@ -4607,16 +4607,17 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
                 self._wa_wrapper_arrow_anchor = (self._last_key_time, chat_generation, row)
         elif gesture or (action and action not in URGENT_ACTIONS):
             self._wa_idle_row_anchor = None
-        if action == "nav:38" and getattr(self, "_wa_active", False) and self.mode == "app":
+        self._wa_up_anchor = self._wa_down_anchor = None
+        if action in ("nav:38", "nav:40") and getattr(self, "_wa_active", False) and self.mode == "app":
             from ..apps.chat_rows import is_message_row
             node = getattr(self, "_loop_state", {}).get("last_node")
             if (node is not None and node.runtime_id and (node.name or "").strip() and
                     is_message_row(node.class_name, node.role.value, node.name)):
-                self._wa_up_anchor = (self._last_key_time, getattr(self, "_wa_chat_generation", 0), node)
-            else:
-                self._wa_up_anchor = None
-        else:
-            self._wa_up_anchor = None
+                pre_key = (self._last_key_time, getattr(self, "_wa_chat_generation", 0), node)
+                if action == "nav:38":
+                    self._wa_up_anchor = pre_key
+                else:
+                    self._wa_down_anchor = pre_key
         if action and action.startswith("nav:"):
             self._last_nav_key = self._last_key_time  # lets the reader look for focus hidden inside a host window
             try:
@@ -5065,8 +5066,8 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         reader = self.sr_reader()
         last = getattr(self, "_loop_state", {}).get("last_node")
         wrapper_anchor = getattr(self, "_wa_wrapper_arrow_anchor", None)
-        anchor = wrapper_anchor or (getattr(self, "_wa_up_anchor", None) if up else None)
-        # Use the snapshot taken in the hook before WhatsApp receives Up, never a newer queued focus.
+        anchor = wrapper_anchor or getattr(self, "_wa_up_anchor" if up else "_wa_down_anchor", None)
+        # Use the snapshot taken in the hook before WhatsApp receives the arrow, never a newer queued focus.
         if anchor is not None and received is not None:
             if anchor[0] != received or anchor[1] != getattr(self, "_wa_chat_generation", 0):
                 return
@@ -5088,7 +5089,7 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
         hwnd = foreground_window()
         keys_at_start = self._last_any_key()
         chat_at_start = getattr(self, "_wa_chat_generation", 0)
-        probe = " ".join((last.name or "").split())[:60]
+        original_text = " ".join((last.name or "").split())
 
         def same_message() -> bool:
             # WhatsApp bounces focus between copies of the message just opened by Read more (owner, 26 December):
@@ -5096,17 +5097,19 @@ Remove-Item -LiteralPath ($acc + '\ATs\{KEY_NAME}') -Recurse
             now = getattr(self, "_loop_state", {}).get("last_node")
             if now is None:
                 return True
-            if now.runtime_id == last.runtime_id:
+            if last.runtime_id and now.runtime_id == last.runtime_id:
                 return True
             text = " ".join((now.name or "").split())
-            return bool(probe) and len(probe) >= 20 and (text.startswith(probe) or probe.startswith(text[:60]))
+            # Shared prefixes are common in groups. A genuinely different label is native movement.
+            return len(original_text) >= 20 and text == original_text
 
         def run() -> None:
             time.sleep(0.5)
             if (getattr(self, "_wa_arrow_token", None) is not token or foreground_window() != hwnd
                     or self._last_any_key() > keys_at_start
                     or getattr(self, "_wa_chat_generation", 0) != chat_at_start
-                    or self.mode != "app" or (anchor is None and not same_message())):
+                    or self.mode != "app" or ((anchor is None or (not up and wrapper_anchor is None))
+                                               and not same_message())):
                 return  # newer key, another conversation, or ordinary native navigation succeeded
             if anchor is not None:
                 if wrapper_anchor is not None:

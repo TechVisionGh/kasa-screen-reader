@@ -104,7 +104,7 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
         return inner if inner and is_row(inner) else None
 
     def next_from(origin):
-        here = (_row_info(origin) or ("", ""))[1][:60] or probe
+        here = (_row_info(origin) or ("", ""))[1]
         calls, cur = 0, origin
         for _level in range(6):  # the message, its wrapper, a day group...
             sib = cur
@@ -127,8 +127,8 @@ def sibling_find(uia, start, up: bool, steps: int, probe: str, is_message_row, d
                 if target is None:
                     continue  # a date line, "unread messages", an empty spacer
                 name = (_row_info(target) or ("", ""))[1]
-                if not name or (len(here) >= 20 and name.startswith(here)):
-                    continue  # a copy of this message left by Read more
+                if not name or (len(here) >= 20 and name == here):
+                    continue  # identical copy left by Read more, not a different message with the same prefix
                 return target, calls
             if not ended:
                 return "too far", calls  # 15 things that are not messages: no evidence either way
@@ -172,8 +172,7 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
         return {"found": False, "reason": "no focus", "ms": ms()}
     start_info = _row_info(start)
     if (verify_up and last_key and start_key != last_key and start_info and start_info[1]
-            and is_message_row(start_info[0], "region", start_info[1])
-            and not (probe and start_info[1].startswith(probe))):
+            and is_message_row(start_info[0], "region", start_info[1])):
         # Most native arrows already worked. One reverse-neighbour check avoids searching
         # the whole conversation when the row immediately below the current focus is the anchor.
         reverse = sibling_find(uia, start, not up, 1, "", is_message_row, deadline, cancelled)
@@ -250,8 +249,9 @@ def wa_find(uia, up: bool, last_key: str, probe: str, kinds: Iterable[int], dead
                 at, moved = here, 0
                 while moved < max(1, steps):
                     nxt = at + step
-                    while 0 <= nxt < len(rows) and (not names[nxt] or (len(probe) >= 20 and names[nxt].startswith(probe))):
-                        nxt += step  # copies of this message left by Read more, and nameless rows
+                    while 0 <= nxt < len(rows) and (not names[nxt] or
+                            (len(names[at]) >= 20 and names[nxt] == names[at])):
+                        nxt += step  # exact copies and nameless rows, not shared prefixes
                     if not 0 <= nxt < len(rows):
                         break
                     at, moved = nxt, moved + 1

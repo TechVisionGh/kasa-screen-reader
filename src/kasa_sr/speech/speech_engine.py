@@ -153,6 +153,8 @@ class SpeechEngine:
         self._explicit_change: bool = False
         self._next_recovery_at = 0.0
         self._unsent: Optional[tuple[UtteranceRecord, int]] = None
+        # The driver may finish just as Pause acquires the engine lock.
+        self._paused_completion: Optional[tuple[BackendWorker, int, UtteranceRecord]] = None
 
         # Typing: notifications wait until you pause instead of starting between two letters and being cut off by
         # the next one (heard as speech "breaking and coming back while typing", owner, 25 December; engineering
@@ -365,7 +367,12 @@ class SpeechEngine:
         timer = threading.Timer(wait, self._release_held)
         timer.daemon = True
         self._release_timer = timer
-        timer.start()
+        try:
+            timer.start()
+        except (RuntimeError, OSError):
+            # A failed thread start must not leave the held-notice lane permanently armed.
+            self._release_timer = None
+            self._count("release_timer_failed")
 
     def _release_held(self) -> None:
         """When typing pauses: say what waited (senior engineering decision 3). Released only once you have
@@ -722,7 +729,10 @@ class SpeechEngine:
             if expected_record is not None and self.current_utterance is not expected_record:
                 return
             if self.paused:
+                if worker is not None and generation is not None and self.current_utterance is not None:
+                    self._paused_completion = (worker, generation, self.current_utterance)
                 return
+            self._paused_completion = None
             if self.current_utterance is not None:
                 timed_out = (worker is not None and generation is not None
                              and getattr(worker, "timed_out_generation", None) == generation)
@@ -794,6 +804,8 @@ class SpeechEngine:
     def check_health(self) -> Optional[str]:
         """Watchdog tick: restart a hung or absent configured backend without blocking new speech requests."""
         with self._lock:
+            if self._typing_held and self._release_timer is None:
+                self._schedule_release()
             if self._recovery_token is not None:
                 return None
             worker = self.worker
@@ -941,6 +953,7 @@ class SpeechEngine:
         rec.status = UtteranceStatus.SPOKEN
         rec.voice_id = self.studio.active_voice_id
         rec.audio_device = self.active_audio_device
+        self._paused_completion = None
         self.current_utterance = self.last_spoken = rec
         self.continuity.phrase_started(rec)
         self._continuity_report()
@@ -1074,6 +1087,7 @@ class SpeechEngine:
                 self._completion_changed.notify_all()
             self.current_utterance = None
             self._unsent = None
+            self._paused_completion = None
 
     def wait_for_utterance(self, rec: UtteranceRecord, timeout: float = 0.05) -> Optional[bool]:
         """True when this record finished, False when discarded, None if still pending."""
@@ -1137,6 +1151,7 @@ class SpeechEngine:
         if cur is None:
             return
         self.continuity.phrase_cut(cur, "typing (notice kept for later)")
+        self._paused_completion = None
         self.current_utterance = None
         self._unsent = None
         self.paused = False
@@ -1207,6 +1222,7 @@ class SpeechEngine:
         self._completion_changed.notify_all()
         self.paused = False
         self._unsent = None
+        self._paused_completion = None
         if cancel_worker and self.worker is not None:
             self.worker.cancel()
 
@@ -1302,8 +1318,13 @@ class SpeechEngine:
             (self.continuity.pause if self.paused else self.continuity.resume)()
             if self.worker is not None:
                 (self.worker.pause if self.paused else self.worker.resume)()
-            if not self.paused and self._unsent is not None:
-                self._resume_unsent_locked()
+            if not self.paused:
+                completion, self._paused_completion = self._paused_completion, None
+                if completion is not None:
+                    worker, generation, record = completion
+                    self._on_backend_idle(worker, generation, expected_record=record)
+                if self._unsent is not None:
+                    self._resume_unsent_locked()
             return "Speech paused." if self.paused else "Speech resumed."
 
     def repeat_last_spoken(self) -> Optional[UtteranceRecord]:
@@ -1381,6 +1402,7 @@ class SpeechEngine:
                 or time.monotonic() < self._next_recovery_at):
             return None
         now = time.monotonic()
+        self._paused_completion = None
         old, self.worker = self.worker, None
         if old is not None:
             old.close()
