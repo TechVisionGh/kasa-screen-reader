@@ -947,3 +947,9 @@ tries Read more at the end of a group, pane or document part (Invoke or the defa
 Still to be confirmed live.
 
 Tests: tests/test_jaws_gaps_0_57_9.py. docs/KEYBOARD_PROFILES.md regenerated.
+
+## Diagnostic resilience — engineering candidate (2 January 2027)
+
+Fixed four reproducible defects: a completed watchdog check could be reported as timed out while its health report was delayed; a Windows UTF-16 lone surrogate could terminate the log writer; failure to start the background log thread could escape into the caller; and one overlong diagnostic line could be discarded entirely. The watcher still registers actual timeouts and observed recoveries. Diagnostic logging remains local, bounded and asynchronous, and dropped-line accounting is now atomic.
+
+Local regression verification on the exact 0.57.49 main source: four new tests failed before the fixes; all five new tests and five existing targeted log/watchdog cases pass after them. The five new tests passed 50 consecutive runs. Full Windows/Ubuntu CI and installer build still required; no Windows end-user acceptance is claimed. For manual acceptance, use normal navigation, then check the local watchdog status and confirm Kasa still responds after a genuine slow optional check. No updater feed, installer permission, keymap or speech-engine policy is changed by this candidate.

@@ -117,16 +117,17 @@ class WatchdogJobs:
             self.check = None
             self.started = None
             self.timed_out = False
+            self.finished = False
             self.thread = None
 
     def schedule(self, name: str, check, timeout_s: float = 5.0) -> bool:
         timeout = False
         failed_start = False
         scheduled = False
-        now = self.clock()
         with self._lock:
             if self._closed.is_set():
                 return False
+            now = self.clock()
             lane = self._lanes.get(name)
             if lane is None:
                 if len(self._lanes) >= self._max_lanes:
@@ -142,13 +143,15 @@ class WatchdogJobs:
                     failed_start = True
             if not failed_start:
                 if lane.started is not None:
-                    if now - lane.started >= timeout_s and not lane.timed_out:
+                    if (not lane.finished and not lane.timed_out
+                            and now - lane.started >= timeout_s):
                         lane.timed_out = True
                         timeout = True
                 else:
                     lane.check = check
                     lane.started = now
                     lane.timed_out = False
+                    lane.finished = False
                     lane.wake.set()
                     scheduled = True
         if failed_start:
@@ -172,12 +175,18 @@ class WatchdogJobs:
                 healthy, reason = True, ""
             except Exception as exc:
                 healthy, reason = False, type(exc).__name__
-            finished = self.clock()
+            # Publish completion before recording health. A slow diagnostic
+            # sink must not turn an already-finished check into a timeout.
+            # Keep the lane occupied until publication finishes (no backlog).
+            with self._lock:
+                finished = self.clock()
+                lane.finished = True
             if not self._closed.is_set():
                 self.health.record(name, healthy, reason, observed_at=finished)
             with self._lock:
                 lane.started = None
                 lane.timed_out = False
+                lane.finished = False
 
     def close(self) -> None:
         self._closed.set()

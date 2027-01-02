@@ -59,8 +59,14 @@ class LogWriter:
             if self._thread is not None and self._thread.is_alive():
                 return not self._closing.is_set()
             self._closing.clear()
-            self._thread = threading.Thread(target=self._run, name="kasa-log", daemon=True)
-            self._thread.start()
+            try:
+                self._thread = threading.Thread(target=self._run, name="kasa-log", daemon=True)
+                self._thread.start()
+            except (RuntimeError, OSError):
+                # A diagnostic must never fail the caller if the OS cannot
+                # allocate another thread. Try again on a later write.
+                self._thread = None
+                return False
             return True
 
     def _run(self) -> None:
@@ -84,20 +90,32 @@ class LogWriter:
                     stop = True
                     break
                 batch.append(more)
-            if self.dropped:
-                batch.append(f"{datetime.now().isoformat(timespec='seconds')} log: {self.dropped} lines dropped "
+            with self._lock:
+                dropped, self.dropped = self.dropped, 0
+            if dropped:
+                batch.append(f"{datetime.now().isoformat(timespec='seconds')} log: {dropped} lines dropped "
                              f"while the disk was busy\n")
-                self.dropped = 0
             self._append("".join(batch))
             if stop:
                 return
 
     def _append(self, text: str) -> None:
         # Measure real bytes on disk: Windows line ends are two bytes and letters can be several in UTF-8.
-        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+        # Native Windows strings can contain unpaired UTF-16 surrogates.
+        # Escape those code units instead of losing a complete log batch.
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8", errors="backslashreplace")
         if len(data) > self.max_bytes:  # a burst bigger than the whole log: keep its newest lines only
-            cut = data.find(b"\n", len(data) - self.max_bytes)
-            data = data[cut + 1:] if cut != -1 else data[-self.max_bytes:]
+            start = len(data) - self.max_bytes
+            if data[start - 1:start] != b"\n":
+                # Prefer complete lines, but do not discard the only line
+                # merely because its terminating newline is the last byte.
+                cut = data.find(b"\n", start, len(data) - 1)
+                if cut != -1:
+                    start = cut + 1
+            # A truncated line may begin in the middle of a UTF-8 code point.
+            while start < len(data) and data[start] & 0xC0 == 0x80:
+                start += 1
+            data = data[start:]
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             try:
