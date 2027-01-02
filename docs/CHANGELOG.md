@@ -1197,3 +1197,7 @@ Kasa keeps Windows permission-screen controls and NVDA restart diagnosis and rep
 ## 0.57.50 (2 January 2027)
 
 Kasa reads native setup buttons without their spoken accelerator markers and recovers checkbox roles and states from Windows when available. The watchdog and local diagnostic logging are more reliable. No Windows permission or NVDA settings are changed by this update.
+
+## 0.57.51 (2 January 2027)
+
+Kasa keeps speech moving after pause and resume and retries held notifications if a timer fails. WhatsApp navigation no longer skips different messages just because their opening text matches, and remapping a keyboard profile no longer corrupts the original shortcuts or their help text.

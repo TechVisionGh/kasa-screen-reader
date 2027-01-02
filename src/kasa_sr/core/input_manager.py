@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -321,8 +321,14 @@ class InputManager:
             existing = self.bindings[new_key]
             return False, f"Conflict: '{new_gesture}' is already bound to '{existing.command}' ({existing.description})."
         binding = self.bindings.pop(old_key)
-        binding.gesture = new_gesture
-        self.bindings[new_key] = binding
+        # A binding is shared with the original Standard map until it is remapped.
+        # Replace instead of mutating it, and keep profile ownership in sync.
+        self.bindings[new_key] = replace(binding, gesture=new_gesture)
+        owned = old_key in self.profile_keys
+        self.profile_keys.discard(old_key)
+        self.profile_keys.discard(new_key)
+        if owned:
+            self.profile_keys.add(new_key)
         return True, f"Remapped '{binding.command}' to '{new_gesture}'."
 
     def detect_conflicts(self) -> List[str]:
