@@ -37,6 +37,35 @@ def fallback_name(help_text: str = "", legacy_name: str = "", automation_id: str
     return "" if generic_control_name(readable) else readable
 
 
+def native_mnemonic_label(name: str, access_key: str = "") -> str:
+    """Remove Win32 accelerator markers without destroying literal ampersands.
+
+    A leading or word-leading single ampersand before a letter/digit is a
+    conventional mnemonic. An embedded marker (E&xit) is removed only when
+    the provider also reports the matching access key, preserving R&D.
+    """
+    key = re.fullmatch(r"(?:Alt\s*\+?\s*)?([\w])", (access_key or "").strip(),
+                       flags=re.IGNORECASE)
+    mnemonic = key.group(1).casefold() if key else ""
+    parts = []
+    i = 0
+    while i < len(name):
+        char = name[i]
+        if char == "&" and i + 1 < len(name):
+            following = name[i + 1]
+            if following == "&":
+                parts.append("&")
+                i += 2
+                continue
+            boundary = i == 0 or not name[i - 1].isalnum()
+            if following.isalnum() and (boundary or following.casefold() == mnemonic):
+                i += 1
+                continue
+        parts.append(char)
+        i += 1
+    return "".join(parts)
+
+
 def link_name(name: str) -> str:
     """A link whose text is its own web address reads as the site and page ("facebook.com vMixHD"), not the whole
     address; a link named only "#" (a menu or slider control on many sites, such as vmix.com) reads as nothing,

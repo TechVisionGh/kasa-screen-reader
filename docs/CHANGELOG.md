@@ -1193,3 +1193,7 @@ Kasa setup and interactive updates now detect NVDA's legacy automatic-start sett
 ## 0.57.49 (30 December 2026)
 
 Kasa keeps Windows permission-screen controls and NVDA restart diagnosis and repair directly available at the top of General settings and in Tools. It announces whether the protected reader is installed and registered, why a repair is or is not offered, and the two NVDA Windows startup preferences without changing them.
+
+## 0.57.50 (2 January 2027)
+
+Kasa reads native setup buttons without their spoken accelerator markers and recovers checkbox roles and states from Windows when available. The watchdog and local diagnostic logging are more reliable. No Windows permission or NVDA settings are changed by this update.
