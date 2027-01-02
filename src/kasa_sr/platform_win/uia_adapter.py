@@ -99,6 +99,7 @@ UIA_RANGE_MINIMUM = 30049
 UIA_RANGE_MAXIMUM = 30050
 UIA_TOGGLE_STATE = 30086
 UIA_LEGACY_NAME = 30092
+UIA_LEGACY_ROLE = 30095
 UIA_LEGACY_STATE = 30096
 UIA_EXPAND_COLLAPSE_STATE = 30070
 UIA_SELECTION_ITEM_IS_SELECTED = 30079
@@ -347,6 +348,31 @@ def _check_flags(role: Role, toggle: Any, selection: Any, legacy: Any) -> Dict[s
             return {"checked": bool(legacy & 0x10)}  # STATE_SYSTEM_CHECKED
         return {"check_unknown": True}
     return {}
+
+
+# Native installers (including NSIS and Inno Setup) use Win32/VCL button
+# windows. Some UIA proxies expose them as plain text/custom controls, or
+# label a check box as a push button. The LegacyIAccessible role is genuine
+# provider metadata; don't infer anything from the words "Launch" or "Finish".
+_NATIVE_BUTTON_CLASSES = frozenset({
+    "button", "tbutton", "tcheckbox", "tradiobutton", "tbitbtn",
+    "tnewbutton", "tnewcheckbox", "tnewradiobutton",
+})
+_LEGACY_BUTTON_TYPES = {0x2B: 50000, 0x2C: 50002, 0x2D: 50013}
+
+
+def _is_native_button(class_name: str, framework: str) -> bool:
+    return (framework or "").casefold() in ("", "win32") and (class_name or "").casefold() in _NATIVE_BUTTON_CLASSES
+
+
+def _native_button_type(control_type: int, legacy_role: Any) -> int:
+    legacy_type = _LEGACY_BUTTON_TYPES.get(legacy_role) if type(legacy_role) is int else None
+    if legacy_type is not None:
+        if control_type in (0, 50020, 50025, 50026, 50033):
+            return legacy_type
+        if control_type == 50000 and legacy_type in (50002, 50013):
+            return legacy_type
+    return control_type  # retain specific, valid UIA semantics
 
 
 import re as _re
@@ -3377,7 +3403,8 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                   UIA_SELECTION_ITEM_IS_SELECTED, UIA_IS_REQUIRED_FOR_FORM, UIA_IS_DIALOG, UIA_HEADING_LEVEL,
                   UIA_POSITION_IN_SET, UIA_SIZE_OF_SET, UIA_IS_GRID_ITEM_PATTERN_AVAILABLE,
                   UIA_GRID_ITEM_ROW, UIA_GRID_ITEM_COLUMN, UIA_LEVEL,
-                  UIA_LEGACY_STATE, UIA_LEGACY_NAME, UIA_RANGE_VALUE, UIA_RANGE_MINIMUM, UIA_RANGE_MAXIMUM)  # LegacyIAccessible name: a fallback for controls with no name
+                  UIA_LEGACY_STATE, UIA_LEGACY_NAME, UIA_LEGACY_ROLE,
+                  UIA_RANGE_VALUE, UIA_RANGE_MINIMUM, UIA_RANGE_MAXIMUM)
 
     def _node_cache_request(self):
         cr = getattr(self, "_node_cr", None)
@@ -3432,13 +3459,25 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             raw["runtime_id"] = f"anon-{id(el)}"
         raw["name"] = text(30005)
         raw["control_type_id"] = prop(30003, (int,)) or 0
+        raw["class_name"] = text(30012)
+        raw["framework_id"] = text(30024)
+        raw["is_password"] = bool(prop(30019, (bool,)))
+        native_button = not raw["is_password"] and _is_native_button(raw["class_name"], raw["framework_id"])
+        legacy_role_used = False
+        legacy_state = None
+        if native_button:
+            control_type = _native_button_type(raw["control_type_id"],
+                                               _state_property(el, cached, UIA_LEGACY_ROLE, (int,)))
+            legacy_role_used = control_type != raw["control_type_id"]
+            raw["control_type_id"] = control_type
+            legacy_state = _state_property(el, cached, UIA_LEGACY_STATE, (int,))
         raw["description"] = text(30013)
         fg_pid = foreground_process_id()
         raw["app_name"] = process_name(fg_pid or pid_proc) if (fg_pid or pid_proc) else ""
         raw["window_title"] = foreground_window_title()
         raw["automation_id"] = text(30011)
         from ..apps.sound_recorder import is_sound_recorder, recorder_label
-        from ..core.names import generic_control_name, fallback_name
+        from ..core.names import generic_control_name, fallback_name, native_mnemonic_label
         if is_sound_recorder(raw["app_name"], raw["window_title"]):
             raw["name"] = recorder_label(raw["name"], raw["automation_id"])
         from ..apps.whatsapp import is_whatsapp
@@ -3450,6 +3489,12 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
                     (text(30024) in self.WEB_FRAMEWORKS and self._in_whatsapp_web_document(el))):
                 raw["name"] = label
         actionable = raw["control_type_id"] in self._ACTION_TYPES | {50004, 50015, 50016, 50031}
+        legacy_name_used = False
+        if native_button and actionable and generic_control_name(raw["name"]):
+            label = fallback_name("", text(UIA_LEGACY_NAME))
+            if label:
+                raw["name"] = label
+                legacy_name_used = True
         if (actionable and generic_control_name(raw["name"])) or (
                 not raw["name"].strip() and raw["control_type_id"] not in self.HOST_CONTROL_TYPES):
             # A control with no name (Office ribbon buttons, some apps' icons): its tooltip, the older
@@ -3457,9 +3502,11 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
             related = self._related_label(el, cached=False) if actionable else ""
             raw["name"] = fallback_name(related, "") or fallback_name(
                 raw["description"], text(UIA_LEGACY_NAME), raw["automation_id"])
+        if native_button and raw["control_type_id"] in (50000, 50002, 50013, 50031):
+            raw["name"] = native_mnemonic_label(raw["name"], text(30007))
         enabled = prop(30010, (bool,))
-        raw["disabled"] = enabled is False
-        raw["is_password"] = bool(prop(30019, (bool,)))
+        raw["disabled"] = enabled is False or bool(native_button and type(legacy_state) is int
+                                                   and legacy_state & 0x01)
         raw["focused"] = bool(prop(30008, (bool,)))
 
         value = prop(UIA_VALUE_VALUE, (str,))
@@ -3477,6 +3524,7 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         selection = _state_property(el, cached, UIA_SELECTION_ITEM_IS_SELECTED, (bool,))
         if role in (Role.CHECKBOX, Role.RADIO):
             raw.update(_check_flags(role, toggle, selection,
+                                    legacy_state if native_button else
                                     _state_property(el, cached, UIA_LEGACY_STATE, (int,))))
         else:
             raw.update(_check_flags(role, toggle, selection, None))
@@ -3515,12 +3563,14 @@ class UIAReader:  # pragma: no cover - requires Windows + comtypes
         raw["access_key"] = text(30007)
         raw["item_status"] = text(30026)
         raw["localized_role"] = text(30004)
-        raw["class_name"] = text(30012)
-        raw["framework_id"] = text(30024)
         lvl = prop(UIA_LEVEL, (int,))
         if lvl:
             raw["tree_level"] = lvl
         node = self.adapter.normalize_from_raw(raw, SemanticOrigin.UIA)
+        if legacy_role_used:
+            node.property_origins["role"] = SemanticOrigin.MSAA
+        if legacy_name_used:
+            node.property_origins["name"] = SemanticOrigin.MSAA
         if level and 80051 <= level <= 80059:
             node.role = Role.HEADING
         from ..core.terminals import is_console_text
