@@ -30,9 +30,23 @@ class SparePowerShell:
 
     @staticmethod
     def _kill(proc) -> None:
-        if proc is not None:
-            try:
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
                 proc.kill()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=0.2)
+        except Exception:
+            pass
+        # Only unused/failed processes are retired here; no window caller owns these pipes.
+        for name in ("stdin", "stdout", "stderr"):
+            try:
+                stream = getattr(proc, name, None)
+                if stream is not None:
+                    stream.close()
             except Exception:
                 pass
 
@@ -41,6 +55,8 @@ class SparePowerShell:
             if self._closed or self._warming or (self._spare is not None and self._spare.poll() is None):
                 return
             self._warming = True
+            old, self._spare = self._spare, None
+        self._kill(old)  # a dead cached process still owns pipes and a process handle
         proc = None
         try:
             proc = self._start()  # process launch can be slow; never hold the lifecycle lock
@@ -60,15 +76,25 @@ class SparePowerShell:
                 raise RuntimeError("PowerShell helper is closed")
             proc, self._spare = self._spare, None
         if proc is None or proc.poll() is not None:
+            self._kill(proc)
             proc = self._start()
         with self._lock:
             closed = self._closed
         if closed:
             self._kill(proc)
             raise RuntimeError("PowerShell helper is closed")
-        proc.stdin.write(base64.b64encode(script.encode("utf-8")) + b"\n")
-        proc.stdin.flush()
-        threading.Thread(target=self.warm, name="kasa-ps-spare", daemon=True).start()
+        try:
+            proc.stdin.write(base64.b64encode(script.encode("utf-8")) + b"\n")
+            proc.stdin.flush()
+        except Exception:
+            self._kill(proc)
+            raise
+        try:
+            threading.Thread(target=self.warm, name="kasa-ps-spare", daemon=True).start()
+        except (RuntimeError, OSError):
+            # The requested window has already been launched. Failure to prewarm its
+            # successor must not cause the caller to launch a second window as fallback.
+            pass
         return proc
 
     def close(self) -> None:
